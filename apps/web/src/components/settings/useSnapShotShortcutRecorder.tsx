@@ -38,6 +38,8 @@ export function useSnapShotShortcutRecorder({
   shortcutLabel,
   disabled = false,
   allowModifierPairs = true,
+  ariaLabel,
+  setSuppressed,
   onRecord,
   onStart,
   onError,
@@ -46,12 +48,18 @@ export function useSnapShotShortcutRecorder({
   shortcutLabel?: string | undefined;
   disabled?: boolean;
   allowModifierPairs?: boolean;
+  /** Overrides the snapshot wording, for another global shortcut. */
+  ariaLabel?: string;
+  /** Releases the shortcut being replaced; defaults to the snapshot shortcut. */
+  setSuppressed?: (suppressed: boolean) => Promise<void>;
   onRecord: (shortcut: SnapShotShortcut) => void;
   onStart?: () => void;
   onError: (message: string) => void;
 }) {
   const gt = useGT();
   const bridge = getDesktopSnapShotBridge();
+  const suppress = (suppressed: boolean) =>
+    setSuppressed ? setSuppressed(suppressed) : bridge?.setSnapShotShortcutSuppressed(suppressed);
   const displayShortcut = shortcutLabel ? parseDesktopSnapShotShortcut(shortcutLabel) : shortcut;
   const [recording, setRecording] = useState(false);
   const [requests] = useState(createRecordingRequestTracker);
@@ -60,7 +68,7 @@ export function useSnapShotShortcutRecorder({
     requests.clear();
     heldModifierCodes.current.clear();
     setRecording(false);
-    void bridge?.setSnapShotShortcutSuppressed(false).catch(() => undefined);
+    void suppress(false)?.catch(() => undefined);
   };
   const startRecording = async () => {
     if (!bridge || disabled) return;
@@ -69,7 +77,7 @@ export function useSnapShotShortcutRecorder({
     heldModifierCodes.current.clear();
     onStart?.();
     try {
-      await bridge.setSnapShotShortcutSuppressed(true);
+      await suppress(true);
       if (requests.owns(request)) setRecording(true);
     } catch (error) {
       if (!requests.owns(request)) return;
@@ -81,13 +89,15 @@ export function useSnapShotShortcutRecorder({
       );
     }
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the desktop bridge's SnapShot shortcut suppression on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the desktop bridge's shortcut suppression on unmount
   useEffect(
     () => () => {
       requests.clear();
-      void bridge?.setSnapShotShortcutSuppressed(false).catch(() => undefined);
+      void (
+        setSuppressed ? setSuppressed(false) : bridge?.setSnapShotShortcutSuppressed(false)
+      )?.catch(() => undefined);
     },
-    [bridge, requests],
+    [bridge, requests, setSuppressed],
   );
   const recordShortcut = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!recording || event.key === "Tab" || event.repeat) return;
@@ -134,11 +144,12 @@ export function useSnapShotShortcutRecorder({
         variant={recording ? "secondary" : "outline"}
         disabled={disabled}
         aria-label={
-          displayShortcut
+          ariaLabel ??
+          (displayShortcut
             ? gt("Record snapshot shortcut, currently {shortcut}", {
                 shortcut: formatSnapShotShortcutLabel(displayShortcut),
               })
-            : gt("Change snapshot shortcut")
+            : gt("Change snapshot shortcut"))
         }
         aria-pressed={recording}
         data-keybinding-capture=""

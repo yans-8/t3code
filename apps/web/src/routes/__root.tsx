@@ -1,4 +1,4 @@
-import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
+import { QUICK_CAPTURE_PATH, type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
@@ -104,7 +104,8 @@ export const Route = createRootRoute({
       authGateState.status === "authenticated" &&
       getDesktopSnapShotBridge() &&
       shouldResumeSnapShotSetupOnStartup() &&
-      location.pathname !== "/settings/snap-shot"
+      location.pathname !== "/settings/snap-shot" &&
+      location.pathname !== QUICK_CAPTURE_PATH
     ) {
       throw redirect({ to: "/settings/snap-shot", replace: true });
     }
@@ -171,6 +172,8 @@ function RootRouteBranch() {
   );
 
   if (pathname === GUEST_PAGE_PATH) return <Outlet />;
+  // The capture window shows only its input, without the app shell or its dialogs.
+  if (pathname === QUICK_CAPTURE_PATH) return <Outlet />;
 
   if (
     pathname === "/pair" ||

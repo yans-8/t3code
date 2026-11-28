@@ -15,6 +15,7 @@ import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
+import type { DesktopQuickCaptureState } from "./quickCapture.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
 
 import type {
@@ -1247,6 +1248,14 @@ export interface DesktopBridge {
     onRequest: (listener: (request: DesktopAppActivationRequest) => void) => () => void;
   };
   preview: DesktopPreviewBridge;
+  /** The global quick capture shortcut and its window; absent in older desktop builds. */
+  quickCapture?: {
+    getState: () => Promise<DesktopQuickCaptureState>;
+    /** Releases the shortcut while Settings records a new one. */
+    setShortcutSuppressed: (suppressed: boolean) => Promise<void>;
+    /** Closes the capture window, handing focus back to the app that had it. */
+    close: () => Promise<void>;
+  };
   /** On-device dictation through macOS 26 SpeechAnalyzer; absent in older desktop builds. */
   appleSpeech?: {
     supportedLocales: () => Promise<readonly string[]>;

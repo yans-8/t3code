@@ -70,6 +70,7 @@ import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommand
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+import { QUICK_CAPTURE_PATH } from "@t3tools/contracts";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -266,7 +267,11 @@ export function startAppServices(): AppRouter {
   startProviderAuthDelivery();
 
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
-  const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
+  const history = isElectron ? createHashHistory() : createBrowserHistory();
+  const router = getRouter(history);
+  // The quick capture window is a second copy of the app beside the main one; it skips the
+  // app-wide services so notifications, previews and migrations do not run twice.
+  const quickCaptureWindow = history.location.pathname === QUICK_CAPTURE_PATH;
 
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);
@@ -287,6 +292,8 @@ export function startAppServices(): AppRouter {
   startThemeBackground();
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
+  if (quickCaptureWindow) return router;
+
   startModelPreferencesMigration();
   startAgentOpenedPreviews();
   if (isElectron) startElectronBrowserHost();

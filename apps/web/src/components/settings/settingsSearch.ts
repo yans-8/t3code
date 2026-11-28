@@ -1133,6 +1133,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "quick-capture",
+    title: msg("Quick capture"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("global shortcut hotkey anywhere note inbox send message thread project dictation"),
+    ],
+  },
+  {
     id: "text-generation-model",
     title: msg("Text generation model"),
     to: "/settings/threads",

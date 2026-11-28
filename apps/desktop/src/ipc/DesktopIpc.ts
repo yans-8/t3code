@@ -179,6 +179,23 @@ export const make = (
     }),
   });
 
+const appRendererFrames = new Map<number, unknown>();
+
+/**
+ * Answers another window that loads the app itself (quick capture) like the main window. Only
+ * its top frame is trusted; the returned function revokes it.
+ */
+export function trustAppRenderer(webContents: {
+  readonly id: number;
+  readonly mainFrame: unknown;
+}): () => void {
+  const { id, mainFrame } = webContents;
+  appRendererFrames.set(id, mainFrame);
+  return () => {
+    if (appRendererFrames.get(id) === mainFrame) appRendererFrames.delete(id);
+  };
+}
+
 export const layer = (ipcMain: DesktopIpcMain) =>
   Layer.effect(
     DesktopIpc,
@@ -188,9 +205,11 @@ export const layer = (ipcMain: DesktopIpcMain) =>
         Effect.map(
           electronWindow.main,
           (main) =>
-            Option.isSome(main) &&
-            main.value.webContents.id === event.sender.id &&
-            main.value.webContents.mainFrame === event.senderFrame,
+            (Option.isSome(main) &&
+              main.value.webContents.id === event.sender.id &&
+              main.value.webContents.mainFrame === event.senderFrame) ||
+            (event.senderFrame !== undefined &&
+              appRendererFrames.get(event.sender.id) === event.senderFrame),
         ),
       );
     }),
