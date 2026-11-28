@@ -3851,7 +3851,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : showProviderUnavailable ? (
                     gt("Enable a provider in Settings")
                   ) : (
-                    gt("Ask anything...")
+                    gt("Ask anything")
                   )}
                 </button>
                 {collapsedComposerImagePreviews}
