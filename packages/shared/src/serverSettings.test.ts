@@ -30,6 +30,7 @@ import {
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
+const encodeServerSettings = Schema.encodeSync(ServerSettings);
 
 const FOLDED_SERVER_SETTINGS = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
 
@@ -87,6 +88,30 @@ describe("fallbackTextGenerationModelSelection", () => {
       (instanceId) => instanceId === configured,
     );
     expect(fallback?.instanceId).toBe(configured);
+  });
+});
+
+describe("model presets", () => {
+  it("decodes as empty for existing settings and saves a whole list in order", () => {
+    expect(decodeServerSettings({}).modelPresets).toEqual([]);
+    const instanceId = ProviderInstanceId.make("codex_work");
+    const quick = {
+      id: "quick",
+      name: "Quick simple tasks",
+      modelSelection: {
+        instanceId,
+        model: "gpt-terra",
+        options: [{ id: "serviceTier", value: "priority" }],
+      },
+    };
+    const deep = { id: "deep", name: "Deep coding", modelSelection: { instanceId, model: "opus" } };
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      modelPresets: [quick, deep],
+    });
+    expect(saved.modelPresets).toEqual([quick, deep]);
+    // A shorter list replaces the stored one instead of merging into it.
+    expect(applyServerSettingsPatch(saved, { modelPresets: [deep] }).modelPresets).toEqual([deep]);
+    expect(decodeServerSettings(encodeServerSettings(saved)).modelPresets).toEqual([quick, deep]);
   });
 });
 

@@ -398,6 +398,16 @@ export type ModelPreferences = {
   readonly providerModelPreferences: typeof ProviderModelPreferences.Type;
 };
 
+export const MODEL_PRESET_NAME_MAX_LENGTH = 80;
+/** A named model pick: provider instance, model and its options, applied together. */
+export const ModelPreset = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(MODEL_PRESET_NAME_MAX_LENGTH)),
+  modelSelection: ModelSelection,
+});
+export type ModelPreset = typeof ModelPreset.Type;
+export const ModelPresets = Schema.Array(ModelPreset);
+
 export const VoiceShortcutMode = Schema.Literals(["auto", "hold", "toggle"]);
 export type VoiceShortcutMode = typeof VoiceShortcutMode.Type;
 
@@ -1445,6 +1455,7 @@ export const ServerSettings = Schema.Struct({
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  modelPresets: ModelPresets.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
@@ -1900,6 +1911,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
+  modelPresets: Schema.optionalKey(ModelPresets),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(
     Schema.Struct({

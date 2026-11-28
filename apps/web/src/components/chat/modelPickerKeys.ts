@@ -53,3 +53,13 @@ export function modelPickerSubProviderSectionKey(
 ): string {
   return `${SUB_PROVIDER_SECTION_KEY_PREFIX}${instanceId.length}:${instanceId}${subProvider}`;
 }
+
+const PRESET_KEY_PREFIX = "preset:";
+
+export function modelPickerPresetKey(presetId: string): string {
+  return `${PRESET_KEY_PREFIX}${presetId}`;
+}
+
+export function parseModelPickerPresetKey(key: string): string | null {
+  return key.startsWith(PRESET_KEY_PREFIX) ? key.slice(PRESET_KEY_PREFIX.length) : null;
+}

@@ -7,6 +7,7 @@ import {
   AuthSettingsWriteScope,
   requiredScopesForServerSettingsPatch,
   type EnvironmentId,
+  type ModelPreset,
   type ProviderInstanceMutation,
   type ProviderInstanceId,
   ServerSettings,
@@ -546,6 +547,29 @@ export function useEnvironmentModelPreferences(environmentId: EnvironmentId | nu
   );
   const legacy = useClientSettings(selectLegacyModelPreferences);
   return resolveModelPreferences(settings ?? DEFAULT_SERVER_SETTINGS, legacy);
+}
+
+const NO_MODEL_PRESETS: ReadonlyArray<ModelPreset> = [];
+
+export function useEnvironmentModelPresets(
+  environmentId: EnvironmentId | null,
+): ReadonlyArray<ModelPreset> {
+  const settings = useAtomValue(
+    environmentId ? serverEnvironment.settingsValueAtom(environmentId) : noEnvironmentSettingsAtom,
+  );
+  return settings?.modelPresets ?? NO_MODEL_PRESETS;
+}
+
+/** Rewrites the list from the latest settings, so another client's edit since render survives. */
+export function useUpdateEnvironmentModelPresets(environmentId: EnvironmentId | null) {
+  const registry = use(RegistryContext);
+  const save = useAtomCommand(serverEnvironment.updateSettings, "model presets update");
+  return (change: (presets: ReadonlyArray<ModelPreset>) => ReadonlyArray<ModelPreset>) => {
+    if (!environmentId) return;
+    const settings = registry.get(serverEnvironment.settingsValueAtom(environmentId));
+    if (!settings) return;
+    void save({ environmentId, input: { patch: { modelPresets: change(settings.modelPresets) } } });
+  };
 }
 
 export function useEnvironmentSettings<T = UnifiedSettings>(
