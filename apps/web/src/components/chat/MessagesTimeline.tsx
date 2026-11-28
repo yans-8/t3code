@@ -12,7 +12,8 @@ import { useChatCanvas } from "./ChatCanvasContext";
 import { WorkLogBlock } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import { deriveFavoriteRowIndices, deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import { messageFavoritesKey, useMessageFavorites } from "./messageFavorites";
 import {
   type AssistantCitation,
   type EnvironmentId,
@@ -45,6 +46,7 @@ import {
   useLayoutEffect,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useRef,
   useState,
   type ReactNode,
@@ -83,7 +85,9 @@ import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
+  resolveReplyStartAnchoredEndSpace,
   resolveTimelineIsAtEnd,
+  resolveTimelineJumpRowIndex,
   resolveTimelineMinimapHasPersistentGutter,
   resolveTimelineMinimapCurrentIndex,
   isTimelineMinimapTurnVisible,
@@ -93,7 +97,10 @@ import {
   timelineTurnFoldRunIdsByEntryId,
   liveAnswerPreview,
   type MessagesTimelineRow,
+  type TimelineJumpDirection,
+  type TimelineJumpTarget,
   type TimelineLatestRun,
+  type TimelineNavigationHandle,
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
@@ -267,6 +274,8 @@ interface MessagesTimelineProps {
   footer?: ReactNode;
 
   listRef: React.RefObject<LegendListRef | null>;
+  /** Receives the message jumps the main chat's shortcuts run. */
+  navigationRef?: React.Ref<TimelineNavigationHandle>;
   timelineEntries: ReadonlyArray<TimelineEntry>;
   latestRun: TimelineLatestRun | null;
   usageLimitRunId?: RunId | null;
@@ -389,6 +398,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   awaitingUser = null,
   awaitingRequestId = null,
   listRef,
+  navigationRef,
   timelineEntries,
   findOpen = false,
   findExpanded = false,
@@ -503,6 +513,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
   const citationThreadRef = parseScopedThreadKey(routeThreadKey);
   const openPullRequest = useOpenPrLink(citationThreadRef ?? undefined);
+  const favoriteMessageIds = useMessageFavorites(messageFavoritesKey(citationThreadRef));
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
@@ -659,6 +670,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
+  const replyScroll = useClientSettings((settings) => settings.replyScroll);
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
@@ -797,8 +809,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
-  const minimapItems = deriveTimelineMinimapItems(rows);
+  const minimapItems = deriveTimelineMinimapItems(rows, favoriteMessageIds);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
+  const favoriteRowIndices = deriveFavoriteRowIndices(rows, favoriteMessageIds);
   const restoreRowIndex =
     restoringThreadPosition && rememberedPosition?.atEnd === false
       ? rows.findIndex((row) => row.id === rememberedPosition.rowId)
@@ -922,12 +935,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
       onAnchorSizeChanged(anchorMessageId, size);
     }
   };
-  const anchoredEndSpaceConfig = resolveChatListAnchoredEndSpace(
-    rows,
-    anchorMessageId,
-    (row) => (row.kind === "message" && row.message.role === "user" ? row.message.id : null),
-    { anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET },
-  );
+  const anchoredEndSpaceConfig =
+    replyScroll === "start" && anchorMessageId !== null
+      ? resolveReplyStartAnchoredEndSpace(rows, anchorMessageId, CHAT_TIMELINE_ANCHOR_OFFSET)
+      : resolveChatListAnchoredEndSpace(
+          rows,
+          anchorMessageId,
+          (row) => (row.kind === "message" && row.message.role === "user" ? row.message.id : null),
+          { anchorOffset: CHAT_TIMELINE_ANCHOR_OFFSET },
+        );
   const anchoredEndSpace = anchoredEndSpaceConfig
     ? {
         ...anchoredEndSpaceConfig,
@@ -947,19 +963,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return;
     }
 
-    const firstBufferedIndex = state.startBuffered;
-    const firstBufferedRow: HTMLElement | undefined =
-      firstBufferedIndex == null ? undefined : state.elementAtIndex(firstBufferedIndex);
-    const firstBufferedTop =
-      firstBufferedIndex == null ? undefined : state.positionAtIndex(firstBufferedIndex);
     const viewport = listRef.current?.getScrollableNode() ?? undefined;
-    // Cached row positions exclude the header and pending scroll adjustments.
-    const scroll =
-      firstBufferedRow && viewport && firstBufferedTop !== undefined
-        ? firstBufferedTop +
-          viewport.getBoundingClientRect().top -
-          firstBufferedRow.getBoundingClientRect().top
-        : state.scroll;
+    const scroll = measuredListScroll(state, viewport);
     const visibleRange = resolveTimelineMinimapVisibleRange({ ...state, scroll });
     // Long threads share a strip between items; it is in view if any of them is.
     const stripsInView = new Map<HTMLSpanElement, boolean>();
@@ -1387,6 +1392,41 @@ const ConversationTimeline = memo(function ConversationTimeline({
     contentInsetEndAdjustment,
   });
 
+  const jumpToRow = (rowIndex: number) => {
+    navigateTimeline();
+    void listRef.current?.scrollToIndex({
+      index: rowIndex,
+      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+    });
+  };
+  const jumpTimeline = useStableCallback(
+    (target: TimelineJumpTarget, direction: TimelineJumpDirection) => {
+      const list = listRef.current;
+      const state = list?.getState();
+      if (!list || !state || restoringThreadPosition || state.data !== rows) return false;
+      const viewport = list.getScrollableNode() ?? undefined;
+      // Past the last row a jump can lift, the next target is already in view.
+      if (
+        direction === "next" &&
+        viewport &&
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1
+      ) {
+        return false;
+      }
+      const rowIndex = resolveTimelineJumpRowIndex({
+        rowIndices: target === "message" ? minimapRowIndices : favoriteRowIndices,
+        positionAtIndex: state.positionAtIndex,
+        readingLine: measuredListScroll(state, viewport) + TIMELINE_MINIMAP_TARGET_OFFSET,
+        direction,
+      });
+      if (rowIndex === null) return false;
+      jumpToRow(rowIndex);
+      return true;
+    },
+  );
+  useImperativeHandle(navigationRef, () => ({ jump: jumpTimeline }), [jumpTimeline]);
+
   // LegendList moves rows one commit late; per-row providers prevent thread context leaks.
   const onAudioPlaybackChange = (rowId: string, event: SyntheticEvent) => {
     const audio = event.target;
@@ -1555,14 +1595,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
               atEnd={minimapAtEnd}
               stripMap={minimapStripMap}
               onWheel={forwardMinimapWheel}
-              onSelect={(item) => {
-                navigateTimeline();
-                void listRef.current?.scrollToIndex({
-                  index: item.rowIndex,
-                  animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                  viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                });
-              }}
+              onSelect={jumpToRow}
             />
           </TooltipScrollDismissArea>
         </TimelineRowActivityCtx>
@@ -1603,6 +1636,24 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
       </div>
     </div>
   );
+}
+
+/** The list's scroll offset in its own row coordinates, read from the first rendered row. */
+function measuredListScroll(
+  state: ReturnType<LegendListRef["getState"]>,
+  viewport: HTMLElement | undefined,
+): number {
+  const firstBufferedIndex = state.startBuffered;
+  const firstBufferedRow: HTMLElement | undefined =
+    firstBufferedIndex == null ? undefined : state.elementAtIndex(firstBufferedIndex);
+  const firstBufferedTop =
+    firstBufferedIndex == null ? undefined : state.positionAtIndex(firstBufferedIndex);
+  // Cached row positions exclude the header and pending scroll adjustments.
+  return firstBufferedRow && viewport && firstBufferedTop !== undefined
+    ? firstBufferedTop +
+        viewport.getBoundingClientRect().top -
+        firstBufferedRow.getBoundingClientRect().top
+    : state.scroll;
 }
 
 function isMessageRow(row: MessagesTimelineRow) {

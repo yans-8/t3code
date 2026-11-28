@@ -23,6 +23,7 @@ import {
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   type ResponseStreamingMode,
   type QuitConfirmationMode,
+  ReplyScroll,
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
   ToolCallVisibility,
@@ -617,6 +618,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility
       ? [gt("Tool calls in chat")]
       : []),
+    ...(settings.replyScroll !== DEFAULT_UNIFIED_SETTINGS.replyScroll
+      ? [gt("When a reply arrives")]
+      : []),
     ...(settings.screenReaderAnnouncements !== DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements
       ? [gt("Screen reader announcements")]
       : []),
@@ -754,6 +758,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
+      replyScroll: DEFAULT_UNIFIED_SETTINGS.replyScroll,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
@@ -1493,6 +1498,10 @@ export function ChatSettingsPanel() {
         />
       </SettingsSection>
 
+      <SettingsSection id="scrolling" title={gt("Scrolling")}>
+        <ReplyScrollRow />
+      </SettingsSection>
+
       <SettingsSection id="activity" title={gt("Activity")}>
         <ToolCallVisibilityRow />
       </SettingsSection>
@@ -1552,6 +1561,60 @@ function ToolCallVisibilityRow() {
             {ToolCallVisibility.literals.map((value) => (
               <SelectItem key={value} value={value}>
                 {messages(TOOL_CALL_VISIBILITY_LABELS[value])}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
+const REPLY_SCROLL_LABELS: Record<ReplyScroll, string> = {
+  follow: msg("Follow to the bottom"),
+  start: msg("Stay at the start of the reply"),
+};
+
+const isReplyScroll = Schema.is(ReplyScroll);
+
+function ReplyScrollRow() {
+  const messages = useMessages();
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...setting("reply-scroll")}
+      description={gt(
+        "Where the chat goes when a new reply starts while you are at the bottom. Stay at the start keeps your message and the start of the reply in view and stops following it; scroll to the end to follow again.",
+      )}
+      resetAction={
+        settings.replyScroll !== DEFAULT_UNIFIED_SETTINGS.replyScroll ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset when a reply arrives to default")}
+            onClick={() => updateSettings({ replyScroll: DEFAULT_UNIFIED_SETTINGS.replyScroll })}
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={settings.replyScroll}
+          onValueChange={(value) => {
+            if (isReplyScroll(value)) updateSettings({ replyScroll: value });
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-full sm:w-auto sm:min-w-40"
+            aria-label={gt("When a reply arrives")}
+          >
+            <SelectValue>{messages(REPLY_SCROLL_LABELS[settings.replyScroll])}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {ReplyScroll.literals.map((value) => (
+              <SelectItem key={value} value={value}>
+                {messages(REPLY_SCROLL_LABELS[value])}
               </SelectItem>
             ))}
           </SelectPopup>

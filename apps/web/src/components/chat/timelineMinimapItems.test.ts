@@ -7,7 +7,33 @@ import {
   toComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 
-import { deriveTimelineMinimapItems, resolveTimelineMinimapPreview } from "./timelineMinimapItems";
+import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import {
+  deriveFavoriteRowIndices,
+  deriveTimelineMinimapItems,
+  resolveTimelineMinimapPreview,
+} from "./timelineMinimapItems";
+
+function messageRow(id: string, role: "user" | "assistant", text = id): MessagesTimelineRow {
+  const at = "2026-10-01T00:00:00Z";
+  return {
+    kind: "message",
+    id,
+    createdAt: at,
+    showAssistantMeta: false,
+    showAssistantCopyButton: false,
+    assistantCopyStreaming: false,
+    message: {
+      id: MessageId.make(id),
+      role,
+      text,
+      runId: null,
+      streaming: false,
+      createdAt: at,
+      updatedAt: at,
+    },
+  };
+}
 
 describe("deriveTimelineMinimapItems", () => {
   it.each(["", "Ultrathink:\n"])(
@@ -37,6 +63,41 @@ describe("deriveTimelineMinimapItems", () => {
       expect(resolveTimelineMinimapPreview(items[0]!)?.userText).toBeNull();
     },
   );
+});
+
+describe("message favorites on the minimap", () => {
+  const rows = [
+    messageRow("u1", "user"),
+    messageRow("a1", "assistant"),
+    messageRow("u2", "user"),
+    messageRow("a2", "assistant"),
+    messageRow("a3", "assistant"),
+  ];
+
+  it("leaves items unmarked without favorites", () => {
+    expect(deriveTimelineMinimapItems(rows).map((item) => item.favoriteRowIndex)).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("points a turn's strip at its first starred message, user or assistant", () => {
+    const items = deriveTimelineMinimapItems(rows, new Set(["a3", "a2", "u1"]));
+    expect(items.map((item) => [item.id, item.favoriteRowIndex])).toEqual([
+      ["u1", 0],
+      ["u2", 3],
+    ]);
+  });
+
+  it("keeps a starred reply within its own turn", () => {
+    const items = deriveTimelineMinimapItems(rows, new Set(["a1"]));
+    expect(items.map((item) => item.favoriteRowIndex)).toEqual([1, undefined]);
+  });
+
+  it("lists every starred row in order for jumping", () => {
+    expect(deriveFavoriteRowIndices(rows, new Set(["a3", "u1", "missing"]))).toEqual([0, 4]);
+    expect(deriveFavoriteRowIndices(rows, new Set())).toEqual([]);
+  });
 });
 
 describe("resolveTimelineMinimapPreview", () => {

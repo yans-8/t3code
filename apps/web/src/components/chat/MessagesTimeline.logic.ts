@@ -486,6 +486,60 @@ export function resolveTimelineMinimapCurrentIndex(input: {
   return precedingIndex;
 }
 
+/**
+ * With replies kept at their start, any user message can hold the top while its reply
+ * streams, not only the thread's first (resolveChatListAnchoredEndSpace's rule).
+ */
+export function resolveReplyStartAnchoredEndSpace(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  anchorMessageId: MessageId,
+  anchorOffset: number,
+): { readonly anchorIndex: number; readonly anchorOffset: number } | undefined {
+  const anchorIndex = rows.findLastIndex(
+    (row) =>
+      row.kind === "message" && row.message.role === "user" && row.message.id === anchorMessageId,
+  );
+  return anchorIndex < 0 ? undefined : { anchorIndex, anchorOffset };
+}
+
+export type TimelineJumpTarget = "message" | "favorite";
+export type TimelineJumpDirection = "previous" | "next";
+
+/** The main timeline's message jumps, for its shortcuts and the command palette. */
+export interface TimelineNavigationHandle {
+  /** False when there is nothing to jump to in that direction. */
+  readonly jump: (target: TimelineJumpTarget, direction: TimelineJumpDirection) => boolean;
+}
+
+// Absorbs device-pixel rounding where a jump left its target row.
+const TIMELINE_JUMP_TOLERANCE_PX = 2;
+
+/**
+ * The target row before or after the reading line, the scroll offset a jump leaves its row
+ * at. Rows are in order, so their positions only grow; unmeasured rows carry estimates.
+ */
+export function resolveTimelineJumpRowIndex(input: {
+  readonly rowIndices: ReadonlyArray<number>;
+  readonly positionAtIndex: (index: number) => number | undefined;
+  readonly readingLine: number;
+  readonly direction: TimelineJumpDirection;
+}): number | null {
+  const { rowIndices, positionAtIndex, readingLine } = input;
+  if (input.direction === "next") {
+    for (const rowIndex of rowIndices) {
+      const top = positionAtIndex(rowIndex);
+      if (top !== undefined && top > readingLine + TIMELINE_JUMP_TOLERANCE_PX) return rowIndex;
+    }
+    return null;
+  }
+  for (let index = rowIndices.length - 1; index >= 0; index -= 1) {
+    const rowIndex = rowIndices[index]!;
+    const top = positionAtIndex(rowIndex);
+    if (top !== undefined && top < readingLine - TIMELINE_JUMP_TOLERANCE_PX) return rowIndex;
+  }
+  return null;
+}
+
 export function resolveTimelineMinimapHasPersistentGutter(sideGutter: number): boolean {
   return sideGutter >= TIMELINE_MINIMAP_PERSISTENT_GUTTER;
 }

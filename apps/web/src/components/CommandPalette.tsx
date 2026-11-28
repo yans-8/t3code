@@ -62,7 +62,9 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
+  ArrowDownIcon,
   ArrowLeftIcon,
+  ArrowUpIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -74,6 +76,7 @@ import {
   FolderPlusIcon,
   MessageSquareDashedIcon,
   LinkIcon,
+  LockIcon,
   MessageSquareIcon,
   PaletteIcon,
   RotateCcwIcon,
@@ -83,11 +86,13 @@ import {
   PinOffIcon,
   PlugIcon,
   SquarePenIcon,
+  StarIcon,
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { runChatNavigation } from "./chat/chatNavigation";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -1463,6 +1468,58 @@ function OpenCommandPaletteDialog(props: {
         openThreadFind(activeThreadKey);
       },
     });
+  }
+
+  if (activeThreadKey !== null) {
+    actionItems.push(
+      {
+        kind: "action",
+        value: "toggle-scroll-lock",
+        title: gt("Toggle scroll lock"),
+        searchTerms: ["scroll", "lock", "hold", "position", "pause", "follow", "freeze"],
+        icon: <LockIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "chat.toggleScrollLock",
+        run: async () => runChatNavigation({ type: "toggleScrollLock" }),
+      },
+      {
+        kind: "action",
+        value: "previous-message",
+        title: gt("Jump to previous message"),
+        searchTerms: ["previous", "message", "turn", "up", "jump", "timeline"],
+        icon: <ArrowUpIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "chat.previousMessage",
+        run: async () =>
+          runChatNavigation({ type: "jump", target: "message", direction: "previous" }),
+      },
+      {
+        kind: "action",
+        value: "next-message",
+        title: gt("Jump to next message"),
+        searchTerms: ["next", "message", "turn", "down", "jump", "timeline"],
+        icon: <ArrowDownIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "chat.nextMessage",
+        run: async () => runChatNavigation({ type: "jump", target: "message", direction: "next" }),
+      },
+      {
+        kind: "action",
+        value: "previous-starred-message",
+        title: gt("Jump to previous starred message"),
+        searchTerms: ["previous", "starred", "favorite", "bookmark", "star", "jump"],
+        icon: <StarIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "chat.previousFavorite",
+        run: async () =>
+          runChatNavigation({ type: "jump", target: "favorite", direction: "previous" }),
+      },
+      {
+        kind: "action",
+        value: "next-starred-message",
+        title: gt("Jump to next starred message"),
+        searchTerms: ["next", "starred", "favorite", "bookmark", "star", "jump"],
+        icon: <StarIcon className={ITEM_ICON_CLASS} />,
+        shortcutCommand: "chat.nextFavorite",
+        run: async () => runChatNavigation({ type: "jump", target: "favorite", direction: "next" }),
+      },
+    );
   }
 
   if (activeThreadPreviewOpen && previewBridge) {

@@ -18,10 +18,15 @@ export interface TimelineMinimapItem {
   readonly rowIndex: number;
   readonly userText: string | null;
   readonly assistantText: string | null;
+  /** The turn's first starred message row, which its strip jumps to. */
+  readonly favoriteRowIndex?: number;
 }
+
+const NO_FAVORITES: ReadonlySet<string> = new Set();
 
 export function deriveTimelineMinimapItems(
   rows: ReadonlyArray<MessagesTimelineRow>,
+  favoriteMessageIds: ReadonlySet<string> = NO_FAVORITES,
 ): TimelineMinimapItem[] {
   const items: TimelineMinimapItem[] = [];
   for (let index = 0; index < rows.length; index += 1) {
@@ -30,14 +35,56 @@ export function deriveTimelineMinimapItems(
       continue;
     }
 
+    const favoriteRowIndex =
+      favoriteMessageIds.size === 0
+        ? -1
+        : findTurnFavoriteRowIndex(rows, index, favoriteMessageIds);
     items.push({
       id: row.id,
       rowIndex: index,
       userText: isAttachmentOnlyBootstrapPrompt(row.message.text) ? "" : row.message.text,
       assistantText: resolveFinalAssistantTextForTurn(rows, index),
+      ...(favoriteRowIndex >= 0 ? { favoriteRowIndex } : {}),
     });
   }
   return items;
+}
+
+/** Rows holding a starred user or assistant message, in timeline order. */
+export function deriveFavoriteRowIndices(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  favoriteMessageIds: ReadonlySet<string>,
+): number[] {
+  if (favoriteMessageIds.size === 0) return [];
+  const indices: number[] = [];
+  for (const [index, row] of rows.entries()) {
+    if (isFavoriteMessageRow(row, favoriteMessageIds)) indices.push(index);
+  }
+  return indices;
+}
+
+function isFavoriteMessageRow(
+  row: MessagesTimelineRow | undefined,
+  favoriteMessageIds: ReadonlySet<string>,
+) {
+  return (
+    row?.kind === "message" &&
+    row.message.role !== "system" &&
+    favoriteMessageIds.has(row.message.id)
+  );
+}
+
+function findTurnFavoriteRowIndex(
+  rows: ReadonlyArray<MessagesTimelineRow>,
+  userRowIndex: number,
+  favoriteMessageIds: ReadonlySet<string>,
+) {
+  for (let index = userRowIndex; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (index > userRowIndex && row?.kind === "message" && row.message.role === "user") break;
+    if (isFavoriteMessageRow(row, favoriteMessageIds)) return index;
+  }
+  return -1;
 }
 
 function resolveFinalAssistantTextForTurn(

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   FOLLOWING,
+  LOCKED,
   initialTimelineFollow,
   navigationReleasesFollow,
   nextListOpening,
@@ -58,6 +59,22 @@ describe("transitionTimelineFollow", () => {
 
   it("follows the end on request from any state", () => {
     expect(transitionTimelineFollow(releasedAway, { type: "followEnd" })).toBe(FOLLOWING);
+  });
+
+  it("holds a lock against navigation and the end, until unlocked or sent to the end", () => {
+    for (const state of [FOLLOWING, releasedAtEnd, releasedAway]) {
+      expect(transitionTimelineFollow(state, { type: "lock" })).toBe(LOCKED);
+    }
+    for (const type of ["navigated", "reachedEnd", "leftEnd"] as const) {
+      expect(transitionTimelineFollow(LOCKED, { type })).toBe(LOCKED);
+    }
+    expect(transitionTimelineFollow(LOCKED, { type: "unlock" })).toEqual(releasedAway);
+    expect(transitionTimelineFollow(LOCKED, { type: "followEnd" })).toBe(FOLLOWING);
+  });
+
+  it("ignores unlock when nothing is locked", () => {
+    expect(transitionTimelineFollow(FOLLOWING, { type: "unlock" })).toBe(FOLLOWING);
+    expect(transitionTimelineFollow(releasedAtEnd, { type: "unlock" })).toBe(releasedAtEnd);
   });
 
   it("starts a thread visit from its remembered position", () => {

@@ -34,6 +34,7 @@ import {
   deriveMessagesTimelineRowsWithState,
   isTimelineMinimapTurnVisible,
   resolveAssistantMessageCopyState,
+  resolveTimelineJumpRowIndex,
   resolveTimelineMinimapHitStrip,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
@@ -52,6 +53,42 @@ describe("resolveTimelineMinimapHitStrip", () => {
     { gutter: -4, left: 0, width: 0 },
   ])("keeps the minimap inside a $gutter px gutter", ({ gutter, left, width }) => {
     expect(resolveTimelineMinimapHitStrip(gutter)).toEqual({ left, width });
+  });
+});
+
+describe("resolveTimelineJumpRowIndex", () => {
+  // Rows 2, 5 and 9 start at 200, 500 and 900.
+  const positionAtIndex = (index: number) => index * 100;
+  const jump = (readingLine: number, direction: "previous" | "next") =>
+    resolveTimelineJumpRowIndex({
+      rowIndices: [2, 5, 9],
+      positionAtIndex,
+      readingLine,
+      direction,
+    });
+
+  it("moves to the next row below the reading line, past the one a jump just landed on", () => {
+    expect(jump(0, "next")).toBe(2);
+    expect(jump(500, "next")).toBe(9);
+    expect(jump(501, "next")).toBe(9);
+    expect(jump(900, "next")).toBeNull();
+  });
+
+  it("moves to the row above the reading line, so a turn read midway goes back to its start", () => {
+    expect(jump(600, "previous")).toBe(5);
+    expect(jump(500, "previous")).toBe(2);
+    expect(jump(200, "previous")).toBeNull();
+  });
+
+  it("skips rows without a position", () => {
+    expect(
+      resolveTimelineJumpRowIndex({
+        rowIndices: [2, 5],
+        positionAtIndex: (index) => (index === 2 ? undefined : index * 100),
+        readingLine: 0,
+        direction: "next",
+      }),
+    ).toBe(5);
   });
 });
 
