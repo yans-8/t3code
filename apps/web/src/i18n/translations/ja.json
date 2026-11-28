@@ -12994,5 +12994,8 @@
   "0d50b5bfe7151ece": "ファイルをダウンロードできませんでした",
   "eb1fd384ad5919dd": "内部メモ",
   "b45f0b467e9406d0": "顧客に返信",
-  "d454bfdeea6f1129": "プレビューを開く"
+  "d454bfdeea6f1129": "プレビューを開く",
+  "753846741d608201": "Archive ({count})",
+  "3e861a6634fb686f": "{count, plural, one {Archive {count} thread?} other {Archive {count} threads?}}",
+  "a54ff90785bc20e2": "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}"
 }

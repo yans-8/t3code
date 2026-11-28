@@ -13066,5 +13066,8 @@
   "0d50b5bfe7151ece": "Could not download file",
   "eb1fd384ad5919dd": "Internal note",
   "b45f0b467e9406d0": "Reply to customer",
-  "d454bfdeea6f1129": "Open preview"
+  "d454bfdeea6f1129": "Open preview",
+  "753846741d608201": "Archive ({count})",
+  "3e861a6634fb686f": "{count, plural, one {Archive {count} thread?} other {Archive {count} threads?}}",
+  "a54ff90785bc20e2": "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}"
 }

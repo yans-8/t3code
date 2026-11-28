@@ -2397,6 +2397,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const settlingThreads = selectedThreads.filter(
         (thread) => thread.settledOverride !== "settled",
       );
+      // Running threads can't be archived, as in the single-thread menu.
+      const archivableThreads = selectedThreads.filter((thread) =>
+        threadRuntimeCanArchive(thread.runtime),
+      );
       const canSnoozeSelection = selectedThreads.every(
         (thread) =>
           serverConfigs.has(thread.environmentId) &&
@@ -2440,6 +2444,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               id: "settle",
               label: gt("Settle ({count})", { count: settlingThreads.length }),
               disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
+            },
+            {
+              id: "archive",
+              label: gt("Archive ({count})", { count: archivableThreads.length }),
+              disabled: archivableThreads.length === 0 || !canOperateThreads(archivableThreads),
             },
             ...(canSnoozeSelection
               ? [
@@ -2499,14 +2508,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ? pinnedSelectedThreads
           : clicked.value === "regenerate-title"
             ? regeneratableTitleThreads
-            : clicked.value === "settle"
-              ? settlingThreads.flatMap((thread) => {
-                  const current = threadByKeyRef.current.get(
-                    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-                  );
-                  return current && current.settledOverride !== "settled" ? [current] : [];
-                })
-              : selectedThreads;
+            : clicked.value === "archive"
+              ? archivableThreads
+              : clicked.value === "settle"
+                ? settlingThreads.flatMap((thread) => {
+                    const current = threadByKeyRef.current.get(
+                      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+                    );
+                    return current && current.settledOverride !== "settled" ? [current] : [];
+                  })
+                : selectedThreads;
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (
         clicked.value !== "mark-unread" &&
@@ -2588,6 +2599,43 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         clearSelection();
+        return;
+      }
+      if (clicked.value === "archive") {
+        if (confirmThreadArchive) {
+          const confirmed = await settlePromise(() =>
+            api.dialogs.confirm(
+              gt(
+                "{count, plural, one {Archive {count} thread?} other {Archive {count} threads?}}",
+                { count: archivableThreads.length },
+              ),
+            ),
+          );
+          if (confirmed._tag === "Failure" || !confirmed.value) return;
+        }
+        clearSelection();
+        // One at a time: archiving the open thread navigates, and each archive joins one Undo notice.
+        let failed = 0;
+        let firstError: unknown = null;
+        for (const thread of archivableThreads) {
+          const result = await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            failed += 1;
+            if (firstError === null) firstError = squashAtomCommandFailure(result);
+          }
+        }
+        if (failed > 0) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt(
+                "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}",
+                { count: failed },
+              ),
+              description: thrownErrorMessage(firstError, m) ?? gt("An error occurred."),
+            }),
+          );
+        }
         return;
       }
       if (clicked.value === "mark-unread") {
