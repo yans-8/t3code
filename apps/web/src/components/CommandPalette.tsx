@@ -92,6 +92,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  ZapIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { runChatNavigation } from "./chat/chatNavigation";
@@ -129,6 +130,7 @@ import {
 import { useClientSettings } from "../hooks/useSettings";
 import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetItems";
 import { openTidyDialog } from "./tidy/TidyDialog";
+import { PLAYBOOKS_GROUP, useCommandPalettePlaybookItems } from "./CommandPalettePlaybookItems";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -339,6 +341,11 @@ function openIntentView(
       return {
         addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: "themes", label: resolve(msg("Change theme")), items: [] }],
+      };
+    case "playbooks":
+      return {
+        addonIcon: <ZapIcon className={ADDON_ICON_CLASS} />,
+        groups: [{ value: PLAYBOOKS_GROUP, label: resolve(msg("Playbooks")), items: [] }],
       };
     case "search":
     case undefined:
@@ -587,6 +594,7 @@ function OpenCommandPaletteDialog(props: {
         ? undefined
         : providersByEnvironment.get(composerEnvironmentId),
   });
+  const playbookItems = useCommandPalettePlaybookItems();
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -1570,6 +1578,7 @@ function OpenCommandPaletteDialog(props: {
   if (portForwardItem) actionItems.push(portForwardItem);
   actionItems.push(...modelPresetItems);
   if (conversationSearch.entryItem) actionItems.push(conversationSearch.entryItem);
+  actionItems.push(...playbookItems);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"
@@ -2044,11 +2053,13 @@ function OpenCommandPaletteDialog(props: {
             ? conversationSearch.groups
             : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
               ? portForwardItem.groups
-              : currentView?.groups[0]?.value === "themes"
-                ? changeThemeItem.groups
-                : currentView?.groups[0]?.value === "appearance"
-                  ? changeAppearanceItem.groups
-                  : (currentView?.groups ?? rootGroups);
+              : currentView?.groups[0]?.value === PLAYBOOKS_GROUP
+                ? [{ value: PLAYBOOKS_GROUP, label: gt("Playbooks"), items: playbookItems }]
+                : currentView?.groups[0]?.value === "themes"
+                  ? changeThemeItem.groups
+                  : currentView?.groups[0]?.value === "appearance"
+                    ? changeAppearanceItem.groups
+                    : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;

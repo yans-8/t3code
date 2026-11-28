@@ -92,6 +92,11 @@ export function installCommandPaletteCommands(
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "OpenChangeTheme" });
       },
+      "playbook.open": (event) => {
+        consume(event);
+        if (event.repeat) return;
+        dispatchCommandPalette({ _tag: "OpenPlaybooks" });
+      },
       "themeEditor.toggle": (event) => {
         consume(event);
         if (event.repeat) return;

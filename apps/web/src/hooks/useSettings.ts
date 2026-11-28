@@ -8,6 +8,7 @@ import {
   requiredScopesForServerSettingsPatch,
   type EnvironmentId,
   type ModelPreset,
+  type Playbook,
   type ProviderInstanceMutation,
   type ProviderInstanceId,
   ServerSettings,
@@ -569,6 +570,25 @@ export function useUpdateEnvironmentModelPresets(environmentId: EnvironmentId | 
     const settings = registry.get(serverEnvironment.settingsValueAtom(environmentId));
     if (!settings) return;
     void save({ environmentId, input: { patch: { modelPresets: change(settings.modelPresets) } } });
+  };
+}
+
+const NO_PLAYBOOKS: ReadonlyArray<Playbook> = [];
+
+/** Playbooks live on the primary environment; each one names its project's environment. */
+export function usePrimaryPlaybooks(): ReadonlyArray<Playbook> {
+  return useAtomValue(primaryServerSettingsAtom).playbooks ?? NO_PLAYBOOKS;
+}
+
+export function useUpdatePrimaryPlaybooks() {
+  const registry = use(RegistryContext);
+  const environmentId = usePrimaryEnvironment()?.environmentId ?? null;
+  const save = useAtomCommand(serverEnvironment.updateSettings, "playbooks update");
+  return (change: (playbooks: ReadonlyArray<Playbook>) => ReadonlyArray<Playbook>) => {
+    if (!environmentId) return;
+    const settings = registry.get(serverEnvironment.settingsValueAtom(environmentId));
+    if (!settings) return;
+    void save({ environmentId, input: { patch: { playbooks: change(settings.playbooks) } } });
   };
 }
 

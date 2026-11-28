@@ -109,6 +109,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.new",
   "chat.newLocal",
   "chat.newWithoutProject",
+  "playbook.open",
   "chat.find",
   "chat.toggleScrollLock",
   "chat.previousMessage",

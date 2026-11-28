@@ -27,7 +27,12 @@ import { MAX_THREAD_FOLDERS, StoredThreadFolders, ThreadFolder } from "./threadT
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
-import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
+import {
+  EnvironmentMachineKind,
+  ScopedProjectRef,
+  ThreadEnvMode,
+  WorktreeSubmodules,
+} from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
   CustomModelSetting,
@@ -443,6 +448,23 @@ export const ModelPreset = Schema.Struct({
 });
 export type ModelPreset = typeof ModelPreset.Type;
 export const ModelPresets = Schema.Array(ModelPreset);
+
+export const PLAYBOOK_NAME_MAX_LENGTH = 80;
+export const PLAYBOOK_MESSAGE_MAX_LENGTH = 20_000;
+/** A one-click start: a new thread in a project, with a model preset and a first message. */
+export const Playbook = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(PLAYBOOK_NAME_MAX_LENGTH)),
+  presetId: Schema.optionalKey(TrimmedNonEmptyString),
+  project: Schema.optionalKey(ScopedProjectRef),
+  // Untrimmed: a message left for the user to finish can end in a space.
+  message: Schema.String.check(Schema.isMaxLength(PLAYBOOK_MESSAGE_MAX_LENGTH)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  send: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+});
+export type Playbook = typeof Playbook.Type;
+export const Playbooks = Schema.Array(Playbook);
 
 export const VoiceShortcutMode = Schema.Literals(["auto", "hold", "toggle"]);
 export type VoiceShortcutMode = typeof VoiceShortcutMode.Type;
@@ -1497,6 +1519,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   modelPresets: ModelPresets.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  playbooks: Playbooks.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
@@ -1967,6 +1990,7 @@ export const ServerSettingsPatch = Schema.Struct({
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
   modelPresets: Schema.optionalKey(ModelPresets),
+  playbooks: Schema.optionalKey(Playbooks),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(
     Schema.Struct({

@@ -115,6 +115,17 @@ describe("model presets", () => {
   });
 });
 
+describe("playbooks", () => {
+  it("decodes as empty for existing settings and keeps a message's trailing space", () => {
+    expect(decodeServerSettings({}).playbooks).toEqual([]);
+    const teaser = { id: "teaser", name: "Deal teaser", message: "deal teaser for ", send: false };
+    const saved = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { playbooks: [teaser] });
+    expect(saved.playbooks).toEqual([teaser]);
+    expect(decodeServerSettings(encodeServerSettings(saved)).playbooks).toEqual([teaser]);
+    expect(applyServerSettingsPatch(saved, { playbooks: [] }).playbooks).toEqual([]);
+  });
+});
+
 describe("serverSettings helpers", () => {
   it("translates a shipped client's idle compaction switch into a mode", () => {
     const off = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, { idleCompaction: "off" });

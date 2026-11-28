@@ -943,6 +943,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("context window full continue new thread summary compact tokens meter")],
   },
   {
+    id: "playbooks",
+    title: msg("Playbooks"),
+    to: "/settings/chat",
+    searchTerms: [msg("playbook one-click start new thread preset project first message template")],
+    primaryEnvironmentOnly: true,
+  },
+  {
     id: "side-thread-open-target",
     title: msg("Open subagents and side chats in"),
     to: "/settings/chat",

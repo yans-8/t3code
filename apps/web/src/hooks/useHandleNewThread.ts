@@ -36,6 +36,7 @@ import {
   useQuietThreadShell,
 } from "../state/entities";
 import {
+  type ChatThreadActionContext,
   draftModelSelectionApplies,
   hasExplicitComposerModelSelection,
   resolveNewDraftStartFromOrigin,
@@ -461,6 +462,34 @@ export function resolveDefaultProjectRef(
     ? resolveGroupDefaultProject(firstProject, liveProjects, groupingSettings)
     : firstProject;
   return scopeProjectRef(defaultProject.environmentId, defaultProject.id);
+}
+
+/** The current thread, draft and default project, read at call time like Cmd-N does. */
+export function readNewThreadContext(
+  router: AnyRouter,
+  handleNewThread: NewThreadHandler,
+): ChatThreadActionContext {
+  const lastUsedProjectKey = readLastUsedProjectKey();
+  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+  const drafts = useComposerDraftStore.getState();
+  const activeThread = target?.kind === "server" ? readThreadShell(target.threadRef) : null;
+  const activeDraftThread = target
+    ? target.kind === "server"
+      ? drafts.getDraftThread(target.threadRef)
+      : drafts.getDraftSession(target.draftId)
+    : null;
+  return {
+    activeDraftThread,
+    activeThread: activeThread ?? undefined,
+    defaultProjectRef: resolveDefaultProjectRef(
+      readProjects(),
+      useUiStateStore.getState().projectOrder,
+      lastUsedProjectKey,
+      appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
+      selectProjectGroupingSettings(getClientSettings()),
+    ),
+    handleNewThread,
+  };
 }
 
 export function useHandleNewThread() {
