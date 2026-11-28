@@ -21,6 +21,7 @@ import {
   OrchestratorMcpFailure,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
+  ThreadTag,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
 import * as DocumentText from "../../../provider/DocumentText.ts";
@@ -161,6 +162,11 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     outputSchema: Schema.optional(
       Schema.Record(Schema.String, Schema.Json).annotate({
         description: "As in `t3_thread_send`. Needs `message`.",
+      }),
+    ),
+    tags: Schema.optional(
+      Schema.Array(ThreadTag).check(Schema.isMaxLength(8)).annotate({
+        description: "Labels for the new thread, each up to 64 characters, such as `session:<id>`.",
       }),
     ),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),

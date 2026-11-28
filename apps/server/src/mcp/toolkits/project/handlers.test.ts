@@ -13,6 +13,7 @@ import {
   type ModelSelection,
   type ProjectScript,
   type RuntimeMode,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   ThreadId,
 } from "@t3tools/contracts";
@@ -61,6 +62,7 @@ const clientLaunchHarness = (input: {
   readonly overrideModel?: ModelSelection;
   readonly overrideScripts?: readonly ProjectScript[];
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
+  readonly dispatched?: Array<OrchestrationV2ServerCommand>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
   readonly hostedAppUrl?: string;
@@ -120,6 +122,10 @@ const clientLaunchHarness = (input: {
       capabilities: new Set(["orchestration" as const]),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      dispatch: (command) => {
+        input.dispatched?.push(command);
+        return Effect.succeed({} as never);
+      },
       // A thread exists once a launch started it.
       getThreadShell: (threadId) => {
         const launch = input.launched.find((candidate) => candidate.threadId === threadId);
@@ -659,9 +665,11 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
 it.effect("a launch retried with the same clientRequestId replays the first one", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const dispatched: Array<OrchestrationV2ServerCommand> = [];
     const { projectId, dependencies } = clientLaunchHarness({
       runtimeModeCeiling: "auto",
       launched,
+      dispatched,
     });
     const toolkit = yield* ProjectToolkit.pipe(
       Effect.provide(
@@ -674,12 +682,32 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
           title: "Fix",
           projectId,
           message: "Fix the bug",
+          tags: ["session:coordinator", "atlas:task-1", "session:coordinator"],
           ...(clientRequestId === undefined ? {} : { clientRequestId }),
         })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
     yield* launch("fix-1");
+    const firstTags = dispatched.splice(0);
+    expect(firstTags).toEqual([
+      expect.objectContaining({
+        type: "thread.tag.set",
+        threadId: launched[0]?.threadId,
+        tag: "session:coordinator",
+        tagged: true,
+      }),
+      expect.objectContaining({
+        type: "thread.tag.set",
+        threadId: launched[0]?.threadId,
+        tag: "atlas:task-1",
+        tagged: true,
+      }),
+    ]);
+    expect(new Set(firstTags.map((command) => command.commandId)).size).toBe(2);
+    expect(firstTags[0]?.commandId).toMatch(/^mcp:launch-tag:[0-9a-f]{64}$/);
     yield* launch("fix-1");
+    // The retry resends the same tag commands, which the orchestrator replays from their receipts.
+    expect(dispatched.splice(0)).toEqual(firstTags);
     yield* launch("fix-2");
     yield* launch(undefined);
     yield* launch(undefined);
