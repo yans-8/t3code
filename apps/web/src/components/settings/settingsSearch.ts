@@ -850,6 +850,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("queue steer running turn send default behavior composer")],
   },
   {
+    id: "playbooks",
+    title: msg("Playbooks"),
+    to: "/settings/chat",
+    searchTerms: [msg("playbook one-click start new thread preset project first message template")],
+    primaryEnvironmentOnly: true,
+  },
+  {
     id: "side-thread-open-target",
     title: msg("Open subagents and side chats in"),
     to: "/settings/chat",

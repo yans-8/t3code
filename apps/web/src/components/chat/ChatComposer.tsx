@@ -122,6 +122,7 @@ import {
   useComposerDraftStore,
   useComposerThreadDraft,
 } from "../../composerDraftStore";
+import { takePlaybookLaunch, usePlaybookLaunchStore } from "../../playbookLaunchStore";
 import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
@@ -2467,6 +2468,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     submitComposerRef.current = (mode, intent, options) =>
       submitComposerStable(undefined, mode, intent, options);
   }, [submitComposerStable]);
+  const playbookLaunch = usePlaybookLaunchStore((state) =>
+    draftId === null ? null : (state.pending[draftId] ?? null),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a playbook queues its first send or focus in a store before or after this draft's composer shows
+  useEffect(() => {
+    if (draftId === null || playbookLaunch === null) return;
+    const mode = takePlaybookLaunch(draftId);
+    // Waits a frame so the editor holds the seeded message before sending or placing the caret.
+    window.requestAnimationFrame(() => {
+      if (mode === "send" && submitComposerStable()) return;
+      composerEditorRef.current?.focusAtEnd();
+    });
+  }, [draftId, playbookLaunch, submitComposerStable]);
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     formRef: composerFormRef,
