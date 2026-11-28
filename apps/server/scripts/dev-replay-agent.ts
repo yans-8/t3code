@@ -44,6 +44,8 @@ const FIXTURES = "../src/orchestration-v2/testkit/fixtures";
 // Use acpRegistry transcripts: vendor transcripts carry state in frames this agent drops.
 export const SCENARIOS = [
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
+  { id: "atlas-desk", name: "Atlas desk", file: "./dev-replay/atlas_desk_transcript.ndjson" },
+  { id: "stall", name: "Goes silent", file: "./dev-replay/stall_transcript.ndjson" },
   {
     id: "todo-list",
     name: "Plan and reads",
@@ -93,6 +95,8 @@ const REPLAYED_REQUESTS = new Set(["session/request_permission", "elicitation/cr
 const CHUNK_DELAY_MS = 30;
 const FRAME_DELAY_MS = 250;
 const MAX_RECORDED_DELAY_MS = 2_000;
+// A delay of a minute or more is a deliberate hold (the stall scenario), not recorded latency.
+const HOLD_DELAY_MS = 60_000;
 const WORDS_PER_CHUNK = 3;
 
 function isReplayedFrame(frame: LogicalFrame): boolean {
@@ -214,7 +218,9 @@ function runAgent(): void {
     });
   const sleep = (ms: number, signal: AbortSignal) =>
     untilAbort(
-      new Promise((resolve) => setTimeout(resolve, Math.min(ms, MAX_RECORDED_DELAY_MS))),
+      new Promise((resolve) =>
+        setTimeout(resolve, ms >= HOLD_DELAY_MS ? ms : Math.min(ms, MAX_RECORDED_DELAY_MS)),
+      ),
       signal,
     );
 
