@@ -15,13 +15,24 @@ export const NOTIFICATION_MODE_LABELS = {
 
 export const NOTIFICATION_SOUND_LABELS = {
   classic: msg("Classic", { $context: "notification sound: the original recording" }),
-  chime: msg("Chime", { $context: "notification sound" }),
-  ping: msg("Ping", { $context: "notification sound" }),
-  bell: msg("Bell", { $context: "notification sound" }),
-  marimba: msg("Marimba", { $context: "notification sound" }),
-  glass: msg("Glass", { $context: "notification sound" }),
   rise: msg("Rise", { $context: "notification sound: three rising notes" }),
-  droplet: msg("Droplet", { $context: "notification sound" }),
+  "rise-two": msg("Rise Two", { $context: "notification sound: two rising notes" }),
+  "rise-duo": msg("Rise Duo", { $context: "notification sound: two notes, a softer step up" }),
+  "rise-soft": msg("Rise Soft", { $context: "notification sound: lower, rounder rising notes" }),
+  "rise-slow": msg("Rise Slow", { $context: "notification sound: slow rising notes" }),
+  "rise-high": msg("Rise High", { $context: "notification sound: bright rising notes" }),
+  "rise-bloom": msg("Rise Bloom", {
+    $context: "notification sound: overlapping rising notes that swell",
+  }),
+  "rise-sparkle": msg("Rise Sparkle", {
+    $context: "notification sound: four rising notes ending an octave up",
+  }),
+  "rise-dream": msg("Rise Dream", {
+    $context: "notification sound: rising notes with a soft seventh",
+  }),
+  "rise-quick": msg("Rise Quick", { $context: "notification sound: four quick rising steps" }),
+  fall: msg("Fall", { $context: "notification sound: three falling notes" }),
+  doorbell: msg("Doorbell", { $context: "notification sound: two-tone doorbell" }),
   none: msg("None", { $context: "notification sound: silent" }),
 } satisfies Record<NotificationSound, string>;
 
@@ -142,7 +153,8 @@ export function unlockNotificationAudio() {
 
 /**
  * Synthesized sounds, so no recording ships. Each note starts `at` seconds in and fades out over
- * `len`; `to` glides the pitch, `level` scales its loudness against the other notes.
+ * `len`; `to` glides the pitch, `level` scales its loudness against the other notes, `attack`
+ * is how long it takes to reach full loudness.
  */
 interface ToneNote {
   readonly f: number;
@@ -150,46 +162,76 @@ interface ToneNote {
   readonly len: number;
   readonly level?: number;
   readonly to?: number;
+  /** Seconds to reach full loudness; longer is softer. */
+  readonly attack?: number;
 }
 const TONES: Partial<Record<NotificationSound, ReadonlyArray<ToneNote>>> = {
-  chime: [
-    { f: 659.25, at: 0, len: 0.5 },
-    { f: 987.77, at: 0.12, len: 0.6 },
-  ],
-  ping: [
-    { f: 880, at: 0, len: 0.35 },
-    { f: 1760, at: 0, len: 0.18, level: 0.5 },
-  ],
-  // Inharmonic partials, like a struck bell.
-  bell: [
-    { f: 523.25, at: 0, len: 1.4 },
-    { f: 1046.5, at: 0, len: 0.9, level: 0.5 },
-    { f: 1444.2, at: 0, len: 0.6, level: 0.3 },
-    { f: 2825.6, at: 0, len: 0.3, level: 0.15 },
-  ],
-  // Short wooden notes with a bright fourth harmonic.
-  marimba: [
-    { f: 523.25, at: 0, len: 0.28 },
-    { f: 2093, at: 0, len: 0.06, level: 0.35 },
-    { f: 783.99, at: 0.13, len: 0.32 },
-    { f: 3136, at: 0.13, len: 0.06, level: 0.35 },
-  ],
-  glass: [
-    { f: 1567.98, at: 0, len: 0.9, level: 0.7 },
-    { f: 2349.32, at: 0.05, len: 0.8, level: 0.45 },
-  ],
   rise: [
     { f: 523.25, at: 0, len: 0.3 },
     { f: 659.25, at: 0.09, len: 0.3 },
     { f: 783.99, at: 0.18, len: 0.45 },
   ],
-  droplet: [{ f: 1400, to: 520, at: 0, len: 0.22 }],
+  "rise-two": [
+    { f: 523.25, at: 0, len: 0.32 },
+    { f: 783.99, at: 0.11, len: 0.5 },
+  ],
+  "rise-duo": [
+    { f: 659.25, at: 0, len: 0.32 },
+    { f: 880, at: 0.12, len: 0.55 },
+  ],
+  "rise-soft": [
+    { f: 392, at: 0, len: 0.4, level: 0.9, attack: 0.03 },
+    { f: 493.88, at: 0.11, len: 0.4, level: 0.9, attack: 0.03 },
+    { f: 587.33, at: 0.22, len: 0.6, level: 0.9, attack: 0.03 },
+  ],
+  "rise-slow": [
+    { f: 523.25, at: 0, len: 0.45 },
+    { f: 659.25, at: 0.16, len: 0.45 },
+    { f: 783.99, at: 0.32, len: 0.7 },
+  ],
+  "rise-high": [
+    { f: 783.99, at: 0, len: 0.28 },
+    { f: 987.77, at: 0.08, len: 0.28 },
+    { f: 1174.66, at: 0.16, len: 0.45 },
+  ],
+  "rise-bloom": [
+    { f: 523.25, at: 0, len: 0.7, level: 0.8, attack: 0.05 },
+    { f: 659.25, at: 0.1, len: 0.65, level: 0.8, attack: 0.05 },
+    { f: 783.99, at: 0.2, len: 0.8, level: 0.8, attack: 0.05 },
+  ],
+  "rise-sparkle": [
+    { f: 523.25, at: 0, len: 0.25 },
+    { f: 659.25, at: 0.07, len: 0.25 },
+    { f: 783.99, at: 0.14, len: 0.3 },
+    { f: 1046.5, at: 0.21, len: 0.5, level: 0.8 },
+  ],
+  "rise-dream": [
+    { f: 523.25, at: 0, len: 0.35, level: 0.9 },
+    { f: 659.25, at: 0.09, len: 0.35, level: 0.9 },
+    { f: 783.99, at: 0.18, len: 0.4, level: 0.9 },
+    { f: 987.77, at: 0.27, len: 0.6, level: 0.7 },
+  ],
+  "rise-quick": [
+    { f: 587.33, at: 0, len: 0.2, level: 0.9 },
+    { f: 659.25, at: 0.06, len: 0.2, level: 0.9 },
+    { f: 783.99, at: 0.12, len: 0.22, level: 0.9 },
+    { f: 880, at: 0.18, len: 0.4, level: 0.9 },
+  ],
+  fall: [
+    { f: 783.99, at: 0, len: 0.3 },
+    { f: 659.25, at: 0.09, len: 0.3 },
+    { f: 523.25, at: 0.18, len: 0.5 },
+  ],
+  doorbell: [
+    { f: 659.25, at: 0, len: 0.6, level: 0.9 },
+    { f: 523.25, at: 0.28, len: 0.8, level: 0.9 },
+  ],
 };
 
 function playTones(context: AudioContext, notes: ReadonlyArray<ToneNote>): number {
   const start = context.currentTime;
   let end = start;
-  for (const { f, at: offset, len: length, level = 1, to } of notes) {
+  for (const { f, at: offset, len: length, level = 1, to, attack = 0.01 } of notes) {
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     oscillator.type = "sine";
@@ -197,7 +239,7 @@ function playTones(context: AudioContext, notes: ReadonlyArray<ToneNote>): numbe
     oscillator.frequency.setValueAtTime(f, at);
     if (to !== undefined) oscillator.frequency.exponentialRampToValueAtTime(to, at + length * 0.6);
     gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(0.18 * level, at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.18 * level, at + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     oscillator.connect(gain).connect(context.destination);
     oscillator.start(at);

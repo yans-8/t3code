@@ -125,10 +125,10 @@ describe("playNotificationSound", () => {
     expect(audio.started).toBe(0);
   });
 
-  it("synthesizes a chime without loading a recording", async () => {
+  it("synthesizes a sound without loading a recording", async () => {
     const { playNotificationSound } = await loadUnlocked();
-    await playNotificationSound("input", () => true, "chime");
+    await playNotificationSound("input", () => true, "rise");
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(audio.started).toBe(2);
+    expect(audio.started).toBe(3);
   });
 });

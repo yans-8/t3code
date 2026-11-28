@@ -280,13 +280,18 @@ export type NotificationMode = typeof NotificationMode.Type;
 /** A thread alert's sound; "classic" is each alert's original recording. */
 export const NotificationSound = Schema.Literals([
   "classic",
-  "chime",
-  "ping",
-  "bell",
-  "marimba",
-  "glass",
   "rise",
-  "droplet",
+  "rise-two",
+  "rise-duo",
+  "rise-soft",
+  "rise-slow",
+  "rise-high",
+  "rise-bloom",
+  "rise-sparkle",
+  "rise-dream",
+  "rise-quick",
+  "fall",
+  "doorbell",
   "none",
 ]);
 export type NotificationSound = typeof NotificationSound.Type;
