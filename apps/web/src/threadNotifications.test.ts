@@ -19,7 +19,7 @@ class FakeAudioContext {
   createOscillator() {
     return {
       type: "sine",
-      frequency: { value: 0 },
+      frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
       connect: (node: unknown) => node,
       start() {
         audio.started += 1;
