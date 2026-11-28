@@ -34,6 +34,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Runs the command chosen in settings as the server's OS user.
   [WS_METHODS.serverSearchConversations]: AuthOrchestrationOperateScope,
   [WS_METHODS.linkPreviewFetch]: AuthOrchestrationOperateScope,
+  // Both run the command chosen in settings as the server's OS user; an import also opens threads.
+  [WS_METHODS.serverImportRecordings]: AuthOrchestrationOperateScope,
+  [WS_METHODS.serverGetRecording]: AuthOrchestrationOperateScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,

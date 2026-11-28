@@ -51,6 +51,7 @@ export * from "./threadSearch.ts";
 export * from "./conversationSearch.ts";
 export * from "./linkPreview.ts";
 export * from "./threadTags.ts";
+export * from "./recordings.ts";
 export * from "./threadTitle.ts";
 export * from "./t3ProjectFile.ts";
 export * from "./editor.ts";

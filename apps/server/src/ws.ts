@@ -191,6 +191,7 @@ import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
+import * as Recordings from "./recordings/Recordings.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
@@ -1627,6 +1628,7 @@ export const layerWsRpc = (
       const secretCheck = yield* SecretCheck.SecretCheck;
       const conversationSearch = yield* ConversationSearch.ConversationSearch;
       const linkPreview = yield* LinkPreview.LinkPreview;
+      const recordings = yield* Recordings.Recordings;
       const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
       const textGenerators = yield* TextGenerators.TextGenerators;
       const sourceControlRepositories =
@@ -2895,6 +2897,8 @@ export const layerWsRpc = (
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverSearchConversations]: (input) => conversationSearch.search(input),
         [WS_METHODS.linkPreviewFetch]: (input) => linkPreview.fetch(input),
+        [WS_METHODS.serverImportRecordings]: (_input) => recordings.importNew(),
+        [WS_METHODS.serverGetRecording]: (input) => recordings.get(input.id),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({
             traceFilePath: config.serverTracePath,

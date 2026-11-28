@@ -118,6 +118,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   conversationSearch: Schema.optionalKey(Schema.Boolean),
   /** Serves `linkPreview.fetch` and honors `linkPreviewCommand`. */
   linkPreview: Schema.optionalKey(Schema.Boolean),
+  /** Serves `server.importRecordings` and `server.getRecording` and honors `recordingsCommand`. */
+  recordings: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),
