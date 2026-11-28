@@ -402,4 +402,32 @@ layer("CommandPolicyV2", (it) => {
         assert.equal(yield* decide(true), busyStrategy);
       }),
   );
+
+  it.effect.each([
+    { provider: "claude", capabilities: ClaudeProviderCapabilitiesV2 },
+    { provider: "codex", capabilities: CodexProviderCapabilitiesV2 },
+  ])(
+    "hands a fresh-session fork a summary even when $provider can fork natively",
+    ({ capabilities }) =>
+      Effect.gen(function* () {
+        const policy = yield* CommandPolicy.CommandPolicyV2;
+        const decide = (freshSession: boolean) =>
+          policy.decideForkExecution({
+            commandId,
+            threadId,
+            providerInstanceId: ProviderInstanceId.make("custom-instance"),
+            capabilities,
+            sameProvider: true,
+            hasStrongNativeSource: true,
+            hasNativeTurnBoundary: true,
+            sourceRunStatus: "completed",
+            fromSpecificTurn: true,
+            sourceBusy: false,
+            freshSession,
+          });
+
+        assert.equal(yield* decide(false), "native_fork");
+        assert.equal(yield* decide(true), "portable_context");
+      }),
+  );
 });

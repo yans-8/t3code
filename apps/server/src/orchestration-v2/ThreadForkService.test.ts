@@ -112,7 +112,11 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: {
+    readonly sideChat?: boolean;
+    readonly freshSession?: boolean;
+    readonly title?: string;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -188,6 +192,57 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
       threadId: sourceThreadId,
       runId: sourceRunId,
     });
+  }),
+);
+
+it.effect("marks a fresh-session fork and drops the context it will not inherit", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const sourceProviderThread = {
+      nativeThreadRef: { strength: "strong" },
+    } as Parameters<ThreadForkService.ThreadForkServiceV2Shape["plan"]>[0]["sourceProviderThread"];
+    const plan = (freshSession: boolean) =>
+      Effect.gen(function* () {
+        const service = yield* ThreadForkService.ThreadForkServiceV2;
+        return yield* service.plan({
+          sourceProjection: makeSourceProjection(sourceRun),
+          sourceRun,
+          sourceProviderThread,
+          sourceTokenUsage: { usedTokens: 150_000, maxTokens: 200_000, updatedAt: "2026-07-24" },
+          canonicalSourcePoint: { threadId: sourceThreadId, runId: sourceRunId },
+          transferId: ContextTransferId.make("context-transfer:fresh-session"),
+          targetThreadId,
+          ...(freshSession ? { freshSession: true } : {}),
+          createdBy: "user",
+          creationSource: "web",
+          createdAt: forkCreatedAt,
+        });
+      }).pipe(Effect.provide(ThreadForkService.layer));
+
+    const native = yield* plan(false);
+    assert.isUndefined(native.transfer.freshSession);
+    assert.equal(native.transfer.sourceTokenUsage?.usedTokens, 150_000);
+    assert.equal(native.targetThread.title, "Snoozed source fork");
+
+    const fresh = yield* plan(true);
+    assert.isTrue(fresh.transfer.freshSession);
+    assert.isUndefined(fresh.transfer.sourceTokenUsage);
+    assert.equal(fresh.targetThread.title, "Snoozed source (continued)");
+    assert.deepEqual(fresh.targetThread.lineage, {
+      parentThreadId: sourceThreadId,
+      relationshipToParent: "fork",
+      rootThreadId: sourceThreadId,
+    });
+  }),
+);
+
+it.effect("refuses a fresh-session side chat", () =>
+  Effect.gen(function* () {
+    const result = yield* planFork(makeSourceRun("completed"), undefined, {
+      sideChat: true,
+      freshSession: true,
+    }).pipe(Effect.flip);
+    assert.equal(result._tag, "ThreadForkPlanError");
   }),
 );
 

@@ -15,6 +15,7 @@ import {
   isDelegatedAppThread,
   isListedThreadLineage,
   isOrchestrationV2WorkActive,
+  latestForkableRun,
   MessageId,
   OrchestrationV2StopWorkflowError,
   type OrchestrationV2StopWorkflowInput,
@@ -525,6 +526,26 @@ export interface ThreadManagementServiceShape {
     readonly byOwnAgent: boolean;
   }) => Effect.Effect<
     { readonly sequence: number } | { readonly settlesWhenTurnEnds: true },
+    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
+  /**
+   * Forks the thread's latest stable point into a new thread that starts a fresh provider session
+   * from a history summary, then settles the source. A source that cannot settle stays active.
+   */
+  readonly continueInNewThread: (input: {
+    readonly threadId: ThreadId;
+    readonly targetThreadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly title?: string;
+    readonly byOwnAgent: boolean;
+    readonly createdBy: OrchestrationV2Actor;
+    readonly creationSource: OrchestrationV2CreationSource;
+  }) => Effect.Effect<
+    {
+      readonly sequence: number;
+      readonly targetThreadId: ThreadId;
+      readonly sourceSettled: boolean | "when_turn_ends";
+    },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
   readonly interruptThread: (
@@ -1390,6 +1411,37 @@ const make = Effect.gen(function* () {
     return { sequence: result.sequence };
   });
 
+  const continueInNewThread: ThreadManagementServiceShape["continueInNewThread"] = Effect.fn(
+    "ThreadManagementService.continueInNewThread",
+  )(function* (input) {
+    // A summary needs no checkpoint boundary, so the latest ended run counts as stable here.
+    const { runs } = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
+    const sourceRun = latestForkableRun(runs);
+    const forked = yield* dispatch({
+      type: "thread.fork",
+      commandId: input.commandId,
+      sourceThreadId: input.threadId,
+      targetThreadId: input.targetThreadId,
+      sourcePoint:
+        sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
+      freshSession: true,
+      ...(input.title === undefined ? {} : { title: input.title }),
+      createdBy: input.createdBy,
+      creationSource: input.creationSource,
+    });
+    const sourceSettled = yield* settleThread({
+      threadId: input.threadId,
+      commandId: CommandId.make(`${input.commandId}:settle`),
+      byOwnAgent: input.byOwnAgent,
+    }).pipe(
+      Effect.map((result): boolean | "when_turn_ends" =>
+        "settlesWhenTurnEnds" in result ? "when_turn_ends" : true,
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+    return { sequence: forked.sequence, targetThreadId: input.targetThreadId, sourceSettled };
+  });
+
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(
     "ThreadManagementService.interruptThread",
   )(function* (input) {
@@ -2010,6 +2062,7 @@ const make = Effect.gen(function* () {
     waitForThread,
     settleAfterRun,
     settleThread,
+    continueInNewThread,
     interruptThread,
     stopDelegatedTasks,
     stopWorkflow,

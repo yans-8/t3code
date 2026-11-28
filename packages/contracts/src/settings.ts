@@ -351,6 +351,12 @@ export const LoadBalancingWeights = Schema.Record(
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
 );
 
+/** Context use, in percent, at which a finished thread suggests continuing in a new one. 0 is off. */
+export const ContextContinueSuggestionPercent = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: 100 }),
+);
+const DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT = 60;
+
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
@@ -556,6 +562,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   followUpBehavior: Schema.Literals(["queue", "steer"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("steer")),
+  ),
+  contextContinueSuggestionPercent: ContextContinueSuggestionPercent.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT)),
   ),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
@@ -2199,6 +2208,7 @@ export const ClientSettingsPatch = Schema.Struct({
   composerRichTextEnabled: Schema.optionalKey(Schema.Boolean),
   sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
+  contextContinueSuggestionPercent: Schema.optionalKey(ContextContinueSuggestionPercent),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),

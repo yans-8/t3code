@@ -1,6 +1,6 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -65,6 +65,14 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { contextContinueBannerItem } from "./chat/ComposerContextMeter";
+import { contextUsedPercent, shouldSuggestContinue } from "./chat/contextContinue.logic";
+import { deriveReopenHandoff } from "./chat/reopenHandoff.logic";
+import { ThreadReopenHandoff } from "./chat/ThreadReopenHandoff";
+import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "./Sidebar.logic";
+import { useThreadActions } from "../hooks/useThreadActions";
+import { useUiStateStore } from "../uiStateStore";
+import { stackedThreadToast } from "./ui/toast";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingComposerImages";
@@ -89,8 +97,11 @@ import {
   type ServerProvider,
   type ScopedThreadRef,
   type ThreadId,
+  isListedThreadLineage,
+  latestForkableRun,
   ProviderInteractionMode,
   resolveIdleCompaction,
+  type RunId,
   RuntimeMode,
 } from "@t3tools/contracts";
 import {
@@ -300,6 +311,7 @@ import {
   useProject,
   useQuietThreadProjection,
   useThreadUpdatedAt,
+  useAssistantMessageText,
   useThreadLastVisitedAt,
   useQuietThreadVisibleTurnItems,
   useThreadError,
@@ -1615,6 +1627,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProviderThread,
   );
   const pendingBackgroundTasks = deriveThreadPendingBackgroundTasks(serverProjection);
+  const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
     runlessWorkStartedAt;
@@ -2726,6 +2739,84 @@ export default function ChatView(props: ChatViewProps) {
     })
       ? activeContextWindow.usedTokens
       : null;
+  const { continueInNewThread } = useThreadActions();
+  const contextMaxTokens =
+    activeContextWindow?.maxTokens != null && activeContextWindow.maxTokens > 0
+      ? activeContextWindow.maxTokens
+      : null;
+  const contextUsedTokens =
+    contextMaxTokens === null ? null : (activeContextWindow?.usedTokens ?? null);
+  const contextUsed = contextUsedPercent(
+    contextUsedTokens === null
+      ? null
+      : { usedTokens: contextUsedTokens, maxTokens: contextMaxTokens },
+  );
+  // Subagents, side chats, and workflow steps live inside another thread's view.
+  const continueSupported =
+    activeThreadShell !== null &&
+    isListedThreadLineage(activeThreadShell.lineage) &&
+    serverConfig?.environment.capabilities.threadFreshSessionFork === true;
+  const continueSourceRun =
+    serverProjection === null ? null : latestForkableRun(serverProjection.runs);
+  // Nothing runs, waits, or queues, so continuing elsewhere interrupts nothing.
+  const threadAtStoppingPoint =
+    latestRunSettled &&
+    !isWorking &&
+    !isSendBusy &&
+    pendingApprovals.length === 0 &&
+    pendingUserInputs.length === 0 &&
+    queuedRunCount === 0 &&
+    pendingBackgroundTasks.length === 0;
+  const continueDisabledReason = !canOperateThread
+    ? gt("This connection cannot change threads.")
+    : !threadAtStoppingPoint
+      ? gt("Available once the thread finishes its current work.")
+      : continueSourceRun === null
+        ? gt("Available after the first run finishes.")
+        : null;
+  const [continuingThreadKey, setContinuingThreadKey] = useState<string | null>(null);
+  const isContinuing = continuingThreadKey !== null && continuingThreadKey === routeThreadKey;
+  const handleContinueInNewThread = async () => {
+    if (
+      activeThreadRef === null ||
+      continueSourceRun === null ||
+      continueDisabledReason !== null ||
+      isContinuing
+    ) {
+      return;
+    }
+    const threadKey = routeThreadKey;
+    setContinuingThreadKey(threadKey);
+    // Commands settle into a result, so this always runs.
+    const result = await continueInNewThread(activeThreadRef, continueSourceRun.id);
+    setContinuingThreadKey((current) => (current === threadKey ? null : current));
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not continue in a new thread")),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+        }),
+      );
+    }
+  };
+  const handleContinueInNewThreadStable = useStableCallback(handleContinueInNewThread);
+  const [continueSuggestionDismissals, setContinueSuggestionDismissals] = useState<
+    Readonly<Record<string, number>>
+  >({});
+  const showContinueSuggestion =
+    continueSupported &&
+    canOperateThread &&
+    continueSourceRun !== null &&
+    !freshSessionPending &&
+    pendingHandoff === null &&
+    shouldSuggestContinue({
+      usedPercent: contextUsed,
+      thresholdPercent: settings.contextContinueSuggestionPercent,
+      atStoppingPoint: threadAtStoppingPoint,
+      dismissedAtPercent: continueSuggestionDismissals[routeThreadKey] ?? null,
+    });
   const [fullHistoryThreadKeys, setFullHistoryThreadKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -2862,6 +2953,24 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
+    const continueSuggestionItems =
+      showContinueSuggestion && contextUsed !== null
+        ? [
+            contextContinueBannerItem(
+              {
+                usedPercent: contextUsed,
+                continuing: isContinuing,
+                onContinue: handleContinueInNewThreadStable,
+                onDismiss: () =>
+                  setContinueSuggestionDismissals((current) => ({
+                    ...current,
+                    [routeThreadKey]: contextUsed,
+                  })),
+              },
+              messages,
+            ),
+          ]
+        : [];
     const heldSendItems = composerSendHeld
       ? [
           heldComposerSendBannerItem(
@@ -2879,6 +2988,7 @@ export default function ChatView(props: ChatViewProps) {
         ...usageLimitsItems,
         ...projectCloneItems,
         ...freshSessionItems,
+        ...continueSuggestionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
       ];
@@ -2891,6 +3001,7 @@ export default function ChatView(props: ChatViewProps) {
       ...usageLimitsItems,
       ...projectCloneItems,
       ...freshSessionItems,
+      ...continueSuggestionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
       branchMismatchBannerItem(
@@ -3388,7 +3499,6 @@ export default function ChatView(props: ChatViewProps) {
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
   const hasThreadNow =
     attentionNow !== null || workNow !== null || goalNow !== null || shownThreadSyncPhase !== null;
-  const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
   const hasQueuedTurns =
@@ -3410,15 +3520,73 @@ export default function ChatView(props: ChatViewProps) {
     ]
       .filter((part) => part !== null)
       .join(" · ") || null;
+  // The run a thread had finished unseen when it opened. Read before this visit's watermark
+  // lands, and kept for the open thread, so the card does not vanish once the visit counts.
+  const localLastVisitedAt = useUiStateStore(
+    (store) => store.threadLastVisitedAtById[routeThreadKey],
+  );
+  const [reopenCapture, setReopenCapture] = useState<{
+    readonly threadKey: string;
+    readonly runId: RunId | null;
+  } | null>(null);
+  if (activeThreadShell !== null && reopenCapture?.threadKey !== routeThreadKey) {
+    const unseen = hasUnseenCompletion({
+      ...activeThreadShell,
+      lastVisitedAt: resolveThreadLastVisitedAt(
+        activeThreadShell.lastVisitedAt,
+        localLastVisitedAt,
+      ),
+    });
+    setReopenCapture({
+      threadKey: routeThreadKey,
+      runId: unseen ? (activeThreadShell.latestRun?.runId ?? null) : null,
+    });
+  }
+  const [dismissedReopenKeys, setDismissedReopenKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const reopenKey =
+    reopenCapture?.threadKey === routeThreadKey && reopenCapture.runId !== null
+      ? `${routeThreadKey}:${reopenCapture.runId}`
+      : null;
+  const reopenShows =
+    reopenKey !== null &&
+    !dismissedReopenKeys.has(reopenKey) &&
+    activeLatestRun?.runId === reopenCapture?.runId;
+  const latestAssistantRow = reopenShows
+    ? serverVisibleTurnItems.findLast(({ item }) => item.type === "assistant_message")
+    : undefined;
+  // Quiet turn items leave out assistant text; this reads the one message the card needs.
+  const latestAssistantText = useAssistantMessageText(
+    reopenShows ? routeThreadDetailRef : null,
+    latestAssistantRow?.item.id,
+  );
+  const reopenHandoff = reopenShows
+    ? deriveReopenHandoff({
+        latestAssistantText,
+        approvals: pendingApprovals.length,
+        questions: pendingUserInputs.length,
+        queued: queuedRunCount,
+        runActive: isWorking,
+        backgroundTasks: pendingBackgroundTasks,
+      })
+    : null;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const timelineFooter =
     pendingHandoff === null &&
     !hasThreadNow &&
     threadStatusLine === null &&
+    reopenHandoff === null &&
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns ? null : (
       <>
+        {reopenHandoff === null || reopenKey === null ? null : (
+          <ThreadReopenHandoff
+            handoff={reopenHandoff}
+            onDismiss={() => setDismissedReopenKeys((current) => new Set(current).add(reopenKey))}
+          />
+        )}
         {pendingHandoff === null ? null : (
           <div className="chat-content-lane">
             <HandoffRow
@@ -3981,6 +4149,19 @@ export default function ChatView(props: ChatViewProps) {
                                     : composerBannerItems
                                 }
                                 resumeCompactionTokens={resumeCompactionTokens}
+                                contextUsedTokens={contextUsedTokens}
+                                contextMaxTokens={contextMaxTokens}
+                                contextAutoCompactThreshold={
+                                  activeContextWindow?.autoCompactThreshold ?? null
+                                }
+                                onContinueInNewThread={
+                                  continueSupported ? handleContinueInNewThreadStable : null
+                                }
+                                continueInNewThreadDisabledReason={
+                                  isContinuing
+                                    ? gt("Continuing in a new thread…")
+                                    : continueDisabledReason
+                                }
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}

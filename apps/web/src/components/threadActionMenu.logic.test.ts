@@ -84,6 +84,22 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.map((item) => item.id)).not.toContain("mark-unread");
   });
 
+  it("offers continuing in a new thread only where the server supports it", () => {
+    const ids = (state: Partial<ThreadActionMenuState>) =>
+      buildThreadActionMenuItems({ ...baseState, ...state }).map((item) => item.id);
+    expect(ids({})).not.toContain("continue-in-new-thread");
+    expect(ids({ continueInNewThread: null })).not.toContain("continue-in-new-thread");
+    expect(ids({ continueInNewThread: { disabled: false } })).toContain("continue-in-new-thread");
+    const item = (state: Partial<ThreadActionMenuState>) =>
+      buildThreadActionMenuItems({ ...baseState, ...state }).find(
+        (entry) => entry.id === "continue-in-new-thread",
+      );
+    expect(item({ continueInNewThread: { disabled: true } })?.disabled).toBe(true);
+    expect(item({ canOperate: false, continueInNewThread: { disabled: false } })?.disabled).toBe(
+      true,
+    );
+  });
+
   it("disables only rename where no inline title editor exists", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);

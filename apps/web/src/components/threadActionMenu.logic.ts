@@ -7,6 +7,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 export type ThreadActionMenuId =
   | "find"
   | "new-thread-on-branch"
+  | "continue-in-new-thread"
   | "filter-by-project"
   | "turn-into-project"
   | "project-settings"
@@ -127,6 +128,8 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** Null hides the item: the server cannot start a fork in a fresh session. */
+  readonly continueInNewThread?: { readonly disabled: boolean } | null;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -179,6 +182,16 @@ export function buildThreadActionMenuItems(
             id: "new-thread-on-branch" as const,
             label: resolve(msg("New thread on {branch}", { branch: state.branch })),
             icon: "message-square-plus",
+          },
+        ]
+      : []),
+    ...(state.continueInNewThread
+      ? [
+          {
+            id: "continue-in-new-thread" as const,
+            label: resolve(msg("Continue in new thread")),
+            icon: "message-square-plus",
+            disabled: state.continueInNewThread.disabled,
           },
         ]
       : []),

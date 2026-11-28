@@ -205,6 +205,26 @@ export const isListedThreadLineage = (lineage: OrchestrationV2AppThreadLineage):
   lineage.sideChat !== true &&
   lineage.workflowStep !== true;
 
+/** Runs a fork can start from: ended or provider-finished, never in progress or rolled back. */
+export const isForkableRunStatus = (status: OrchestrationV2Run["status"]): boolean =>
+  status === "completed" ||
+  status === "waiting" ||
+  status === "failed" ||
+  status === "interrupted" ||
+  status === "cancelled";
+
+/** The latest run that ran and ended, which continuing in a new thread forks from. */
+export function latestForkableRun<
+  Run extends Pick<OrchestrationV2Run, "status" | "ordinal" | "startedAt">,
+>(runs: ReadonlyArray<Run>): Run | null {
+  let latest: Run | null = null;
+  for (const run of runs) {
+    if (!isForkableRunStatus(run.status) || run.startedAt === null) continue;
+    if (latest === null || run.ordinal > latest.ordinal) latest = run;
+  }
+  return latest;
+}
+
 export const OrchestrationV2ContextTransferType = Schema.Literals([
   "fork",
   "provider_handoff",
@@ -291,6 +311,8 @@ export const OrchestrationV2ContextTransfer = Schema.Struct({
     "superseded",
   ]),
   resolution: Schema.NullOr(OrchestrationV2ContextTransferResolution),
+  /** A fork that starts a new provider session from a history summary, never a native fork. */
+  freshSession: Schema.optional(Schema.Boolean),
   createdBy: OrchestrationV2Actor,
   error: Schema.NullOr(Schema.String),
   createdAt: Schema.DateTimeUtc,
@@ -3782,6 +3804,9 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
+    // Continue in a new provider session seeded with a history summary, so the fork starts with
+    // a small context instead of a native copy of the source conversation.
+    freshSession: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

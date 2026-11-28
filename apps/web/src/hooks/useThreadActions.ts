@@ -5,7 +5,11 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -13,6 +17,8 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  isForkableRunStatus,
+  type RunId,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -44,11 +50,14 @@ import {
   readDelegatedUnderParent,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsFreshSessionFork,
   readEnvironmentThreadRefs,
   readProject,
   readThreadShell,
   readThreadShells,
+  waitForThreadShell,
 } from "../state/entities";
+import { newThreadId } from "../lib/utils";
 import { useUiStateStore } from "../uiStateStore";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
@@ -90,6 +99,25 @@ export class ThreadSettlementUnsupportedError extends Schema.TaggedError<ThreadS
         "This environment's server does not support settling yet. Update the server to use Settle.",
       ),
     );
+  }
+}
+
+export class ThreadContinuationUnavailableError extends Schema.TaggedError<ThreadContinuationUnavailableError>()(
+  "ThreadContinuationUnavailableError",
+  {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+    reason: Schema.Literals(["server", "run"]),
+  },
+) {
+  override get message(): string {
+    return this.reason === "server"
+      ? m(
+          msg(
+            "This environment's server cannot continue a thread in a new one yet. Update the server to use it.",
+          ),
+        )
+      : m(msg("Wait for the current run to finish, then continue in a new thread."));
   }
 }
 
@@ -308,6 +336,9 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const deleteThreadMutation = useOrchestrationCommand(threadEnvironment.delete, {
+    reportFailure: false,
+  });
+  const continueInNewThreadMutation = useAtomCommand(threadEnvironment.continueInNewThread, {
     reportFailure: false,
   });
   const settleThreadMutation = useOrchestrationCommand(
@@ -886,6 +917,72 @@ export function useThreadActions() {
     return result;
   };
 
+  /**
+   * Forks the thread into a new one that starts a fresh session from a summary, opens it, then
+   * settles the source with an Undo. The source run defaults to the thread's latest ended run.
+   */
+  const continueInNewThread = async (source: ScopedThreadRef, runId?: RunId) => {
+    const permissionFailure = threadOperationFailure(source);
+    if (permissionFailure) return permissionFailure;
+    const latestRun = readThreadShell(source)?.latestRun ?? null;
+    const sourceRunId =
+      runId ??
+      (latestRun !== null && latestRun.startedAt !== null && isForkableRunStatus(latestRun.status)
+        ? latestRun.runId
+        : null);
+    const supported = readEnvironmentSupportsFreshSessionFork(source.environmentId);
+    if (!supported || sourceRunId === null) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadContinuationUnavailableError({
+            environmentId: source.environmentId,
+            threadId: source.threadId,
+            reason: supported ? "run" : "server",
+          }),
+        ),
+      );
+    }
+    const target = scopeThreadRef(source.environmentId, newThreadId());
+    const result = await continueInNewThreadMutation({
+      environmentId: source.environmentId,
+      input: {
+        sourceThreadId: source.threadId,
+        targetThreadId: target.threadId,
+        runId: sourceRunId,
+      },
+    });
+    if (result._tag === "Failure") return result;
+    if (await waitForThreadShell(target)) {
+      await settlePromise(() =>
+        router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(target),
+        }),
+      );
+    } else {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("The new thread did not reach this client")),
+          description: m(msg("Reconnect and open it from the sidebar.")),
+        }),
+      );
+    }
+    const settled = await settleThread(source);
+    if (settled._tag === "Failure" && !isAtomCommandInterrupted(settled)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("The previous thread stayed active")),
+          description:
+            thrownErrorMessage(squashAtomCommandFailure(settled), m) ??
+            m(msg("Settle it when its work is done.")),
+        }),
+      );
+    }
+    return result;
+  };
+
   const confirmAndUnpinThread = async (target: ScopedThreadRef) => {
     const permissionFailure = threadOperationFailure(target);
     if (permissionFailure) return permissionFailure;
@@ -1070,6 +1167,7 @@ export function useThreadActions() {
     confirmAndDeleteThread,
     settleThread,
     unsettleThread,
+    continueInNewThread,
     snoozeThread,
     unsnoozeThread,
     pinThread,

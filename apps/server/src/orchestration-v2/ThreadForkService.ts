@@ -1,5 +1,6 @@
 import {
   ContextTransferId,
+  isForkableRunStatus,
   OrchestrationV2Actor,
   OrchestrationV2AppThread,
   OrchestrationV2ContextSourcePoint,
@@ -32,15 +33,7 @@ export class ThreadForkPlanError extends Schema.TaggedError<ThreadForkPlanError>
 ) {}
 
 /** waiting means provider-finished with checkpoint capture pending. */
-export function isForkableSourceRunStatus(status: OrchestrationV2Run["status"]): boolean {
-  return (
-    status === "completed" ||
-    status === "waiting" ||
-    status === "failed" ||
-    status === "interrupted" ||
-    status === "cancelled"
-  );
-}
+export const isForkableSourceRunStatus = isForkableRunStatus;
 
 export function forkableSourceRunStatusError(
   run: Pick<OrchestrationV2Run, "id" | "status">,
@@ -60,6 +53,7 @@ export interface ThreadForkServiceV2Shape {
     readonly targetThreadId: ThreadId;
     readonly title?: string;
     readonly sideChat?: boolean;
+    readonly freshSession?: boolean;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -92,6 +86,13 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
             : "A subagent cannot start a side chat.",
         });
       }
+      if (input.sideChat && input.freshSession) {
+        return yield* new ThreadForkPlanError({
+          sourceThreadId: input.sourceProjection.thread.id,
+          targetThreadId: input.targetThreadId,
+          cause: "A side chat cannot start a fresh session.",
+        });
+      }
       if (sourceRun !== null && !isForkableSourceRunStatus(sourceRun.status)) {
         return yield* new ThreadForkPlanError({
           sourceThreadId: input.sourceProjection.thread.id,
@@ -115,7 +116,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         createdBy: input.createdBy,
         creationSource: input.creationSource,
         id: input.targetThreadId,
-        title: input.title ?? `${input.sourceProjection.thread.title} fork`,
+        title:
+          input.title ??
+          `${input.sourceProjection.thread.title} ${input.freshSession ? "(continued)" : "fork"}`,
         // The source's title job and rename stay with the source thread.
         titleRegeneration: null,
         titleRenamed: false,
@@ -160,6 +163,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           sourceRun?.providerInstanceId ?? input.sourceProjection.thread.providerInstanceId,
         // Only native forks retain this context; portable handoffs rebuild it.
         sourceTokenUsage:
+          !input.freshSession &&
           (sourceRun?.status === "completed" || sourceRun?.status === "waiting") &&
           input.sourceProviderThread?.nativeThreadRef?.strength === "strong"
             ? input.sourceTokenUsage
@@ -168,6 +172,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         targetRunId: null,
         status: "pending",
         resolution: null,
+        ...(input.freshSession ? { freshSession: true } : {}),
         createdBy: input.createdBy,
         error:
           input.sourceProviderThread?.nativeThreadRef?.strength === "strong"
