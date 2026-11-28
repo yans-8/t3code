@@ -413,7 +413,7 @@ export function AppearanceSettingsPanel() {
         <SettingsRow
           {...searchableSetting("source-control-controls")}
           description={gt(
-            "Show branch, worktree and checkout controls in the composer, and the Worktrees settings page. Hiding them keeps your workspace and branch defaults.",
+            "Show branch, worktree and checkout controls in the composer, the sidebar's Pull requests and Issues buttons, and the Worktrees settings page. Hiding them keeps your workspace and branch defaults.",
           )}
           resetAction={
             settings.showSourceControlControls !==

@@ -7793,7 +7793,7 @@
   "cfa4521f8239a22f": "メッセージと Markdown のプレビューで、$x^2$ や \\[x^2\\] などの LaTeX 数式を組版します。入力欄では TeX のソースを編集できるままです。",
   "14a7693909929fde": "数式のレンダリングをデフォルトにリセット",
   "eeca51fe648d9317": "数式をレンダリング",
-  "5b879cdc4ac563c1": "Show branch, worktree and checkout controls in the composer, and the Worktrees settings page. Hiding them keeps your workspace and branch defaults.",
+  "464a04ad4a3d68e1": "Show branch, worktree and checkout controls in the composer, the sidebar's Pull requests and Issues buttons, and the Worktrees settings page. Hiding them keeps your workspace and branch defaults.",
   "eb2f7cb7c4bc57b9": "Reset source control controls to default",
   "a585294696bb00de": "Show source control controls",
   "5f5df3703ab56499": "パネルの開閉の速さを設定します。",

@@ -7794,7 +7794,7 @@
   "cfa4521f8239a22f": "메시지와 Markdown 미리 보기에서 $x^2$ 또는 \\[x^2\\] 같은 LaTeX 수식을 조판합니다. 입력창에서는 TeX 소스를 편집할 수 있게 유지합니다.",
   "14a7693909929fde": "수식 렌더링 기본값으로 재설정",
   "eeca51fe648d9317": "수식 렌더링",
-  "5b879cdc4ac563c1": "Show branch, worktree and checkout controls in the composer, and the Worktrees settings page. Hiding them keeps your workspace and branch defaults.",
+  "464a04ad4a3d68e1": "Show branch, worktree and checkout controls in the composer, the sidebar's Pull requests and Issues buttons, and the Worktrees settings page. Hiding them keeps your workspace and branch defaults.",
   "eb2f7cb7c4bc57b9": "Reset source control controls to default",
   "a585294696bb00de": "Show source control controls",
   "5f5df3703ab56499": "패널이 열리고 닫히는 속도를 설정합니다.",
