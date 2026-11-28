@@ -300,6 +300,10 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import {
+  CONVERSATION_SEARCH_GROUP,
+  useCommandPaletteConversationSearch,
+} from "./CommandPaletteConversationSearch";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -571,6 +575,7 @@ function OpenCommandPaletteDialog(props: {
     query: deferredQuery,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
+  const isConversationSearchView = currentView?.groups[0]?.value === CONVERSATION_SEARCH_GROUP;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
@@ -743,7 +748,10 @@ function OpenCommandPaletteDialog(props: {
         )
       : "";
   const canBrowsePaths =
-    browseEnvironmentId !== null && !isRemoteProjectRepositoryStep && newProjectFlow === null;
+    browseEnvironmentId !== null &&
+    !isRemoteProjectRepositoryStep &&
+    newProjectFlow === null &&
+    !isConversationSearchView;
   const browsePath = getFilesystemBrowsePath(query, browseEnvironmentPlatform, canBrowsePaths);
   const isBrowsing = browsePath.isBrowsing;
   const browseDirectoryPath = browsePath.directoryPath;
@@ -1027,6 +1035,15 @@ function OpenCommandPaletteDialog(props: {
     dispatchSearch({ type: "push", view });
     highlightClearedRef.current = true;
     setHighlightedItemValue(null);
+  });
+
+  const conversationSearch = useCommandPaletteConversationSearch({
+    query: deferredQuery,
+    inView: isConversationSearchView,
+    linkThreadRef: activeThread
+      ? scopeThreadRef(activeThread.environmentId, activeThread.id)
+      : null,
+    openView: pushPaletteView,
   });
 
   const popView = useStableCallback((): void => {
@@ -1480,6 +1497,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+  if (conversationSearch.entryItem) actionItems.push(conversationSearch.entryItem);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"
@@ -1927,13 +1945,15 @@ function OpenCommandPaletteDialog(props: {
                 items: projectThreadItems.length > 0 ? projectThreadItems : [addProjectAction],
               },
             ]
-          : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
-            ? portForwardItem.groups
-            : currentView?.groups[0]?.value === "themes"
-              ? changeThemeItem.groups
-              : currentView?.groups[0]?.value === "appearance"
-                ? changeAppearanceItem.groups
-                : (currentView?.groups ?? rootGroups);
+          : isConversationSearchView
+            ? conversationSearch.groups
+            : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
+              ? portForwardItem.groups
+              : currentView?.groups[0]?.value === "themes"
+                ? changeThemeItem.groups
+                : currentView?.groups[0]?.value === "appearance"
+                  ? changeAppearanceItem.groups
+                  : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;
@@ -2643,6 +2663,18 @@ function OpenCommandPaletteDialog(props: {
     displayedGroups = relativePathNeedsActiveProject ? [] : cloneDestinationBrowseGroups;
   } else if (isBrowsing) {
     displayedGroups = relativePathNeedsActiveProject ? [] : browseGroups;
+  } else if (isConversationSearchView) {
+    // Results are the command's own ranking; filtering them by the typed query would drop matches.
+    displayedGroups = conversationSearch.groups;
+  } else if (currentView === null && !isActionsOnly && conversationSearch.queryItem) {
+    displayedGroups = [
+      ...filteredGroups,
+      {
+        value: "conversation-search:root",
+        label: gt("All conversations"),
+        items: [conversationSearch.queryItem],
+      },
+    ];
   }
   const resultRows = buildCommandPaletteRows(displayedGroups);
   const autoHighlightsFirstRow =
@@ -2651,8 +2683,10 @@ function OpenCommandPaletteDialog(props: {
   const inputPlaceholder =
     newProjectFlow !== null
       ? gt("Project name")
-      : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
-        getCommandPaletteInputPlaceholder(paletteMode, messages));
+      : isConversationSearchView
+        ? gt("Search all conversations…")
+        : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
+          getCommandPaletteInputPlaceholder(paletteMode, messages));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
   const hasHighlightedBrowseItem = highlightedItemValue?.startsWith("browse:") ?? false;
   const canWriteSourceControl = useEnvironmentScope(
@@ -3263,28 +3297,30 @@ function OpenCommandPaletteDialog(props: {
           isActionsOnly={isActionsOnly}
           keybindings={keybindings}
           onExecuteItem={executeItem}
-          {...(addProjectCloneFlow?.step === "repository"
-            ? {
-                emptyStateMessage:
-                  addProjectCloneFlow.source === "url"
-                    ? gt("Enter a Git clone URL and press Enter to continue.")
-                    : gt("Enter a repository path and press Enter to look it up."),
-              }
-            : addProjectCloneFlow?.step === "confirm"
-              ? { emptyStateMessage: gt("Choose a destination path and press Enter to clone.") }
-              : relativePathNeedsActiveProject
-                ? { emptyStateMessage: gt("Relative paths require an active project.") }
-                : willCreateProjectPath
-                  ? {
-                      emptyStateMessage: gt(
-                        "Press Enter to create this folder and add it as a project.",
-                      ),
-                    }
-                  : isThreadSearchPending
-                    ? { emptyStateMessage: gt("Searching thread messages…") }
-                    : isThreadSearchFailed
-                      ? { emptyStateMessage: gt("Couldn't search thread messages.") }
-                      : {})}
+          {...(isConversationSearchView && conversationSearch.emptyStateMessage
+            ? { emptyStateMessage: conversationSearch.emptyStateMessage }
+            : addProjectCloneFlow?.step === "repository"
+              ? {
+                  emptyStateMessage:
+                    addProjectCloneFlow.source === "url"
+                      ? gt("Enter a Git clone URL and press Enter to continue.")
+                      : gt("Enter a repository path and press Enter to look it up."),
+                }
+              : addProjectCloneFlow?.step === "confirm"
+                ? { emptyStateMessage: gt("Choose a destination path and press Enter to clone.") }
+                : relativePathNeedsActiveProject
+                  ? { emptyStateMessage: gt("Relative paths require an active project.") }
+                  : willCreateProjectPath
+                    ? {
+                        emptyStateMessage: gt(
+                          "Press Enter to create this folder and add it as a project.",
+                        ),
+                      }
+                    : isThreadSearchPending
+                      ? { emptyStateMessage: gt("Searching thread messages…") }
+                      : isThreadSearchFailed
+                        ? { emptyStateMessage: gt("Couldn't search thread messages.") }
+                        : {})}
         />
       </CommandPaletteThreadQueryContext>
     </CommandPaletteContent>

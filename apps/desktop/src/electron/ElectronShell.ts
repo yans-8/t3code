@@ -32,6 +32,17 @@ const isAppLaunchUrl = (url: URL) =>
   url.hash.length === 0 &&
   [...url.searchParams.keys()].join() === "text";
 
+// Conversation search links a Codex thread by its id; only that shape opens the Codex app.
+const CODEX_THREAD_PATHNAME = /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isCodexThreadUrl = (url: URL) =>
+  url.protocol === "codex:" &&
+  url.host === "threads" &&
+  CODEX_THREAD_PATHNAME.test(url.pathname) &&
+  url.username.length === 0 &&
+  url.password.length === 0 &&
+  url.search.length === 0 &&
+  url.hash.length === 0;
+
 // Zed embeds [user@]host in the path; reject passwords and ports there.
 const ZED_SSH_PATHNAME = /^\/(?:[^/@:]+@)?[^/@:]+\/.*$/;
 
@@ -58,6 +69,7 @@ export function parseSafeExternalUrl(rawUrl: unknown): Option.Option<string> {
     const url = new URL(rawUrl);
     return SAFE_WEB_PROTOCOLS.has(url.protocol) ||
       isAppLaunchUrl(url) ||
+      isCodexThreadUrl(url) ||
       isRemoteEditorUrl(url) ||
       isLocalEditorFileUrl(url)
       ? Option.some(url.href)

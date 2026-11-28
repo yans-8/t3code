@@ -1,0 +1,177 @@
+import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import { EnvironmentId, ServerConfig, type ConversationSearchResults } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { render } from "../../test/render";
+import { openCommandPalette } from "../commandPaletteBus";
+import { useCommandPaletteStore } from "../commandPaletteStore";
+import type { EnvironmentPresentation } from "../state/environments";
+import { CommandPalette } from "./CommandPalette";
+
+const environmentId = EnvironmentId.make("desk");
+const config = Schema.decodeSync(ServerConfig)({
+  environment: {
+    environmentId,
+    label: "Desk",
+    platform: { os: "darwin", arch: "arm64" },
+    serverVersion: "1.0.0",
+    orchestrationProtocolVersion: 2,
+    capabilities: { conversationSearch: true },
+  },
+  auth: {
+    policy: "loopback-browser",
+    bootstrapMethods: ["one-time-token"],
+    sessionMethods: ["browser-session-cookie"],
+    sessionCookieName: "t3_session",
+  },
+  cwd: "/workspace",
+  keybindingsConfigPath: "/workspace/keybindings.json",
+  keybindings: [],
+  issues: [],
+  providers: [],
+  availableEditors: [],
+  observability: {
+    logsDirectoryPath: "/workspace/logs",
+    localTracingEnabled: false,
+    otlpTracesEnabled: false,
+    otlpMetricsEnabled: false,
+  },
+  settings: { conversationSearchCommand: "/usr/local/bin/search-conversations" },
+});
+const environments: EnvironmentPresentation[] = [
+  {
+    environmentId,
+    label: "Desk",
+    displayUrl: "http://localhost:12345",
+    relayManaged: false,
+    entry: {
+      target: new PrimaryConnectionTarget({
+        environmentId,
+        label: "Desk",
+        httpBaseUrl: "http://localhost:12345",
+        wsBaseUrl: "ws://localhost:12345/ws",
+      }),
+      profile: Option.none(),
+      enabled: true,
+    },
+    connection: { phase: "connected", error: null, traceId: null },
+    refusedRouteIds: [],
+    serverConfig: config,
+  },
+];
+
+const searchConversations = vi.hoisted(() => vi.fn());
+
+vi.mock(import("../state/environments"), async (original) => ({
+  ...(await original()),
+  useEnvironments: () => ({
+    isReady: true,
+    networkStatus: "online" as const,
+    environments,
+    presentationById: new Map(),
+  }),
+}));
+vi.mock(import("../state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentsWithScope: () => new Set([environmentId]),
+}));
+vi.mock(import("../state/use-atom-command"), async (original) => {
+  const actual = await original();
+  return {
+    useAtomCommand: ((command, options) =>
+      command.label === "environment-data:server:search-conversations"
+        ? searchConversations
+        : actual.useAtomCommand(command, options)) as typeof actual.useAtomCommand,
+  };
+});
+vi.mock(import("../state/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: () => [],
+  useVisibleThreadShells: () => [],
+  useDelegatedUnderParent: () => new Set<string>(),
+}));
+
+const found: ConversationSearchResults = {
+  results: [
+    {
+      id: "t3:desk_thread-1",
+      title: "Why we passed on ShipSage",
+      source: "T3 Code",
+      date: "2026-11-20T10:00:00.000Z",
+      snippet: "ShipSage wanted a two-year minimum",
+      url: "t3-thread://v2/desk/thread-1",
+    },
+    {
+      id: "claude:abc",
+      title: "ShipSage rate card review",
+      source: "Claude Code",
+      date: null,
+      snippet: null,
+      url: null,
+    },
+  ],
+};
+
+describe("Search all conversations", () => {
+  it("runs the search only when asked and opens a T3 result in the app", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    searchConversations.mockReset();
+    searchConversations.mockResolvedValue(AsyncResult.success(found));
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "ShipSage" });
+    const searchRow = page.getByRole("option", {
+      name: "Search all conversations for “ShipSage”",
+    });
+    await expect.element(searchRow).toBeVisible();
+    // Typing alone never starts the command.
+    expect(searchConversations).not.toHaveBeenCalled();
+
+    await userEvent.click(searchRow);
+    await expect.element(page.getByPlaceholder("Search all conversations…")).toBeVisible();
+    const result = page.getByRole("option", { name: /Why we passed on ShipSage/ });
+    await expect.element(result).toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: /ShipSage rate card review/ }))
+      .toBeVisible();
+    expect(searchConversations).toHaveBeenCalledOnce();
+    expect(searchConversations).toHaveBeenCalledWith({
+      environmentId,
+      input: { query: "ShipSage" },
+    });
+
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => screen.router?.state.location.pathname).toBe("/desk/thread-1");
+    expect(useCommandPaletteStore.getState().open).toBe(false);
+    expect(searchConversations).toHaveBeenCalledOnce();
+  });
+
+  it("searches from its own view with Enter and says when nothing matched", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    searchConversations.mockReset();
+    searchConversations.mockResolvedValue(AsyncResult.success({ results: [] }));
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "Search all conv" });
+    await userEvent.click(page.getByRole("option", { name: "Search all conversations" }));
+    const input = page.getByPlaceholder("Search all conversations…");
+    await expect.element(input).toHaveFocus();
+    await userEvent.keyboard("cold chain");
+    await expect
+      .element(page.getByRole("option", { name: "Search all conversations for “cold chain”" }))
+      .toBeVisible();
+    expect(searchConversations).not.toHaveBeenCalled();
+
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByText("No conversations found")).toBeVisible();
+    expect(searchConversations).toHaveBeenCalledOnce();
+    expect(searchConversations).toHaveBeenCalledWith({
+      environmentId,
+      input: { query: "cold chain" },
+    });
+  });
+});

@@ -1994,6 +1994,12 @@ export function ThreadsSettingsPanel() {
   );
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
+  const mixedConversationSearchCommand = useScopedSettingsMixed(["conversationSearchCommand"]);
+  const supportsConversationSearch =
+    hasServerTargets &&
+    connectedEnvironments.every(
+      (target) => target.serverConfig?.environment.capabilities.conversationSearch === true,
+    );
 
   return (
     <SettingsPageContainer>
@@ -2056,6 +2062,39 @@ export function ThreadsSettingsPanel() {
       </SettingsSection>
 
       <ProjectDefaultsSettings category="general" />
+
+      {!isProjectScope && supportsConversationSearch ? (
+        <SettingsSection id="conversation-search" title={gt("Conversation search")}>
+          <SettingsRow
+            serverScoped
+            settingKeys={["conversationSearchCommand"]}
+            {...setting("conversation-search-command")}
+            description={gt(
+              "A program on this machine that searches your past conversations in other tools. Search all conversations in the command palette runs it with your query. Leave empty to turn it off.",
+            )}
+            resetAction={
+              mixedConversationSearchCommand || settings.conversationSearchCommand !== "" ? (
+                <SettingResetButton
+                  ariaLabel={gt("Clear conversation search command")}
+                  onClick={() => updateSettings({ conversationSearchCommand: "" })}
+                />
+              ) : null
+            }
+            control={
+              <DraftInput
+                size="sm"
+                className="w-full sm:w-72"
+                value={mixedConversationSearchCommand ? "" : settings.conversationSearchCommand}
+                onCommit={(next) => updateSettings({ conversationSearchCommand: next.trim() })}
+                normalizeDraft={resolvePastedPath}
+                placeholder={mixedConversationSearchCommand ? gt("Mixed") : gt("Off")}
+                spellCheck={false}
+                aria-label={gt("Conversation search command")}
+              />
+            }
+          />
+        </SettingsSection>
+      ) : null}
 
       {!isProjectScope ? (
         <SettingsSection id="snooze" title={gt("Snooze")}>
