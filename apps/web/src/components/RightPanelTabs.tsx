@@ -56,6 +56,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  PinIcon,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -638,6 +639,8 @@ function surfaceTitle(
     case "thread":
       // Until the thread's own title loads.
       return resolve(msg("Thread"));
+    case "pinned":
+      return resolve(msg("Pinned", { $context: "right panel tab showing a pinned reply" }));
     case "linked-thread":
       return linkedThreadTitle(
         surface,
@@ -737,6 +740,8 @@ function SurfaceIcon({
       return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
+    case "pinned":
+      return <PinIcon className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
         <AppleIcon className="size-3 shrink-0" />

@@ -162,6 +162,7 @@ import {
   useAnyEnvironmentHiding,
   useDelegatedUnderParent,
   useHiddenThreadKeys,
+  readThreadTurnItems,
   useEnvironmentThreadRefs,
   useProjects,
   useServerConfigs,
@@ -1690,6 +1691,29 @@ function OpenCommandPaletteDialog(props: {
       icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         openGuestShareDialog(threadRef);
+      },
+    });
+  }
+
+  if (activeThread) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:pin-last-reply",
+      searchTerms: ["pin", "reply", "response", "side", "panel", "keep", "table"],
+      title: gt("Pin last reply to side"),
+      icon: <PinIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const reply = readThreadTurnItems(threadRef).findLast(
+          (entry) => entry.item.type === "assistant_message",
+        );
+        if (!reply) {
+          toastManager.add({ type: "info", title: gt("No reply to pin yet") });
+          return;
+        }
+        useRightPanelStore
+          .getState()
+          .pinMessage(threadRef, { threadId: threadRef.threadId, itemId: reply.item.id });
       },
     });
   }

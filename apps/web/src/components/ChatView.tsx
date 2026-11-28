@@ -411,6 +411,11 @@ import {
 } from "./ChatView.logic";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useComposerHandleContext } from "../composerHandleContext";
+import {
+  formatSelectionQuote,
+  insertQuoteReply,
+  readAssistantSelectionText,
+} from "./chat/quoteReply";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
@@ -3111,6 +3116,12 @@ export default function ChatView(props: ChatViewProps) {
       },
       "thread.copyReference": ({ event }) => {
         if (!event.repeat) copyActiveThreadReference();
+      },
+      "chat.replyToSelection": ({ event }) => {
+        const quote = formatSelectionQuote(readAssistantSelectionText() ?? "");
+        if (quote === null) return false;
+        if (event.repeat) return;
+        if (insertQuoteReply(composerRef, quote)) window.getSelection()?.removeAllRanges();
       },
       "chat.find": () => {
         if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)

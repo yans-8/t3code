@@ -1,7 +1,8 @@
 import { T, useGT } from "gt-react";
-import { CheckIcon, CopyIcon } from "lucide-react";
-import { useRef, type ComponentProps } from "react";
+import { CheckIcon, CopyIcon, ReplyIcon } from "lucide-react";
+import { use, useRef, useState, type ComponentProps, type PointerEvent } from "react";
 
+import { useComposerHandleContext } from "../../composerHandleContext";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
   serializeTableElementForChat,
@@ -14,6 +15,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { reportMarkdownActionFailure, type TableCopyFormat } from "./markdownActionFailure";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { insertQuoteReply, QuoteReplySourceContext, tableRowQuote } from "./quoteReply";
 
 type TableTextFormat = Exclude<TableCopyFormat, "png" | "chat">;
 
@@ -64,6 +66,28 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
     copyToClipboard(text, "chat", { "text/html": html });
   };
 
+  const composerRef = useComposerHandleContext();
+  const rowReplyEnabled = use(QuoteReplySourceContext) && composerRef !== null;
+  const [hoveredRow, setHoveredRow] = useState<{
+    row: HTMLTableRowElement;
+    top: number;
+    height: number;
+  } | null>(null);
+  const trackRow = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse" || !composerRef?.current) return;
+    const row = (event.target as Element).closest?.("tbody tr");
+    const container = containerRef.current;
+    if (!(row instanceof HTMLTableRowElement) || !container?.contains(row)) return;
+    const rowRect = row.getBoundingClientRect();
+    const top = rowRect.top - container.getBoundingClientRect().top;
+    if (hoveredRow?.row === row && hoveredRow.top === top) return;
+    setHoveredRow({ row, top, height: rowRect.height });
+  };
+  const replyToRow = () => {
+    const quote = hoveredRow ? tableRowQuote(hoveredRow.row) : null;
+    if (quote !== null) insertQuoteReply(composerRef, quote);
+  };
+
   const handleCopyPng = () => {
     const table = containerRef.current?.querySelector("table");
     if (!table) return;
@@ -71,10 +95,37 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   };
 
   return (
-    <div ref={containerRef} className="chat-markdown-table-container">
+    <div
+      ref={containerRef}
+      className="chat-markdown-table-container relative"
+      {...(rowReplyEnabled
+        ? { onPointerOver: trackRow, onPointerLeave: () => setHoveredRow(null) }
+        : {})}
+    >
       <ScrollArea radius="none" chainVerticalScroll scrollFade className="w-full max-w-full">
         <table {...props}>{children}</table>
       </ScrollArea>
+      {rowReplyEnabled && hoveredRow !== null ? (
+        <div
+          className="absolute end-0 flex items-center pe-1 select-none"
+          style={{ top: hoveredRow.top, height: hoveredRow.height }}
+        >
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="glass"
+                size="icon-xs"
+                aria-label={gt("Reply quoting this row")}
+                onClick={replyToRow}
+              />
+            }
+            label={gt("Reply quoting this row")}
+          >
+            <ReplyIcon className="size-3" />
+          </SharedTooltipTrigger>
+        </div>
+      ) : null}
       {/* Stays within the row's px-1: the chat lane clips sideways overflow. */}
       <div className="mt-0.5 -mx-1 flex items-center justify-end select-none">
         <Menu>

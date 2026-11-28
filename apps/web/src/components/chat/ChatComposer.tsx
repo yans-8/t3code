@@ -347,6 +347,8 @@ export interface ChatComposerHandle {
     clipboardData: DataTransfer,
     options: { bypassAutoAttachment: boolean },
   ) => boolean;
+  /** Puts `text` before the prompt and moves the caret to the prompt's end. */
+  prependText: (text: string) => boolean;
   citeAssistantText: (
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
@@ -3425,6 +3427,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           return true;
         }
         return insertComposerTextAtEndStable(paste.text);
+      },
+      prependText: (text) => {
+        if (text.length === 0 || !canInsertComposerText) return false;
+        const inserted = applyPromptReplacementStable(0, 0, text, {
+          expandedCursorAfterReplace: text.length + promptRef.current.length,
+        });
+        if (inserted && isComposerCollapsedMobile) expandMobileComposerStable();
+        return inserted;
       },
       citeAssistantText: (citation, sourceAnchor) =>
         insertComposerTextStable(

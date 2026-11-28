@@ -147,6 +147,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "cmd+ctrl+a", command: "thread.archive", when: "!terminalFocus && isMac" },
   { key: "mod+shift+a", command: "thread.archive", when: "!terminalFocus" },
   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
+  { key: "mod+alt+r", command: "chat.replyToSelection", when: "!terminalFocus" },
   ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
     key: `mod+${index + 1}`,
     command,

@@ -9,6 +9,7 @@ import {
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
+import { QuoteReplySourceContext } from "./quoteReply";
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -375,7 +376,7 @@ export function AssistantCitationSource({
       data-assistant-citation-environment={threadRef?.environmentId}
       data-assistant-citation-thread={threadRef?.threadId}
     >
-      {children}
+      <QuoteReplySourceContext value>{children}</QuoteReplySourceContext>
     </div>
   );
 }

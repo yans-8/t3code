@@ -15,6 +15,7 @@ import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { PinToSideButton } from "./PinToSideButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
@@ -238,6 +239,11 @@ function AssistantMessageMeta({
       {projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
+      {projectedItem?.item.type === "assistant_message" &&
+      ctx.threadRef &&
+      ctx.onReplyToResponse ? (
+        <PinToSideButton threadRef={ctx.threadRef} itemId={projectedItem.item.id} />
+      ) : null}
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
@@ -380,6 +386,9 @@ export function HtmlRenderTimelineRow({
         htmlRender={row.htmlRender}
         threadRef={ctx.threadRef ?? undefined}
         onFullscreenChange={onFullscreenChange}
+        {...(ctx.threadRef && ctx.onReplyToResponse
+          ? { pin: { threadRef: ctx.threadRef, itemId: row.id } }
+          : {})}
       />
     </div>
   );

@@ -94,6 +94,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `thread.nextNeedsYou` (`Ctrl+Cmd+N` on macOS; unbound on Windows and Linux): Opens the thread that has waited longest for your approval, answer, or review, skipping the open one. After you answer there, the next one opens on its own; opening a thread yourself stops this. Also in the command palette as **Next thread that needs you**, with the count. Turn off auto-advance or show a **Next** button in the thread header in **Settings → General → Notifications**.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
+- `chat.replyToSelection` (`mod+alt+r`): With text selected in a reply, starts your message with that text as a quote, like the **Reply** button beside the selection.
 
 ## Reserved and platform shortcuts
 
