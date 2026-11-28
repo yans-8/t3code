@@ -120,6 +120,7 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetItems";
+import { useCommandPaletteCompareItem } from "./CommandPaletteCompareItem";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -574,6 +575,9 @@ function OpenCommandPaletteDialog(props: {
         ? undefined
         : providersByEnvironment.get(composerEnvironmentId),
   });
+  const compareItem = useCommandPaletteCompareItem(
+    paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null,
+  );
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -1490,6 +1494,7 @@ function OpenCommandPaletteDialog(props: {
 
   if (portForwardItem) actionItems.push(portForwardItem);
   actionItems.push(...modelPresetItems);
+  if (compareItem) actionItems.push(compareItem);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"

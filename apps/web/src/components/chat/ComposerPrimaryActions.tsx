@@ -70,6 +70,8 @@ interface ComposerPrimaryActionsProps {
   hideCompactToggle?: boolean;
   keepFullHistory?: boolean;
   onToggleKeepFullHistory?: () => void;
+  /** The second model the next message also goes to, which makes Send a Compare. */
+  compareWith?: string | null;
 }
 
 const formatPendingPrimaryActionLabel = (
@@ -261,6 +263,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   hideCompactToggle = false,
   keepFullHistory = false,
   onToggleKeepFullHistory,
+  compareWith = null,
 }: ComposerPrimaryActionsProps) {
   const gt = useGT();
   const m = useMessages();
@@ -399,7 +402,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           ? gt("Queue message")
           : isRunning
             ? gt("Steer message")
-            : gt("Submit message");
+            : compareWith !== null
+              ? gt("Compare", { $context: "verb, sends the message to two models" })
+              : gt("Submit message");
   const submitStatus = isEnvironmentUnavailable
     ? gt("Environment disconnected")
     : isSendHeld
@@ -433,7 +438,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       ? gt("Summarize {tokens} tokens of history, then send", { tokens: compactTokens })
       : isRunning && !isEditingQueuedMessage && canSteer
         ? dispatchTooltip
-        : submitLabel);
+        : compareWith !== null && !showResume && !isEditingQueuedMessage
+          ? gt("Compare with {model}. Runs the message on both models.", { model: compareWith })
+          : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
   const sendButton = (

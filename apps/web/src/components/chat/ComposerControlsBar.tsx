@@ -31,6 +31,16 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { useAtomValue } from "@effect/atom-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  cancelComparePick,
+  chooseCompareTarget,
+  compareModelLabel,
+  composerCompareAtom,
+} from "../../compareModels";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { ComparePickHint, CompareWithButton } from "./CompareModels";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -165,6 +175,14 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  // Comparing sends to a second thread beside this one, so only an existing thread offers it.
+  const compareAvailable = routeKind === "server";
+  const compareAtom = composerCompareAtom(scopedThreadKey(routeThreadRef));
+  const comparePicking = useAtomValue(compareAtom).picking && compareAvailable;
+  const handleModelPickerOpenChange = (open: boolean) => {
+    if (!open) appAtomRegistry.update(compareAtom, cancelComparePick);
+    onModelPickerOpenChange(open);
+  };
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -198,6 +216,19 @@ export function ComposerControlsBar(props: {
       onMultipleModelSelectionsChange={onMultipleModelSelectionsChange}
       selectedModelSelection={selectedModelSelection}
       onProviderModelSelect={onProviderModelSelect}
+      comparePick={
+        comparePicking
+          ? (selection, presetName) => {
+              appAtomRegistry.update(compareAtom, (state) =>
+                chooseCompareTarget(state, {
+                  selection,
+                  label: presetName ?? compareModelLabel(selection, providerInstanceEntries),
+                }),
+              );
+              onModelPickerOpenChange(false);
+            }
+          : undefined
+      }
       activeInstanceId={
         providerCatalogPending
           ? (activeThreadModelSelection?.instanceId ?? selectedInstanceId)
@@ -224,14 +255,18 @@ export function ComposerControlsBar(props: {
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      effortColumn={
+        comparePicking ? <ComparePickHint /> : <ComposerEffortColumn traits={traitsInput} />
+      }
       footer={
         <ComposerPickerFooter
           traits={traitsInput}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
-        />
+        >
+          {compareAvailable ? <CompareWithButton routeRef={routeThreadRef} /> : null}
+        </ComposerPickerFooter>
       }
       terminalOpen={terminalOpen}
       open={modelPickerOpen}
@@ -243,7 +278,7 @@ export function ComposerControlsBar(props: {
       {...(modelPickerIconClassName
         ? { activeProviderIconClassName: modelPickerIconClassName }
         : {})}
-      onOpenChange={onModelPickerOpenChange}
+      onOpenChange={handleModelPickerOpenChange}
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
     />

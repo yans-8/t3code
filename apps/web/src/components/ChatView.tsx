@@ -63,6 +63,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { useCompareBannerItems } from "./chat/CompareModels";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingComposerImages";
@@ -2791,6 +2792,10 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const compareBannerItems = useCompareBannerItems({
+    threadRef: isServerThread && !embedded ? routeThreadRef : null,
+    entries: providerInstanceEntries,
+  });
   const composerBannerItems = (() => {
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -2869,6 +2874,7 @@ export default function ChatView(props: ChatViewProps) {
         ...usageLimitsItems,
         ...projectCloneItems,
         ...freshSessionItems,
+        ...compareBannerItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
       ];
@@ -2881,6 +2887,7 @@ export default function ChatView(props: ChatViewProps) {
       ...usageLimitsItems,
       ...projectCloneItems,
       ...freshSessionItems,
+      ...compareBannerItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
       branchMismatchBannerItem(
