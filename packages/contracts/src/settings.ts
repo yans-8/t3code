@@ -281,16 +281,41 @@ export type NotificationMode = typeof NotificationMode.Type;
 /** A thread alert's sound; "classic" is each alert's original recording. */
 export const NotificationSound = Schema.Literals([
   "classic",
-  "chime",
-  "ping",
-  "bell",
-  "marimba",
-  "glass",
   "rise",
-  "droplet",
+  "rise-two",
+  "rise-duo",
+  "rise-soft",
+  "rise-slow",
+  "rise-high",
+  "rise-bloom",
+  "rise-sparkle",
+  "rise-dream",
+  "rise-quick",
+  "fall",
+  "doorbell",
   "none",
 ]);
 export type NotificationSound = typeof NotificationSound.Type;
+
+/** Sounds an earlier build offered; a saved one plays Classic instead of failing to load. */
+const RetiredNotificationSound = Schema.Literals([
+  "chime",
+  "ping",
+  "pop",
+  "bell",
+  "marimba",
+  "glass",
+  "droplet",
+]).pipe(
+  Schema.decodeTo(
+    NotificationSound,
+    SchemaTransformation.transform({
+      decode: (): NotificationSound => "classic",
+      encode: (): "chime" | "ping" | "pop" | "bell" | "marimba" | "glass" | "droplet" => "chime",
+    }),
+  ),
+);
+const NotificationSoundSetting = Schema.Union([NotificationSound, RetiredNotificationSound]);
 
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
@@ -454,11 +479,11 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Played when a thread needs input or approval, fails, or hits a limit. */
-  notificationAttentionSound: NotificationSound.pipe(
+  notificationAttentionSound: NotificationSoundSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed("classic" as const)),
   ),
   /** Played when a thread finishes; "none" keeps routine completions quiet. */
-  notificationCompletionSound: NotificationSound.pipe(
+  notificationCompletionSound: NotificationSoundSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed("classic" as const)),
   ),
   diffColorScheme: DiffColorScheme.pipe(
