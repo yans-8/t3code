@@ -12991,5 +12991,11 @@
   "0d50b5bfe7151ece": "파일을 다운로드할 수 없습니다",
   "eb1fd384ad5919dd": "내부 메모",
   "b45f0b467e9406d0": "고객에게 답변",
-  "d454bfdeea6f1129": "미리 보기 열기"
+  "d454bfdeea6f1129": "미리 보기 열기",
+  "e3e09beb12c0c5a6": "Reading voice",
+  "97482fcebb4fdec3": "Reads replies aloud in voice mode. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.",
+  "6de18e276a3ca64e": "Automatic ({voice})",
+  "67e9417b0bb8126a": "This is how replies will sound in voice mode.",
+  "e2e397892e5f67ab": "Preview",
+  "fe6580f0bf80350c": "voice mode speak read aloud text to speech tts system voice premium enhanced"
 }

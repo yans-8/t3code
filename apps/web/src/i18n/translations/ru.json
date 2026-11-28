@@ -13057,5 +13057,11 @@
   "0d50b5bfe7151ece": "Не удалось скачать файл",
   "eb1fd384ad5919dd": "Внутренняя заметка",
   "b45f0b467e9406d0": "Ответить клиенту",
-  "d454bfdeea6f1129": "Открыть предпросмотр"
+  "d454bfdeea6f1129": "Открыть предпросмотр",
+  "e3e09beb12c0c5a6": "Reading voice",
+  "97482fcebb4fdec3": "Reads replies aloud in voice mode. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.",
+  "6de18e276a3ca64e": "Automatic ({voice})",
+  "67e9417b0bb8126a": "This is how replies will sound in voice mode.",
+  "e2e397892e5f67ab": "Preview",
+  "fe6580f0bf80350c": "voice mode speak read aloud text to speech tts system voice premium enhanced"
 }

@@ -145,6 +145,12 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import {
+  canSpeakReplies,
+  pickReplyVoice,
+  speakText,
+  voiceRank,
+} from "../../speech/voiceConversation";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -1338,6 +1344,89 @@ function TranscriptionTest(props: {
   );
 }
 
+/** Installed system voices, which load after the page in some browsers. */
+function useSystemVoices(): readonly SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<readonly SpeechSynthesisVoice[]>(() =>
+    canSpeakReplies() ? window.speechSynthesis.getVoices() : [],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the browser's voice list, which loads asynchronously
+  useEffect(() => {
+    if (!canSpeakReplies()) return;
+    const synth = window.speechSynthesis;
+    const update = () => setVoices(synth.getVoices());
+    synth.addEventListener("voiceschanged", update);
+    update();
+    return () => synth.removeEventListener("voiceschanged", update);
+  }, []);
+  return voices;
+}
+
+/** Which voice reads replies aloud in voice mode, with a preview. */
+function ReplyVoiceSetting() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const chosen = useClientSettings((settings) => settings.voiceReplyVoice);
+  const voices = useSystemVoices();
+  const language = typeof navigator === "undefined" ? "en-US" : navigator.language || "en-US";
+  const listed = voices
+    .filter((voice) => voiceRank(voice, language) >= 1000 || voice.name === chosen)
+    .toSorted((left, right) => voiceRank(right, language) - voiceRank(left, language));
+  const automatic = pickReplyVoice(voices, "", language);
+  const current = pickReplyVoice(voices, chosen, language);
+  if (!canSpeakReplies()) return null;
+  return (
+    <SettingsRow
+      {...setting("voice-reply-voice")}
+      title={gt("Reading voice")}
+      description={gt(
+        "Reads replies aloud in voice mode. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.",
+      )}
+      control={
+        <div className="flex items-center gap-2">
+          <Select
+            value={chosen || "auto"}
+            onValueChange={(value) => {
+              if (typeof value !== "string") return;
+              void updateClientSettings({ voiceReplyVoice: value === "auto" ? "" : value });
+            }}
+          >
+            <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt("Reading voice")}>
+              <SelectValue>
+                {chosen
+                  ? chosen
+                  : automatic
+                    ? gt("Automatic ({voice})", { voice: automatic.name })
+                    : gt("Automatic")}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              <SelectItem value="auto">
+                {automatic ? gt("Automatic ({voice})", { voice: automatic.name }) : gt("Automatic")}
+              </SelectItem>
+              {listed.map((voice) => (
+                <SelectItem key={voice.voiceURI} value={voice.name}>
+                  {voice.name}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={current === null}
+            onClick={() => {
+              speakText(gt("This is how replies will sound in voice mode."), () => {}, chosen);
+            }}
+          >
+            {gt("Preview", { $context: "play a sample of the selected voice" })}
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
 export function VoiceSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -1521,6 +1610,7 @@ export function VoiceSettingsPanel() {
             </Select>
           }
         />
+        <ReplyVoiceSetting />
       </SettingsSection>
 
       <SettingsSection id="voice-transcription" title={gt("Transcription")}>
