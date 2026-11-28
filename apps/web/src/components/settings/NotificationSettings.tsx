@@ -2,7 +2,7 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
-import type { NotificationSound } from "@t3tools/contracts/settings";
+import { MAX_STUCK_THREAD_MINUTES, type NotificationSound } from "@t3tools/contracts/settings";
 
 import {
   hasDesktopNotifications,
@@ -13,7 +13,9 @@ import {
   previewNotificationSound,
   unlockNotificationAudio,
 } from "../../threadNotifications";
+import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -24,7 +26,48 @@ export function NotificationSettings() {
     <>
       <NotificationModeSetting />
       {hasNotificationSound(mode) ? <NotificationSoundSettings /> : null}
+      <StuckThreadSetting />
     </>
+  );
+}
+
+const NO_GROUPING: Intl.NumberFormatOptions = { useGrouping: false };
+
+/** How long a running thread may stay silent before it joins Needs you with a Restart button. */
+function StuckThreadSetting() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const minutes = useScopedSettings((settings) => settings.stuckThreadMinutes);
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...searchableSetting("stuck-thread-alert")}
+      description={gt(
+        "A running thread with no new activity for this many minutes joins Needs you, plays the Needs you sound and offers Restart, which stops the run and sends continue. 0 turns this off.",
+      )}
+      control={
+        <NumberField
+          value={minutes}
+          min={0}
+          max={MAX_STUCK_THREAD_MINUTES}
+          step={1}
+          format={NO_GROUPING}
+          size="sm"
+          className="w-20"
+          onValueCommitted={(value) => {
+            if (value === null || !Number.isInteger(value)) return;
+            updateSettings({ stuckThreadMinutes: value });
+          }}
+        >
+          <NumberFieldGroup>
+            <NumberFieldInput
+              aria-label={gt("Minutes without progress")}
+              onKeyDown={commitNumberFieldOnEnter}
+            />
+          </NumberFieldGroup>
+        </NumberField>
+      }
+    />
   );
 }
 

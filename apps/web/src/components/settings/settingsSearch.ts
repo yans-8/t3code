@@ -771,6 +771,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "stuck-thread-alert",
+    title: msg("Stuck thread alert"),
+    to: "/settings/general",
+    searchTerms: [msg("stuck hung frozen no progress idle restart continue minutes needs you")],
+  },
+  {
     id: "notification-sounds",
     title: msg("Notification sounds"),
     to: "/settings/general",

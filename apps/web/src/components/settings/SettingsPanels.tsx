@@ -540,6 +540,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     settings.notificationCompletionSound !== DEFAULT_UNIFIED_SETTINGS.notificationCompletionSound
       ? [gt("Notification sounds")]
       : []),
+    ...(settings.stuckThreadMinutes !== DEFAULT_UNIFIED_SETTINGS.stuckThreadMinutes
+      ? [gt("Stuck thread alert")]
+      : []),
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt("In-app notifications")]
       : []),
@@ -726,6 +729,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationAttentionSound: DEFAULT_UNIFIED_SETTINGS.notificationAttentionSound,
       notificationCompletionSound: DEFAULT_UNIFIED_SETTINGS.notificationCompletionSound,
+      stuckThreadMinutes: DEFAULT_UNIFIED_SETTINGS.stuckThreadMinutes,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
