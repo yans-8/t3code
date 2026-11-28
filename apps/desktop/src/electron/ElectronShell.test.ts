@@ -81,6 +81,31 @@ describe("ElectronShell", () => {
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
 
+  it.effect("opens only a Codex thread link", () =>
+    Effect.gen(function* () {
+      openExternalMock.mockResolvedValue(undefined);
+
+      const thread = "codex://threads/01a20205-863b-7db2-ba25-5535a3c8c488";
+      const electronShell = yield* ElectronShell.ElectronShell;
+      const results = yield* Effect.forEach(
+        [
+          thread,
+          "codex://threads/new",
+          "codex://threads/01a20205-863b-7db2-ba25-5535a3c8c488?view=review",
+          "codex://threads/01a20205-863b-7db2-ba25-5535a3c8c488#x",
+          "codex://threads/01a20205-863b-7db2-ba25-5535a3c8c488/more",
+          "codex://user@threads/01a20205-863b-7db2-ba25-5535a3c8c488",
+          "codex://settings/connections",
+          "other://threads/01a20205-863b-7db2-ba25-5535a3c8c488",
+        ],
+        (url) => electronShell.openExternal(url),
+      );
+
+      assert.deepEqual(results, [true, ...Array<boolean>(7).fill(false)]);
+      assert.deepEqual(openExternalMock.mock.calls, [[thread]]);
+    }).pipe(Effect.provide(ElectronShell.layer)),
+  );
+
   it.effect("opens local editor file deep links", () =>
     Effect.gen(function* () {
       openExternalMock.mockResolvedValue(undefined);

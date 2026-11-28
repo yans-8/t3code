@@ -608,7 +608,7 @@ describe("settings mutation authorization", () => {
       }),
   );
 
-  it.effect("saving project scripts needs task operation as well as the settings grant", () =>
+  it.effect("saving host-run commands needs task operation as well as the settings grant", () =>
     Effect.gen(function* () {
       const projectId = ProjectId.make("project-1");
       const scripts = [
@@ -641,6 +641,7 @@ describe("settings mutation authorization", () => {
         { defaultProjectScripts: scripts },
         { projectScriptOverrides: { [projectId]: scripts } },
         { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
+        { conversationSearchCommand: "/usr/local/bin/search-conversations" },
       ];
 
       const settingsOnly = yield* update([AuthSettingsWriteScope]);

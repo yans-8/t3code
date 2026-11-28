@@ -2068,6 +2068,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:check-secret-source",
       tag: WS_METHODS.serverCheckSecretSource,
     }),
+    searchConversations: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:search-conversations",
+      tag: WS_METHODS.serverSearchConversations,
+    }),
     listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:list-text-generator-models",
       tag: WS_METHODS.serverListTextGeneratorModels,
