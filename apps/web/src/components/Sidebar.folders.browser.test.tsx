@@ -16,14 +16,16 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadFolders } from "../hooks/useThreadFolders";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-import { useProjects, useQuietThreadShells } from "../state/entities";
-import { readEnvironmentScope } from "../state/session";
+import { useProjects, useQuietThreadShells, useServerConfigs } from "../state/entities";
+import { useConnectedEnvironmentIds } from "../state/environments";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { SidebarProvider } from "./ui/sidebar";
 
 vi.mock("../state/entities", { spy: true });
+vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadFolders", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
@@ -65,16 +67,26 @@ function thread(id: string, projectId: ProjectId, tags?: string[]): EnvironmentT
 async function renderSidebar(threads: EnvironmentThreadShell[]) {
   const workspace = project("workspace");
   const moveThreads = vi.fn().mockResolvedValue(undefined);
+  const dropThreadsOnFolder = vi.fn().mockResolvedValue(undefined);
   vi.mocked(useThreadFolders).mockReturnValue({
     folders: [clients, hiring],
     available: true,
     moveThreads,
+    dropThreadsOnFolder,
     createFolder: vi.fn().mockResolvedValue(null),
     createFolderWithThreads: vi.fn().mockResolvedValue(undefined),
     renameFolder: vi.fn().mockResolvedValue(undefined),
     deleteFolder: vi.fn(),
   });
   vi.mocked(useProjects).mockReturnValue([workspace]);
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  // Rows drag only in a connected environment that has sent its config.
+  vi.mocked(useConnectedEnvironmentIds).mockReturnValue([local]);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([[local, { environment: { capabilities: {} } }]]) as unknown as ReturnType<
+      typeof useServerConfigs
+    >,
+  );
   vi.mocked(useQuietThreadShells).mockReturnValue(threads);
   vi.mocked(useThreadRouteTarget).mockReturnValue(null);
   vi.mocked(useHandleNewThread).mockReturnValue({
@@ -91,7 +103,37 @@ async function renderSidebar(threads: EnvironmentThreadShell[]) {
       <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
     </SidebarProvider>,
   );
-  return { screen, moveThreads, workspace };
+  return { screen, moveThreads, dropThreadsOnFolder, workspace };
+}
+
+function pointerEvent(type: string, point: { x: number; y: number }, buttons: number) {
+  return new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    pointerId: 1,
+    isPrimary: true,
+    button: 0,
+    buttons,
+    clientX: point.x,
+    clientY: point.y,
+  });
+}
+
+function centerOf(locator: { element(): Element }) {
+  const rect = locator.element().getBoundingClientRect();
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+}
+
+async function dragThread(row: { element(): Element }, target: { element(): Element }) {
+  const from = centerOf(row);
+  const to = centerOf(target);
+  row.element().dispatchEvent(pointerEvent("pointerdown", from, 1));
+  for (const point of [{ x: from.x, y: from.y + 10 }, to]) {
+    document.dispatchEvent(pointerEvent("pointermove", point, 1));
+    await vi.waitFor(() => expect(document.elementFromPoint(point.x, point.y)).not.toBeNull());
+  }
+  document.dispatchEvent(pointerEvent("pointerup", to, 0));
 }
 
 describe("sidebar personal folders", () => {
@@ -155,6 +197,46 @@ describe("sidebar personal folders", () => {
       [expect.objectContaining({ id: filed.id, environmentId: local })],
       clients.id,
     );
+  });
+
+  it("moves a dragged thread onto a folder header, takes it out on a project header, and ignores its own folder", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    const workspace = ProjectId.make("workspace");
+    const { screen, dropThreadsOnFolder } = await renderSidebar([
+      thread("Contract review", workspace, [threadFolderTag(hiring.id)]),
+      thread("Invoice cleanup", workspace),
+    ]);
+    await using _screen = screen;
+
+    const folderHeader = (name: string) =>
+      screen
+        .getByTestId("sidebar-personal-folder")
+        .filter({ hasText: name })
+        .getByRole("button")
+        .first();
+    await dragThread(screen.getByText("Invoice cleanup").first(), folderHeader("Clients"));
+    await vi.waitFor(() => expect(dropThreadsOnFolder).toHaveBeenCalledTimes(1));
+    expect(dropThreadsOnFolder).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ title: "Invoice cleanup" })],
+      clients.id,
+    );
+
+    await dragThread(
+      screen.getByText("Contract review").first(),
+      screen.getByTestId("sidebar-project-folder").getByRole("button").first(),
+    );
+    await vi.waitFor(() => expect(dropThreadsOnFolder).toHaveBeenCalledTimes(2));
+    expect(dropThreadsOnFolder).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ title: "Contract review" })],
+      null,
+    );
+
+    await dragThread(screen.getByText("Contract review").first(), folderHeader("Hiring"));
+    expect(dropThreadsOnFolder).toHaveBeenCalledTimes(2);
   });
 
   it("offers no folders outside the boring sidebar", async () => {

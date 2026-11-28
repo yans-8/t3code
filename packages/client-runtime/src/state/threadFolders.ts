@@ -34,6 +34,34 @@ export function planThreadFolderMove(
   ];
 }
 
+/** A thread's tags once `planThreadFolderMove` has been applied. */
+export function tagsAfterThreadFolderMove(
+  tags: ReadonlyArray<string> | undefined,
+  folderId: string | null,
+): string[] {
+  const changes = planThreadFolderMove(tags, folderId);
+  const removed = new Set(changes.filter((change) => !change.tagged).map((change) => change.tag));
+  return [
+    ...(tags ?? []).filter((tag) => !removed.has(tag)),
+    ...changes.filter((change) => change.tagged).map((change) => change.tag),
+  ];
+}
+
+/**
+ * The threads a drop onto `targetFolderId` (null for no folder) actually moves, each with the
+ * folder it leaves. Threads already there stay out, so a drop that changes nothing is empty.
+ */
+export function planThreadFolderDrop<TThread extends TaggedThread>(
+  threads: ReadonlyArray<TThread>,
+  folderIds: ReadonlySet<string>,
+  targetFolderId: string | null,
+): Array<{ readonly thread: TThread; readonly from: string | null }> {
+  return threads.flatMap((thread) => {
+    const from = threadFolderIdOf(thread.source.tags, folderIds);
+    return from === targetFolderId ? [] : [{ thread, from }];
+  });
+}
+
 /**
  * Splits threads between personal folders, in folder order, and the threads in none.
  * Every folder is listed, empty ones too; threads keep their input order.

@@ -6,7 +6,9 @@ import { splitSharedServerPatch } from "./sharedSettings.ts";
 import {
   groupThreadsByFolder,
   normalizeThreadFolderName,
+  planThreadFolderDrop,
   planThreadFolderMove,
+  tagsAfterThreadFolderMove,
   threadFolderIdOf,
 } from "./threadFolders.ts";
 
@@ -48,6 +50,47 @@ describe("planThreadFolderMove", () => {
       { tag: threadFolderTag(hiring.id), tagged: false },
     ]);
     expect(planThreadFolderMove(undefined, null)).toEqual([]);
+  });
+});
+
+describe("planThreadFolderDrop", () => {
+  const ids = new Set([clients.id, hiring.id]);
+  const inClients = thread("a", [threadFolderTag(clients.id)]);
+  const inHiring = thread("b", [threadFolderTag(hiring.id)]);
+  const loose = thread("c");
+
+  it("moves every dragged thread and remembers the folder it leaves", () => {
+    expect(planThreadFolderDrop([inClients, inHiring, loose], ids, hiring.id)).toEqual([
+      { thread: inClients, from: clients.id },
+      { thread: loose, from: null },
+    ]);
+  });
+
+  it("is empty when every thread is already in the target", () => {
+    expect(planThreadFolderDrop([inHiring], ids, hiring.id)).toEqual([]);
+    expect(planThreadFolderDrop([loose], ids, null)).toEqual([]);
+  });
+
+  it("takes threads out of their folder for no folder", () => {
+    expect(planThreadFolderDrop([inClients, loose], ids, null)).toEqual([
+      { thread: inClients, from: clients.id },
+    ]);
+  });
+
+  it("treats a deleted folder's leftover tag as no folder", () => {
+    expect(planThreadFolderDrop([thread("d", [threadFolderTag("gone")])], ids, null)).toEqual([]);
+  });
+});
+
+describe("tagsAfterThreadFolderMove", () => {
+  it("applies the plan, so a move can be undone from the result", () => {
+    const moved = tagsAfterThreadFolderMove(["x", threadFolderTag(clients.id)], hiring.id);
+    expect(moved).toEqual(["x", threadFolderTag(hiring.id)]);
+    expect(tagsAfterThreadFolderMove(moved, clients.id)).toEqual([
+      "x",
+      threadFolderTag(clients.id),
+    ]);
+    expect(tagsAfterThreadFolderMove(moved, null)).toEqual(["x"]);
   });
 });
 
