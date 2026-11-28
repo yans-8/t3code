@@ -188,6 +188,11 @@ import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import { LinkPreview, LinkPreviewError, LinkPreviewInput } from "./linkPreview.ts";
 import {
+  VoiceReadingAudio,
+  VoiceReadingError,
+  VoiceReadingSynthesizeInput,
+} from "./voiceReading.ts";
+import {
   ConversationSearchError,
   ConversationSearchInput,
   ConversationSearchResults,
@@ -633,6 +638,7 @@ export const WS_METHODS = {
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchConversations: "server.searchConversations",
   linkPreviewFetch: "linkPreview.fetch",
+  voiceReadingSynthesize: "voiceReading.synthesize",
   serverImportRecordings: "server.importRecordings",
   serverGetRecording: "server.getRecording",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
@@ -1094,6 +1100,12 @@ const WsServerSearchConversationsRpc = Rpc.make(WS_METHODS.serverSearchConversat
   payload: ConversationSearchInput,
   success: ConversationSearchResults,
   error: Schema.Union([ConversationSearchError, EnvironmentAuthorizationError]),
+});
+
+const WsVoiceReadingSynthesizeRpc = Rpc.make(WS_METHODS.voiceReadingSynthesize, {
+  payload: VoiceReadingSynthesizeInput,
+  success: VoiceReadingAudio,
+  error: Schema.Union([VoiceReadingError, EnvironmentAuthorizationError]),
 });
 
 const WsLinkPreviewFetchRpc = Rpc.make(WS_METHODS.linkPreviewFetch, {
@@ -2609,6 +2621,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckSecretSourceRpc,
   WsServerSearchConversationsRpc,
   WsLinkPreviewFetchRpc,
+  WsVoiceReadingSynthesizeRpc,
   WsServerImportRecordingsRpc,
   WsServerGetRecordingRpc,
   WsServerSearchAcpRegistryRpc,

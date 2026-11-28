@@ -245,6 +245,7 @@ export const make = Effect.gen(function* () {
       secretSourceCheck: true,
       conversationSearch: true,
       linkPreview: true,
+      voiceReading: true,
       recordings: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,

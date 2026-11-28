@@ -2077,6 +2077,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:link-preview:fetch",
       tag: WS_METHODS.linkPreviewFetch,
     }),
+    synthesizeVoiceReading: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:voice-reading:synthesize",
+      tag: WS_METHODS.voiceReadingSynthesize,
+    }),
     importRecordings: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:import-recordings",
       tag: WS_METHODS.serverImportRecordings,

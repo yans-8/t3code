@@ -51,6 +51,7 @@ export * from "./threadPullRequest.ts";
 export * from "./threadSearch.ts";
 export * from "./conversationSearch.ts";
 export * from "./linkPreview.ts";
+export * from "./voiceReading.ts";
 export * from "./threadTags.ts";
 export * from "./recordings.ts";
 export * from "./sessionLanes.ts";

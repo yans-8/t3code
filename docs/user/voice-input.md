@@ -27,7 +27,7 @@ In **Settings → Voice → Transcription**, filter by language, download a mode
 Talk with the agent hands-free in one thread. Press the voice mode button (sound-wave icon) beside the microphone to turn it on; press it again to turn it off. It is off by default and resets when you switch threads.
 
 - The microphone opens while the agent is idle. About 1.5 seconds of quiet after you speak sends the message, using your chosen transcription destination.
-- When the agent finishes, its reply is read aloud by your system voice (on macOS, the voice in **System Settings → Accessibility → Spoken Content**), skipping code blocks; long replies stop after a few paragraphs. Speech stays on your device and costs nothing.
+- When the agent finishes, its reply is read aloud by your system voice (on macOS, the voice in **System Settings → Accessibility → Spoken Content**), or by your own [reading voice command](./voice-reading-command.md) when one is set, skipping code blocks; long replies stop after a few paragraphs. **Settings → Voice → Reading speed** sets how fast. The system voice stays on your device and costs nothing.
 - The microphone stays closed while a reply is read, so it never hears the reply. Press the speaker button to skip the rest and talk; starting voice input, typing, or sending also stops the reading.
 - If you discard a recording with `Esc`, voice mode waits until you start voice input yourself.
 

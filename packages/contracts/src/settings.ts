@@ -26,6 +26,7 @@ import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { MAX_THREAD_FOLDERS, StoredThreadFolders, ThreadFolder } from "./threadTags.ts";
 import { DEFAULT_RECORDINGS_FOLLOW_UP_PROMPT } from "./recordings.ts";
 import { UsageModelFilter } from "./usage.ts";
+import { VoiceReadingSpeed } from "./voiceReading.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
@@ -738,6 +739,8 @@ export const ClientSettingsSchema = Schema.Struct({
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   /** System voice that reads replies in voice mode; empty picks the best installed one. */
   voiceReplyVoice: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** How fast replies are read aloud, by the system voice or the reading voice command. */
+  voiceReadingSpeed: VoiceReadingSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1598,6 +1601,11 @@ export const ServerSettings = Schema.Struct({
    */
   linkPreviewCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /**
+   * Absolute path of a program that reads UTF-8 text on stdin and prints base64 WAV, MP3 or M4A
+   * audio. Empty reads replies with the system voice.
+   */
+  voiceReadingCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /**
    * Absolute path of a program that lists recordings (`list --since <iso>`) and reads one
    * (`get <id>`). Empty turns recording threads off.
    */
@@ -2104,6 +2112,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   conversationSearchCommand: Schema.optionalKey(TrimmedString),
   linkPreviewCommand: Schema.optionalKey(TrimmedString),
+  voiceReadingCommand: Schema.optionalKey(TrimmedString),
   recordingsCommand: Schema.optionalKey(TrimmedString),
   recordingsProject: Schema.optionalKey(TrimmedString),
   recordingsSince: Schema.optionalKey(TrimmedString),
@@ -2306,11 +2315,12 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
-    // Saving a script or a host command setting (conversation search, link preview, recordings)
-    // is choosing a command for the host to run.
+    // Saving a script or a host command setting (conversation search, link preview, reading voice,
+    // recordings) is choosing a command for the host to run.
     ...(carriesProjectScripts(patch) ||
     patch.conversationSearchCommand !== undefined ||
     patch.linkPreviewCommand !== undefined ||
+    patch.voiceReadingCommand !== undefined ||
     patch.recordingsCommand !== undefined
       ? [AuthOrchestrationOperateScope]
       : []),
@@ -2424,6 +2434,7 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceMicrophones: Schema.optionalKey(Schema.Array(VoiceMicrophoneEntry)),
   voiceShortcutMode: Schema.optionalKey(VoiceShortcutMode),
   voiceReplyVoice: Schema.optionalKey(Schema.String),
+  voiceReadingSpeed: Schema.optionalKey(VoiceReadingSpeed),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),
   speechCustomWords: Schema.optionalKey(SpeechCustomWords),

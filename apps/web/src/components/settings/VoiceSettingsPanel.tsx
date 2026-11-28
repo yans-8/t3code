@@ -18,6 +18,7 @@ import {
   AuthSettingsWriteScope,
   CLOUD_SPEECH_LABELS,
   CloudSpeechProvider,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   type EnvironmentId,
   type EnvironmentSpeechModel,
@@ -28,10 +29,13 @@ import {
   type SpeechBenchmarkTier,
   type SpeechCustomWords,
   type SpeechModelUnloadTimeout,
+  MAX_VOICE_READING_SPEED,
+  MIN_VOICE_READING_SPEED,
   type VoiceShortcutMode,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveSpeechPostProcessingModelSelection } from "@t3tools/shared/serverSettings";
+import { resolvePastedPath } from "@t3tools/shared/path";
 import {
   cloudSpeechLanguages,
   recommendSpeechModels,
@@ -57,7 +61,7 @@ import {
   UnlinkIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -139,6 +143,7 @@ import { filterSpeechModels, type SpeechModelSort } from "./speechModelBrowser";
 import { AdvancedSettings } from "./AdvancedSettings";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
+  SettingResetButton,
   SettingsPageContainer,
   SettingsRow,
   SettingsSearchTarget,
@@ -153,7 +158,12 @@ import {
 } from "../../speech/voiceConversation";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
+import { DraftInput } from "../ui/draft-input";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const OFF = "off";
@@ -1365,6 +1375,8 @@ function useSystemVoices(): readonly SpeechSynthesisVoice[] {
 function ReplyVoiceSetting() {
   const setting = useSearchableSetting();
   const gt = useGT();
+  const scope = useOptionalSettingsScope();
+  const commandSet = (scope?.target?.settings.voiceReadingCommand ?? "") !== "";
   const chosen = useClientSettings((settings) => settings.voiceReplyVoice);
   const voices = useSystemVoices();
   const language = typeof navigator === "undefined" ? "en-US" : navigator.language || "en-US";
@@ -1378,9 +1390,15 @@ function ReplyVoiceSetting() {
     <SettingsRow
       {...setting("voice-reply-voice")}
       title={gt("Reading voice")}
-      description={gt(
-        "Reads replies aloud in voice mode. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.",
-      )}
+      description={
+        commandSet
+          ? gt(
+              "System voice used when the reading voice command is off or fails. Preview reads through the command.",
+            )
+          : gt(
+              "Reads replies aloud in voice mode. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.",
+            )
+      }
       control={
         <div className="flex items-center gap-2">
           <Select
@@ -1414,13 +1432,125 @@ function ReplyVoiceSetting() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={current === null}
+            disabled={current === null && !commandSet}
             onClick={() => {
-              speakText(gt("This is how replies will sound in voice mode."), () => {}, chosen);
+              speakText(
+                gt("This is how replies will sound in voice mode."),
+                () => {},
+                chosen,
+                scope?.environment?.environmentId,
+              );
             }}
           >
             {gt("Preview", { $context: "play a sample of the selected voice" })}
           </Button>
+        </div>
+      }
+    />
+  );
+}
+
+/** A host program renders replies; runs on the environment whose settings are open. */
+function ReadingCommandRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const scope = useSettingsScope();
+  const command = useScopedSettings((settings) => settings.voiceReadingCommand);
+  const updateSettings = useUpdateScopedSettings();
+  const mixed = useScopedSettingsMixed(["voiceReadingCommand"]);
+  const isProjectScope = scope.scope.kind === "project" || scope.scope.kind === "checkout";
+  const supported =
+    scope.connectedEnvironments.length > 0 &&
+    scope.connectedEnvironments.every(
+      (target) => target.serverConfig?.environment.capabilities.voiceReading === true,
+    );
+  if (isProjectScope || !supported) return null;
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["voiceReadingCommand"]}
+      {...setting("voice-reading-command")}
+      title={gt("Reading voice command")}
+      description={gt(
+        "A program on this machine that reads text on stdin and prints base64 WAV, MP3 or M4A audio, such as a local neural voice. Leave empty to use the system voice.",
+      )}
+      resetAction={
+        mixed || command !== "" ? (
+          <SettingResetButton
+            ariaLabel={gt("Clear reading voice command")}
+            onClick={() => updateSettings({ voiceReadingCommand: "" })}
+          />
+        ) : null
+      }
+      control={
+        <DraftInput
+          size="sm"
+          className="w-full sm:w-72"
+          value={mixed ? "" : command}
+          onCommit={(next) => updateSettings({ voiceReadingCommand: next.trim() })}
+          normalizeDraft={resolvePastedPath}
+          placeholder={mixed ? gt("Mixed") : gt("System voice")}
+          spellCheck={false}
+          aria-label={gt("Reading voice command")}
+        />
+      }
+    />
+  );
+}
+
+/** How fast replies are read aloud, by the reading voice command or the system voice. */
+function ReadingSpeedSetting() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const speed = useClientSettings((settings) => settings.voiceReadingSpeed);
+  const ratio =
+    (speed - MIN_VOICE_READING_SPEED) / (MAX_VOICE_READING_SPEED - MIN_VOICE_READING_SPEED);
+  const sliderStyle = {
+    "--settings-slider-progress": `${ratio * 100}%`,
+    "--settings-slider-fill-offset": `${0.5 - ratio}rem`,
+  } as CSSProperties;
+  return (
+    <SettingsRow
+      {...setting("voice-reading-speed")}
+      title={gt("Reading speed")}
+      description={gt("How fast replies are read aloud in voice mode.")}
+      resetAction={
+        speed !== DEFAULT_CLIENT_SETTINGS.voiceReadingSpeed ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset reading speed to default")}
+            onClick={() =>
+              void updateClientSettings({
+                voiceReadingSpeed: DEFAULT_CLIENT_SETTINGS.voiceReadingSpeed,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <div className="flex w-full items-center gap-3 sm:w-52">
+          <output
+            className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+            htmlFor="voice-reading-speed"
+          >
+            {`${speed.toFixed(1)}×`}
+          </output>
+          <input
+            aria-label={gt("Reading speed")}
+            className="settings-slider min-w-0 flex-1"
+            id="voice-reading-speed"
+            max={MAX_VOICE_READING_SPEED}
+            min={MIN_VOICE_READING_SPEED}
+            onChange={(event) => {
+              const next = Math.round(Number(event.currentTarget.value) * 10) / 10;
+              if (next >= MIN_VOICE_READING_SPEED && next <= MAX_VOICE_READING_SPEED) {
+                void updateClientSettings({ voiceReadingSpeed: next });
+              }
+            }}
+            step={0.1}
+            style={sliderStyle}
+            type="range"
+            value={speed}
+          />
         </div>
       }
     />
@@ -1541,6 +1671,7 @@ export function VoiceSettingsPanel() {
         "speech-post-processing-model":
           cleanupEnabled && settingsScope ? undefined : "speech-post-processing",
         "speech-correction-word": cleanupEnabled ? undefined : "speech-post-processing",
+        "voice-reading-command": settingsScope ? undefined : "voice-reply-voice",
       }}
     >
       <SettingsSection id="voice-input" title={gt("Input")}>
@@ -1611,6 +1742,8 @@ export function VoiceSettingsPanel() {
           }
         />
         <ReplyVoiceSetting />
+        {settingsScope !== null ? <ReadingCommandRow /> : null}
+        <ReadingSpeedSetting />
       </SettingsSection>
 
       <SettingsSection id="voice-transcription" title={gt("Transcription")}>

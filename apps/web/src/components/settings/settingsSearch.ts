@@ -696,6 +696,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "voice-reading-command",
+    title: msg("Reading voice command"),
+    to: "/settings/voice",
+    scope: "environment-defaults",
+    environmentOnly: true,
+    searchTerms: [
+      msg("voice mode read aloud text to speech tts neural voice kokoro program command audio"),
+    ],
+  },
+  {
+    id: "voice-reading-speed",
+    title: msg("Reading speed"),
+    to: "/settings/voice",
+    searchTerms: [msg("voice mode read aloud text to speech tts rate faster slower playback")],
+  },
+  {
     id: "dictation-shortcut-mode",
     title: msg("Dictation shortcut"),
     to: "/settings/voice",
