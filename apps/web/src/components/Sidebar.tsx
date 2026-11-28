@@ -2,7 +2,12 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  isForkableRunStatus,
+  isListedThreadLineage,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -160,6 +165,7 @@ import {
   useProjects,
   useServerConfigs,
   useQuietThreadShells,
+  readEnvironmentSupportsFreshSessionFork,
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -1041,6 +1047,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     markThreadUnread,
     archiveThread,
     deleteThread,
+    continueInNewThread,
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -2980,6 +2987,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: !fromSearch,
               folderMenu: folderMenuFor([thread]),
+              continueInNewThread:
+                readEnvironmentSupportsFreshSessionFork(threadRef.environmentId) &&
+                isListedThreadLineage(thread.lineage)
+                  ? {
+                      disabled:
+                        !threadRuntimeCanArchive(thread.runtime) ||
+                        thread.latestRun?.startedAt == null ||
+                        !isForkableRunStatus(thread.latestRun.status),
+                    }
+                  : null,
               supports: {
                 settlement: configLoaded,
                 autoSettleOptOut: supportsAutoSettleOptOut,
@@ -3155,6 +3172,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "copy-thread-id":
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
             return;
+          case "continue-in-new-thread": {
+            const result = await continueInNewThread(threadRef);
+            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+              toastManager.add(
+                stackedThreadToast({
+                  type: "error",
+                  title: gt("Could not continue in a new thread"),
+                  description:
+                    thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+                    gt("An error occurred."),
+                }),
+              );
+            }
+            return;
+          }
           case "archive": {
             if (confirmThreadArchive) {
               const confirmed = await settlePromise(() =>
