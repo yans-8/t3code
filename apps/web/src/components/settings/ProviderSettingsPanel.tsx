@@ -1151,6 +1151,7 @@ export function EnvironmentProviderSettings({
         environmentId={environmentId}
         environmentLabel={environmentLabel}
         sources={settings.usageLimitSources}
+        cliQuota={settings.antigravityCliQuota}
         readOnly={readOnly}
       />
 

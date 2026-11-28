@@ -41,6 +41,13 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
   - Pure API-key accounts generally do not report subscription limits.
 - **Mobile widget**: Add the **Subscription usage** widget on iOS or Android to monitor Codex and Claude quotas from your home screen.
 
+## Antigravity quota from the agy CLI
+
+Turn on **Settings → Providers → Usage providers → Antigravity quota from the agy CLI** to show Antigravity's weekly and 5-hour limits per model group under **Usage → Limits**. T3 Code runs `agy -p /quota` (no tokens) when you turn it on, open Limits, or click refresh, never in the background.
+
+- It reads the agy CLI's terminal sign-in, not the account of a T3 Code Antigravity instance. Sign in with `agy` in a terminal on the server's machine if Limits says it is not signed in.
+- T3 Code uses its managed Antigravity runtime when installed, otherwise `agy` on the server's `PATH`.
+
 ## Connect a CLIProxyAPI hub
 
 Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.

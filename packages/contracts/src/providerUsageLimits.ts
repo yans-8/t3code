@@ -98,6 +98,7 @@ export const HttpQuotaAccount = Schema.Struct({
     }),
   ),
 });
+export type HttpQuotaAccount = typeof HttpQuotaAccount.Type;
 
 export const HttpQuotaResponse = Schema.Struct({
   version: Schema.Literal(1),
@@ -106,7 +107,8 @@ export const HttpQuotaResponse = Schema.Struct({
 
 export const UsageLimitSourceSnapshot = Schema.Struct({
   id: UsageLimitSourceId,
-  kind: Schema.Literals(["cliproxy", "http"]),
+  /** "agy" is read from the agy CLI's own sign-in, only on a user's limits refresh. */
+  kind: Schema.Literals(["cliproxy", "http", "agy"]),
   label: TrimmedNonEmptyString,
   /** Origin of the hub, which also serves the agents sent through it. */
   origin: Schema.optional(TrimmedNonEmptyString),
