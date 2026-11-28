@@ -564,7 +564,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   // Off hides branch, worktree and checkout controls; the defaults behind them still apply.
-  showSourceControlControls: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  showSourceControlControls: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 
   favorites: ModelFavorites.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   providerModelPreferences: ProviderModelPreferences.pipe(
@@ -612,9 +612,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   // Hide controls a user never reaches for. Hiding Cyber Access leaves the chosen program as is.
-  hideThreadDetails: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  hideTerminalToggle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  hideCyberAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  hideThreadDetails: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  hideTerminalToggle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  hideCyberAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
