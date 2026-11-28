@@ -555,3 +555,14 @@ describe("server model preferences", () => {
     expect(decodeServerSettingsPatch(input)).toEqual(input);
   });
 });
+
+describe("notification sounds", () => {
+  it("loads a retired sound as Classic instead of failing", () => {
+    const settings = decodeClientSettings({
+      notificationAttentionSound: "rise",
+      notificationCompletionSound: "droplet",
+    });
+    expect(settings.notificationAttentionSound).toBe("rise");
+    expect(settings.notificationCompletionSound).toBe("classic");
+  });
+});
