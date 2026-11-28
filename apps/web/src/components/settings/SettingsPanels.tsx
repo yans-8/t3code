@@ -117,6 +117,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
+import { SettingsDeclutterResetSection } from "./StarredSettingsPanel";
 import { useSearchableSetting } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
@@ -1226,6 +1227,7 @@ export function GeneralSettingsPanel() {
           }
         />
       </SettingsSection>
+      <SettingsDeclutterResetSection />
     </SettingsPageContainer>
   );
 }

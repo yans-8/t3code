@@ -793,6 +793,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("timestamp clock locale system browser os 12 hour 24 hour")],
   },
   {
+    id: "reset-starred-hidden-settings",
+    title: msg("Reset starred and hidden settings"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("star starred favorite hide hidden unhide show pages declutter clutter settings layout"),
+    ],
+  },
+  {
     id: "response-streaming",
     title: msg("Response streaming"),
     to: "/settings/threads",

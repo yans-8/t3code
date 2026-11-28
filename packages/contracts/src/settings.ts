@@ -617,6 +617,15 @@ export const ClientSettingsSchema = Schema.Struct({
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
   mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Settings search ids and settings page paths. Ids this build does not know are kept, so
+  // another build's stars and hidden rows survive a round trip.
+  settingsStarred: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  settingsHiddenRows: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  settingsHiddenPages: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -2212,5 +2221,8 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
+  settingsStarred: Schema.optionalKey(Schema.Array(Schema.String)),
+  settingsHiddenRows: Schema.optionalKey(Schema.Array(Schema.String)),
+  settingsHiddenPages: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

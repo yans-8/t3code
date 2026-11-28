@@ -6,9 +6,12 @@ import {
   useState,
   type ComponentType,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
   ArchiveIcon,
+  EyeIcon,
+  EyeOffIcon,
   FlaskConicalIcon,
   BotIcon,
   createLucideIcon,
@@ -30,16 +33,24 @@ import {
   Settings2Icon,
   ShieldCheckIcon,
   SmartphoneIcon,
+  StarIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Kbd } from "../ui/kbd";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   SidebarContent,
   SidebarFooter,
@@ -50,10 +61,13 @@ import {
   SidebarInput,
 } from "../ui/sidebar";
 import { scrollToSettingsTarget } from "./settingsLayout";
+import { toggleHiddenSettingsPage } from "./SettingsDeclutter";
+import { partitionSettingsNavGroups, STARRED_SETTINGS_PATH } from "./settingsDeclutter.logic";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
   searchSettings,
   revealSettingsSearchTarget,
+  settingsForThisPlatform,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
@@ -149,6 +163,25 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  const hiddenPages = useClientSettings((settings) => settings.settingsHiddenPages);
+  const hiddenRows = useClientSettings((settings) => settings.settingsHiddenRows);
+  const starredIds = useClientSettings((settings) => settings.settingsStarred);
+  const { groups: visibleNavGroups, hidden: hiddenNavPaths } = partitionSettingsNavGroups(
+    navGroups,
+    hiddenPages,
+  );
+  const hasStarred = settingsForThisPlatform(searchableItems).some((item) =>
+    starredIds.includes(item.id),
+  );
+  const isActivePath = (to: string) => activePath === to || activePath.startsWith(`${to}/`);
+  const [hiddenPagesOpen, setHiddenPagesOpen] = useState(false);
+  // The page on screen stays open when hidden; its entry moves into the opened hidden group.
+  const activeHiddenPath = hiddenNavPaths.find(isActivePath) ?? null;
+  const [openedForPath, setOpenedForPath] = useState<string | null>(null);
+  if (activeHiddenPath !== openedForPath) {
+    setOpenedForPath(activeHiddenPath);
+    if (activeHiddenPath !== null && !hiddenPagesOpen) setHiddenPagesOpen(true);
+  }
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -202,6 +235,73 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   useEffect(() => {
     if (compactSearchOpen) searchInputRef.current?.focus();
   }, [compactSearchOpen]);
+
+  const showPageMenu = (event: ReactMouseEvent<HTMLElement>, to: SettingsPath, hidden: boolean) => {
+    const api = readLocalApi();
+    if (!api) return;
+    event.preventDefault();
+    const position = { x: event.clientX, y: event.clientY };
+    const source = contextMenuSourceOf(event);
+    void (async () => {
+      const clicked = await settlePromise(() =>
+        api.contextMenu.show(
+          [{ id: "toggle-hidden", label: hidden ? gt("Unhide page") : gt("Hide page") }],
+          position,
+          source,
+        ),
+      );
+      if (clicked._tag === "Success" && clicked.value === "toggle-hidden") {
+        toggleHiddenSettingsPage(to);
+      }
+    })();
+  };
+
+  const renderPageItem = (to: SettingsPath, hidden: boolean) => {
+    const Icon = SETTINGS_SECTION_ICONS[to];
+    const isActive = isActivePath(to);
+    const label = m(SETTINGS_NAV_LABELS[to]);
+    return (
+      <SidebarMenuItem key={to} onContextMenu={(event) => showPageMenu(event, to, hidden)}>
+        <SidebarMenuButton
+          data-settings-section={to}
+          aria-current={isActive ? "page" : undefined}
+          isActive={isActive}
+          onPointerEnter={() => preloadSection(to)}
+          onFocus={() => preloadSection(to)}
+          onClick={() => handleSectionClick(to)}
+          onKeyDown={openContextMenuFromKeyboard}
+        >
+          <Icon />
+          <span className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}>{label}</span>
+        </SidebarMenuButton>
+        {/* Keyboard users reach this through the item's context menu, so it stays out of Tab. */}
+        <span
+          className={cn(
+            "absolute end-1.5 top-1/2 flex -translate-y-1/2",
+            !hidden && "opacity-0 group-hover/menu-item:opacity-100",
+            !compactSearchOpen && "max-md:hidden",
+          )}
+        >
+          <SharedTooltipTrigger
+            label={hidden ? gt("Unhide page") : gt("Hide page")}
+            render={
+              <Button
+                size="icon-micro"
+                variant="ghost-muted"
+                tabIndex={hidden ? undefined : -1}
+                aria-label={
+                  hidden ? gt("Unhide {page}", { page: label }) : gt("Hide {page}", { page: label })
+                }
+                onClick={() => toggleHiddenSettingsPage(to)}
+              >
+                {hidden ? <EyeIcon /> : <EyeOffIcon />}
+              </Button>
+            }
+          />
+        </span>
+      </SidebarMenuItem>
+    );
+  };
 
   const handleSectionClick = (to: SettingsPath) => {
     void navigate({
@@ -373,6 +473,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                           {m(SETTINGS_SECTION_LABELS[item.to])}
                         </span>
                       </span>
+                      {hiddenRows.includes(item.id) || hiddenPages.includes(item.to) ? (
+                        <Badge variant="outline" size="sm">
+                          {gt("Hidden", { $context: "settings search result state" })}
+                        </Badge>
+                      ) : null}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -392,7 +497,31 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
-                  {navGroups.map((group, index) => (
+                  {hasStarred ? (
+                    <SidebarMenu>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton
+                          data-settings-section={STARRED_SETTINGS_PATH}
+                          aria-current={pathname === STARRED_SETTINGS_PATH ? "page" : undefined}
+                          isActive={pathname === STARRED_SETTINGS_PATH}
+                          onClick={() =>
+                            void navigate({
+                              to: STARRED_SETTINGS_PATH,
+                              hash: "",
+                              replace: true,
+                              hashScrollIntoView: false,
+                            })
+                          }
+                        >
+                          <StarIcon />
+                          <span className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}>
+                            {gt("Starred", { $context: "settings navigation item" })}
+                          </span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    </SidebarMenu>
+                  ) : null}
+                  {visibleNavGroups.map((group, index) => (
                     <div
                       key={group.heading}
                       className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
@@ -409,36 +538,44 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
                       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
                         <SidebarMenu>
-                          {group.paths.map((to) => {
-                            const Icon = SETTINGS_SECTION_ICONS[to];
-                            const isActive = activePath === to || activePath.startsWith(`${to}/`);
-                            return (
-                              <SidebarMenuItem key={to}>
-                                <SidebarMenuButton
-                                  data-settings-section={to}
-                                  aria-current={isActive ? "page" : undefined}
-                                  isActive={isActive}
-                                  onPointerEnter={() => preloadSection(to)}
-                                  onFocus={() => preloadSection(to)}
-                                  onClick={() => handleSectionClick(to)}
-                                >
-                                  <Icon />
-                                  <span
-                                    className={cn(
-                                      "truncate",
-                                      !compactSearchOpen && "max-md:sr-only",
-                                    )}
-                                  >
-                                    {m(SETTINGS_NAV_LABELS[to])}
-                                  </span>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            );
-                          })}
+                          {group.paths.map((to) => renderPageItem(to, false))}
                         </SidebarMenu>
                       </div>
                     </div>
                   ))}
+                  {hiddenNavPaths.length > 0 ? (
+                    <div
+                      className={cn("flex flex-col gap-1", !compactSearchOpen && "max-md:hidden")}
+                    >
+                      <CollapsibleSectionHeader
+                        expanded={hiddenPagesOpen}
+                        onClick={() => setHiddenPagesOpen(!hiddenPagesOpen)}
+                      >
+                        {gt("Hidden pages ({count})", { count: hiddenNavPaths.length })}
+                      </CollapsibleSectionHeader>
+                      {hiddenPagesOpen ? (
+                        <>
+                          <SidebarMenu aria-label={gt("Hidden pages")}>
+                            {hiddenNavPaths.map((to) => renderPageItem(to, true))}
+                          </SidebarMenu>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            className="self-start"
+                            onClick={() =>
+                              void updateClientSettings({
+                                settingsHiddenPages: hiddenPages.filter(
+                                  (path) => !hiddenNavPaths.some((hidden) => hidden === path),
+                                ),
+                              })
+                            }
+                          >
+                            {gt("Restore all", { $context: "unhide every hidden settings page" })}
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             )}
