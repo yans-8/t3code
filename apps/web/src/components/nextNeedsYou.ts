@@ -11,6 +11,8 @@ import { msg } from "gt-react";
 import { getClientSettings } from "../hooks/useSettings";
 import { m } from "../i18n/messages";
 import { environmentThreadShells } from "../state/threads";
+import { stuckThreads } from "../stuckThreads";
+import type { StuckThread } from "../stuckThreads.logic";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { readOpenThreadKey } from "./BackgroundThreadAnnouncer";
 import {
@@ -91,24 +93,32 @@ function listNeedsYouThreads(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   delegatedUnderParent: ReadonlySet<string>,
   now: string,
+  stuck: ReadonlyMap<string, StuckThread>,
 ): NeedsYouEntry[] {
   const entries: NeedsYouEntry[] = [];
   for (const thread of filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent)) {
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
-    if (resolveNeedsYouReason(thread) === null) continue;
     const ref = scopeThreadRef(thread.environmentId, thread.id);
-    entries.push({ key: scopedThreadKey(ref), ref, sinceMs: needsYouSinceMs(thread) });
+    const key = scopedThreadKey(ref);
+    const stuckRun = stuck.get(key);
+    if (resolveNeedsYouReason(thread) === null && stuckRun === undefined) continue;
+    entries.push({ key, ref, sinceMs: stuckRun?.lastEventAt ?? needsYouSinceMs(thread) });
   }
   return orderNeedsYouQueue(entries);
 }
 
+// Bumped when the stuck-thread set changes, so the queue below recomputes.
+const stuckVersionAtom = Atom.make(0).pipe(Atom.keepAlive);
+
 let previousQueue: ReadonlyArray<NeedsYouEntry> = [];
 /** The threads Next visits, oldest first. Kept by identity while the keys and order hold. */
 const needsYouQueueAtom = Atom.make((get): ReadonlyArray<NeedsYouEntry> => {
+  get(stuckVersionAtom);
   const next = listNeedsYouThreads(
     get(environmentThreadShells.quietThreadShellsAtom),
     get(environmentThreadShells.delegatedUnderParentAtom),
     new Date().toISOString(),
+    stuckThreads.getSnapshot(),
   );
   if (
     next.length === previousQueue.length &&
@@ -145,6 +155,7 @@ export function startNextNeedsYou(
       registry.get(environmentThreadShells.quietThreadShellsAtom),
       registry.get(environmentThreadShells.delegatedUnderParentAtom),
       new Date().toISOString(),
+      stuckThreads.getSnapshot(),
     );
     const next = resolveNextNeedsYou(queue, openKey);
     if (next === null) {
@@ -182,6 +193,9 @@ export function startNextNeedsYou(
   const unsubscribes = [
     registry.subscribe(needsYouQueueAtom, onQueue),
     router.subscribe("onResolved", onRoute),
+    stuckThreads.subscribe(() =>
+      registry.set(stuckVersionAtom, registry.get(stuckVersionAtom) + 1),
+    ),
   ];
   return () => {
     openNextNeedsYou = () => {};
