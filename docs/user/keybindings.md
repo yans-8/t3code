@@ -91,6 +91,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `thread.stop`: Interrupts the running turn (unbound by default).
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
+- `thread.nextNeedsYou` (`Ctrl+Cmd+N` on macOS; unbound on Windows and Linux): Opens the thread that has waited longest for your approval, answer, or review, skipping the open one. After you answer there, the next one opens on its own; opening a thread yourself stops this. Also in the command palette as **Next thread that needs you**, with the count. Turn off auto-advance or show a **Next** button in the thread header in **Settings → General → Notifications**.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 

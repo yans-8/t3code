@@ -486,6 +486,9 @@ export const ClientSettingsSchema = Schema.Struct({
   notificationCompletionSound: NotificationSoundSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed("classic" as const)),
   ),
+  /** After Next opens a thread that needs the user, acting there opens the next one. */
+  nextNeedsYouAutoAdvance: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  showNextNeedsYouButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
@@ -2223,6 +2226,8 @@ export const ClientSettingsPatch = Schema.Struct({
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   notificationAttentionSound: Schema.optionalKey(NotificationSound),
   notificationCompletionSound: Schema.optionalKey(NotificationSound),
+  nextNeedsYouAutoAdvance: Schema.optionalKey(Schema.Boolean),
+  showNextNeedsYouButton: Schema.optionalKey(Schema.Boolean),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),

@@ -852,6 +852,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification toast popup completion input approval failure")],
   },
   {
+    id: "next-needs-you-auto-advance",
+    title: msg("Auto-advance with Next"),
+    to: "/settings/general",
+    searchTerms: [msg("next needs you auto advance queue approval question inbox")],
+  },
+  {
+    id: "next-needs-you-button",
+    title: msg("Next button"),
+    to: "/settings/general",
+    searchTerms: [msg("next needs you count header button queue waiting")],
+  },
+  {
     id: "language",
     title: msg("Language"),
     to: "/settings/general",

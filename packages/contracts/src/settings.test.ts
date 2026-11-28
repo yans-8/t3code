@@ -330,6 +330,11 @@ describe("ClientSettings notifications", () => {
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("inAppNotificationsEnabled");
     expect(decodeClientSettingsPatch({})).not.toHaveProperty("notificationMode");
   });
+
+  it("keeps the Next button hidden and auto-advance on for existing settings", () => {
+    expect(decodeClientSettings({}).showNextNeedsYouButton).toBe(false);
+    expect(decodeClientSettings({}).nextNeedsYouAutoAdvance).toBe(true);
+  });
 });
 
 describe("ClientSettings quit confirmation", () => {
