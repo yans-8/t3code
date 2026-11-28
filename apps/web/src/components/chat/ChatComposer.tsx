@@ -157,7 +157,9 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
+import { useVoiceConversation } from "../../speech/useVoiceConversation";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
+import { ComposerVoiceModeButton } from "./ComposerVoiceModeButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -2504,6 +2506,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
     },
   });
+  const voiceConversation = useVoiceConversation({
+    ownerKey: composerDraftTargetKey,
+    threadRef: routeThreadRef,
+    busy: isSendBusy || phase === "running" || phase === "connecting",
+    canListen: speechInput.available && !dictationDisabled && questionAttachmentTarget === null,
+    draftText: prompt,
+    speech: speechInput,
+    submit: () => submitComposerRef.current(),
+  });
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     const running = phase === "running" || phase === "connecting";
@@ -4221,6 +4232,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           disabled={dictationDisabled}
                           onStart={() => void speechInput.start()}
                         />
+                        {voiceConversation.supported && !dictationTakesFooter ? (
+                          <ComposerVoiceModeButton
+                            status={voiceConversation.status}
+                            disabled={dictationDisabled}
+                            onToggle={voiceConversation.toggle}
+                            onSkipSpeaking={voiceConversation.skipSpeaking}
+                          />
+                        ) : null}
                       </>
                     ) : null}
                     <VoiceInputSetup

@@ -269,6 +269,27 @@ export function useAssistantMessageText(
   );
 }
 
+/**
+ * The reply that answered the thread's latest message, read once rather than subscribed so
+ * voice mode does not re-render with every streamed token. Commentary and mid-turn notes are
+ * skipped; null when the latest message has no reply yet.
+ */
+export function readLatestAssistantReply(
+  ref: ScopedThreadRef,
+): { readonly id: string; readonly text: string } | null {
+  const rows = appAtomRegistry.get(environmentThreadDetails.quietVisibleTurnItemsAtom(ref));
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const item = rows[index]!.item;
+    if (item.type === "user_message") return null;
+    if (item.type !== "assistant_message" || item.phase === "commentary" || item.delivery) continue;
+    const text = appAtomRegistry.get(
+      environmentThreadDetails.assistantMessageTextAtom(ref, item.id),
+    );
+    return text?.trim() ? { id: item.id, text } : null;
+  }
+  return null;
+}
+
 /** Visible turn items without their streamed text; see ThreadStructure. */
 export function useQuietThreadVisibleTurnItems(
   ref: ScopedThreadRef | null,
