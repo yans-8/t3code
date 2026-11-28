@@ -1,5 +1,6 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
@@ -9,7 +10,12 @@ import { ComposerHandleContext } from "../../composerHandleContext";
 import { useClientSettings } from "../../hooks/useSettings";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { useProject, useQuietThreadShell, useThreadVisibleTurnItems } from "../../state/entities";
+import { newMessageId } from "../../lib/utils";
+import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { formatShortTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import ChatView from "../ChatView";
@@ -49,7 +55,32 @@ function SessionPinnedMessage(props: {
   readonly message: NonNullable<ReturnType<typeof pickLaneArtifact>>;
   readonly className: string;
 }) {
+  const gt = useGT();
   const cwd = useThreadCwd(props.threadRef);
+  const shell = useQuietThreadShell(props.threadRef);
+  const canOperate = useEnvironmentScope(
+    props.threadRef.environmentId,
+    AuthOrchestrationOperateScope,
+  );
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  // Card buttons post a user message into this thread, as they do in its timeline.
+  const sendToThread = async (text: string) => {
+    if (shell === null) throw new Error(gt("Messages from apps need a started thread."));
+    const result = await startTurn({
+      environmentId: props.threadRef.environmentId,
+      input: {
+        threadId: props.threadRef.threadId,
+        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+        runtimeMode: shell.runtimeMode,
+        interactionMode: DEFAULT_INTERACTION_MODE,
+        dispatchMode: "queue",
+      },
+    });
+    if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      throw error instanceof Error ? error : new Error(gt("Could not send the app's message."));
+    }
+  };
   return (
     <div className={props.className} data-quote-reply-source="true">
       <QuoteReplySourceContext value>
@@ -61,6 +92,7 @@ function SessionPinnedMessage(props: {
           isStreaming={props.message.streaming}
           streamingId={`session-pin:${props.message.id}`}
           lineBreaks={shouldPreserveAssistantLineBreaks(props.message.text)}
+          onEmailAction={canOperate ? sendToThread : undefined}
         />
       </QuoteReplySourceContext>
     </div>
