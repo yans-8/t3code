@@ -2,10 +2,15 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
+import type { NotificationSound } from "@t3tools/contracts/settings";
+
 import {
   hasDesktopNotifications,
   hasNotificationSound,
   NOTIFICATION_MODE_LABELS,
+  NOTIFICATION_SOUND_LABELS,
+  type NotificationSoundKind,
+  previewNotificationSound,
   unlockNotificationAudio,
 } from "../../threadNotifications";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -14,6 +19,80 @@ import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 export function NotificationSettings() {
+  const mode = useScopedSettings((settings) => settings.notificationMode);
+  return (
+    <>
+      <NotificationModeSetting />
+      {hasNotificationSound(mode) ? <NotificationSoundSettings /> : null}
+    </>
+  );
+}
+
+function isNotificationSound(value: unknown): value is NotificationSound {
+  return typeof value === "string" && Object.hasOwn(NOTIFICATION_SOUND_LABELS, value);
+}
+
+/** One sound for alerts that need the user, one for finished threads, which can be silent. */
+function NotificationSoundSettings() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const m = useMessages();
+  const attention = useScopedSettings((settings) => settings.notificationAttentionSound);
+  const completion = useScopedSettings((settings) => settings.notificationCompletionSound);
+  const updateSettings = useUpdateScopedSettings();
+  const picker = (
+    kind: NotificationSoundKind,
+    value: NotificationSound,
+    label: string,
+    onPick: (sound: NotificationSound) => void,
+  ) => (
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        if (!isNotificationSound(next)) return;
+        onPick(next);
+        previewNotificationSound(kind, next);
+      }}
+    >
+      <SelectTrigger size="sm" className="w-full sm:w-28" aria-label={label}>
+        <SelectValue>{m(NOTIFICATION_SOUND_LABELS[value])}</SelectValue>
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {Object.entries(NOTIFICATION_SOUND_LABELS).map(([sound, soundLabel]) => (
+          <SelectItem key={sound} hideIndicator value={sound}>
+            {m(soundLabel)}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+  return (
+    <SettingsRow
+      {...searchableSetting("notification-sounds")}
+      description={gt(
+        "Needs you plays when a thread asks for input or approval, fails, or hits a limit. Finished plays when a thread completes; choose None to keep completions quiet.",
+      )}
+      control={
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            {gt("Needs you", { $context: "notification sound for threads waiting on the user" })}
+            {picker("input", attention, gt("Needs you sound"), (sound) =>
+              updateSettings({ notificationAttentionSound: sound }),
+            )}
+          </span>
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            {gt("Finished", { $context: "notification sound for completed threads" })}
+            {picker("completion", completion, gt("Finished sound"), (sound) =>
+              updateSettings({ notificationCompletionSound: sound }),
+            )}
+          </span>
+        </div>
+      }
+    />
+  );
+}
+
+function NotificationModeSetting() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();

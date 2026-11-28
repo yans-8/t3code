@@ -291,7 +291,7 @@ it("presents completion notifications and sound as soon as the shell completes",
     }),
   );
   expect(TestNotification.sent.map((sent) => sent.title)).toEqual(["Thread completed"]);
-  expect(state.sound).toHaveBeenCalledWith("completion", expect.any(Function));
+  expect(state.sound).toHaveBeenCalledWith("completion", expect.any(Function), "classic");
 });
 
 it.each([

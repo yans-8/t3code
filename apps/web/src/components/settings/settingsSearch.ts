@@ -771,6 +771,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "notification-sounds",
+    title: msg("Notification sounds"),
+    to: "/settings/general",
+    searchTerms: [msg("notification sound chime ping pop quiet silent completion attention")],
+  },
+  {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",

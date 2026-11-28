@@ -1,9 +1,10 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { ClientSettings } from "@t3tools/contracts/settings";
+import type { ClientSettings, NotificationSound } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
+import popUrl from "./assets/snap-shot-click.mp3";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
@@ -12,6 +13,29 @@ export const NOTIFICATION_MODE_LABELS = {
   sound: msg("Sound only"),
   "notifications-and-sound": msg("Notifications with sound"),
 } satisfies Record<NotificationMode, string>;
+
+export const NOTIFICATION_SOUND_LABELS = {
+  classic: msg("Classic", { $context: "notification sound: the original recording" }),
+  chime: msg("Chime", { $context: "notification sound" }),
+  ping: msg("Ping", { $context: "notification sound" }),
+  pop: msg("Pop", { $context: "notification sound" }),
+  none: msg("None", { $context: "notification sound: silent" }),
+} satisfies Record<NotificationSound, string>;
+
+export type NotificationSoundKind = "completion" | "input";
+
+/** The sound the user chose for an alert of this kind. */
+export function notificationSoundFor(
+  kind: NotificationSoundKind,
+  settings: Pick<ClientSettings, "notificationAttentionSound" | "notificationCompletionSound">,
+): NotificationSound {
+  // Settings saved before the sound choices existed have neither field.
+  return (
+    (kind === "completion"
+      ? settings.notificationCompletionSound
+      : settings.notificationAttentionSound) ?? "classic"
+  );
+}
 
 export function hasNotificationSound(mode: NotificationMode) {
   return mode === "sound" || mode === "notifications-and-sound";
@@ -113,24 +137,74 @@ export function unlockNotificationAudio() {
   }
 }
 
+/** Synthesized sounds as [frequency Hz, start s, length s] notes, so no recording ships. */
+const TONES: Partial<Record<NotificationSound, ReadonlyArray<readonly [number, number, number]>>> =
+  {
+    chime: [
+      [659.25, 0, 0.5],
+      [987.77, 0.12, 0.6],
+    ],
+    ping: [
+      [880, 0, 0.35],
+      [1760, 0, 0.18],
+    ],
+  };
+
+function playTones(
+  context: AudioContext,
+  notes: ReadonlyArray<readonly [number, number, number]>,
+): number {
+  const start = context.currentTime;
+  let end = start;
+  for (const [frequency, offset, length] of notes) {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+    const at = start + offset;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(0.18, at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(at);
+    oscillator.stop(at + length);
+    end = Math.max(end, at + length);
+  }
+  return end;
+}
+
 export async function playNotificationSound(
-  kind: "completion" | "input",
+  kind: NotificationSoundKind,
   shouldPlay: () => boolean,
+  sound: NotificationSound = "classic",
 ) {
-  if (!audioContext || audioContext.state !== "running") return;
+  if (sound === "none" || !audioContext || audioContext.state !== "running") return;
   const context = audioContext;
-  const url = kind === "completion" ? completionUrl : inputUrl;
+  // Coalesce same-sound bursts to avoid clipping; input and completion alerts keep separate slots.
+  const slot = `${kind}:${sound}`;
+  const tones = TONES[sound];
+  if (tones) {
+    if (!shouldPlay() || context.currentTime < (playingUntil.get(slot) ?? 0)) return;
+    playingUntil.set(slot, playTones(context, tones));
+    return;
+  }
+  const url = sound === "pop" ? popUrl : kind === "completion" ? completionUrl : inputUrl;
   try {
     const decoded = await loadNotificationBuffer(context, url);
     if (!shouldPlay() || context.state !== "running") return;
-    // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
-    if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
+    if (context.currentTime < (playingUntil.get(slot) ?? 0)) return;
     const source = context.createBufferSource();
     source.buffer = decoded;
     source.connect(context.destination);
     source.start();
-    playingUntil.set(url, context.currentTime + decoded.duration);
+    playingUntil.set(slot, context.currentTime + decoded.duration);
   } catch {
     // A failed load is retried on the next alert.
   }
+}
+
+/** Plays a sound from the settings picker; the pick itself is the gesture that unlocks audio. */
+export function previewNotificationSound(kind: NotificationSoundKind, sound: NotificationSound) {
+  unlockNotificationAudio();
+  void playNotificationSound(kind, () => true, sound);
 }
