@@ -10,6 +10,7 @@ import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
+import { QuoteReplySourceContext } from "./quoteReply";
 
 /** A pinned reply, read from its thread's live items so streaming and edits stay current. */
 export function PinnedMessagePanel(props: {
@@ -57,7 +58,7 @@ export function PinnedMessagePanel(props: {
           </Button>
         </Empty>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3" data-quote-reply-source="true">
           {surface.htmlRender !== undefined ? (
             <HtmlRenderFrame
               key={surface.htmlRender.attachmentId}
@@ -66,15 +67,17 @@ export function PinnedMessagePanel(props: {
               threadRef={threadRef}
             />
           ) : message !== null ? (
-            <ChatMarkdown
-              text={message.text}
-              renderInsights
-              cwd={props.cwd}
-              threadRef={threadRef}
-              isStreaming={message.streaming}
-              streamingId={`pinned:${message.id}`}
-              lineBreaks={shouldPreserveAssistantLineBreaks(message.text)}
-            />
+            <QuoteReplySourceContext value>
+              <ChatMarkdown
+                text={message.text}
+                renderInsights
+                cwd={props.cwd}
+                threadRef={threadRef}
+                isStreaming={message.streaming}
+                streamingId={`pinned:${message.id}`}
+                lineBreaks={shouldPreserveAssistantLineBreaks(message.text)}
+              />
+            </QuoteReplySourceContext>
           ) : null}
         </div>
       )}

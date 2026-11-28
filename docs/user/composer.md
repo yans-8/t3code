@@ -79,6 +79,7 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 
 - **Web and desktop**: Select text in an assistant message and click **Cite in composer**. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
 - **Mobile**: Long-press an assistant response, select text, and tap **Cite**. Tap a quote chip to edit its comment, remove it, or jump to the source message.
+- **Reply with a quote** (web and desktop): Click **Reply** beside the selection (or press `mod+alt+r`) to start your message with the selection as a Markdown `>` quote. In a table, hover a row and click its reply icon to quote that row as `Header: value` pairs.
 - **Keep a reply in view** (web and desktop): Click the pin in a reply's actions, or run **Pin last reply to side** from the command palette, to show it in the right panel while the chat scrolls on. It stays current while the agent edits it; pinning another reply replaces it.
 
 Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
