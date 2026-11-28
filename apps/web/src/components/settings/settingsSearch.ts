@@ -76,6 +76,8 @@ export interface SettingsSearchItem {
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
+  /** Hidden with the source control controls, like the whole Worktrees page. */
+  readonly sourceControlControlsOnly?: boolean;
 }
 
 export interface SettingsSearchAvailability {
@@ -94,6 +96,8 @@ export interface SettingsSearchAvailability {
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
+  /** False when the user hides branch and worktree controls. Defaults to shown. */
+  readonly showSourceControlControls?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -182,11 +186,32 @@ const SETTINGS_NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) 
   paths: group.paths.filter((path) => path !== "/settings/secrets"),
 }));
 
-/** Sidebar groups; Secrets shows only when some environment's server enables secret providers. */
-export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
+const withoutWorktrees = (groups: ReadonlyArray<SettingsNavGroup>) =>
+  groups.map((group) => ({
+    ...group,
+    paths: group.paths.filter((path) => path !== "/settings/worktrees"),
+  }));
+const SETTINGS_NAV_GROUPS_WITHOUT_WORKTREES = withoutWorktrees(ALL_SETTINGS_NAV_GROUPS);
+const SETTINGS_NAV_GROUPS_WITHOUT_SECRETS_OR_WORKTREES = withoutWorktrees(
+  SETTINGS_NAV_GROUPS_WITHOUT_SECRETS,
+);
+
+/**
+ * Sidebar groups; Secrets shows only when some environment's server enables secret providers,
+ * and Worktrees only while source control controls are shown.
+ */
+export function settingsNavGroups(
+  hasSecretProvidersEnvironment: boolean,
+  showSourceControlControls = true,
+) {
+  if (showSourceControlControls) {
+    return hasSecretProvidersEnvironment
+      ? ALL_SETTINGS_NAV_GROUPS
+      : SETTINGS_NAV_GROUPS_WITHOUT_SECRETS;
+  }
   return hasSecretProvidersEnvironment
-    ? ALL_SETTINGS_NAV_GROUPS
-    : SETTINGS_NAV_GROUPS_WITHOUT_SECRETS;
+    ? SETTINGS_NAV_GROUPS_WITHOUT_WORKTREES
+    : SETTINGS_NAV_GROUPS_WITHOUT_SECRETS_OR_WORKTREES;
 }
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
@@ -472,6 +497,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "composer-context",
     title: msg("Composer context"),
     to: "/settings/appearance",
+  },
+  {
+    id: "source-control-controls",
+    title: msg("Source control controls"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("show hide git branch worktree current checkout new worktree composer developer coding"),
+    ],
   },
   {
     id: "project-grouping",
@@ -903,6 +936,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("default workspace mode draft local worktree")],
+    sourceControlControlsOnly: true,
   },
   {
     id: "worktree-submodules",
@@ -1702,7 +1736,9 @@ export function filterAvailableSettingsSearchItems(
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
-      (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),
+      (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
+      (availability.showSourceControlControls !== false ||
+        (!item.sourceControlControlsOnly && item.to !== "/settings/worktrees")),
   );
 }
 

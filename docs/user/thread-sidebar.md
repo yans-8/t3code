@@ -4,7 +4,7 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 
 ## Start a thread
 
-- **Web and desktop**: **New thread** opens the project picker when you have multiple open projects (unless the sidebar is filtered to one project). `Shift`-click to start in the current project. To reuse an existing worktree, choose **New thread in this worktree** from the branch toolbar.
+- **Web and desktop**: `mod+n` starts a thread in the open thread's project, or your last project; change the project in the new draft. The **New thread** button opens the project picker when you have multiple open projects (unless the sidebar is filtered to one project), as does **New thread in...** in the command palette; `Shift`-click the button to start in the current project. To reuse an existing worktree, choose **New thread in this worktree** from the branch toolbar.
 - **Mobile**: **New thread** uses the current, filtered, or last-opened project. Disable **Settings → General → Use last project** to pick every time.
 - **Defaults**: New threads inherit your last model and mode unless the project sets its own model default.
 
@@ -24,6 +24,7 @@ Threads don't require a project. Pick **No project** (or press `mod+alt+n` on we
 ## Sidebar layout and organization
 
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
+- **Machine names** (web/desktop): A thread row names its machine only when that machine is not connected, or when another thread with the same project and title runs on a different machine. Hover a row to see its machine, branch, and worktree.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
@@ -48,6 +49,8 @@ Enable **Settings → Labs → Boring sidebar (group by project)** on web/deskto
 | **Archive** | Out of the way       | Leaves sidebar and search; lives in **Settings → Archive**. Refuses new messages (including from agents and scheduled tasks) until unarchived. |
 
 > Tip: If a scheduled task targets a thread, settle it instead of archiving—archiving causes scheduled runs to fail.
+
+Archive the open thread with `Ctrl+Cmd+A` on macOS (rebind **Thread: Archive** in **Settings → Keybindings**; other platforms have no default). It asks first when **Archive confirmation** is on and refuses a thread whose provider is still running.
 
 ### Settlement rules and hooks
 

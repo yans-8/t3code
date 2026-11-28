@@ -53,7 +53,11 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
-import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import {
+  canTurnThreadIntoProject,
+  ThreadArchiveBlockedError,
+  useThreadActions,
+} from "./useThreadActions";
 
 function failureToast(title: string, error: unknown) {
   toastManager.add(
@@ -63,6 +67,50 @@ function failureToast(title: string, error: unknown) {
       description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
     }),
   );
+}
+
+/**
+ * Archives as the thread menu does, for the menu and the archive shortcut alike: a running
+ * thread is refused before any confirmation, and `confirm` asks first.
+ */
+export async function archiveThreadWithConfirmation(input: {
+  readonly threadRef: ScopedThreadRef;
+  readonly confirm: boolean;
+  readonly archiveThread: ReturnType<typeof useThreadActions>["archiveThread"];
+}): Promise<void> {
+  const api = readLocalApi();
+  const thread = readThreadShell(input.threadRef);
+  if (!api || !thread) return;
+  if (!threadRuntimeCanArchive(thread.runtime)) {
+    failureToast(
+      m(msg("Failed to archive thread")),
+      new ThreadArchiveBlockedError({
+        environmentId: input.threadRef.environmentId,
+        threadId: input.threadRef.threadId,
+      }),
+    );
+    return;
+  }
+  if (input.confirm) {
+    const confirmed = await settlePromise(() =>
+      api.dialogs.confirm(m(msg('Archive thread "{title}"?', { title: thread.title }))),
+    );
+    if (confirmed._tag === "Failure" || !confirmed.value) return;
+  }
+  let didArchive = false;
+  const result = await input.archiveThread(input.threadRef, {
+    onArchived: () => {
+      didArchive = true;
+    },
+  });
+  if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    failureToast(
+      didArchive
+        ? m(msg("Thread archived, but navigation failed"))
+        : m(msg("Failed to archive thread")),
+      squashAtomCommandFailure(result),
+    );
+  }
 }
 
 export function useThreadActionMenu(input: {
@@ -318,29 +366,13 @@ export function useThreadActionMenu(input: {
         case "copy-thread-id":
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
           return;
-        case "archive": {
-          if (confirmThreadArchive) {
-            const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg('Archive thread "{title}"?', { title: thread.title }))),
-            );
-            if (confirmed._tag === "Failure" || !confirmed.value) return;
-          }
-          let didArchive = false;
-          const result = await archiveThread(threadRef, {
-            onArchived: () => {
-              didArchive = true;
-            },
+        case "archive":
+          await archiveThreadWithConfirmation({
+            threadRef,
+            confirm: confirmThreadArchive,
+            archiveThread,
           });
-          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-            failureToast(
-              didArchive
-                ? m(msg("Thread archived, but navigation failed"))
-                : m(msg("Failed to archive thread")),
-              squashAtomCommandFailure(result),
-            );
-          }
           return;
-        }
         case "delete": {
           if (confirmThreadDelete) {
             const confirmed = await settlePromise(() =>

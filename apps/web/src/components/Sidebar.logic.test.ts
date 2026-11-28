@@ -17,6 +17,7 @@ import {
   orderItemsByPreferredIds,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
+  resolveSidebarRowEnvironments,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
   resolveThreadStatusPill,
@@ -1854,5 +1855,61 @@ describe("filterSidebarProjectScopeItems", () => {
 
     expect(filter("")).toEqual([ADD_PROJECT_SCOPE_ITEM_VALUE, "all", "p1"]);
     expect(filter("project")).toEqual(["p1"]);
+  });
+});
+
+describe("resolveSidebarRowEnvironments", () => {
+  const m4 = EnvironmentId.make("environment-m4");
+  const m5 = EnvironmentId.make("environment-m5");
+  const row = (environmentId: EnvironmentId, id: string, projectId: string, title: string) => ({
+    environmentId,
+    id: ThreadId.make(id),
+    projectId,
+    title,
+  });
+  const key = (environmentId: EnvironmentId, id: string) =>
+    scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make(id)));
+
+  it("names the machine only when it is not connected or the row is otherwise ambiguous", () => {
+    const result = resolveSidebarRowEnvironments({
+      threads: [
+        row(m4, "plain", "work", "Weekly plan"),
+        row(m4, "twin-a", "work", "Inbox triage"),
+        row(m5, "twin-b", "work-m5", "Inbox triage"),
+        row(m5, "other-project", "personal-m5", "Weekly plan"),
+      ],
+      projectDisplayNameByKey: new Map([
+        [`${m4}:work`, "Work"],
+        [`${m5}:work-m5`, "Work"],
+        [`${m5}:personal-m5`, "Personal"],
+      ]),
+      connectionPhaseById: new Map([
+        [m4, "connected"],
+        [m5, "connected"],
+      ]),
+    });
+
+    expect([...result]).toEqual([
+      [key(m4, "twin-a"), "label"],
+      [key(m5, "twin-b"), "label"],
+    ]);
+  });
+
+  it("marks rows on a machine that cannot run them, but not while it first connects", () => {
+    const threads = [row(m4, "local", "work", "Plan"), row(m5, "remote", "work-m5", "Draft")];
+    const resolve = (phase: "connecting" | "reconnecting" | "offline" | "error") =>
+      resolveSidebarRowEnvironments({
+        threads,
+        projectDisplayNameByKey: new Map(),
+        connectionPhaseById: new Map([
+          [m4, "connected"],
+          [m5, phase],
+        ]),
+      });
+
+    expect([...resolve("connecting")]).toEqual([]);
+    for (const phase of ["reconnecting", "offline", "error"] as const) {
+      expect([...resolve(phase)]).toEqual([[key(m5, "remote"), "unreachable"]]);
+    }
   });
 });
