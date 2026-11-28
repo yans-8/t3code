@@ -168,6 +168,7 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
   "double-click": msg("Double press"),
 };
 
+const CONTEXT_CONTINUE_SUGGESTION_OPTIONS = [0, 50, 60, 70, 80, 90] as const;
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
   const setting = useSearchableSetting();
@@ -594,6 +595,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior
       ? [gt("Follow-up behavior")]
       : []),
+    ...(settings.contextContinueSuggestionPercent !==
+    DEFAULT_UNIFIED_SETTINGS.contextContinueSuggestionPercent
+      ? [gt("Suggest a new thread")]
+      : []),
     ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget
       ? [gt("Open subagents and side chats in")]
       : []),
@@ -729,6 +734,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       composerRichTextEnabled: DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled,
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
+      contextContinueSuggestionPercent: DEFAULT_UNIFIED_SETTINGS.contextContinueSuggestionPercent,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
@@ -1407,6 +1413,62 @@ export function ChatSettingsPanel() {
                 <SelectItem value="steer">
                   <T>Steer</T>
                 </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("context-continue-suggestion")}
+          description={gt(
+            "When a thread finishes with its context window this full, offer to continue the work in a new thread that starts from a summary.",
+          )}
+          resetAction={
+            settings.contextContinueSuggestionPercent !==
+            DEFAULT_UNIFIED_SETTINGS.contextContinueSuggestionPercent ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset new thread suggestion to default")}
+                onClick={() =>
+                  updateSettings({
+                    contextContinueSuggestionPercent:
+                      DEFAULT_UNIFIED_SETTINGS.contextContinueSuggestionPercent,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={String(settings.contextContinueSuggestionPercent)}
+              onValueChange={(value) => {
+                const percent = CONTEXT_CONTINUE_SUGGESTION_OPTIONS.find(
+                  (option) => String(option) === value,
+                );
+                if (percent !== undefined) {
+                  updateSettings({ contextContinueSuggestionPercent: percent });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-auto min-w-0"
+                aria-label={gt("Suggest a new thread")}
+              >
+                <SelectValue>
+                  {settings.contextContinueSuggestionPercent === 0
+                    ? gt("Off", { $context: "setting value, feature disabled" })
+                    : gt("At {percent}% full", {
+                        percent: settings.contextContinueSuggestionPercent,
+                      })}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {CONTEXT_CONTINUE_SUGGESTION_OPTIONS.map((percent) => (
+                  <SelectItem key={percent} value={String(percent)}>
+                    {percent === 0
+                      ? gt("Off", { $context: "setting value, feature disabled" })
+                      : gt("At {percent}% full", { percent })}
+                  </SelectItem>
+                ))}
               </SelectPopup>
             </Select>
           }

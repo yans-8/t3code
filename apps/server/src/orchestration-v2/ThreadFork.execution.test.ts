@@ -1838,7 +1838,7 @@ it.effect("prefers the provider-switch handoff item when a dispatch also consume
   ),
 );
 
-const runForkWithFailingNativeSource = (forkFailures: number) => {
+const runForkWithFailingNativeSource = (forkFailures: number, freshSession = false) => {
   const driver = ProviderDriverKind.make("claudeAgent");
   const instanceId = ProviderInstanceId.make("claudeAgent");
   const modelSelection = { instanceId, model: "test-model" };
@@ -2016,6 +2016,7 @@ const runForkWithFailingNativeSource = (forkFailures: number) => {
       sourceThreadId,
       targetThreadId,
       sourcePoint: { type: "run", runId: sourceRunId },
+      ...(freshSession ? { freshSession: true } : {}),
       createdBy: "user",
       creationSource: "web",
     });
@@ -2077,5 +2078,16 @@ it.effect("a native fork that fails before its last attempt still forks natively
     assert.equal(forkCalls, 2);
     assert.equal(projection.contextTransfers[0]?.status, "consumed");
     assert.equal(projection.contextTransfers[0]?.resolution?.strategy, "native_fork");
+  }),
+);
+
+it.effect("a fresh-session fork starts a new session from the source history, never natively", () =>
+  Effect.gen(function* () {
+    const { projection, turn, forkCalls } = yield* runForkWithFailingNativeSource(0, true);
+    assert.equal(forkCalls, 0);
+    assert.isTrue(projection.contextTransfers[0]?.freshSession);
+    assert.equal(projection.contextTransfers[0]?.resolution?.strategy, "portable_context");
+    assert.isNull(projection.providerThreads[0]?.forkedFrom);
+    assert.include(JSON.stringify(turn), "FORKED_SOURCE_MARKER");
   }),
 );

@@ -231,6 +231,7 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerContextMeter } from "./ComposerContextMeter";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -420,6 +421,13 @@ export interface ChatComposerProps {
   canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
   resumeCompactionTokens: number | null;
+  /** The context window meter; null where the provider reports no context limit. */
+  contextUsedTokens: number | null;
+  contextMaxTokens: number | null;
+  contextAutoCompactThreshold: number | null;
+  /** Null where the server cannot continue a thread in a new one. */
+  onContinueInNewThread: (() => void) | null;
+  continueInNewThreadDisabledReason: string | null;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
   onUsageLimitsCommand?: (() => void) | undefined;
@@ -4165,6 +4173,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
+                    {props.contextUsedTokens !== null &&
+                    props.contextMaxTokens !== null &&
+                    !dictationTakesFooter ? (
+                      <ComposerContextMeter
+                        usedTokens={props.contextUsedTokens}
+                        maxTokens={props.contextMaxTokens}
+                        autoCompactThreshold={props.contextAutoCompactThreshold}
+                        onContinueInNewThread={props.onContinueInNewThread}
+                        continueDisabledReason={props.continueInNewThreadDisabledReason}
+                      />
+                    ) : null}
                     {speechInput.available ? (
                       <>
                         <ComposerSpeechRecordingPill

@@ -11,6 +11,8 @@ import {
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
+  isForkableRunStatus,
+  isListedThreadLineage,
   type ScopedThreadRef,
   type ThreadId,
   type ContextMenuSource,
@@ -37,6 +39,7 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsFreshSessionFork,
   readThreadShell,
   useProjects,
 } from "../state/entities";
@@ -95,6 +98,7 @@ export function useThreadActionMenu(input: {
     deleteThread,
     markThreadUnread,
     turnThreadIntoProject,
+    continueInNewThread,
   } = useThreadActions();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
@@ -153,6 +157,16 @@ export function useThreadActionMenu(input: {
       snoozePresets,
       canShareWithGuest,
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      continueInNewThread:
+        readEnvironmentSupportsFreshSessionFork(threadRef.environmentId) &&
+        isListedThreadLineage(thread.lineage)
+          ? {
+              disabled:
+                !threadRuntimeCanArchive(thread.runtime) ||
+                thread.latestRun?.startedAt == null ||
+                !isForkableRunStatus(thread.latestRun.status),
+            }
+          : null,
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -228,6 +242,11 @@ export function useThreadActionMenu(input: {
           }
           return;
         }
+        case "continue-in-new-thread":
+          await reportFailure(m(msg("Could not continue in a new thread")), () =>
+            continueInNewThread(threadRef),
+          );
+          return;
         case "settle":
           await reportFailure(m(msg("Failed to settle thread")), () => settleThread(threadRef));
           return;

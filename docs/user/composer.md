@@ -133,7 +133,8 @@ Type `/` for commands or `$` for skills from the selected environment and provid
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
-- Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
+- When the provider reports a context limit, a ring beside the send button shows how full the context window is; hover it for token counts. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
+- To keep working with a small context, click the ring and choose **Continue in new thread** (also in the command palette and a thread's menu). The new thread starts a fresh session from a [summary of this one](./portable-handoffs.md), and this thread is settled. When a finished thread is fuller than **Settings → Chat → Suggest a new thread** (60% by default), the composer suggests it; a dismissed suggestion returns only after the context fills another 10%.
 
 ## Goals
 

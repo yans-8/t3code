@@ -850,6 +850,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("queue steer running turn send default behavior composer")],
   },
   {
+    id: "context-continue-suggestion",
+    title: msg("Suggest a new thread"),
+    to: "/settings/chat",
+    searchTerms: [msg("context window full continue new thread summary compact tokens meter")],
+  },
+  {
     id: "side-thread-open-target",
     title: msg("Open subagents and side chats in"),
     to: "/settings/chat",

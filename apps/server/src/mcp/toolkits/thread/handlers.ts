@@ -184,8 +184,22 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       (input) =>
         Effect.gen(function* () {
           const sourcePoint = input.sourcePoint ?? { type: "latest_stable" as const };
-          const { threads, projection } = yield* readThread(input.threadId);
+          const { threads, projection, caller } = yield* readThread(input.threadId);
           const commandId = yield* newCommandId();
+          if (input.action === "continue") {
+            const title = firstLineTitle(input.title);
+            return yield* threads
+              .continueInNewThread({
+                threadId: projection.thread.id,
+                targetThreadId: ThreadId.make(`${commandId}:continue`),
+                commandId,
+                ...(title === undefined ? {} : { title }),
+                byOwnAgent: caller?.id === projection.thread.id,
+                createdBy: "agent",
+                creationSource: "mcp",
+              })
+              .pipe(Effect.mapError(dispatchFailure));
+          }
           if (input.action === "merge_back") {
             const targetThreadId = yield* required(input.targetThreadId, "targetThreadId");
             yield* readThread(targetThreadId);
