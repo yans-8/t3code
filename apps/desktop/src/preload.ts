@@ -340,6 +340,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   downloadUpdate: () => ipcRenderer.invoke(IpcChannels.UPDATE_DOWNLOAD_CHANNEL),
   installUpdate: (expectedVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL_CHANNEL, expectedVersion),
+  quickCapture: {
+    getState: () => ipcRenderer.invoke(IpcChannels.GET_QUICK_CAPTURE_STATE_CHANNEL),
+    setShortcutSuppressed: (suppressed) =>
+      ipcRenderer.invoke(IpcChannels.SET_QUICK_CAPTURE_SHORTCUT_SUPPRESSED_CHANNEL, suppressed),
+    close: () => ipcRenderer.invoke(IpcChannels.CLOSE_QUICK_CAPTURE_CHANNEL),
+  },
   cliCommand: {
     getState: () => ipcRenderer.invoke(IpcChannels.CLI_COMMAND_GET_STATE_CHANNEL),
     install: () => ipcRenderer.invoke(IpcChannels.CLI_COMMAND_INSTALL_CHANNEL),

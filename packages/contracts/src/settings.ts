@@ -269,6 +269,21 @@ const DEFAULT_SNAP_SHOT_SHORTCUT: SnapShotShortcut = {
   kind: "both-shift-keys",
 };
 
+/** "New thread each capture" for a project; a thread receives every capture. */
+export const QuickCaptureTarget = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("thread"),
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("project"),
+    environmentId: EnvironmentId,
+    projectId: ProjectId,
+  }),
+]);
+export type QuickCaptureTarget = typeof QuickCaptureTarget.Type;
+
 export const NotificationMode = Schema.Literals([
   "off",
   "notifications",
@@ -613,6 +628,11 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // An Electron accelerator; empty leaves the global shortcut off.
+  quickCaptureShortcut: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  quickCaptureTarget: Schema.NullOr(QuickCaptureTarget).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
@@ -2210,6 +2230,8 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotSound: Schema.optionalKey(SnapShotSound),
   snapShotFlash: Schema.optionalKey(Schema.Boolean),
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
+  quickCaptureShortcut: Schema.optionalKey(Schema.String),
+  quickCaptureTarget: Schema.optionalKey(Schema.NullOr(QuickCaptureTarget)),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
 });

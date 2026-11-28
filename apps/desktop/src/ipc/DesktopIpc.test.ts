@@ -65,3 +65,40 @@ it.effect("answers only the main window's top frame", () =>
     });
   }),
 );
+
+it.effect("answers a trusted app renderer's top frame until it is revoked", () =>
+  Effect.gen(function* () {
+    const invoke = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+    const ipc = yield* DesktopIpc.DesktopIpc.pipe(
+      Effect.provide(
+        DesktopIpc.layer({
+          removeHandler: (channel) => void invoke.delete(channel),
+          handle: (channel, listener) => void invoke.set(channel, listener),
+          removeAllListeners: () => undefined,
+          on: () => undefined,
+        }).pipe(
+          Layer.provide(Layer.mock(ElectronWindow.ElectronWindow, { main: Effect.succeedNone })),
+        ),
+      ),
+    );
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: "token",
+        payload: Schema.Void,
+        result: Schema.String,
+        handler: () => Effect.succeed("secret"),
+      }),
+    );
+    const captureFrame = {};
+    const ask = (sender: DesktopIpc.DesktopIpcInvokeEvent) =>
+      Effect.promise(() =>
+        Promise.resolve(invoke.get("token")!(sender, undefined)).catch(() => "rejected"),
+      );
+    const revoke = DesktopIpc.trustAppRenderer({ id: 7, mainFrame: captureFrame });
+    const trusted = yield* ask({ sender: { id: 7 }, senderFrame: captureFrame });
+    const subframe = yield* ask({ sender: { id: 7 }, senderFrame: {} });
+    revoke();
+    const revoked = yield* ask({ sender: { id: 7 }, senderFrame: captureFrame });
+    assert.deepEqual([trusted, subframe, revoked], ["secret", "rejected", "rejected"]);
+  }),
+);
