@@ -76,6 +76,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { flushSync } from "react-dom";
@@ -257,7 +258,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
-import { BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { BuildingIcon, PlayIcon, ReplyIcon, TimerIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
@@ -317,6 +318,19 @@ import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
+import { AutoContinueCountdown, ComposerQuickReplies } from "./ComposerQuickReplies";
+import {
+  asksBeforeOutwardAction,
+  autoContinueRunKey,
+  canChainAutoContinue,
+  isPlainContinuation,
+  lastAssistantMessageText,
+  quickReplyPrompts,
+  readAutoContinueState,
+  setAutoContinueChain,
+  settleAutoContinueRun,
+  subscribeAutoContinue,
+} from "./quickReplies.logic";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -1722,6 +1736,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const retainedContextPayloads = useRetainedContextPayloads(composerDraftTargetKey);
 
+  // Escape dismisses the suggestion so Tab moves focus again.
+  const {
+    suggestion: promptSuggestion,
+    offered: promptSuggestionOffer,
+    dismiss: dismissPromptSuggestion,
+  } = usePromptSuggestion(
+    environmentId,
+    activeThread,
+    activeThreadRuns,
+    settings.quickRepliesEnabled || settings.autoContinueEnabled,
+  );
   const onPromptChange = (
     nextPrompt: string,
     nextCursor: number,
@@ -1752,6 +1777,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onTypingGuardDraftChange();
     promptRef.current = nextPrompt;
     setPrompt(nextPrompt);
+    if (nextPrompt.length > 0 && promptSuggestionOffer && settings.autoContinueEnabled) {
+      settleAutoContinueRun(autoContinueRunKey(environmentId, promptSuggestionOffer.runId));
+    }
     if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
       promptHistoryPositionRef.current = null;
     }
@@ -2448,6 +2476,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setComposerSubmissionError(submission.validationMessage);
     if (!submission.didDispatch) return false;
     onTypingGuardSend();
+    setAutoContinueChain(scopedThreadKey(routeThreadRef), 0);
     if (shouldBlurMobileComposerOnSubmit()) {
       blurMobileComposerAfterSend();
     }
@@ -2564,12 +2593,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
-  // Escape dismisses the suggestion so Tab moves focus again.
-  const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
-    environmentId,
-    activeThread,
-    activeThreadRuns,
-  );
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
@@ -2585,6 +2608,75 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !showProviderUnavailable
       ? promptSuggestion
       : null;
+
+  // Quick replies and auto-continue offer only a plain follow-up to a completed run, never an answer.
+  const quickRepliesReady =
+    routeKind === "server" &&
+    canOperateThread &&
+    !hiddenThread &&
+    activeThread?.latestRun?.status === "completed" &&
+    !activeThread.hasPendingApprovals &&
+    !activeThread.hasPendingUserInput &&
+    incomingPendingApproval === null &&
+    incomingPendingUserInputs.length === 0 &&
+    phase !== "running" &&
+    phase !== "connecting" &&
+    !isSendBusy &&
+    !composerSendHeld &&
+    prompt.length === 0 &&
+    !hasMessageToSend &&
+    composerContextRecords.size === 0 &&
+    !isEditingQueuedMessage &&
+    !voiceInputActive &&
+    !speechInput.freezesEditor &&
+    !projectSelectionRequired &&
+    !showProviderUnavailable;
+  const quickReplySuggestion =
+    quickRepliesReady && !freshSessionArmed ? promptSuggestionOffer : null;
+  const autoContinueState = useSyncExternalStore(subscribeAutoContinue, readAutoContinueState);
+  const autoContinueThreadKey = scopedThreadKey(routeThreadRef);
+  const autoContinueChain = autoContinueState.chains.get(autoContinueThreadKey) ?? 0;
+  const autoContinueKey = quickReplySuggestion
+    ? autoContinueRunKey(environmentId, quickReplySuggestion.runId)
+    : null;
+  const autoContinueReplyText =
+    quickReplySuggestion !== null
+      ? lastAssistantMessageText(promptHistoryEntries, quickReplySuggestion.runId)
+      : null;
+  const autoContinueOffer =
+    settings.autoContinueEnabled &&
+    quickReplySuggestion !== null &&
+    autoContinueKey !== null &&
+    !autoContinueState.settledRuns.has(autoContinueKey) &&
+    isPlainContinuation(quickReplySuggestion.text) &&
+    autoContinueReplyText !== null &&
+    !asksBeforeOutwardAction(autoContinueReplyText) &&
+    canChainAutoContinue(autoContinueChain)
+      ? { key: autoContinueKey, text: quickReplySuggestion.text }
+      : null;
+  const sendQuickReply = (text: string) => {
+    if (promptRef.current.length > 0) return false;
+    promptRef.current = text;
+    setPrompt(text);
+    return submitComposer();
+  };
+  const sendQuickReplyStable = useStableCallback((text: string) => {
+    if (quickReplySuggestion) {
+      settleAutoContinueRun(autoContinueRunKey(environmentId, quickReplySuggestion.runId));
+    }
+    sendQuickReply(text);
+  });
+  const editQuickReplyStable = useStableCallback((text: string) => {
+    if (promptRef.current.length > 0) return;
+    applyPromptReplacement(0, 0, text);
+  });
+  const fireAutoContinue = (key: string) => {
+    if (autoContinueOffer?.key !== key) return;
+    settleAutoContinueRun(key);
+    if (sendQuickReply(autoContinueOffer.text)) {
+      setAutoContinueChain(autoContinueThreadKey, autoContinueChain + 1);
+    }
+  };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) => {
     if (key === "Escape" && composerSendHeld && !event.isComposing) {
@@ -2814,12 +2906,40 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const autoContinueBannerItems: readonly ComposerBannerStackItem[] = autoContinueOffer
+    ? [
+        {
+          id: "auto-continue",
+          variant: "info",
+          icon: <TimerIcon />,
+          title: (
+            <AutoContinueCountdown
+              key={autoContinueOffer.key}
+              onElapsed={() => fireAutoContinue(autoContinueOffer.key)}
+              onAbandoned={() => settleAutoContinueRun(autoContinueOffer.key)}
+            />
+          ),
+          description: autoContinueOffer.text,
+          actions: (
+            <Button
+              size="xs"
+              variant="ghost"
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => settleAutoContinueRun(autoContinueOffer.key)}
+            >
+              {gt("Stop", { $context: "verb, cancels the automatic follow-up message" })}
+            </Button>
+          ),
+        },
+      ]
+    : [];
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...replyBannerItems, ...autoContinueBannerItems]
       : [
           ...props.bannerItems,
           ...replyBannerItems,
+          ...autoContinueBannerItems,
           {
             id: "managed-runtime-mode",
             variant: "warning",
@@ -3736,6 +3856,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
+          {settings.quickRepliesEnabled && quickRepliesReady ? (
+            <ComposerQuickReplies
+              replies={quickReplyPrompts(quickReplySuggestion?.text ?? null)}
+              predicted={quickReplySuggestion?.text.trim() ?? null}
+              onSend={sendQuickReplyStable}
+              onEdit={editQuickReplyStable}
+            />
+          ) : null}
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">

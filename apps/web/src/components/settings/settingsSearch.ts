@@ -850,6 +850,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("queue steer running turn send default behavior composer")],
   },
   {
+    id: "quick-replies",
+    title: msg("Quick replies"),
+    to: "/settings/chat",
+    searchTerms: [msg("quick reply buttons go status suggested next prompt tap phone touch")],
+  },
+  {
+    id: "auto-continue",
+    title: msg("Auto-continue"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg("auto continue go ahead keep going countdown automatic follow-up suggested prompt"),
+    ],
+  },
+  {
     id: "side-thread-open-target",
     title: msg("Open subagents and side chats in"),
     to: "/settings/chat",

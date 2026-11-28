@@ -94,6 +94,12 @@ Enable **Settings → Labs → Suggest next prompt** (web and desktop) to show a
 - Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
 - Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
 
+## Quick replies and auto-continue
+
+Enable **Settings → Chat → Quick replies** to show tap buttons above the empty composer after a run completes: the suggested next prompt (when suggestions are on), **Go** and **Status**. Tap to send. Shift-click or press and hold to put the text in the composer to edit first. The buttons also work on phones in the web app.
+
+**Settings → Chat → Auto-continue** needs **Suggest next prompt**. When the suggestion is only a plain go-ahead such as "continue" or "yes please", the composer shows a 15 second countdown and then sends it. Press **Stop**, start typing, or switch threads to cancel. It never continues past an approval or a pending question, or when the agent ends by asking about sending, spending, deleting or publishing, and stops after 5 in a row until you send a message yourself.
+
 ## Edit an earlier prompt
 
 On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer:
