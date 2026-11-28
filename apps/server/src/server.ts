@@ -93,6 +93,7 @@ import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
+import * as VoiceReading from "./voiceReading/VoiceReading.ts";
 import * as Recordings from "./recordings/Recordings.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
@@ -800,7 +801,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
   ),
   Layer.provideMerge(
-    Layer.mergeAll(SecretCheck.layer, ConversationSearch.layer, LinkPreview.layer),
+    Layer.mergeAll(
+      SecretCheck.layer,
+      ConversationSearch.layer,
+      LinkPreview.layer,
+      VoiceReading.layer,
+    ),
   ),
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.

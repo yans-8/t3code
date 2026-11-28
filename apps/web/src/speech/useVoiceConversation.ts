@@ -20,7 +20,8 @@ export type VoiceConversationStatus = "off" | "listening" | "working" | "speakin
 /**
  * Hands-free turns in one thread: dictation opens when the agent is idle, a pause after speech
  * sends it, and the agent's reply is read aloud before the microphone opens again. Transcription
- * uses the destination chosen in Voice settings; replies use the system voice on this device.
+ * uses the destination chosen in Voice settings; replies use the thread environment's reading voice
+ * command when one is set, otherwise the system voice on this device.
  */
 export function useVoiceConversation(input: {
   /** Voice mode belongs to one thread; another thread in this composer starts with it off. */
@@ -84,12 +85,17 @@ export function useVoiceConversation(input: {
     draftAtSpeechRef.current = input.draftText;
     speakingRef.current = true;
     setSpeaking(true);
-    stopSpeechRef.current = speakText(text, () => {
-      stopSpeechRef.current = null;
-      speakingRef.current = false;
-      listenArmedRef.current = true;
-      setSpeaking(false);
-    });
+    stopSpeechRef.current = speakText(
+      text,
+      () => {
+        stopSpeechRef.current = null;
+        speakingRef.current = false;
+        listenArmedRef.current = true;
+        setSpeaking(false);
+      },
+      undefined,
+      input.threadRef?.environmentId,
+    );
   });
 
   const endTurn = useStableCallback(() => {

@@ -95,6 +95,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverCheckSecretSource]: "server",
   [WS_METHODS.serverSearchConversations]: "server",
   [WS_METHODS.linkPreviewFetch]: "linkPreview",
+  [WS_METHODS.voiceReadingSynthesize]: "voiceReading",
   [WS_METHODS.serverImportRecordings]: "server",
   [WS_METHODS.serverGetRecording]: "server",
   [WS_METHODS.serverGetTraceDiagnostics]: "server",

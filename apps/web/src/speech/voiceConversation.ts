@@ -1,5 +1,9 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+
 import { markdownPlainText } from "../components/chat/timelineMinimapItems";
 import { getClientSettings } from "../hooks/useSettings";
+import { readPrimaryEnvironmentId } from "../state/environments";
+import { canReadWithCommand, speakWithReadingCommand } from "./readingVoice";
 
 /** Microphone levels from the capture worklet (0-1): above this the person is talking. */
 export const VOICE_SPEECH_LEVEL = 0.12;
@@ -10,6 +14,7 @@ export const VOICE_END_OF_SPEECH_MS = 1_400;
 
 const MAX_SPOKEN_CHARACTERS = 1_200;
 const MAX_UTTERANCE_CHARACTERS = 220;
+const MAX_READING_CHUNK_CHARACTERS = 300;
 
 /**
  * What voice mode reads aloud from a Markdown reply: prose only, without code blocks, cut at a
@@ -28,28 +33,57 @@ export function spokenReplyText(markdown: string, truncatedNotice: string): stri
   return `${cut.trim()} ${truncatedNotice}`;
 }
 
-/** Short utterances: some system voices stop speaking partway through one long utterance. */
-export function utteranceChunks(text: string): string[] {
+/** Splits at the last space before `limit` so a long run without punctuation keeps its words. */
+function splitLongSentence(sentence: string, limit: number): string[] {
+  const parts: string[] = [];
+  let rest = sentence;
+  while (rest.length > limit) {
+    const space = rest.lastIndexOf(" ", limit);
+    const cut = space > limit / 2 ? space : limit;
+    parts.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+/** Whole sentences packed up to `limit`; with `firstSentenceAlone`, the first chunk is one sentence. */
+function packSentences(text: string, limit: number, firstSentenceAlone = false): string[] {
   const sentences = text.match(/[^.!?]+(?:[.!?]+|$)/g) ?? [];
   const chunks: string[] = [];
   let current = "";
   for (const raw of sentences) {
     const sentence = raw.trim();
     if (!sentence) continue;
-    if (current && current.length + sentence.length + 1 > MAX_UTTERANCE_CHARACTERS) {
+    if (current && current.length + sentence.length + 1 > limit) {
       chunks.push(current);
       current = "";
     }
-    if (sentence.length <= MAX_UTTERANCE_CHARACTERS) {
-      current = current ? `${current} ${sentence}` : sentence;
+    if (sentence.length > limit) {
+      chunks.push(...splitLongSentence(sentence, limit));
       continue;
     }
-    for (let start = 0; start < sentence.length; start += MAX_UTTERANCE_CHARACTERS) {
-      chunks.push(sentence.slice(start, start + MAX_UTTERANCE_CHARACTERS));
+    current = current ? `${current} ${sentence}` : sentence;
+    if (firstSentenceAlone && chunks.length === 0) {
+      chunks.push(current);
+      current = "";
     }
   }
   if (current) chunks.push(current);
   return chunks;
+}
+
+/** Short utterances: some system voices stop speaking partway through one long utterance. */
+export function utteranceChunks(text: string): string[] {
+  return packSentences(text, MAX_UTTERANCE_CHARACTERS);
+}
+
+/**
+ * Chunks for the reading voice command: the first sentence alone so speech starts quickly, then
+ * longer runs of sentences, which a neural voice reads more naturally than one at a time.
+ */
+export function readingChunks(text: string): string[] {
+  return packSentences(text, MAX_READING_CHUNK_CHARACTERS, true);
 }
 
 /** Apple's novelty and effect voices, never a sensible pick for reading replies. */
@@ -145,17 +179,42 @@ export function canSpeakReplies(): boolean {
 }
 
 /**
- * Reads text with the voice chosen in Settings → Voice, or the best installed system voice.
- * Speech stays on this device and costs nothing. Returns a stop function; `onEnd` runs only
- * when the text finishes or speech fails, never after a stop.
+ * Reads text with the environment's reading voice command when one is set, otherwise with the
+ * voice chosen in Settings → Voice or the best installed system voice. Returns a stop function;
+ * `onEnd` runs only when the text finishes or speech fails, never after a stop.
  */
 export function speakText(
   text: string,
   onEnd: () => void,
   voiceName: string = getClientSettings().voiceReplyVoice,
+  environmentId: EnvironmentId | null = readPrimaryEnvironmentId(),
 ): () => void {
+  const speed = getClientSettings().voiceReadingSpeed;
+  if (canSpeakReplies()) window.speechSynthesis.cancel();
+  if (environmentId !== null && canReadWithCommand(environmentId)) {
+    return speakWithReadingCommand({
+      environmentId,
+      chunks: readingChunks(text),
+      speed,
+      onEnd,
+      fallback: (rest, onFallbackEnd) =>
+        speakWithSystemVoice(rest, onFallbackEnd, voiceName, speed),
+    });
+  }
+  return speakWithSystemVoice(text, onEnd, voiceName, speed);
+}
+
+function speakWithSystemVoice(
+  text: string,
+  onEnd: () => void,
+  voiceName: string,
+  speed: number,
+): () => void {
+  if (!canSpeakReplies()) {
+    onEnd();
+    return () => {};
+  }
   const synth = window.speechSynthesis;
-  synth.cancel();
   // Without an explicit voice, browsers can start with a novelty voice such as Albert.
   const installed = typeof synth.getVoices === "function" ? synth.getVoices() : [];
   const voice = pickReplyVoice(installed, voiceName, navigator.language || "en-US");
@@ -175,6 +234,8 @@ export function speakText(
       return;
     }
     const utterance = new SpeechSynthesisUtterance(chunk);
+    // Browsers accept 0.1 to 10.
+    utterance.rate = Math.min(Math.max(speed, 0.1), 10);
     if (voice) {
       utterance.voice = voice;
       utterance.lang = voice.lang;

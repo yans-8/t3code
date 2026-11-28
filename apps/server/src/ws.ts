@@ -191,6 +191,7 @@ import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
+import * as VoiceReading from "./voiceReading/VoiceReading.ts";
 import * as Recordings from "./recordings/Recordings.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
@@ -1628,6 +1629,7 @@ export const layerWsRpc = (
       const secretCheck = yield* SecretCheck.SecretCheck;
       const conversationSearch = yield* ConversationSearch.ConversationSearch;
       const linkPreview = yield* LinkPreview.LinkPreview;
+      const voiceReading = yield* VoiceReading.VoiceReading;
       const recordings = yield* Recordings.Recordings;
       const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
       const textGenerators = yield* TextGenerators.TextGenerators;
@@ -2897,6 +2899,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverSearchConversations]: (input) => conversationSearch.search(input),
         [WS_METHODS.linkPreviewFetch]: (input) => linkPreview.fetch(input),
+        [WS_METHODS.voiceReadingSynthesize]: (input) => voiceReading.synthesize(input),
         [WS_METHODS.serverImportRecordings]: (_input) => recordings.importNew(),
         [WS_METHODS.serverGetRecording]: (input) => recordings.get(input.id),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
