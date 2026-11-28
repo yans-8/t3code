@@ -16,6 +16,23 @@ class FakeAudioContext {
   decodeAudioData() {
     return Promise.resolve({ duration: SOUND_SECONDS });
   }
+  createOscillator() {
+    return {
+      type: "sine",
+      frequency: { value: 0 },
+      connect: (node: unknown) => node,
+      start() {
+        audio.started += 1;
+      },
+      stop() {},
+    };
+  }
+  createGain() {
+    return {
+      gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      connect: (node: unknown) => node,
+    };
+  }
   createBufferSource() {
     return {
       buffer: null,
@@ -100,5 +117,18 @@ describe("playNotificationSound", () => {
     await playNotificationSound("completion", () => true);
 
     expect(audio.started).toBe(1);
+  });
+
+  it("stays silent when the chosen sound is None", async () => {
+    const { playNotificationSound } = await loadUnlocked();
+    await playNotificationSound("completion", () => true, "none");
+    expect(audio.started).toBe(0);
+  });
+
+  it("synthesizes a chime without loading a recording", async () => {
+    const { playNotificationSound } = await loadUnlocked();
+    await playNotificationSound("input", () => true, "chime");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(audio.started).toBe(2);
   });
 });

@@ -97,6 +97,7 @@ import {
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
   resolveSidebarRowStatus,
+  resolveNeedsYouReason,
   resolveThreadLastVisitedAt,
   shouldRecedeSidebarThread,
   resolveWorkingStartedAt,
@@ -585,8 +586,9 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
-  // "folder-multiline" adds the card's environment and PR line under it.
-  variant: "card" | "slim" | "folder" | "folder-multiline";
+  // "folder-multiline" adds the card's environment and PR line under it;
+  // "needs-you" says under the title what the user must do, with the project.
+  variant: "card" | "slim" | "folder" | "folder-multiline" | "needs-you";
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -1313,8 +1315,31 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   ) : null;
 
   if (variant !== "card") {
-    const multiline = variant === "folder-multiline";
-    const inFolder = variant === "folder" || multiline;
+    const needsYou = variant === "needs-you";
+    const multiline = variant === "folder-multiline" || needsYou;
+    const inFolder = variant === "folder" || variant === "folder-multiline";
+    const needsYouReason = needsYou ? resolveNeedsYouReason(thread) : null;
+    const needsYouLine = needsYou ? (
+      // Indented past the favicon so the reason lines up with the title.
+      <div className="mt-0.5 flex min-w-0 items-center gap-1.5 ps-6.5 text-xs">
+        <span className="min-w-0 truncate text-warning-foreground">
+          {needsYouReason === null ? null : messages(needsYouReason)}
+        </span>
+        {props.projectDisplayName ? (
+          <span className="min-w-0 flex-1 truncate text-secondary-label">
+            {props.projectDisplayName}
+          </span>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <span aria-hidden className="ml-auto inline-flex shrink-0 items-center gap-1">
+          <SidebarProviderIcon
+            thread={thread}
+            providerEntryByInstanceId={props.providerEntryByInstanceId}
+          />
+        </span>
+      </div>
+    ) : null;
     return (
       <li
         data-thread-item={threadKey}
@@ -1322,7 +1347,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
-          metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
+          (needsYou || (metaLine !== null && multiline)) &&
+            "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
         )}
       >
@@ -1375,7 +1401,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             )}
             {draftIndicator}
             {title}
-            {multiline ? titleLineIcons : null}
+            {multiline && !needsYou ? titleLineIcons : null}
             {pinIndicator}
             {multiline ? null : terminalStatusIcon}
             {multiline ? null : issueBadge}
@@ -1431,7 +1457,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         </>
                       }
                     />
-                  ) : inFolder && topStatus ? (
+                  ) : (inFolder || needsYou) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     <span
                       className={cn(
@@ -1521,7 +1547,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {multiline ? metaLine : null}
+          {needsYou ? needsYouLine : multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
       </li>
     );

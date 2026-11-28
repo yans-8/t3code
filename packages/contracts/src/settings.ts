@@ -277,6 +277,10 @@ export const NotificationMode = Schema.Literals([
 ]);
 export type NotificationMode = typeof NotificationMode.Type;
 
+/** A thread alert's sound; "classic" is each alert's original recording. */
+export const NotificationSound = Schema.Literals(["classic", "chime", "ping", "pop", "none"]);
+export type NotificationSound = typeof NotificationSound.Type;
+
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
 const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = "hold";
@@ -418,6 +422,14 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Played when a thread needs input or approval, fails, or hits a limit. */
+  notificationAttentionSound: NotificationSound.pipe(
+    Schema.withDecodingDefault(Effect.succeed("classic" as const)),
+  ),
+  /** Played when a thread finishes; "none" keeps routine completions quiet. */
+  notificationCompletionSound: NotificationSound.pipe(
+    Schema.withDecodingDefault(Effect.succeed("classic" as const)),
+  ),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
@@ -2123,6 +2135,8 @@ export function requiredScopesForProjectMutation(
 export const ClientSettingsPatch = Schema.Struct({
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
+  notificationAttentionSound: Schema.optionalKey(NotificationSound),
+  notificationCompletionSound: Schema.optionalKey(NotificationSound),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),

@@ -993,6 +993,50 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   return "ready";
 }
 
+type NeedsYouInput = SidebarThreadStatusInput &
+  Pick<
+    SidebarThreadSummary,
+    "hasActionableProposedPlan" | "interactionMode" | "latestRun" | "source"
+  >;
+
+/**
+ * What the user must do for a thread to move on, as a `msg()` string, or null when
+ * the thread is not waiting on the user. Feeds the boring sidebar's Needs you group.
+ */
+export function resolveNeedsYouReason(thread: NeedsYouInput): string | null {
+  const request = thread.source.pendingRuntimeRequest;
+  if (thread.hasPendingApprovals) {
+    switch (request?.kind) {
+      case "command":
+        return msg("Approve a command");
+      case "file-change":
+        return msg("Approve file changes");
+      case "file-read":
+        return msg("Approve a file read");
+      case "mcp-elicitation":
+        return msg("Answer a tool's request");
+      case "permission":
+        return msg("Grant a permission");
+      default:
+        return msg("Approve a request");
+    }
+  }
+  if (thread.hasPendingUserInput) {
+    return request?.userOnly === true ? msg("Sign in or enter a secret") : msg("Answer a question");
+  }
+  if (thread.pendingSubagentRequest === "approval") return msg("Approve a subagent's request");
+  if (thread.pendingSubagentRequest === "user_input") return msg("Answer a subagent's question");
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) return msg("Review a guest message");
+  if (
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan &&
+    isLatestRunSettled(thread.latestRun, thread.runtime)
+  ) {
+    return msg("Review the plan");
+  }
+  return null;
+}
+
 /** Sidebar row status: a failure the user has already opened settles to ready, like Done. */
 export function resolveSidebarRowStatus(
   thread: ThreadStatusInput & SidebarThreadStatusInput,
