@@ -647,6 +647,10 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   dayStartHour: DayStartHour.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   endOfDayReminderTime: EndOfDayReminderTime.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Tap buttons above the empty composer after a completed run: the predicted prompt, Go, Status. */
+  quickRepliesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Sends a predicted plain continuation ("go ahead") after a 15 second countdown. */
+  autoContinueEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
   ),
@@ -2342,6 +2346,8 @@ export const ClientSettingsPatch = Schema.Struct({
   contextContinueSuggestionPercent: Schema.optionalKey(ContextContinueSuggestionPercent),
   dayStartHour: Schema.optionalKey(DayStartHour),
   endOfDayReminderTime: Schema.optionalKey(EndOfDayReminderTime),
+  quickRepliesEnabled: Schema.optionalKey(Schema.Boolean),
+  autoContinueEnabled: Schema.optionalKey(Schema.Boolean),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),

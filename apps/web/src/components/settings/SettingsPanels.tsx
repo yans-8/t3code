@@ -633,6 +633,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.contextContinueSuggestionPercent
       ? [gt("Suggest a new thread")]
       : []),
+    ...(settings.quickRepliesEnabled !== DEFAULT_UNIFIED_SETTINGS.quickRepliesEnabled
+      ? [gt("Quick replies")]
+      : []),
+    ...(settings.autoContinueEnabled !== DEFAULT_UNIFIED_SETTINGS.autoContinueEnabled
+      ? [gt("Auto-continue")]
+      : []),
     ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget
       ? [gt("Open subagents and side chats in")]
       : []),
@@ -782,6 +788,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sendShortcut: DEFAULT_UNIFIED_SETTINGS.sendShortcut,
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       contextContinueSuggestionPercent: DEFAULT_UNIFIED_SETTINGS.contextContinueSuggestionPercent,
+      quickRepliesEnabled: DEFAULT_UNIFIED_SETTINGS.quickRepliesEnabled,
+      autoContinueEnabled: DEFAULT_UNIFIED_SETTINGS.autoContinueEnabled,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       replyScroll: DEFAULT_UNIFIED_SETTINGS.replyScroll,
@@ -1628,6 +1636,73 @@ export function ChatSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("quick-replies")}
+          description={gt(
+            "After a run completes, show buttons above the empty composer: the suggested next prompt, Go and Status. Tap to send; Shift-click or press and hold to edit first.",
+          )}
+          resetAction={
+            settings.quickRepliesEnabled !== DEFAULT_UNIFIED_SETTINGS.quickRepliesEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset quick replies to default")}
+                onClick={() =>
+                  updateSettings({
+                    quickRepliesEnabled: DEFAULT_UNIFIED_SETTINGS.quickRepliesEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.quickRepliesEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ quickRepliesEnabled: Boolean(checked) })
+              }
+              aria-label={gt("Quick replies")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("auto-continue")}
+          description={
+            settings.promptSuggestionsEnabled ? (
+              gt(
+                'When the suggested next prompt is only "go ahead" or "continue", send it after 15 seconds unless you stop it. Never past an approval or a pending question, or when the agent asks about sending, spending, deleting or publishing, and at most 5 in a row.',
+              )
+            ) : (
+              <T>
+                Needs{" "}
+                <Link to="/settings/labs" className="underline underline-offset-2">
+                  Suggest next prompt
+                </Link>{" "}
+                in Labs. When the suggested next prompt is only "go ahead" or "continue", send it
+                after 15 seconds unless you stop it.
+              </T>
+            )
+          }
+          resetAction={
+            settings.autoContinueEnabled !== DEFAULT_UNIFIED_SETTINGS.autoContinueEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset auto-continue to default")}
+                onClick={() =>
+                  updateSettings({
+                    autoContinueEnabled: DEFAULT_UNIFIED_SETTINGS.autoContinueEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.autoContinueEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ autoContinueEnabled: Boolean(checked) })
+              }
+              aria-label={gt("Auto-continue")}
+            />
           }
         />
       </SettingsSection>
