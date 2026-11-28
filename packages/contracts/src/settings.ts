@@ -353,6 +353,13 @@ export const ContextContinueSuggestionPercent = Schema.Int.check(
 );
 const DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT = 60;
 
+/** Local hour at which the end-of-day summary's day begins. */
+export const DayStartHour = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 }));
+/** Local "HH:MM" for the end-of-day summary reminder; empty is off. */
+export const EndOfDayReminderTime = Schema.String.check(
+  Schema.isPattern(/^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/),
+);
+
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
@@ -548,6 +555,8 @@ export const ClientSettingsSchema = Schema.Struct({
   contextContinueSuggestionPercent: ContextContinueSuggestionPercent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT)),
   ),
+  dayStartHour: DayStartHour.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  endOfDayReminderTime: EndOfDayReminderTime.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
   ),
@@ -2183,6 +2192,8 @@ export const ClientSettingsPatch = Schema.Struct({
   sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
   contextContinueSuggestionPercent: Schema.optionalKey(ContextContinueSuggestionPercent),
+  dayStartHour: Schema.optionalKey(DayStartHour),
+  endOfDayReminderTime: Schema.optionalKey(EndOfDayReminderTime),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
