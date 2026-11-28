@@ -187,6 +187,12 @@ import {
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
+  Recording,
+  RecordingsError,
+  RecordingsGetInput,
+  RecordingsImportResult,
+} from "./recordings.ts";
+import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
   ProviderMcpSignInError,
@@ -619,6 +625,8 @@ export const WS_METHODS = {
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
+  serverImportRecordings: "server.importRecordings",
+  serverGetRecording: "server.getRecording",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
@@ -1067,6 +1075,18 @@ const WsServerCheckSecretSourceRpc = Rpc.make(WS_METHODS.serverCheckSecretSource
   payload: Schema.Struct({ source: SecretReference }),
   success: SecretSourceCheckResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerImportRecordingsRpc = Rpc.make(WS_METHODS.serverImportRecordings, {
+  payload: Schema.Struct({}),
+  success: RecordingsImportResult,
+  error: Schema.Union([RecordingsError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetRecordingRpc = Rpc.make(WS_METHODS.serverGetRecording, {
+  payload: RecordingsGetInput,
+  success: Recording,
+  error: Schema.Union([RecordingsError, EnvironmentAuthorizationError]),
 });
 
 const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
@@ -2562,6 +2582,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
+  WsServerImportRecordingsRpc,
+  WsServerGetRecordingRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
   WsServerUninstallAcpRegistryManagedBinaryRpc,

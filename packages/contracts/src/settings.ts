@@ -23,6 +23,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
+import { DEFAULT_RECORDINGS_FOLLOW_UP_PROMPT } from "./recordings.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
@@ -1419,6 +1420,18 @@ export const ServerSettings = Schema.Struct({
   ),
 
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /**
+   * Absolute path of a program that lists recordings (`list --since <iso>`) and reads one
+   * (`get <id>`). Empty turns recording threads off.
+   */
+  recordingsCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** The project new recording threads open in. Empty imports nothing. */
+  recordingsProject: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Recordings before this ISO time are never imported. The first import sets it to a day ago. */
+  recordingsSince: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  recordingsFollowUpPrompt: Schema.String.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_RECORDINGS_FOLLOW_UP_PROMPT)),
+  ),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
@@ -1906,6 +1919,10 @@ export const ServerSettingsPatch = Schema.Struct({
     }),
   ),
   worktreesDirectory: Schema.optionalKey(TrimmedString),
+  recordingsCommand: Schema.optionalKey(TrimmedString),
+  recordingsProject: Schema.optionalKey(TrimmedString),
+  recordingsSince: Schema.optionalKey(TrimmedString),
+  recordingsFollowUpPrompt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4000))),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
@@ -2100,8 +2117,10 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
-    // Saving a script is choosing a command for the host to run, wherever the patch carries it.
-    ...(carriesProjectScripts(patch) ? [AuthOrchestrationOperateScope] : []),
+    // Saving a script or the recordings command is choosing a command for the host to run.
+    ...(carriesProjectScripts(patch) || patch.recordingsCommand !== undefined
+      ? [AuthOrchestrationOperateScope]
+      : []),
   ];
 }
 
