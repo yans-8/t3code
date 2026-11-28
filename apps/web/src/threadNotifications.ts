@@ -4,7 +4,6 @@ import { msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
-import popUrl from "./assets/snap-shot-click.mp3";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
@@ -18,7 +17,11 @@ export const NOTIFICATION_SOUND_LABELS = {
   classic: msg("Classic", { $context: "notification sound: the original recording" }),
   chime: msg("Chime", { $context: "notification sound" }),
   ping: msg("Ping", { $context: "notification sound" }),
-  pop: msg("Pop", { $context: "notification sound" }),
+  bell: msg("Bell", { $context: "notification sound" }),
+  marimba: msg("Marimba", { $context: "notification sound" }),
+  glass: msg("Glass", { $context: "notification sound" }),
+  rise: msg("Rise", { $context: "notification sound: three rising notes" }),
+  droplet: msg("Droplet", { $context: "notification sound" }),
   none: msg("None", { $context: "notification sound: silent" }),
 } satisfies Record<NotificationSound, string>;
 
@@ -137,33 +140,64 @@ export function unlockNotificationAudio() {
   }
 }
 
-/** Synthesized sounds as [frequency Hz, start s, length s] notes, so no recording ships. */
-const TONES: Partial<Record<NotificationSound, ReadonlyArray<readonly [number, number, number]>>> =
-  {
-    chime: [
-      [659.25, 0, 0.5],
-      [987.77, 0.12, 0.6],
-    ],
-    ping: [
-      [880, 0, 0.35],
-      [1760, 0, 0.18],
-    ],
-  };
+/**
+ * Synthesized sounds, so no recording ships. Each note starts `at` seconds in and fades out over
+ * `len`; `to` glides the pitch, `level` scales its loudness against the other notes.
+ */
+interface ToneNote {
+  readonly f: number;
+  readonly at: number;
+  readonly len: number;
+  readonly level?: number;
+  readonly to?: number;
+}
+const TONES: Partial<Record<NotificationSound, ReadonlyArray<ToneNote>>> = {
+  chime: [
+    { f: 659.25, at: 0, len: 0.5 },
+    { f: 987.77, at: 0.12, len: 0.6 },
+  ],
+  ping: [
+    { f: 880, at: 0, len: 0.35 },
+    { f: 1760, at: 0, len: 0.18, level: 0.5 },
+  ],
+  // Inharmonic partials, like a struck bell.
+  bell: [
+    { f: 523.25, at: 0, len: 1.4 },
+    { f: 1046.5, at: 0, len: 0.9, level: 0.5 },
+    { f: 1444.2, at: 0, len: 0.6, level: 0.3 },
+    { f: 2825.6, at: 0, len: 0.3, level: 0.15 },
+  ],
+  // Short wooden notes with a bright fourth harmonic.
+  marimba: [
+    { f: 523.25, at: 0, len: 0.28 },
+    { f: 2093, at: 0, len: 0.06, level: 0.35 },
+    { f: 783.99, at: 0.13, len: 0.32 },
+    { f: 3136, at: 0.13, len: 0.06, level: 0.35 },
+  ],
+  glass: [
+    { f: 1567.98, at: 0, len: 0.9, level: 0.7 },
+    { f: 2349.32, at: 0.05, len: 0.8, level: 0.45 },
+  ],
+  rise: [
+    { f: 523.25, at: 0, len: 0.3 },
+    { f: 659.25, at: 0.09, len: 0.3 },
+    { f: 783.99, at: 0.18, len: 0.45 },
+  ],
+  droplet: [{ f: 1400, to: 520, at: 0, len: 0.22 }],
+};
 
-function playTones(
-  context: AudioContext,
-  notes: ReadonlyArray<readonly [number, number, number]>,
-): number {
+function playTones(context: AudioContext, notes: ReadonlyArray<ToneNote>): number {
   const start = context.currentTime;
   let end = start;
-  for (const [frequency, offset, length] of notes) {
+  for (const { f, at: offset, len: length, level = 1, to } of notes) {
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     oscillator.type = "sine";
-    oscillator.frequency.value = frequency;
     const at = start + offset;
+    oscillator.frequency.setValueAtTime(f, at);
+    if (to !== undefined) oscillator.frequency.exponentialRampToValueAtTime(to, at + length * 0.6);
     gain.gain.setValueAtTime(0.0001, at);
-    gain.gain.exponentialRampToValueAtTime(0.18, at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.18 * level, at + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
     oscillator.connect(gain).connect(context.destination);
     oscillator.start(at);
@@ -188,7 +222,7 @@ export async function playNotificationSound(
     playingUntil.set(slot, playTones(context, tones));
     return;
   }
-  const url = sound === "pop" ? popUrl : kind === "completion" ? completionUrl : inputUrl;
+  const url = kind === "completion" ? completionUrl : inputUrl;
   try {
     const decoded = await loadNotificationBuffer(context, url);
     if (!shouldPlay() || context.state !== "running") return;

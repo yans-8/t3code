@@ -13061,7 +13061,6 @@
   "d449ac7101e59401": "Classic",
   "b9ef9db1d8fa9742": "Chime",
   "2142dd73e286b202": "Ping",
-  "9e41aef309847627": "Pop",
   "ecb770db26fc23fb": "None",
   "3f2e1ed2dc723c7f": "Approve a command",
   "028e5fde86d13114": "Approve file changes",
@@ -13082,5 +13081,10 @@
   "9cd248f7d1123d06": "Finished",
   "4bbb6e97c0a7e2e4": "Finished sound",
   "f618adf017a8be06": "Notification sounds",
-  "35563a194b0d3354": "notification sound chime ping pop quiet silent completion attention"
+  "35563a194b0d3354": "notification sound chime ping pop quiet silent completion attention",
+  "7625d5ef480ef4dd": "Bell",
+  "2cc080c58b9b9632": "Marimba",
+  "abcccf94e43b65d9": "Glass",
+  "b817ca4a8c27ddda": "Rise",
+  "10a69c07742e9ee4": "Droplet"
 }

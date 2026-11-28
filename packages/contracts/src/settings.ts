@@ -278,7 +278,17 @@ export const NotificationMode = Schema.Literals([
 export type NotificationMode = typeof NotificationMode.Type;
 
 /** A thread alert's sound; "classic" is each alert's original recording. */
-export const NotificationSound = Schema.Literals(["classic", "chime", "ping", "pop", "none"]);
+export const NotificationSound = Schema.Literals([
+  "classic",
+  "chime",
+  "ping",
+  "bell",
+  "marimba",
+  "glass",
+  "rise",
+  "droplet",
+  "none",
+]);
 export type NotificationSound = typeof NotificationSound.Type;
 
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
