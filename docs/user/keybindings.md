@@ -38,6 +38,14 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 - **Diffs** (`mod+f` inside a diff or PR Code tab): Searches all loaded files in the diff, unfolding matching files. Not configurable. Very large uncommitted diffs only search files loaded so far.
 - **Browser page** (`preview.find`, default `mod+f` in a desktop browser tab): Searches the open page. If a page handles `mod+f` itself, use the browser's **⋮** menu. Not supported in web clients or streamed browser tabs.
 
+## Move through a conversation
+
+- `chat.previousMessage` / `chat.nextMessage` (`mod+alt+up` / `mod+alt+down`): Jump to the previous or next message you sent. The timeline beside the chat does the same on click.
+- `chat.previousFavorite` / `chat.nextFavorite` (`mod+alt+shift+up` / `mod+alt+shift+down`): Jump between starred messages. Star a message from its action row; starred turns show as highlighted marks on the timeline. Stars are saved on this device only.
+- `chat.toggleScrollLock` (`mod+alt+l`): Keeps the chat where it is while new replies arrive, for reading while you keep sending. **Scroll to end** also unlocks it.
+
+`ctrl+shift+up` / `ctrl+shift+down` are left free because macOS uses them for Mission Control. To choose where a new reply leaves the chat, see **Settings → Chat → Scrolling**.
+
 ## Hardware keyboards on iPad and Android
 
 - **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads; `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.

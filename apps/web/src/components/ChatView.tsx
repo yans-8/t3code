@@ -10,7 +10,9 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
-import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+import { TimelineScrollControls, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+import type { TimelineNavigationHandle } from "./chat/MessagesTimeline.logic";
+import { registerChatNavigation, type ChatNavigationAction } from "./chat/chatNavigation";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -794,6 +796,7 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
   ] = useState<Record<string, boolean>>({});
   const legendListRef = useRef<LegendListRef | null>(null);
+  const timelineNavigationRef = useRef<TimelineNavigationHandle | null>(null);
   const conversationArea = workspaceAreaProps("conversation", 1, gt("Conversation"));
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
   const [composerTimelineInset, setComposerTimelineInset] = useState(0);
@@ -2285,6 +2288,9 @@ export default function ChatView(props: ChatViewProps) {
   const {
     showScrollToBottom,
     timelineLiveFollowEnabled,
+    scrollLocked,
+    toggleScrollLock,
+    jumpToEnd,
     onComposerPageScrollKeyDownStable,
     onComposerPageScrollKeyUpStable,
     onComposerPageScrollReleaseStable,
@@ -2525,6 +2531,7 @@ export default function ChatView(props: ChatViewProps) {
     publishComposerOverlayHeightStable,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The scroll-to-bottom button changes the overlay's height without resizing the observed node first.
     showScrollToBottom,
+    scrollLocked,
   ]);
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
   const activeThreadReferenceCopyTarget =
@@ -2949,6 +2956,17 @@ export default function ChatView(props: ChatViewProps) {
     }
   });
 
+  const runChatNavigationAction = (action: ChatNavigationAction) => {
+    if (action.type === "toggleScrollLock") toggleScrollLock();
+    else timelineNavigationRef.current?.jump(action.target, action.direction);
+  };
+  const runChatNavigationActionStable = useStableCallback(runChatNavigationAction);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the main chat's scroll lock and message jumps with the module the command palette runs them through
+  useEffect(() => {
+    if (embedded || backgroundThread) return;
+    return registerChatNavigation(runChatNavigationActionStable);
+  }, [backgroundThread, embedded, runChatNavigationActionStable]);
+
   const rightPanelTabsRef = useRef<RightPanelTabsHandle>(null);
   const closeActiveRightPanelSurfaceStable = useStableCallback(() => {
     if (rightPanelTabsRef.current?.closeSelectedTabs()) return;
@@ -2985,6 +3003,17 @@ export default function ChatView(props: ChatViewProps) {
           return false;
         openThreadFind(activeThreadKey);
       },
+      "chat.toggleScrollLock": ({ event }) => {
+        if (!event.repeat) runChatNavigationAction({ type: "toggleScrollLock" });
+      },
+      "chat.previousMessage": () =>
+        runChatNavigationAction({ type: "jump", target: "message", direction: "previous" }),
+      "chat.nextMessage": () =>
+        runChatNavigationAction({ type: "jump", target: "message", direction: "next" }),
+      "chat.previousFavorite": () =>
+        runChatNavigationAction({ type: "jump", target: "favorite", direction: "previous" }),
+      "chat.nextFavorite": () =>
+        runChatNavigationAction({ type: "jump", target: "favorite", direction: "next" }),
       "composer.cycleHost": ({ event }) => {
         if (!canChangeEnvironment) return false;
         if (event.repeat) return;
@@ -3366,6 +3395,7 @@ export default function ChatView(props: ChatViewProps) {
         message.inputIntent === "queued_turn" &&
         !serverProjection?.messages.some((committed) => committed.id === message.id),
     );
+  const scrollLockShortcutLabel = shortcutLabelForCommand(keybindings, "chat.toggleScrollLock");
   const scrollToEndSummary =
     [
       childInputNow?.waitingLabel ?? null,
@@ -3674,7 +3704,7 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
-              className="relative flex min-h-0 flex-1 flex-col bg-background"
+              className="group/conversation relative flex min-h-0 flex-1 flex-col bg-background"
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
@@ -3733,6 +3763,7 @@ export default function ChatView(props: ChatViewProps) {
                   isPreparingWorktree={isPreparingWorktree}
                   footer={timelineFooter}
                   listRef={legendListRef}
+                  navigationRef={timelineNavigationRef}
                   runs={serverProjection?.runs ?? []}
                   latestRun={activeActivityRun}
                   usageLimitRunId={usageLimitRunId}
@@ -3787,11 +3818,15 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
-              {showScrollToBottom && !isThreadFindActive && (
-                <ScrollToEndButton
+              {!isThreadFindActive && !isDraftHeroState && timelineEntries.length > 0 && (
+                <TimelineScrollControls
                   bottom={scrollToEndClearance + 4}
                   summary={scrollToEndSummary}
-                  onScrollToEnd={() => scrollToEnd(true)}
+                  showScrollToEnd={showScrollToBottom}
+                  locked={scrollLocked}
+                  lockShortcutLabel={scrollLockShortcutLabel}
+                  onToggleLock={toggleScrollLock}
+                  onScrollToEnd={() => jumpToEnd(true)}
                 />
               )}
             </div>

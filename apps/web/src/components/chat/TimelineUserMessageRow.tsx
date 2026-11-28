@@ -58,6 +58,8 @@ import {
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { MessageFavoriteButton } from "./MessageFavoriteButton";
+import { messageFavoritesKey, useIsMessageFavorite } from "./messageFavorites";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
@@ -463,6 +465,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
   const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const favoritesKey = messageFavoritesKey(ctx.threadRef);
+  const starred = useIsMessageFavorite(favoritesKey, row.message.id);
   // A linked environment's agent sent it from a thread there.
   const senderRef =
     row.message.linkedSender ??
@@ -843,6 +847,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
   const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const actionsRevealClassName = starred ? ACTIONS_SHOWN_CLASS_NAME : ACTIONS_REVEAL_CLASS_NAME;
   const messageActions = (
     <div
       className={cn(
@@ -893,6 +898,13 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
             label={gt("Copy prompt link")}
             icon={LinkIcon}
             variant="ghost"
+          />
+        )}
+        {favoritesKey !== null && (
+          <MessageFavoriteButton
+            favoritesKey={favoritesKey}
+            messageId={row.message.id}
+            starred={starred}
           />
         )}
       </div>
@@ -1110,7 +1122,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <div
             className={cn(
               "absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(20cqw-0.5rem)] -translate-y-1/2 @min-[37rem]:flex",
-              ACTIONS_REVEAL_CLASS_NAME,
+              actionsRevealClassName,
             )}
           >
             {messageActions}
@@ -1123,7 +1135,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           className={cn(
             "flex w-full max-w-[80%] justify-end pe-1",
             floatActions && "@min-[37rem]:hidden",
-            ACTIONS_REVEAL_CLASS_NAME,
+            actionsRevealClassName,
           )}
         >
           {messageActions}
@@ -1135,6 +1147,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
 
 const ACTIONS_REVEAL_CLASS_NAME =
   "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
+// A starred message keeps its actions, and so its filled star, in view.
+const ACTIONS_SHOWN_CLASS_NAME = "items-center text-xs tabular-nums";
 
 function UserMessageIntentMarker({
   intent,

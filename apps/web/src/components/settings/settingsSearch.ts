@@ -537,6 +537,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "reply-scroll",
+    title: msg("When a reply arrives"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg(
+        "scroll follow bottom auto scroll stay start of reply response jump read stream new message position",
+      ),
+    ],
+  },
+  {
     id: "screen-reader-announcements",
     title: msg("Screen reader announcements"),
     to: "/settings/chat",

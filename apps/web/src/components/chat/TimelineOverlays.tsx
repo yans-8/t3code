@@ -1,7 +1,9 @@
-import { T } from "gt-react";
-import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { ChevronDownIcon, LockIcon, LockOpenIcon, PaperclipIcon } from "lucide-react";
 
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function WorkspaceFileDropOverlay() {
   return (
@@ -34,23 +36,99 @@ export function ScrollToEndButton(props: {
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
       style={{ bottom: props.bottom }}
     >
-      <Button
-        data-scroll-to-end="true"
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={props.onScrollToEnd}
-        className="pointer-events-auto"
-        size="xs"
-        variant="glass"
-      >
-        <ChevronDownIcon className="size-3.5" />
-        <T>Scroll to end</T>
-        {props.summary === null ? null : (
-          <span className="text-muted-foreground">
-            <span aria-hidden>· </span>
-            {props.summary}
-          </span>
+      <ScrollToEndPill summary={props.summary} onScrollToEnd={props.onScrollToEnd} />
+    </div>
+  );
+}
+
+function ScrollToEndPill(props: {
+  readonly summary: string | null;
+  readonly onScrollToEnd: () => void;
+}) {
+  return (
+    <Button
+      data-scroll-to-end="true"
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={props.onScrollToEnd}
+      className="pointer-events-auto"
+      size="xs"
+      variant="glass"
+    >
+      <ChevronDownIcon className="size-3.5" />
+      <T>Scroll to end</T>
+      {props.summary === null ? null : (
+        <span className="text-muted-foreground">
+          <span aria-hidden>· </span>
+          {props.summary}
+        </span>
+      )}
+    </Button>
+  );
+}
+
+/**
+ * The scroll-to-end pill with the scroll lock beside it. Unlocked and following, only the
+ * lock shows, and only while the pointer is over the conversation. Locked, the timeline holds
+ * its position against new content; scrolling to the end also unlocks it.
+ */
+export function TimelineScrollControls(props: {
+  readonly bottom: number;
+  readonly summary: string | null;
+  readonly showScrollToEnd: boolean;
+  readonly locked: boolean;
+  readonly lockShortcutLabel: string | null;
+  readonly onToggleLock: () => void;
+  readonly onScrollToEnd: () => void;
+}) {
+  const gt = useGT();
+  const lockLabel = props.locked ? gt("Unlock scroll position") : gt("Lock scroll position");
+  const shortcut = props.lockShortcutLabel;
+  const lockTooltip =
+    shortcut === null
+      ? lockLabel
+      : props.locked
+        ? gt("Unlock scroll position ({shortcut})", { shortcut })
+        : gt("Lock scroll position ({shortcut})", { shortcut });
+  const showScrollToEnd = props.showScrollToEnd || props.locked;
+  return (
+    <div
+      className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center gap-1.5 py-1.5"
+      style={{ bottom: props.bottom }}
+    >
+      {showScrollToEnd ? (
+        <ScrollToEndPill summary={props.summary} onScrollToEnd={props.onScrollToEnd} />
+      ) : null}
+      <span
+        className={cn(
+          "pointer-events-auto inline-flex",
+          !showScrollToEnd &&
+            "opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/conversation:opacity-100 pointer-coarse:hidden",
         )}
-      </Button>
+      >
+        <SharedTooltipTrigger
+          render={
+            <Button
+              aria-label={lockLabel}
+              aria-pressed={props.locked}
+              data-scroll-lock={props.locked ? "locked" : "unlocked"}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={props.onToggleLock}
+              size={props.locked ? "xs" : "icon-xs"}
+              variant={props.locked ? "glass-primary" : "glass"}
+            />
+          }
+          label={lockTooltip}
+        >
+          {props.locked ? (
+            <>
+              <LockIcon className="size-3.5" />
+              <T>Scroll locked</T>
+            </>
+          ) : (
+            <LockOpenIcon className="size-3.5" />
+          )}
+        </SharedTooltipTrigger>
+      </span>
     </div>
   );
 }

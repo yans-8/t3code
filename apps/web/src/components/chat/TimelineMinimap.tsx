@@ -1,7 +1,7 @@
 import { resolveTimelineMinimapPreview, type TimelineMinimapItem } from "./timelineMinimapItems";
 import { useRef, useState, type MouseEvent } from "react";
 import { T, useGT } from "gt-react";
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, StarIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import {
   resolveTimelineMinimapHeightStyle,
@@ -50,7 +50,8 @@ export function TimelineMinimap({
   items: ReadonlyArray<TimelineMinimapItem>;
   stripMap: Map<string, HTMLSpanElement>;
   onWheel: (event: WheelEvent) => void;
-  onSelect: (item: TimelineMinimapItem) => void;
+  /** The row to scroll to: a turn's start, or its starred message from the strip itself. */
+  onSelect: (rowIndex: number) => void;
 }) {
   const gt = useGT();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -170,7 +171,7 @@ export function TimelineMinimap({
             disabled={previousItem === null}
             interactive={navigationInteractive}
             onClick={() => {
-              if (previousItem) onSelect(previousItem);
+              if (previousItem) onSelect(previousItem.rowIndex);
             }}
           />
           <button
@@ -183,7 +184,7 @@ export function TimelineMinimap({
               const nextIndex = resolveActiveIndexFromPointer(event);
               const selectedItem = nextIndex === null ? null : (items[nextIndex] ?? null);
               if (selectedItem) {
-                onSelect(selectedItem);
+                onSelect(selectedItem.favoriteRowIndex ?? selectedItem.rowIndex);
               }
               event.currentTarget.blur();
             }}
@@ -204,7 +205,7 @@ export function TimelineMinimap({
               } else if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 if (activeItem) {
-                  onSelect(activeItem);
+                  onSelect(activeItem.favoriteRowIndex ?? activeItem.rowIndex);
                 }
               }
             }}
@@ -220,6 +221,7 @@ export function TimelineMinimap({
               const top = `${resolveTimelineMinimapTopPercent(index, markCount)}%`;
               const activeDistance =
                 activeMarkIndex === null ? null : Math.abs(index - activeMarkIndex);
+              const favorite = markItems.some((item) => item.favoriteRowIndex !== undefined);
               return (
                 // Compositor-friendly on purpose: in-view state and the hover
                 // fisheye animate constantly (every scroll tick and streaming
@@ -229,7 +231,11 @@ export function TimelineMinimap({
                   aria-hidden="true"
                   className={cn(
                     "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
-                    activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
+                    favorite
+                      ? "h-1 bg-warning/80 after:bg-warning"
+                      : activeDistance === 0
+                        ? "bg-muted-foreground/60"
+                        : "bg-muted-foreground/25",
                     activeDistance === 0
                       ? "scale-x-100"
                       : activeDistance === 1
@@ -240,6 +246,7 @@ export function TimelineMinimap({
                   )}
                   data-in-view="false"
                   data-minimap-strip
+                  data-favorite={favorite ? "true" : undefined}
                   key={markItems[0]?.id ?? index}
                   ref={(node) => {
                     if (!node) return;
@@ -261,8 +268,16 @@ export function TimelineMinimap({
                 style={{ top: `${activeTopPercent}%` }}
               >
                 <span className="dropdown-glass block rounded-xl p-3 text-left text-popover-foreground shadow-xl shadow-black/25">
-                  <span className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-sm font-medium leading-5">
-                    {activeItem.userText ?? <T>User message</T>}
+                  <span className="flex max-w-full items-center gap-1.5 text-sm font-medium leading-5">
+                    {activeItem.favoriteRowIndex === undefined ? null : (
+                      <StarIcon
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 fill-current text-warning"
+                      />
+                    )}
+                    <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
+                      {activeItem.userText ?? <T>User message</T>}
+                    </span>
                   </span>
                   {activeItem.assistantText ? (
                     <span
@@ -285,7 +300,7 @@ export function TimelineMinimap({
             disabled={nextItem === null}
             interactive={navigationInteractive}
             onClick={() => {
-              if (nextItem) onSelect(nextItem);
+              if (nextItem) onSelect(nextItem.rowIndex);
             }}
           />
         </div>

@@ -22,9 +22,11 @@ import {
   createRef,
   Profiler,
   StrictMode,
+  useImperativeHandle,
   useState,
   type ComponentProps,
   type ReactElement,
+  type Ref,
 } from "react";
 import * as DateTime from "effect/DateTime";
 import { Atom, AsyncResult } from "effect/reactivity";
@@ -37,7 +39,10 @@ import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { MessagesTimeline } from "./MessagesTimeline";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../../lib/workspaceFocus";
-import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
+import { resolveTimelineIsAtEnd, type TimelineNavigationHandle } from "./MessagesTimeline.logic";
+import { messageFavoritesKey, toggleMessageFavorite } from "./messageFavorites";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useTimelineFollow } from "./useTimelineFollow";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import {
   type PendingApproval,
@@ -1111,6 +1116,63 @@ describe("MessagesTimeline messages", () => {
     }
   });
 
+  it("jumps between user messages and starred messages, marking starred turns", async () => {
+    const props = baseProps();
+    const navigationRef = createRef<TimelineNavigationHandle>();
+    const reply = (id: string) => message("Reply.\n\n".repeat(120), { role: "assistant" }, id);
+    const userIds = ["turn-0", "turn-1", "turn-2", "turn-3"];
+    const entries = userIds.flatMap((id) => [message(id, {}, id), reply(`${id}-r`)]);
+    const favoritesKey = messageFavoritesKey(parseScopedThreadKey(props.routeThreadKey));
+    const session = cdp();
+    await session.send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    });
+    try {
+      await using screen = await renderTimeline(entries, { ...props, navigationRef });
+      const viewport = props.listRef.current!.getScrollableNode()!;
+      const rowAtTop = () =>
+        [...userIds, ...userIds.map((id) => `${id}-r`)].find((id) => {
+          const row = screen.container.querySelector(`[data-message-id="${id}"]`);
+          if (!row) return false;
+          const offset = row.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+          return offset >= 0 && offset < 100;
+        });
+      const jumpUntil = async (
+        target: "message" | "favorite",
+        direction: "previous" | "next",
+        id: string,
+      ) => {
+        const from = rowAtTop();
+        await vi.waitFor(async () => {
+          if (rowAtTop() === from) await act(() => navigationRef.current!.jump(target, direction));
+          expect(rowAtTop(), `row at the top after ${direction} ${target}`).toBe(id);
+        });
+      };
+      await act(() => {
+        void props.listRef.current!.scrollToIndex({ index: 0, animated: false });
+      });
+      await vi.waitFor(() => expect(rowAtTop()).toBe("turn-0"));
+
+      for (const id of userIds.slice(1)) await jumpUntil("message", "next", id);
+      await jumpUntil("message", "previous", "turn-2");
+
+      expect(navigationRef.current!.jump("favorite", "previous")).toBe(false);
+      await act(() => {
+        toggleMessageFavorite(favoritesKey, "turn-0-r");
+        toggleMessageFavorite(favoritesKey, "turn-3");
+      });
+      await vi.waitFor(() =>
+        expect(
+          screen.container.querySelectorAll("[data-minimap-strip][data-favorite]"),
+        ).toHaveLength(2),
+      );
+      await jumpUntil("favorite", "previous", "turn-0-r");
+      await jumpUntil("favorite", "next", "turn-3");
+    } finally {
+      await session.send("Emulation.setEmulatedMedia", { features: [] });
+    }
+  });
+
   it("preserves XML-like tags and comparisons in user messages as text", async () => {
     const source = [
       'Without reading a file, do you have <global-agent-instructions scope="workspace">',
@@ -1453,6 +1515,180 @@ function usageLimitEntries(resetAt: string) {
     optimisticMessages: [],
   });
 }
+
+type TimelineFollowControls = ReturnType<typeof useTimelineFollow>;
+
+/** The timeline driven by the follow hook, as ChatView drives it, without a composer. */
+function FollowHarness(props: {
+  readonly timelineProps: Omit<TimelineProps, "timelineEntries">;
+  readonly entries: ReadonlyArray<Entry>;
+  readonly followRef: Ref<TimelineFollowControls>;
+}) {
+  const threadKey = props.timelineProps.routeThreadKey;
+  const [anchor, setAnchor] = useState<{
+    readonly threadKey: string | null;
+    readonly messageId: MessageId | null;
+  }>({ threadKey, messageId: null });
+  const follow = useTimelineFollow({
+    legendListRef: props.timelineProps.listRef,
+    composerTimelineInset: 0,
+    routeThreadKey: threadKey,
+    activeThreadKey: threadKey,
+    isServerThread: false,
+    serverProjection: null,
+    threadStatus: "live",
+    activeActivityRun: null,
+    activeRunningTurnId: null,
+    timelineEntries: props.entries,
+    timelineAnchorMessageId: anchor.messageId,
+    setTimelineAnchor: setAnchor,
+  });
+  useImperativeHandle(props.followRef, () => follow);
+  return (
+    <MessagesTimeline
+      {...props.timelineProps}
+      timelineEntries={props.entries}
+      anchorMessageId={anchor.messageId}
+      onAnchorReady={follow.onTimelineAnchorReadyStable}
+      onAnchorSizeChanged={follow.onTimelineAnchorSizeChangedStable}
+      liveFollowEnabled={follow.timelineLiveFollowEnabled}
+      onIsAtEndChange={follow.onIsAtEndChangeStable}
+      onViewportAttach={follow.attachTimelineViewport}
+      onFooterGrow={follow.onTimelineFooterGrowStable}
+    />
+  );
+}
+
+describe("MessagesTimeline follow controls", () => {
+  const reply = (id: string, paragraphs = 40) =>
+    message("Reply line.\n\n".repeat(paragraphs), { role: "assistant" }, id);
+  const turn = (id: string) => [message(id, {}, id), reply(`${id}-r`)];
+  const history = ["turn-0", "turn-1", "turn-2"].flatMap(turn);
+
+  async function renderFollowing(entries: ReadonlyArray<Entry>) {
+    const timelineProps = baseProps();
+    const followRef = createRef<TimelineFollowControls>();
+    const harness = (next: ReadonlyArray<Entry>) => (
+      <FollowHarness timelineProps={timelineProps} entries={next} followRef={followRef} />
+    );
+    await using stack = new AsyncDisposableStack();
+    const screen = stack.use(await renderElement(harness(entries)));
+    const viewport = timelineProps.listRef.current!.getScrollableNode()!;
+    const distanceFromEnd = () =>
+      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    const moved = stack.move();
+    return Object.assign(moved, {
+      screen,
+      threadKey: timelineProps.routeThreadKey,
+      viewport,
+      distanceFromEnd,
+      follow: () => followRef.current!,
+      rerender: (next: ReadonlyArray<Entry>) => screen.rerender(harness(next)),
+      rowTop: (id: string) => {
+        const row = screen.container.querySelector(`[data-message-id="${id}"]`);
+        return row
+          ? row.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+          : Number.NaN;
+      },
+    });
+  }
+
+  it("holds the reading position against new replies while scroll lock is on", async () => {
+    await using timeline = await renderFollowing(history);
+    const { viewport, distanceFromEnd } = timeline;
+
+    // Unlocked, a new reply carries the view to the end.
+    let entries = [...history, ...turn("follows")];
+    let height = viewport.scrollHeight;
+    await timeline.rerender(entries);
+    await vi.waitFor(() => {
+      expect(viewport.scrollHeight).toBeGreaterThan(height + 500);
+      expect(distanceFromEnd()).toBeLessThan(2);
+    });
+
+    await act(() => timeline.follow().toggleScrollLock());
+    expect(timeline.follow().scrollLocked).toBe(true);
+    expect(timeline.follow().timelineLiveFollowEnabled).toBe(false);
+    const top = viewport.scrollTop;
+    height = viewport.scrollHeight;
+    entries = [...entries, ...turn("held")];
+    await timeline.rerender(entries);
+    await vi.waitFor(() => {
+      expect(viewport.scrollHeight).toBeGreaterThan(height + 500);
+      expect(viewport.scrollTop).toBeCloseTo(top, 0);
+      expect(distanceFromEnd()).toBeGreaterThan(500);
+    });
+
+    // Reaching the end by hand does not re-arm following while locked.
+    await act(() => viewport.scrollTo({ top: viewport.scrollHeight }));
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    const bottom = viewport.scrollTop;
+    height = viewport.scrollHeight;
+    entries = [...entries, ...turn("still-held")];
+    await timeline.rerender(entries);
+    await vi.waitFor(() => {
+      expect(viewport.scrollHeight).toBeGreaterThan(height + 500);
+      expect(viewport.scrollTop).toBeCloseTo(bottom, 0);
+    });
+    expect(timeline.follow().scrollLocked).toBe(true);
+
+    // Scrolling to the end unlocks and follows again.
+    await act(() => timeline.follow().jumpToEnd());
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+    expect(timeline.follow().scrollLocked).toBe(false);
+    expect(timeline.follow().timelineLiveFollowEnabled).toBe(true);
+  });
+
+  it("unlocks in place, showing the way to the end", async () => {
+    await using timeline = await renderFollowing(history);
+    await act(() => timeline.follow().toggleScrollLock());
+    const height = timeline.viewport.scrollHeight;
+    await timeline.rerender([...history, ...turn("below")]);
+    await vi.waitFor(() => expect(timeline.viewport.scrollHeight).toBeGreaterThan(height + 500));
+    const top = timeline.viewport.scrollTop;
+    await act(() => timeline.follow().toggleScrollLock());
+    expect(timeline.follow().scrollLocked).toBe(false);
+    expect(timeline.follow().showScrollToBottom).toBe(true);
+    expect(timeline.viewport.scrollTop).toBeCloseTo(top, 0);
+  });
+
+  it.each(["follow", "start"] as const)(
+    "with replies set to %s, a new turn's reply streams below its message",
+    async (replyScroll) => {
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, replyScroll });
+      onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+      const session = cdp();
+      await session.send("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+      });
+      onTestFinished(async () => {
+        await session.send("Emulation.setEmulatedMedia", { features: [] });
+      });
+      await using timeline = await renderFollowing(history);
+      const asked = [...history, message("new question", {}, "asked")];
+      await act(() => timeline.follow().anchorNewTurn(timeline.threadKey, MessageId.make("asked")));
+      await timeline.rerender(asked);
+      const height = timeline.viewport.scrollHeight;
+      await timeline.rerender([...asked, reply("answer", 80)]);
+      if (replyScroll === "start") {
+        await vi.waitFor(() => {
+          expect(timeline.viewport.scrollHeight).toBeGreaterThan(height + 500);
+          expect(timeline.rowTop("asked")).toBeGreaterThanOrEqual(0);
+          expect(timeline.rowTop("asked")).toBeLessThan(100);
+          expect(timeline.follow().timelineLiveFollowEnabled).toBe(false);
+        });
+        expect(timeline.distanceFromEnd()).toBeGreaterThan(500);
+      } else {
+        await vi.waitFor(() => {
+          expect(timeline.viewport.scrollHeight).toBeGreaterThan(height + 500);
+          expect(timeline.distanceFromEnd()).toBeLessThan(2);
+        });
+        expect(timeline.follow().timelineLiveFollowEnabled).toBe(true);
+      }
+    },
+  );
+});
 
 describe("MessagesTimeline usage limit notice", () => {
   it("labels the retry time with the viewer's timezone", async () => {

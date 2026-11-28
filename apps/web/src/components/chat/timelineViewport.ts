@@ -242,22 +242,25 @@ export function navigationReleasesFollow(
 }
 
 /**
- * Whether the timeline keeps the live end in view. An anchored new turn is
- * following with an anchor present (the anchor lives with the thread's
- * timeline state). `atEnd` only matters once released: while following, the
- * list is at its end by definition.
+ * Whether the timeline keeps the live end in view; an anchored new turn is following.
+ * `atEnd` only matters once released. Locked holds the reader's position: reaching the
+ * end does not re-arm follow, only an unlock or a scroll to end leaves it.
  */
 export type TimelineFollow =
   | { readonly mode: "following" }
-  | { readonly mode: "released"; readonly atEnd: boolean };
+  | { readonly mode: "released"; readonly atEnd: boolean }
+  | { readonly mode: "locked" };
 
 export type TimelineFollowEvent =
   | { readonly type: "navigated" }
   | { readonly type: "followEnd" }
   | { readonly type: "reachedEnd" }
-  | { readonly type: "leftEnd" };
+  | { readonly type: "leftEnd" }
+  | { readonly type: "lock" }
+  | { readonly type: "unlock" };
 
 export const FOLLOWING: TimelineFollow = { mode: "following" };
+export const LOCKED: TimelineFollow = { mode: "locked" };
 
 export function initialTimelineFollow(followEnd: boolean): TimelineFollow {
   return followEnd ? FOLLOWING : { mode: "released", atEnd: false };
@@ -269,7 +272,7 @@ export function transitionTimelineFollow(
 ): TimelineFollow {
   switch (event.type) {
     case "navigated":
-      return state.mode === "released" ? state : { mode: "released", atEnd: true };
+      return state.mode === "following" ? { mode: "released", atEnd: true } : state;
     case "followEnd":
       return FOLLOWING;
     case "reachedEnd":
@@ -280,5 +283,10 @@ export function transitionTimelineFollow(
       // While following, the list leaves the end band for a frame on every
       // streamed chunk before the follow scroll catches up.
       return state.mode === "released" && state.atEnd ? { mode: "released", atEnd: false } : state;
+    case "lock":
+      return LOCKED;
+    case "unlock":
+      // Released away from the end, so the list re-arms follow only once the reader reaches it.
+      return state.mode === "locked" ? { mode: "released", atEnd: false } : state;
   }
 }
