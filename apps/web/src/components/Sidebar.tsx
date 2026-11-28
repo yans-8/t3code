@@ -45,6 +45,7 @@ import {
 import { activeThreadSortKey, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
   groupThreadsByFolder,
+  planThreadFolderDrop,
   threadFolderIdOf,
 } from "@t3tools/client-runtime/state/thread-folders";
 import {
@@ -309,6 +310,11 @@ import {
   sidebarPersonalFolderKey,
 } from "./sidebar/SidebarProjectFolderHeader";
 import { useThreadFolders } from "../hooks/useThreadFolders";
+import {
+  clearFolderDropHover,
+  folderDropTargetAt,
+  hoverFolderDropTarget,
+} from "./sidebar/folderDropTarget";
 import {
   SidebarDragBoundary,
   SidebarSectionHeader,
@@ -1954,6 +1960,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
     dragScrollRef.current = null;
+    clearFolderDropHover();
     endThreadContextDrag();
     if (started) {
       listMotionRef.current?.release();
@@ -1986,6 +1993,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scroll = dragScrollRef.current;
     if (scroll && scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
+  // Folder headers take drops only in the boring sidebar, whose server settings hold the folders.
+  const folderDropEnabled = projectFolders !== null && threadFolders.available;
+  const folderDropThreads = () =>
+    contextDragThreads().flatMap((ref) => {
+      const thread = threadByKeyRef.current.get(scopedThreadKey(ref));
+      return thread ? [thread] : [];
+    });
+  const planFolderDrop = (folderId: string | null) =>
+    planThreadFolderDrop(
+      folderDropThreads(),
+      new Set(threadFolders.folders.map((folder) => folder.id)),
+      folderId,
+    );
+  const showThreadContextDragGhost = (point: { x: number; y: number }) => {
+    const threadRef = parseScopedThreadKey(contextDragKeyRef.current ?? "");
+    const title = (threadRef && readThreadShell(threadRef)?.title.trim()) || gt("Thread");
+    moveThreadContextDragGhost(point, { title, count: contextDragThreads().length });
+  };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
@@ -1995,17 +2020,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : { ...current, contextDrag },
     );
     if (!contextDrag) {
-      endThreadContextDrag();
+      if (!folderDropEnabled) {
+        endThreadContextDrag();
+        return false;
+      }
+      // Rows do not move in folder mode, so the ghost shows what is being carried to a header.
+      hoverFolderDropTarget(point, (folderId) => planFolderDrop(folderId).length > 0);
+      showThreadContextDragGhost(point);
       return false;
     }
+    clearFolderDropHover();
     restoreDragScroll();
-    const threads = contextDragThreads();
-    const threadRef = parseScopedThreadKey(contextDragKeyRef.current ?? "");
-    const title = (threadRef && readThreadShell(threadRef)?.title.trim()) || gt("Thread");
-    moveThreadContextDragGhost(point, { title, count: threads.length });
+    showThreadContextDragGhost(point);
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
+    if (folderDropEnabled && !pointerOutsideThreadList(point)) {
+      const target = folderDropTargetAt(point);
+      if (target === null) return false;
+      const threads = planFolderDrop(target.folderId).map((entry) => entry.thread);
+      if (threads.length > 0) {
+        clearSelection();
+        void threadFolders.dropThreadsOnFolder(threads, target.folderId);
+      }
+      return true;
+    }
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
@@ -3771,7 +3810,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {!isSearchingThreads ? (
             <DndContext
               sensors={dndSensors}
-              autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
+              autoScroll={
+                isContextDrag && !(folderDropEnabled && dragState?.contextDrag === false)
+                  ? false
+                  : SIDEBAR_AUTO_SCROLL
+              }
               collisionDetection={dndCollisionDetection}
               modifiers={dndModifiers}
               onDragStart={handleThreadDragStart}

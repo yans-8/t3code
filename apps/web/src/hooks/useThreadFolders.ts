@@ -1,6 +1,10 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { planThreadFolderMove } from "@t3tools/client-runtime/state/thread-folders";
+import {
+  planThreadFolderDrop,
+  planThreadFolderMove,
+  tagsAfterThreadFolderMove,
+} from "@t3tools/client-runtime/state/thread-folders";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -54,7 +58,7 @@ export function useThreadFolders() {
       }),
     );
     const failure = results.find((result) => result !== null && !isAtomCommandInterrupted(result));
-    if (failure == null) return;
+    if (failure == null) return true;
     toastManager.add(
       stackedThreadToast({
         type: "error",
@@ -63,6 +67,65 @@ export function useThreadFolders() {
           thrownErrorMessage(squashAtomCommandFailure(failure), m) ?? m(msg("An error occurred.")),
       }),
     );
+    return false;
+  };
+
+  /** A drag-and-drop move: skips threads already there and offers Undo. Null is no folder. */
+  const dropThreadsOnFolder = async (
+    threads: ReadonlyArray<FolderThread>,
+    folderId: string | null,
+  ) => {
+    const folders = currentFolders();
+    const target = folderId === null ? null : folders.find((folder) => folder.id === folderId);
+    if (target === undefined) return;
+    const plan = planThreadFolderDrop(
+      threads,
+      new Set(folders.map((folder) => folder.id)),
+      folderId,
+    );
+    if (plan.length === 0) return;
+    if (
+      !(await moveThreads(
+        plan.map((entry) => entry.thread),
+        folderId,
+      ))
+    )
+      return;
+    const count = plan.length;
+    toastManager.add({
+      type: "success",
+      title:
+        target === null
+          ? m(
+              msg(
+                "{count, plural, one {Removed {count} thread from its folder} other {Removed {count} threads from their folders}}",
+                { count },
+              ),
+            )
+          : m(
+              msg(
+                "{count, plural, one {Moved {count} thread to {name}} other {Moved {count} threads to {name}}}",
+                { count, name: target.name },
+              ),
+            ),
+      actionProps: {
+        children: m(msg("Undo")),
+        onClick: () => {
+          const groups = new Map<string | null, FolderThread[]>();
+          for (const { thread, from } of plan) {
+            const moved = {
+              ...thread,
+              source: {
+                ...thread.source,
+                tags: tagsAfterThreadFolderMove(thread.source.tags, folderId),
+              },
+            };
+            groups.set(from, [...(groups.get(from) ?? []), moved]);
+          }
+          for (const [from, group] of groups) void moveThreads(group, from);
+        },
+      },
+    });
   };
 
   /** Asks for a name and adds the folder; null when the user cancels. */
@@ -126,6 +189,7 @@ export function useThreadFolders() {
     folders,
     available,
     moveThreads,
+    dropThreadsOnFolder,
     createFolder,
     createFolderWithThreads,
     renameFolder,

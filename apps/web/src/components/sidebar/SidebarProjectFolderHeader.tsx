@@ -13,6 +13,7 @@ import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { folderDropTargetProps } from "./folderDropTarget";
 
 const FOLDER_DOT_CLASS_NAME = {
   attention: "bg-warning",
@@ -52,6 +53,7 @@ function SidebarFolderHeader(props: {
   rowId: string;
   testId: string;
   icon: ReactNode;
+  dropFolderId: string | null;
   label: string;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
@@ -86,13 +88,14 @@ function SidebarFolderHeader(props: {
       <button
         type="button"
         data-sidebar-row={rowId}
+        {...folderDropTargetProps(props.dropFolderId)}
         aria-expanded={!collapsed}
         onClick={props.onToggle}
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
         }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[sidebar-folder-over]:bg-sidebar-row-selected data-[sidebar-folder-over]:ring-1 data-[sidebar-folder-over]:ring-inset data-[sidebar-folder-over]:ring-primary/70"
       >
         {props.icon}
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
@@ -165,6 +168,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     <SidebarFolderHeader
       rowId={rowId}
       testId="sidebar-project-folder"
+      dropFolderId={null}
       icon={<ProjectFavicon project={group} className="size-4 shrink-0" />}
       label={group.displayName}
       collapsed={props.collapsed}
@@ -214,6 +218,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
     <SidebarFolderHeader
       rowId={sidebarFolderRowId(sidebarPersonalFolderKey(folder.id))}
       testId="sidebar-personal-folder"
+      dropFolderId={folder.id}
       icon={<FolderIcon aria-hidden className="size-4 shrink-0 text-(--sidebar-icon-color)" />}
       label={folder.name}
       collapsed={props.collapsed}
