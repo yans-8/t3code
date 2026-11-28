@@ -544,6 +544,82 @@ export function AppearanceSettingsPanel() {
         </AdvancedSettings>
       </SettingsSection>
 
+      <SettingsSection id="appearance-hide-controls" title={gt("Hide controls")}>
+        <SettingsRow
+          {...searchableSetting("hide-thread-details")}
+          description={gt(
+            "Remove the thread details button and panel from the chat header. Its shortcut does nothing while hidden.",
+          )}
+          resetAction={
+            settings.hideThreadDetails !== DEFAULT_UNIFIED_SETTINGS.hideThreadDetails ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset thread details visibility to default")}
+                onClick={() =>
+                  updateSettings({ hideThreadDetails: DEFAULT_UNIFIED_SETTINGS.hideThreadDetails })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.hideThreadDetails}
+              onCheckedChange={(checked) => updateSettings({ hideThreadDetails: Boolean(checked) })}
+              aria-label={gt("Hide thread details")}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("hide-terminal-toggle")}
+          description={gt(
+            "Remove the terminal drawer button from the chat header. Its shortcut still works.",
+          )}
+          resetAction={
+            settings.hideTerminalToggle !== DEFAULT_UNIFIED_SETTINGS.hideTerminalToggle ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset terminal button visibility to default")}
+                onClick={() =>
+                  updateSettings({
+                    hideTerminalToggle: DEFAULT_UNIFIED_SETTINGS.hideTerminalToggle,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.hideTerminalToggle}
+              onCheckedChange={(checked) =>
+                updateSettings({ hideTerminalToggle: Boolean(checked) })
+              }
+              aria-label={gt("Hide terminal button")}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("hide-cyber-access")}
+          description={gt(
+            "Remove the Cyber Access option from Codex model controls. The chosen program stays in effect.",
+          )}
+          resetAction={
+            settings.hideCyberAccess !== DEFAULT_UNIFIED_SETTINGS.hideCyberAccess ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset Cyber Access visibility to default")}
+                onClick={() =>
+                  updateSettings({ hideCyberAccess: DEFAULT_UNIFIED_SETTINGS.hideCyberAccess })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.hideCyberAccess}
+              onCheckedChange={(checked) => updateSettings({ hideCyberAccess: Boolean(checked) })}
+              aria-label={gt("Hide Cyber Access")}
+            />
+          }
+        />
+      </SettingsSection>
+
       <TypographySection />
     </SettingsPageContainer>
   );

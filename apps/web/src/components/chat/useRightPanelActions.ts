@@ -327,7 +327,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     "rightPanel.toggleMaximized": ({ event }) => {
       if (!event.repeat) toggleRightPanelMaximized();
     },
-    "threadPanel.toggle": () => toggleThreadPanel(),
+    "threadPanel.toggle": () => {
+      if (getClientSettings().hideThreadDetails) return false;
+      toggleThreadPanel();
+    },
     "diff.toggle": () => onToggleDiff(),
   } satisfies ChatShortcutCommands;
 

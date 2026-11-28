@@ -196,6 +196,9 @@ function getSelectedTraits(
   };
 }
 
+/** Codex's Cyber Access program, which a client setting can keep out of the model controls. */
+const CYBER_ACCESS_OPTION_ID = "cyberAccessProgram";
+
 export function getTraitsSectionVisibility(input: {
   provider: ProviderDriverKind;
   models: ReadonlyArray<ServerProviderModel>;
@@ -205,8 +208,10 @@ export function getTraitsSectionVisibility(input: {
   allowPromptInjectedEffort?: boolean;
   includePlanAgent?: boolean | undefined;
   resolve?: MessageResolver;
+  /** Leaves Cyber Access out of what the controls show; writes still carry its value. */
+  hideCyberAccess?: boolean | undefined;
 }) {
-  const selected = getSelectedTraits(
+  const traits = getSelectedTraits(
     input.provider,
     input.models,
     input.model,
@@ -216,6 +221,16 @@ export function getTraitsSectionVisibility(input: {
     input.includePlanAgent,
     input.resolve,
   );
+  const shownDescriptors = input.hideCyberAccess
+    ? traits.descriptors.filter((descriptor) => descriptor.id !== CYBER_ACCESS_OPTION_ID)
+    : traits.descriptors;
+  const selected = {
+    ...traits,
+    shownDescriptors,
+    selectDescriptors: input.hideCyberAccess
+      ? traits.selectDescriptors.filter((descriptor) => descriptor.id !== CYBER_ACCESS_OPTION_ID)
+      : traits.selectDescriptors,
+  };
 
   const showEffort = selected.primarySelectDescriptor !== null;
   const showThinking = selected.thinkingDescriptor !== null;
@@ -236,7 +251,7 @@ export function getTraitsSectionVisibility(input: {
       showFastMode ||
       showContextWindow ||
       showAgent ||
-      (selected.modelIsUnavailable && selected.descriptors.length > 0),
+      (selected.modelIsUnavailable && selected.shownDescriptors.length > 0),
   };
 }
 
@@ -303,6 +318,8 @@ export interface TraitsMenuContentProps {
   reportedModelSelection?: ModelSelection | null | undefined;
   allowPromptInjectedEffort?: boolean;
   includePlanAgent?: boolean | undefined;
+  /** The composer passes the Hide Cyber Access setting; settings pages keep the option. */
+  hideCyberAccess?: boolean | undefined;
   triggerClassName?: string;
 }
 
@@ -320,6 +337,7 @@ export function useTraitsSelection({
   reportedModelSelection,
   allowPromptInjectedEffort = true,
   includePlanAgent,
+  hideCyberAccess,
   triggerClassName: _triggerClassName,
   ...persistence
 }: TraitsSelectionInput) {
@@ -352,6 +370,7 @@ export function useTraitsSelection({
     allowPromptInjectedEffort,
     includePlanAgent,
     resolve,
+    hideCyberAccess,
   });
   return {
     ...selected,
@@ -392,7 +411,7 @@ const TraitsMenuContent = memo(function TraitsMenuContentImpl(props: TraitsSelec
   const traits = useTraitsSelection(props);
   const resolve = useMessages();
   const {
-    descriptors,
+    shownDescriptors,
     selectDescriptors,
     booleanDescriptors,
     primarySelectDescriptor,
@@ -408,7 +427,7 @@ const TraitsMenuContent = memo(function TraitsMenuContentImpl(props: TraitsSelec
   if (modelIsUnavailable) {
     return (
       <>
-        {descriptors.map((descriptor, index) => {
+        {shownDescriptors.map((descriptor, index) => {
           const value = traits.currentLabel(descriptor);
           if (!value) return null;
           return (
@@ -520,7 +539,7 @@ export const TraitsPicker = memo(function TraitsPicker({
   }
   const { label: triggerLabel } = buildTraitsTriggerDisplay(
     {
-      descriptors: traits.descriptors,
+      descriptors: traits.shownDescriptors,
       primarySelectDescriptorId: traits.primarySelectDescriptor?.id ?? null,
       ultrathinkPromptControlled: traits.ultrathinkPromptControlled,
       modelSelection:

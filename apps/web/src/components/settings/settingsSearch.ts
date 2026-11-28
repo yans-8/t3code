@@ -402,6 +402,24 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "hide-thread-details",
+    title: msg("Hide thread details"),
+    to: "/settings/appearance",
+    searchTerms: [msg("remove button panel card toggle open in editor scripts branch")],
+  },
+  {
+    id: "hide-terminal-toggle",
+    title: msg("Hide terminal button"),
+    to: "/settings/appearance",
+    searchTerms: [msg("remove drawer toggle header")],
+  },
+  {
+    id: "hide-cyber-access",
+    title: msg("Hide Cyber Access"),
+    to: "/settings/appearance",
+    searchTerms: [msg("remove codex model option program standard daybreak")],
+  },
+  {
     id: "effort-display",
     title: msg("Effort display"),
     to: "/settings/appearance",

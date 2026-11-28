@@ -168,3 +168,31 @@ describe("SidebarUpdatePill update everything", () => {
     await expect.element(row.getByRole("cell", { name: "Claude", exact: true })).toBeVisible();
   });
 });
+
+describe("SidebarUpdatePill visibility", () => {
+  const withoutUpdate = (status: DesktopUpdateState["status"]): DesktopUpdateState => ({
+    ...nightlyUpdate([]),
+    status,
+    availableVersion: null,
+  });
+
+  it("renders nothing while no update is available", async () => {
+    for (const status of ["idle", "up-to-date", "checking", "error"] as const) {
+      setup(withoutUpdate(status));
+      await using screen = await render(<SidebarUpdatePill />);
+      expect(screen.container.querySelector("button"), status).toBeNull();
+    }
+  });
+
+  it("appears when an update becomes available and stays through a recheck", async () => {
+    setup(withoutUpdate("up-to-date"));
+    await using screen = await render(<SidebarUpdatePill />);
+    expect(screen.container.querySelector("button")).toBeNull();
+
+    await publish(nightlyUpdate([]));
+    await vi.waitFor(() => expect(screen.container.querySelector("button")).not.toBeNull());
+
+    await publish({ ...nightlyUpdate([]), status: "checking" });
+    expect(screen.container.querySelector("button")).not.toBeNull();
+  });
+});

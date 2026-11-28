@@ -410,7 +410,11 @@ function SidebarUpdateControl() {
     );
   };
 
-  if (!isElectron && !runsEverything && !isRunningEverything) return null;
+  // Only an update to download, install, or watch run shows the button; checks live in Settings.
+  // A recheck keeps a known update in view, so the button does not blink out while it runs.
+  const rechecksKnownUpdate =
+    state?.status === "checking" && Boolean(state.availableVersion || state.downloadedVersion);
+  if (!showUpdateDetails && !rechecksKnownUpdate) return null;
 
   const statusIcon = (
     <DesktopUpdateStatusIcon

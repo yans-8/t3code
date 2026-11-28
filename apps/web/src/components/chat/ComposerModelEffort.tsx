@@ -99,7 +99,7 @@ export function describeComposerEffort(
   const primary = visibility.primarySelectDescriptor;
   const display = buildTraitsTriggerDisplay(
     {
-      descriptors: visibility.descriptors,
+      descriptors: visibility.shownDescriptors,
       primarySelectDescriptorId: primary?.id ?? null,
       ultrathinkPromptControlled: visibility.ultrathinkPromptControlled,
       modelSelection,
@@ -281,7 +281,7 @@ function EffortLevels(props: { traits: TraitsSelectionInput }) {
   if (traits.modelIsUnavailable) {
     return (
       <>
-        {traits.descriptors.map((descriptor) => {
+        {traits.shownDescriptors.map((descriptor) => {
           const value = traits.currentLabel(descriptor);
           return value ? (
             <div key={descriptor.id}>

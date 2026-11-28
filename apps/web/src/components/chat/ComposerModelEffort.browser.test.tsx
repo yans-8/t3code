@@ -146,3 +146,75 @@ it("focuses a reasoning level by its first letter without selecting it", async (
     .element(screen.getByRole("radio", { name: "High" }))
     .toHaveAttribute("aria-checked", "true");
 });
+
+const cyberAccessModels: ReadonlyArray<ServerProviderModel> = [
+  {
+    slug: "gpt-cyber",
+    name: "GPT Cyber",
+    isCustom: false,
+    capabilities: createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "reasoningEffort",
+          label: "Reasoning",
+          type: "select",
+          role: "reasoning",
+          currentValue: "medium",
+          options: [
+            { id: "medium", label: "Medium" },
+            { id: "high", label: "High" },
+          ],
+        },
+        {
+          id: "cyberAccessProgram",
+          label: "Cyber Access",
+          type: "select",
+          currentValue: "standard",
+          options: [
+            { id: "standard", label: "Standard" },
+            { id: "daybreakBlue", label: "Daybreak Blue" },
+          ],
+        },
+      ],
+    }),
+  },
+];
+
+it("hides Cyber Access when asked and keeps its program in what a pick writes", async () => {
+  const written: Array<ReadonlyArray<ProviderOptionSelection>> = [];
+  function CyberColumn(props: { hideCyberAccess: boolean }) {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([
+      { id: "cyberAccessProgram", value: "daybreakBlue" },
+    ]);
+    const traits: TraitsSelectionInput = {
+      provider: ProviderDriverKind.make("codex"),
+      instanceId: ProviderInstanceId.make("codex"),
+      models: cyberAccessModels,
+      model: "gpt-cyber",
+      modelOptions: options,
+      hideCyberAccess: props.hideCyberAccess,
+      onModelOptionsChange: (next) => {
+        written.push(next ?? []);
+        setOptions(next ?? []);
+      },
+    };
+    return (
+      <div data-model-picker-effort>
+        <ComposerEffortColumn traits={traits} />
+      </div>
+    );
+  }
+
+  await using screen = await render(<CyberColumn hideCyberAccess={false} />, { router: false });
+  await expect
+    .element(screen.getByRole("button", { name: "Cyber Access: Daybreak Blue" }))
+    .toBeInTheDocument();
+
+  await screen.rerender(<CyberColumn hideCyberAccess />);
+  await expect.element(screen.getByText("Cyber Access")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "High" }));
+  await expect
+    .element(screen.getByRole("radio", { name: "High" }))
+    .toHaveAttribute("aria-checked", "true");
+  expect(written.at(-1)).toContainEqual({ id: "cyberAccessProgram", value: "daybreakBlue" });
+});
