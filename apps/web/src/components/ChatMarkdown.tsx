@@ -236,6 +236,15 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
+import { EmailCard, emailCardStorageKey } from "./chat/EmailCard";
+import {
+  EMAIL_FENCE_LANGUAGE,
+  emailCardKey,
+  findEmailDrafts,
+  isAtlasDraft,
+  parseEmailBlock,
+  uniqueAtlasDrafts,
+} from "./chat/EmailCard.logic";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
@@ -260,6 +269,8 @@ interface ChatMarkdownProps {
   parseRawHtml?: boolean;
   onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   onRunShellCommand?: ((command: string) => void) | undefined;
+  /** Sends an email card's action to the thread as a user message; absent shows cards without actions. */
+  onEmailAction?: ((text: string) => Promise<void>) | undefined;
   imageBaseDir?: string | undefined;
   workspaceMutationId?: string | null | undefined;
   onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
@@ -591,6 +602,7 @@ function useChatMarkdownState(
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
     onRunShellCommand,
+    onEmailAction,
     imageBaseDir,
     workspaceMutationId,
     onImageExpand,
@@ -1132,6 +1144,7 @@ function useChatMarkdownState(
     onTaskListChange,
     onUseArtifactTemplate,
     onRunShellCommand,
+    onEmailAction,
     openChangeRequestLink,
     openIssueLink,
     openDeferredMarkdownLink,
@@ -1866,9 +1879,16 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   pre: function MarkdownPre({ node, children, ...props }) {
     const gt = useGT();
-    const { resolvedTheme, diffThemeName, expandMedia, isStreaming, onRunShellCommand } = use(
-      ChatMarkdownRendererContext,
-    );
+    const {
+      resolvedTheme,
+      diffThemeName,
+      expandMedia,
+      isStreaming,
+      onRunShellCommand,
+      onEmailAction,
+      openExternalLink,
+      threadRef,
+    } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
     if (!codeBlock) {
@@ -1877,6 +1897,28 @@ const CHAT_MARKDOWN_COMPONENTS = {
 
     const language = extractFenceLanguage(codeBlock.className);
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
+    const emailDraft =
+      language.toLowerCase() === EMAIL_FENCE_LANGUAGE &&
+      (!isStreaming || isClosedCodeFence(node, text, codeBlock.code))
+        ? parseEmailBlock(codeBlock.code)
+        : null;
+    if (emailDraft) {
+      // A streaming message is split into blocks, so only a finished one sees all its drafts.
+      const atlasDrafts = isStreaming ? [] : uniqueAtlasDrafts(findEmailDrafts(text));
+      const isLastAtlasDraft =
+        isAtlasDraft(emailDraft) &&
+        atlasDrafts.length >= 2 &&
+        emailCardKey(atlasDrafts.at(-1)!) === emailCardKey(emailDraft);
+      return (
+        <EmailCard
+          draft={emailDraft}
+          storageKey={emailCardStorageKey(threadRef ? scopedThreadKey(threadRef) : "unscoped")}
+          onSend={isStreaming || !threadRef ? undefined : onEmailAction}
+          approveAllDrafts={isLastAtlasDraft ? atlasDrafts : null}
+          onOpenLink={(href) => void openExternalLink(href)}
+        />
+      );
+    }
     const highlightedCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}

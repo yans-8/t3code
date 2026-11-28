@@ -1311,3 +1311,72 @@ describe("ChatMarkdown copy of line breaks", () => {
     expect(chatMarkdownClipboardPayload(selection)?.text).toBe("first line\nsecond line");
   });
 });
+
+describe("ChatMarkdown email cards", () => {
+  const atlasFence = (taskId: string, code: string, subject: string) =>
+    [
+      "```email",
+      JSON.stringify({
+        subject,
+        to: ["lili@hulken.com"],
+        body: "Hi<br>there",
+        task_id: taskId,
+        code,
+      }),
+      "```",
+    ].join("\n");
+
+  it("sends Atlas card actions as messages and remembers them", async () => {
+    setup();
+    const threadRef = {
+      environmentId: EnvironmentId.make("email-cards"),
+      threadId: ThreadId.make("email-thread"),
+    };
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("t3code:email-cards:")) localStorage.removeItem(key);
+    }
+    const onEmailAction = vi.fn(() => Promise.resolve());
+    const text = `Two drafts:\n\n${atlasFence("t1", "A1", "First")}\n\n${atlasFence("t2", "B2", "Second")}`;
+    const message = () => (
+      <ChatMarkdown cwd="/repo" threadRef={threadRef} text={text} onEmailAction={onEmailAction} />
+    );
+    await using screen = await render(message());
+
+    await expect.element(screen.getByText("Hi\nthere").first()).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Approve all (2)" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Skip" }).first());
+    expect(onEmailAction).toHaveBeenLastCalledWith(
+      'Skip for now: "First" (task t1). Keep it for a later batch.',
+    );
+    await expect.element(screen.getByText("Skipped")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Approve all");
+
+    await screen.rerender(<></>);
+    await screen.rerender(message());
+    await expect.element(screen.getByText("Skipped")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }).nth(1));
+    await userEvent.fill(screen.getByRole("textbox", { name: "Email body" }), "Edited body");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onEmailAction).toHaveBeenLastCalledWith(
+      [
+        'Revise the draft for task t2 ("Second"). Save this exact version in Atlas and show it again with its new approval code. Do not send it.',
+        "Subject: Second",
+        "```text\nEdited body\n```",
+      ].join("\n\n"),
+    );
+    await expect.element(screen.getByText("Edit sent")).toBeVisible();
+  });
+
+  it("shows cards without actions when sending is unavailable and falls back on garbage", async () => {
+    setup();
+    await using screen = await renderText(
+      `${atlasFence("t1", "A1", "Only")}\n\n\`\`\`email\nnot an email\n\`\`\``,
+    );
+    await expect.element(screen.getByText("Only")).toBeVisible();
+    expect(
+      screen.container.querySelector('[role="toolbar"][aria-label="Email actions"]'),
+    ).toBeNull();
+    expect(screen.container.querySelectorAll("[data-email-card]")).toHaveLength(1);
+    expect(screen.container.textContent).toContain("not an email");
+  });
+});

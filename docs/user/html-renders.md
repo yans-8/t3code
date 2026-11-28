@@ -17,3 +17,7 @@ MCP servers supporting the [MCP Apps](https://github.com/modelcontextprotocol/ex
 - **Safety**: T3 Code asks before an MCP app runs non-read-only server tools, posts messages to the thread, opens links (mobile), or saves files. Navigating away from its own page stops the app.
 - **Session requirement**: Apps remain viewable after a turn ends, but interacting with them requires the thread's agent session to be running.
 - **Full screen**: Expand an app full screen and press `Esc` (or the corner button) to return to the thread.
+
+## Email cards
+
+Agents can show an email draft as a card by writing a fenced code block with the language `email`, holding either a JSON object (`subject`, `to`, `cc`, `bcc`, `body`, `thread_url`, `attachments`, and optionally `task_id` and `code` for a draft waiting in an approval queue) or `To:`/`Cc:`/`Subject:` header lines, a blank line, and the body. The card's buttons (Approve, Edit, Skip, Send, Approve all) never send mail themselves: each one posts a plain message to the thread telling the agent what you decided, and the agent runs its own send flow. A card remembers on that device that you answered it; **Reopen** re-enables its buttons. Cards show on web and desktop; the mobile app shows the block as code.
