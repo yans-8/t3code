@@ -688,6 +688,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("mic input audio device order priority preferred")],
   },
   {
+    id: "voice-reply-voice",
+    title: msg("Reading voice"),
+    to: "/settings/voice",
+    searchTerms: [
+      msg("voice mode speak read aloud text to speech tts system voice premium enhanced"),
+    ],
+  },
+  {
     id: "dictation-shortcut-mode",
     title: msg("Dictation shortcut"),
     to: "/settings/voice",

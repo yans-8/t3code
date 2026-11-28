@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { spokenReplyText, utteranceChunks } from "./voiceConversation";
+import { pickReplyVoice, spokenReplyText, utteranceChunks } from "./voiceConversation";
 
 it("reads a reply's prose without its code blocks or markup", () => {
   const reply = "I fixed **the bug** in `parse`.\n\n```ts\nconst x = 1;\n```\n\n- Tests pass.";
@@ -25,4 +25,24 @@ it("splits speech into short sentence-aligned utterances", () => {
   expect(chunks.every((chunk) => chunk.length <= 220)).toBe(true);
   expect(chunks[0]?.endsWith("Short one.")).toBe(true);
   expect(chunks.join(" ").replaceAll(" ", "")).toBe(`${"Shortone.".repeat(30)}${"x".repeat(500)}`);
+});
+
+const voices = [
+  { name: "Albert", lang: "en-US" },
+  { name: "Fred", lang: "en-US" },
+  { name: "Eddy (English (US))", lang: "en-US" },
+  { name: "Samantha", lang: "en-US" },
+  { name: "Daniel", lang: "en-GB" },
+  { name: "Thomas", lang: "fr-FR" },
+];
+
+it("never reads replies with a novelty voice when a natural one is installed", () => {
+  expect(pickReplyVoice(voices, "", "en-US")?.name).toBe("Samantha");
+});
+
+it("prefers a downloaded Premium voice, then the chosen voice when it is installed", () => {
+  const withPremium = [...voices, { name: "Zoe (Premium)", lang: "en-US" }];
+  expect(pickReplyVoice(withPremium, "", "en-US")?.name).toBe("Zoe (Premium)");
+  expect(pickReplyVoice(withPremium, "Daniel", "en-US")?.name).toBe("Daniel");
+  expect(pickReplyVoice(withPremium, "Missing voice", "en-US")?.name).toBe("Zoe (Premium)");
 });

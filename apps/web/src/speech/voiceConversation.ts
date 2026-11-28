@@ -1,4 +1,5 @@
 import { markdownPlainText } from "../components/chat/timelineMinimapItems";
+import { getClientSettings } from "../hooks/useSettings";
 
 /** Microphone levels from the capture worklet (0-1): above this the person is talking. */
 export const VOICE_SPEECH_LEVEL = 0.12;
@@ -51,6 +52,90 @@ export function utteranceChunks(text: string): string[] {
   return chunks;
 }
 
+/** Apple's novelty and effect voices, never a sensible pick for reading replies. */
+const NOVELTY_VOICES = new Set([
+  "Albert",
+  "Bad News",
+  "Bahh",
+  "Bells",
+  "Boing",
+  "Bubbles",
+  "Cellos",
+  "Fred",
+  "Good News",
+  "Jester",
+  "Junior",
+  "Organ",
+  "Superstar",
+  "Ralph",
+  "Trinoids",
+  "Whisper",
+  "Wobble",
+  "Zarvox",
+]);
+/** Natural-sounding Apple voices, best first, used when no Premium or Enhanced voice is installed. */
+const NATURAL_VOICES = [
+  "Ava",
+  "Zoe",
+  "Evan",
+  "Nathan",
+  "Allison",
+  "Samantha",
+  "Susan",
+  "Tom",
+  "Alex",
+  "Daniel",
+  "Karen",
+  "Moira",
+  "Tessa",
+  "Serena",
+  "Kate",
+  "Oliver",
+];
+
+type VoiceLike = Pick<SpeechSynthesisVoice, "name" | "lang">;
+
+/** The voice's name without Apple's "(English (US))" or "(Premium)" suffix. */
+function voiceBaseName(voice: VoiceLike): string {
+  return voice.name.replace(/\s*\(.*$/, "").trim();
+}
+
+/** Higher is better: Premium, then Enhanced, then known natural voices, then the rest; novelty last. */
+export function voiceRank(voice: VoiceLike, language: string): number {
+  const base = voiceBaseName(voice);
+  if (NOVELTY_VOICES.has(base)) return -1;
+  const sameLanguage = voice.lang.toLowerCase().startsWith(language.toLowerCase().slice(0, 2));
+  let rank = sameLanguage ? 1000 : 0;
+  if (/premium/i.test(voice.name)) rank += 500;
+  else if (/enhanced/i.test(voice.name)) rank += 300;
+  const natural = NATURAL_VOICES.indexOf(base);
+  if (natural >= 0) rank += 200 - natural;
+  if (voice.lang.toLowerCase() === language.toLowerCase()) rank += 50;
+  return rank;
+}
+
+/** The chosen voice when it is installed, otherwise the best installed voice for the language. */
+export function pickReplyVoice<T extends VoiceLike>(
+  voices: readonly T[],
+  preferredName: string,
+  language: string,
+): T | null {
+  if (preferredName) {
+    const preferred = voices.find((voice) => voice.name === preferredName);
+    if (preferred) return preferred;
+  }
+  let best: T | null = null;
+  let bestRank = -1;
+  for (const voice of voices) {
+    const rank = voiceRank(voice, language);
+    if (rank > bestRank) {
+      best = voice;
+      bestRank = rank;
+    }
+  }
+  return best;
+}
+
 export function canSpeakReplies(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -60,13 +145,20 @@ export function canSpeakReplies(): boolean {
 }
 
 /**
- * Reads text with the system voice (on macOS the voice chosen in Spoken Content settings).
+ * Reads text with the voice chosen in Settings → Voice, or the best installed system voice.
  * Speech stays on this device and costs nothing. Returns a stop function; `onEnd` runs only
  * when the text finishes or speech fails, never after a stop.
  */
-export function speakText(text: string, onEnd: () => void): () => void {
+export function speakText(
+  text: string,
+  onEnd: () => void,
+  voiceName: string = getClientSettings().voiceReplyVoice,
+): () => void {
   const synth = window.speechSynthesis;
   synth.cancel();
+  // Without an explicit voice, browsers can start with a novelty voice such as Albert.
+  const installed = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+  const voice = pickReplyVoice(installed, voiceName, navigator.language || "en-US");
   const chunks = utteranceChunks(text);
   let stopped = false;
   let index = 0;
@@ -83,6 +175,10 @@ export function speakText(text: string, onEnd: () => void): () => void {
       return;
     }
     const utterance = new SpeechSynthesisUtterance(chunk);
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    }
     utterance.onend = next;
     utterance.onerror = finish;
     synth.speak(utterance);
