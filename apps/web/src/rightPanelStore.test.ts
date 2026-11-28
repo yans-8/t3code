@@ -12,6 +12,7 @@ import {
   pullRequestSurfaceId,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
+  selectPinnedSurface,
   selectThreadPanelVisibility,
   selectThreadRightPanelState,
   useRightPanelStore,
@@ -1466,5 +1467,87 @@ describe("rightPanelStore", () => {
     store.moveSurfaces(refA, ["terminal:term-1", "diff"], "browser:tab-a");
     expect(surfaceIds()).toEqual(["terminal:term-1", "diff", "browser:tab-a", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
+  });
+
+  it("keeps one pin per panel, replacing it in place, and reopens it after unpinning", async () => {
+    const store = useRightPanelStore.getState();
+    store.openFile(refA, "src/a.ts");
+    store.pinMessage(refA, { threadId: refA.threadId, itemId: "item-1" });
+    store.openFile(refA, "src/b.ts");
+    store.pinMessage(refA, { threadId: refA.threadId, itemId: "item-2" });
+    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state.surfaces.map((surface) => surface.id)).toEqual([
+      "file:src/a.ts",
+      "pinned",
+      "file:src/b.ts",
+    ]);
+    expect(state.activeSurfaceId).toBe("pinned");
+    expect(selectPinnedSurface(useRightPanelStore.getState().byThreadKey, refA)?.itemId).toBe(
+      "item-2",
+    );
+
+    await reloadRightPanelStore();
+    expect(selectPinnedSurface(useRightPanelStore.getState().byThreadKey, refA)?.itemId).toBe(
+      "item-2",
+    );
+
+    useRightPanelStore.getState().closeSurface(refA, "pinned");
+    expect(selectPinnedSurface(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+    await reopenClosedView(useClosedViewStore.getState().entries[0]!, {
+      workspaceAvailable: true,
+      openPreview: () => {
+        throw new Error("A pinned tab must not create a browser session");
+      },
+    });
+    expect(selectPinnedSurface(useRightPanelStore.getState().byThreadKey, refA)?.itemId).toBe(
+      "item-2",
+    );
+  });
+
+  it("pins a hosted side chat's reply in its parent's panel", () => {
+    const unhost = hostRightPanel(refB, refA);
+    useRightPanelStore.getState().pinMessage(refB, { threadId: refB.threadId, itemId: "item-1" });
+    expect(selectPinnedSurface(useRightPanelStore.getState().byThreadKey, refB)?.threadId).toBe(
+      refB.threadId,
+    );
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).surfaces,
+    ).toHaveLength(1);
+    unhost();
+  });
+
+  it("keeps saved pins it can show and drops malformed ones", () => {
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        [scopedThreadKey(refA)]: {
+          isOpen: true,
+          activeSurfaceId: "pinned",
+          surfaces: [
+            {
+              id: "pinned",
+              kind: "pinned",
+              threadId: "thread-A",
+              itemId: "item-1",
+              htmlRender: { attachmentId: "att-1", title: "Chart", height: 320 },
+            },
+          ],
+        },
+        [scopedThreadKey(refB)]: {
+          isOpen: true,
+          activeSurfaceId: "pinned",
+          surfaces: [{ id: "pinned", kind: "pinned", threadId: "thread-B" }],
+        },
+      },
+    });
+    expect(migrated.byThreadKey[scopedThreadKey(refA)]?.surfaces).toEqual([
+      {
+        id: "pinned",
+        kind: "pinned",
+        threadId: "thread-A",
+        itemId: "item-1",
+        htmlRender: { attachmentId: "att-1", title: "Chart", height: 320 },
+      },
+    ]);
+    expect(migrated.byThreadKey[scopedThreadKey(refB)]?.surfaces).toEqual([]);
   });
 });

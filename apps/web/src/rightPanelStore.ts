@@ -4,6 +4,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { readHtmlRenderReference, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -32,6 +33,7 @@ const RIGHT_PANEL_KINDS = [
   "issue",
   "thread",
   "linked-thread",
+  "pinned",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -109,7 +111,49 @@ export type RightPanelSurface =
    */
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
-  | LinkedThreadSurface;
+  | LinkedThreadSurface
+  | PinnedSurface;
+
+/**
+ * One reply kept beside the chat, read live from its thread by turn item id. One per panel, so
+ * pinning another replaces it. `threadId` can name a side chat hosted by this panel.
+ */
+export type PinnedSurface = {
+  id: "pinned";
+  kind: "pinned";
+  threadId: ThreadId;
+  itemId: string;
+  /** Set when the pinned item is an HTML render rather than an assistant message. */
+  htmlRender?: HtmlRenderReference;
+};
+
+export interface PinTarget {
+  threadId: ThreadId;
+  itemId: string;
+  htmlRender?: HtmlRenderReference;
+}
+
+const pinnedSurface = (target: PinTarget): PinnedSurface => ({
+  id: "pinned",
+  kind: "pinned",
+  threadId: target.threadId,
+  itemId: target.itemId,
+  ...(target.htmlRender === undefined ? {} : { htmlRender: target.htmlRender }),
+});
+
+/** A saved pin with its fields checked, or null when it names nothing. */
+export function decodePinnedSurface(surface: object): PinnedSurface | null {
+  const { kind, threadId, itemId, htmlRender } = surface as Record<string, unknown>;
+  if (kind !== "pinned" || typeof threadId !== "string" || threadId === "") return null;
+  if (typeof itemId !== "string" || itemId === "") return null;
+  const render = htmlRender === undefined ? undefined : readHtmlRenderReference(htmlRender);
+  if (htmlRender !== undefined && render === undefined) return null;
+  return pinnedSurface({
+    threadId: ThreadId.make(threadId),
+    itemId,
+    ...(render === undefined ? {} : { htmlRender: render }),
+  });
+}
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -187,12 +231,14 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "pinned"
     >,
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
+  /** Shows one reply in `ref`'s panel, replacing any earlier pin in place. */
+  pinMessage: (ref: ScopedThreadRef, target: PinTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
   openDevice: (ref: ScopedThreadRef, target: DeviceTabTarget, automatic?: boolean) => void;
@@ -263,7 +309,7 @@ interface RightPanelStoreState {
     ref: ScopedThreadRef,
     kind: Exclude<
       RightPanelKind,
-      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+      "file" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread" | "pinned"
     >,
   ) => void;
   setThreadPanelOpen: (
@@ -289,7 +335,14 @@ const DEFAULT_THREAD_PANEL_VISIBILITY: ThreadPanelVisibility = {
 const singletonSurface = (
   kind: Exclude<
     RightPanelKind,
-    "file" | "preview" | "terminal" | "pull-request" | "issue" | "thread" | "linked-thread"
+    | "file"
+    | "preview"
+    | "terminal"
+    | "pull-request"
+    | "issue"
+    | "thread"
+    | "linked-thread"
+    | "pinned"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -622,6 +675,10 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       const decoded = decodeLinkedThreadSurface(surface);
                       return decoded === null ? [] : [decoded];
                     }
+                    if (surface.kind === "pinned") {
+                      const decoded = decodePinnedSurface(surface);
+                      return decoded === null ? [] : [decoded];
+                    }
                     if (
                       (surface.kind === "file" || surface.kind === "files") &&
                       "folderTrail" in surface &&
@@ -899,6 +956,24 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                   : entry,
               ),
             };
+          }),
+        ),
+      pinMessage: (ref, target) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface = pinnedSurface(target);
+            const pinned = current.surfaces.some((entry) => entry.kind === "pinned");
+            return upsertSurface(
+              pinned
+                ? {
+                    ...current,
+                    surfaces: current.surfaces.map((entry) =>
+                      entry.kind === "pinned" ? surface : entry,
+                    ),
+                  }
+                : current,
+              surface,
+            );
           }),
         ),
       setLinkedThreadTitle: (ref, surfaceId, title) =>
@@ -1525,4 +1600,16 @@ export function selectSelectedRightPanelSurface(
 ): RightPanelSurface | null {
   const state = selectThreadRightPanelState(byThreadKey, ref);
   return state.surfaces.find((surface) => surface.id === state.activeSurfaceId) ?? null;
+}
+
+/** The reply pinned in the panel that shows `ref`'s panel actions, if any. */
+export function selectPinnedSurface(
+  byThreadKey: Record<string, ThreadRightPanelState>,
+  ref: ScopedThreadRef | null | undefined,
+): PinnedSurface | null {
+  if (!ref) return null;
+  const surface = selectThreadRightPanelState(byThreadKey, rightPanelHostRef(ref)).surfaces.find(
+    (entry) => entry.kind === "pinned",
+  );
+  return surface?.kind === "pinned" ? surface : null;
 }

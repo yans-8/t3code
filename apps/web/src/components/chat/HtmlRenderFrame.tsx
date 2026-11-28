@@ -16,6 +16,7 @@ import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
+import { PinToSideButton } from "./PinToSideButton";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -39,6 +40,8 @@ export function HtmlRenderFrame(props: {
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
+  /** Offers "Pin to side" for this render; unset where it is already the pinned view. */
+  readonly pin?: { readonly threadRef: ScopedThreadRef; readonly itemId: string };
 }) {
   const gt = useGT();
   const { attachmentId, title } = props.htmlRender;
@@ -100,6 +103,14 @@ export function HtmlRenderFrame(props: {
             onFullscreenChange={onFullscreenChange}
           />
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+            {props.pin ? (
+              <PinToSideButton
+                threadRef={props.pin.threadRef}
+                itemId={props.pin.itemId}
+                htmlRender={props.htmlRender}
+                overlay
+              />
+            ) : null}
             <SharedTooltipTrigger
               render={
                 <Button
