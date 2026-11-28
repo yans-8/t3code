@@ -2182,6 +2182,12 @@ export function ThreadsSettingsPanel() {
   );
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
+  const mixedLinkPreviewCommand = useScopedSettingsMixed(["linkPreviewCommand"]);
+  const supportsLinkPreview =
+    hasServerTargets &&
+    connectedEnvironments.every(
+      (target) => target.serverConfig?.environment.capabilities.linkPreview === true,
+    );
   const mixedConversationSearchCommand = useScopedSettingsMixed(["conversationSearchCommand"]);
   const supportsConversationSearch =
     hasServerTargets &&
@@ -2278,6 +2284,39 @@ export function ThreadsSettingsPanel() {
                 placeholder={mixedConversationSearchCommand ? gt("Mixed") : gt("Off")}
                 spellCheck={false}
                 aria-label={gt("Conversation search command")}
+              />
+            }
+          />
+        </SettingsSection>
+      ) : null}
+
+      {!isProjectScope && supportsLinkPreview ? (
+        <SettingsSection id="link-previews" title={gt("Link previews")}>
+          <SettingsRow
+            serverScoped
+            settingKeys={["linkPreviewCommand"]}
+            {...setting("link-preview-command")}
+            description={gt(
+              "A program on this machine that reads a pasted Superhuman, Slack or LinkedIn link. It runs once per pasted link with the link as its only argument and prints JSON with title, source, people, when, messages (from, at, text) and summary. The composer shows a preview card and sends the preview to the agent with your message. Leave empty to turn it off.",
+            )}
+            resetAction={
+              mixedLinkPreviewCommand || settings.linkPreviewCommand !== "" ? (
+                <SettingResetButton
+                  ariaLabel={gt("Clear link preview command")}
+                  onClick={() => updateSettings({ linkPreviewCommand: "" })}
+                />
+              ) : null
+            }
+            control={
+              <DraftInput
+                size="sm"
+                className="w-full sm:w-72"
+                value={mixedLinkPreviewCommand ? "" : settings.linkPreviewCommand}
+                onCommit={(next) => updateSettings({ linkPreviewCommand: next.trim() })}
+                normalizeDraft={resolvePastedPath}
+                placeholder={mixedLinkPreviewCommand ? gt("Mixed") : gt("Off")}
+                spellCheck={false}
+                aria-label={gt("Link preview command")}
               />
             }
           />

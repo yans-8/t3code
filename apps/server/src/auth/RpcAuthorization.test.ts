@@ -642,6 +642,7 @@ describe("settings mutation authorization", () => {
         { projectScriptOverrides: { [projectId]: scripts } },
         { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
         { conversationSearchCommand: "/usr/local/bin/search-conversations" },
+        { linkPreviewCommand: "/usr/local/bin/link-preview" },
       ];
 
       const settingsOnly = yield* update([AuthSettingsWriteScope]);

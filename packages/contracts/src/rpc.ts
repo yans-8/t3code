@@ -186,6 +186,7 @@ import {
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
+import { LinkPreview, LinkPreviewError, LinkPreviewInput } from "./linkPreview.ts";
 import {
   ConversationSearchError,
   ConversationSearchInput,
@@ -625,6 +626,7 @@ export const WS_METHODS = {
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchConversations: "server.searchConversations",
+  linkPreviewFetch: "linkPreview.fetch",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
@@ -1084,6 +1086,12 @@ const WsServerSearchConversationsRpc = Rpc.make(WS_METHODS.serverSearchConversat
   payload: ConversationSearchInput,
   success: ConversationSearchResults,
   error: Schema.Union([ConversationSearchError, EnvironmentAuthorizationError]),
+});
+
+const WsLinkPreviewFetchRpc = Rpc.make(WS_METHODS.linkPreviewFetch, {
+  payload: LinkPreviewInput,
+  success: LinkPreview,
+  error: Schema.Union([LinkPreviewError, EnvironmentAuthorizationError]),
 });
 
 const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
@@ -2580,6 +2588,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerSearchConversationsRpc,
+  WsLinkPreviewFetchRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
   WsServerUninstallAcpRegistryManagedBinaryRpc,

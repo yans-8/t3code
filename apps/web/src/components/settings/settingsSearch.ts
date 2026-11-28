@@ -1037,6 +1037,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "link-preview-command",
+    title: msg("Link preview command"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    environmentOnly: true,
+    searchTerms: [msg("link preview card paste superhuman email slack linkedin composer context")],
+  },
+  {
     id: "unpin-confirmation",
     title: msg("Unpin confirmation"),
     to: "/settings/general",
