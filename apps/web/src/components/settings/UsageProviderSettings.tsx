@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import { AddUsageLimitSourceDialog } from "./AddUsageLimitSourceDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -24,11 +25,13 @@ export function UsageProviderSettings({
   environmentId,
   environmentLabel,
   sources,
+  cliQuota,
   readOnly,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly sources: UnifiedSettings["usageLimitSources"];
+  readonly cliQuota: boolean;
   readonly readOnly: boolean;
 }) {
   const gt = useGT();
@@ -56,6 +59,22 @@ export function UsageProviderSettings({
           ) : null
         }
       >
+        <SettingsRow
+          title={gt("Antigravity quota from the agy CLI")}
+          description={gt(
+            "Runs agy /quota when you open or refresh Usage → Limits, never in the background. It reads the agy CLI's terminal sign-in, which can differ from T3 Code's Antigravity account.",
+          )}
+          control={
+            <Switch
+              checked={cliQuota}
+              disabled={readOnly}
+              onCheckedChange={(checked) =>
+                updateSettings({ antigravityCliQuota: Boolean(checked) })
+              }
+              aria-label={gt("Antigravity quota from the agy CLI")}
+            />
+          }
+        />
         {entries.length === 0 ? (
           <SettingsRow title={gt("No usage sources configured.")} />
         ) : (

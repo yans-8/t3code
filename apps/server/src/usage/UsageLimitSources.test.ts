@@ -20,9 +20,13 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AntigravityCliQuota from "./AntigravityCliQuota.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
 
 const encodeConfigEvent = Schema.encodeSync(ServerConfigStreamEvent);
+const noCliQuota = Layer.mock(AntigravityCliQuota.AntigravityCliQuota)({
+  read: Effect.die("Unexpected agy run"),
+});
 
 it.effect("keeps malformed source URLs encodable for config subscribers", () =>
   Effect.gen(function* () {
@@ -105,6 +109,7 @@ it.effect("keeps malformed source URLs encodable for config subscribers", () =>
         HttpClient.make(() => Effect.die("Unexpected network request")),
       ),
       NodeCrypto.layer,
+      noCliQuota,
     ]),
   ),
 );
@@ -181,6 +186,7 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
       }),
       Layer.succeed(HttpClient.HttpClient, client),
       NodeCrypto.layer,
+      noCliQuota,
     ]),
   );
 });
@@ -247,6 +253,7 @@ it.effect("reads a management key from its secret provider", () => {
         ),
       ),
       NodeCrypto.layer,
+      noCliQuota,
     ]),
   );
 });
@@ -348,6 +355,7 @@ it.effect("keeps an account's last good reading when the hub's next read of it i
         ),
       ),
       NodeCrypto.layer,
+      noCliQuota,
     ]),
   );
 });
@@ -522,4 +530,91 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
     yield* TestClock.adjust("5 seconds");
     expect(yield* Fiber.join(stalled)).toBeNull();
   }),
+);
+
+it.effect("runs the agy CLI only on a user's request and keeps its reading in between", () => {
+  let runs = 0;
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    expect(runs).toBe(0);
+    expect(yield* sources.current).toEqual([]);
+
+    yield* sources.refreshOnDemand;
+    yield* sources.refresh;
+    expect(runs).toBe(1);
+    expect(yield* sources.current).toMatchObject([
+      {
+        id: "agy-cli",
+        kind: "agy",
+        accounts: [],
+        quotaAccounts: [{ id: "gemini-models", windows: [{ id: "weekly", usedPercent: 24 }] }],
+      },
+    ]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({ antigravityCliQuota: true }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(true),
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Unexpected network request")),
+      ),
+      NodeCrypto.layer,
+      Layer.mock(AntigravityCliQuota.AntigravityCliQuota)({
+        read: Effect.sync(() => {
+          runs += 1;
+          return [
+            {
+              id: "gemini-models",
+              label: "Gemini Models",
+              windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 24 }],
+            },
+          ];
+        }),
+      }),
+    ]),
+  );
+});
+
+it.effect("reports an agy failure as the source's error", () =>
+  Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refreshOnDemand;
+    expect(yield* sources.current).toMatchObject([
+      {
+        kind: "agy",
+        accounts: [],
+        error: "The agy CLI is not signed in. Run agy in a terminal to sign in.",
+      },
+    ]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({ antigravityCliQuota: true }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Unexpected network request")),
+      ),
+      NodeCrypto.layer,
+      Layer.mock(AntigravityCliQuota.AntigravityCliQuota)({
+        read: Effect.fail(
+          new AntigravityCliQuota.AntigravityCliQuotaError({ reason: "signedOut" }),
+        ),
+      }),
+    ]),
+  ),
 );

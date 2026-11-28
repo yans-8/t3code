@@ -33,7 +33,10 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
+import * as AntigravityCliQuota from "./AntigravityCliQuota.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+
+const AGY_SOURCE_ID = "agy-cli" as UsageLimitSourceId;
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
 const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
@@ -68,6 +71,8 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
+    /** A user asked for limits: also run the agy CLI, which background refreshes never start. */
+    readonly refreshOnDemand: Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
@@ -134,6 +139,7 @@ export const make = Effect.gen(function* () {
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+  const cliQuota = yield* AntigravityCliQuota.AntigravityCliQuota;
   const readManagementKey = Effect.fn("UsageLimitSources.readManagementKey")(function* (
     config: UsageLimitSourceConfig,
   ) {
@@ -219,22 +225,54 @@ export const make = Effect.gen(function* () {
     if (changed) yield* PubSub.publish(changes, next);
   });
 
+  const readCliQuota = Effect.gen(function* () {
+    const result = yield* Effect.result(cliQuota.read);
+    const base = {
+      id: AGY_SOURCE_ID,
+      kind: "agy",
+      label: "Antigravity · agy CLI sign-in",
+      checkedAt: DateTime.formatIso(yield* DateTime.now),
+      accounts: [],
+    } as const;
+    if (result._tag === "Success") return { ...base, quotaAccounts: result.success };
+    yield* Effect.logDebug("agy quota read failed", { cause: result.failure });
+    return { ...base, error: result.failure.message };
+  });
+
   // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
   const refreshLock = yield* Semaphore.make(1);
-  const refresh = Effect.gen(function* () {
-    const settings = yield* settingsService.getSettings.pipe(
-      Effect.orElseSucceed((): ServerSettings | null => null),
-    );
-    const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
-      ([, config]) => config.enabled,
-    );
-    const snapshots = yield* Effect.forEach(
-      entries,
-      ([id, config]) => readSource(id as UsageLimitSourceId, config),
-      { concurrency: "unbounded" },
-    );
-    yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
-  }).pipe(refreshLock.withPermits(1), Effect.ignoreCause({ log: true }));
+  const refreshSources = Effect.fn("UsageLimitSources.refresh")(
+    function* (onDemand: boolean) {
+      const settings = yield* settingsService.getSettings.pipe(
+        Effect.orElseSucceed((): ServerSettings | null => null),
+      );
+      const entries = Object.entries(settings?.usageLimitSources ?? {}).filter(
+        ([, config]) => config.enabled,
+      );
+      const previous = yield* Ref.get(stateRef);
+      // Background refreshes keep the last agy reading; only a user's request runs the CLI again.
+      const cliQuotaSnapshot =
+        settings?.antigravityCliQuota !== true
+          ? Effect.succeed([])
+          : onDemand
+            ? Effect.map(readCliQuota, (snapshot) => [snapshot])
+            : Effect.succeed(previous.filter((source) => source.kind === "agy"));
+      const [snapshots, cliQuotaSnapshots] = yield* Effect.all(
+        [
+          Effect.forEach(entries, ([id, config]) => readSource(id as UsageLimitSourceId, config), {
+            concurrency: "unbounded",
+          }),
+          cliQuotaSnapshot,
+        ],
+        { concurrency: "unbounded" },
+      );
+      yield* publish([...keepLastGoodReadings(previous, snapshots), ...cliQuotaSnapshots]);
+    },
+    refreshLock.withPermits(1),
+    Effect.ignoreCause({ log: true }),
+  );
+  const refresh = refreshSources(false);
+  const refreshOnDemand = refreshSources(true);
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -265,10 +303,23 @@ export const make = Effect.gen(function* () {
     return result;
   }, refreshLock.withPermits(1));
 
+  const cliQuotaEnabled = yield* settingsService.getSettings.pipe(
+    Effect.map((settings) => settings.antigravityCliQuota),
+    Effect.orElseSucceed(() => false),
+    Effect.flatMap(Ref.make),
+  );
   yield* settingsService.streamChanges.pipe(
-    Stream.map((settings) => settings.usageLimitSources),
+    Stream.map((settings) => ({
+      sources: settings.usageLimitSources,
+      cliQuota: settings.antigravityCliQuota,
+    })),
     Stream.changes,
-    Stream.runForEach(() => refresh),
+    // Turning the agy source on is a user's request for it, so it reads once then.
+    Stream.runForEach(({ cliQuota: enabled }) =>
+      Ref.getAndSet(cliQuotaEnabled, enabled).pipe(
+        Effect.flatMap((wasEnabled) => (enabled && !wasEnabled ? refreshOnDemand : refresh)),
+      ),
+    ),
     Effect.forkScoped,
   );
 
@@ -298,6 +349,7 @@ export const make = Effect.gen(function* () {
     current: Ref.get(stateRef),
     consumeResetCredit,
     refresh,
+    refreshOnDemand,
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {
@@ -313,7 +365,7 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(UsageLimitSources, make).pipe(
-  Layer.provide(SecretResolverLayer.layer),
+  Layer.provide([SecretResolverLayer.layer, AntigravityCliQuota.layer]),
 );
 
 /** A hub returns a usage limit only when every account it routes the model to is spent. */

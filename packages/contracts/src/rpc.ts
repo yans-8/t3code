@@ -795,6 +795,11 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
      * The config stream carries the result.
      */
     limitsOnly: Schema.optional(Schema.Boolean),
+    /**
+     * With `limitsOnly`, a user opened or refreshed a limits view: also run CLI quota sources (the
+     * agy CLI), which no background refresh starts.
+     */
+    cliQuota: Schema.optional(Schema.Boolean),
     /** Read secret references again; unlocking a vault can prompt on the host, so only explicit user refreshes ask. */
     reloadSecrets: Schema.optional(Schema.Boolean),
     /**
