@@ -1,7 +1,14 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+
 import { act, render } from "../../../test/render";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+  getClientSettings,
+} from "../../hooks/useSettings";
 import { AppRouteModal } from "../AppRouteModal";
 import { SidebarProvider } from "../ui/sidebar";
 import { SettingsSidebarNav } from "./SettingsSidebarNav";
@@ -148,4 +155,31 @@ it.each([1280, 390])("names each group by a heading outside it at %ipx wide", as
     expect(heading?.tagName, `the group starting at ${first} has no heading`).toBe("H3");
   }
   expect(page.getByRole("tree").query()).toBeNull();
+});
+
+it("moves hidden pages into Hidden pages, keeps the open one current, and restores them", async () => {
+  await page.viewport(1280, 800);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    settingsHiddenPages: ["/settings/general", "/settings/worktrees", "/settings/elsewhere"],
+  });
+  using _settings = { [Symbol.dispose]: __resetClientSettingsPersistenceForTests };
+  await using screen = await renderNav();
+
+  const hidden = screen.getByRole("list", { name: "Hidden pages" });
+  await expect.element(screen.getByRole("button", { name: "Hidden pages (2)" })).toBeVisible();
+  await expect.element(hidden.getByRole("button", { name: "Worktrees" })).toBeVisible();
+  await expect
+    .element(hidden.getByRole("button", { name: "General" }))
+    .toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("group", { name: "Code" }).element().textContent).not.toContain(
+    "Worktrees",
+  );
+
+  await screen.getByRole("button", { name: "Restore all" }).click();
+  await expect.element(hidden).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("group", { name: "Code" }).getByRole("button", { name: "Worktrees" }))
+    .toBeVisible();
+  expect(getClientSettings().settingsHiddenPages).toEqual(["/settings/elsewhere"]);
 });

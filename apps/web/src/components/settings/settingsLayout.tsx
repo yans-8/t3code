@@ -13,6 +13,7 @@ import * as Equal from "effect/Equal";
 import { useGT } from "gt-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { createContext, type ComponentPropsWithoutRef, type ReactNode, useContext } from "react";
+import { createPortal } from "react-dom";
 
 import {
   PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE,
@@ -33,6 +34,13 @@ import {
   scopedSettingsSource,
 } from "./scopedSettings";
 import { useClearProjectOverrides, useClearScopedSettings } from "./useScopedSettings";
+import {
+  HiddenSettingsProvider,
+  HiddenSettingsSection,
+  SettingsRowActions,
+  useAnySettingsRowHidden,
+  useSettingsRowDeclutter,
+} from "./SettingsDeclutter";
 import {
   SettingInheritance,
   type SettingInheritanceState,
@@ -231,13 +239,19 @@ export function SettingsSection({
   children: ReactNode;
 }) {
   const targetRef = useSettingsSearchTarget<HTMLElement>(sectionProps.id);
+  const anyRowHidden = useAnySettingsRowHidden();
 
   return (
     <section
       {...sectionProps}
       ref={targetRef}
       tabIndex={sectionProps.id ? -1 : sectionProps.tabIndex}
-      className={cn(!hideTitle && "space-y-2.5", className)}
+      className={cn(
+        !hideTitle && "space-y-2.5",
+        // Hidden rows render in the page's Hidden settings section, so one can leave this empty.
+        anyRowHidden && "has-[>[data-slot=settings-group]:empty]:hidden",
+        className,
+      )}
     >
       {hideTitle ? (
         <h2 className="sr-only">{title}</h2>
@@ -347,6 +361,7 @@ export function SettingsRow({
 }) {
   const gt = useGT();
   const targetRef = useSettingsSearchTarget<HTMLDivElement>(rowProps.id);
+  const declutter = useSettingsRowDeclutter(rowProps.id);
   const primarySettingsAvailable = usePrimarySettingsAvailable();
   const context = useOptionalSettingsScope();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -521,16 +536,24 @@ export function SettingsRow({
       />
     ) : null;
   const renderedStatus = status;
+  const { register } = declutter;
+  const rowRef = (row: HTMLDivElement | null) => {
+    targetRef(row);
+    return row && register && declutter.id ? register(declutter.id) : undefined;
+  };
 
-  return (
+  const renderedRow = (
     <div
       {...rowProps}
-      ref={targetRef}
+      ref={rowRef}
       tabIndex={rowProps.tabIndex ?? -1}
       data-slot="settings-row"
+      data-starred={declutter.starred ? "" : undefined}
       className={cn(
         "group/settings-row @container/settings-row rounded-xl px-3 sm:px-4 aria-disabled:opacity-64 aria-disabled:[&_*]:text-muted-foreground",
         children ? "pt-3 pb-1" : "py-3",
+        declutter.starred &&
+          "relative bg-primary/4 before:absolute before:inset-y-0 before:start-0 before:w-0.5 before:bg-primary",
         className,
       )}
     >
@@ -538,6 +561,14 @@ export function SettingsRow({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <h3 className="text-sm font-medium text-foreground">{title}</h3>
+            {declutter.id ? (
+              <SettingsRowActions
+                id={declutter.id}
+                title={title}
+                starred={declutter.starred}
+                hidden={declutter.hidden}
+              />
+            ) : null}
             {renderedInheritance ? (
               <span
                 className={cn(
@@ -579,6 +610,8 @@ export function SettingsRow({
       )}
     </div>
   );
+  if (!declutter.moved) return renderedRow;
+  return declutter.portalTarget ? createPortal(renderedRow, declutter.portalTarget) : null;
 }
 
 export function SettingResetButton({
@@ -638,6 +671,8 @@ export function SettingsPageContainer({
     select: (location) => location.state.settingsTargetHighlight !== false,
   });
   const targetId = hash.replace(/^#/, "") || null;
+  const resolvedTargetId =
+    targetId === null ? null : (searchTargetFallbacks?.[targetId] ?? targetId);
   const clearTargetHash = () => {
     void navigate({
       hash: "",
@@ -650,19 +685,22 @@ export function SettingsPageContainer({
 
   return (
     <SettingsSearchTargetProvider
-      targetId={targetId === null ? null : (searchTargetFallbacks?.[targetId] ?? targetId)}
+      targetId={resolvedTargetId}
       highlightTarget={highlightTarget}
       onTargetHandled={clearTargetHash}
     >
-      <div
-        className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
-        data-settings-page-scroll
-      >
-        <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
-          <SettingsScopeSentence />
-          {children}
-        </WorkspacePageContainer>
-      </div>
+      <HiddenSettingsProvider>
+        <div
+          className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
+          data-settings-page-scroll
+        >
+          <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+            <SettingsScopeSentence />
+            {children}
+            <HiddenSettingsSection targetId={resolvedTargetId} />
+          </WorkspacePageContainer>
+        </div>
+      </HiddenSettingsProvider>
     </SettingsSearchTargetProvider>
   );
 }

@@ -121,6 +121,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
+import { SettingsDeclutterResetSection } from "./StarredSettingsPanel";
 import { useSearchableSetting } from "./settingsSearch";
 import { formatTimeOfDay } from "../../timestampFormat";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
@@ -1404,6 +1405,7 @@ export function GeneralSettingsPanel() {
           }
         />
       </SettingsSection>
+      <SettingsDeclutterResetSection />
     </SettingsPageContainer>
   );
 }
