@@ -1,4 +1,7 @@
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
+import type {
+  EnvironmentConnectionPhase,
+  EnvironmentServerConfig,
+} from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
@@ -810,6 +813,57 @@ export function isSidebarNestedLinkClick(target: EventTarget | null): boolean {
       ? target.parentElement
       : null;
   return nodeClosest(parent, "a[href]") !== null;
+}
+
+/** How a sidebar row shows its machine: not at all, by name, or by name as not connected. */
+export type SidebarRowEnvironment = "hidden" | "label" | "unreachable";
+
+// A first connect is a moment; a machine still reconnecting or offline cannot run the thread.
+const ROW_HIDDEN_CONNECTION_PHASES: ReadonlySet<EnvironmentConnectionPhase> = new Set([
+  "connected",
+  "connecting",
+]);
+
+/**
+ * Rows name their machine only when it matters: the machine cannot run the thread now, or
+ * another thread with the same project and title lives on a different machine. The hover card
+ * always names it. Keyed by scoped thread key; a missing key is "hidden".
+ */
+export function resolveSidebarRowEnvironments(input: {
+  readonly threads: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly id: ThreadId;
+    readonly projectId: string;
+    readonly title: string;
+  }>;
+  readonly projectDisplayNameByKey: ReadonlyMap<string, string>;
+  readonly connectionPhaseById: ReadonlyMap<EnvironmentId, EnvironmentConnectionPhase>;
+}): ReadonlyMap<string, SidebarRowEnvironment> {
+  const identity = (thread: (typeof input.threads)[number]) => {
+    const projectKey = `${thread.environmentId}:${thread.projectId}`;
+    return `${input.projectDisplayNameByKey.get(projectKey) ?? projectKey}\u0000${thread.title}`;
+  };
+  const environmentsByIdentity = new Map<string, Set<EnvironmentId>>();
+  for (const thread of input.threads) {
+    const key = identity(thread);
+    const environments = environmentsByIdentity.get(key);
+    if (environments) environments.add(thread.environmentId);
+    else environmentsByIdentity.set(key, new Set([thread.environmentId]));
+  }
+  const result = new Map<string, SidebarRowEnvironment>();
+  for (const thread of input.threads) {
+    const phase = input.connectionPhaseById.get(thread.environmentId);
+    const shown: SidebarRowEnvironment =
+      phase !== undefined && !ROW_HIDDEN_CONNECTION_PHASES.has(phase)
+        ? "unreachable"
+        : (environmentsByIdentity.get(identity(thread))?.size ?? 0) > 1
+          ? "label"
+          : "hidden";
+    if (shown !== "hidden") {
+      result.set(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)), shown);
+    }
+  }
+  return result;
 }
 
 /** The "New thread in" picker opens unless there is one open project or none; then the current context decides. */

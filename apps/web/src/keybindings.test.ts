@@ -249,6 +249,43 @@ describe("settle thread shortcut", () => {
   });
 });
 
+describe("archive thread shortcut", () => {
+  it("archives with Ctrl+Cmd+A on macOS and leaves Cmd+Shift+A to the composer mode", () => {
+    const mac = { platform: "MacIntel", context: { terminalFocus: false } };
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "a", metaKey: true, ctrlKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        mac,
+      ),
+      "thread.archive",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "a", metaKey: true, shiftKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        mac,
+      ),
+      "composer.mode",
+    );
+    assert.isNull(
+      resolveShortcutCommand(
+        event({ key: "a", metaKey: true, ctrlKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "MacIntel", context: { terminalFocus: true } },
+      ),
+    );
+  });
+
+  it("has no default off macOS, where Ctrl+Alt can be AltGr", () => {
+    assert.isNull(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "thread.archive", {
+        platform: "Win32",
+      }),
+    );
+  });
+});
+
 describe("thread undo shortcut", () => {
   it("leaves native undo alone inside text fields and terminals", () => {
     assert.isNull(

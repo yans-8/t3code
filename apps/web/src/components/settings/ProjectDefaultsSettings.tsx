@@ -221,7 +221,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       }
     />
   );
-  const workspaceRow = (
+  // Current checkout or new worktree is a source control control, hidden with the composer's.
+  const workspaceRow = !clientSettings.showSourceControlControls ? null : (
     <SettingsRow
       serverScoped
       settingKeys={["defaultThreadEnvMode"]}

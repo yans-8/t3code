@@ -410,6 +410,34 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...searchableSetting("source-control-controls")}
+          description={gt(
+            "Show branch, worktree and checkout controls in the composer, and the Worktrees settings page. Hiding them keeps your workspace and branch defaults.",
+          )}
+          resetAction={
+            settings.showSourceControlControls !==
+            DEFAULT_UNIFIED_SETTINGS.showSourceControlControls ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset source control controls to default")}
+                onClick={() =>
+                  updateSettings({
+                    showSourceControlControls: DEFAULT_UNIFIED_SETTINGS.showSourceControlControls,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.showSourceControlControls}
+              onCheckedChange={(checked) =>
+                updateSettings({ showSourceControlControls: Boolean(checked) })
+              }
+              aria-label={gt("Show source control controls")}
+            />
+          }
+        />
         <AdvancedSettings
           targetIds={[
             searchableSetting("panel-animations").id,

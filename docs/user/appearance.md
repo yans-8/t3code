@@ -14,6 +14,8 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 
 Git-backed projects show branch and worktree controls below the composer before the first message. Turn on **Settings → Appearance → Composer context** (web and desktop) to keep those controls visible after the thread starts.
 
+Not working with code? Turn off **Settings → Appearance → Source control controls** (per device, web and desktop) to hide branch, worktree, and checkout controls in the composer, the default workspace choice, and the **Worktrees** settings page. New threads keep using your configured workspace and branch defaults.
+
 ## Math
 
 Turn on **Settings → Appearance → Render math** (per device) to render LaTeX in messages and Markdown previews on web, desktop, and mobile.

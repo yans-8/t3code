@@ -55,6 +55,7 @@ const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
   unsettle: "thread.settle",
   pin: "thread.pin",
   unpin: "thread.pin",
+  archive: "thread.archive",
   "regenerate-title": "thread.regenerateTitle",
 };
 

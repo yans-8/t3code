@@ -143,6 +143,7 @@ import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
 import {
   useEnvironmentIdentities,
+  useEnvironmentConnectionSummaries,
   useConnectedEnvironmentIds,
   useEnvironmentMachines,
   usePrimaryEnvironmentId,
@@ -208,6 +209,7 @@ import {
   searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
+  resolveSidebarRowEnvironments,
   shouldNavigateAfterThreadPark,
   sidebarListItemId,
   sidebarThreadKeyAtY,
@@ -863,8 +865,12 @@ function useSidebarLookups() {
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
   const projectGroups = useSidebarProjectGroups();
+  const connectionSummaries = useEnvironmentConnectionSummaries();
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
+  );
+  const connectionPhaseById = new Map(
+    connectionSummaries.map((summary) => [summary.environmentId, summary.connectionState] as const),
   );
   const projectByKey = new Map(
     projects.map((project) => [`${project.environmentId}:${project.id}`, project] as const),
@@ -892,6 +898,7 @@ function useSidebarLookups() {
     serverConfigs,
     projectGroups,
     environmentLabelById,
+    connectionPhaseById,
     providerEntriesByEnvironment,
     projectByKey,
     projectDisplayNameByKey,
@@ -965,6 +972,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     serverConfigs,
     projectGroups,
     environmentLabelById,
+    connectionPhaseById,
     providerEntriesByEnvironment,
     projectByKey,
     projectDisplayNameByKey,
@@ -1163,6 +1171,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const threads = useQuietThreadShells();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+  const rowEnvironmentByKey = resolveSidebarRowEnvironments({
+    threads,
+    projectDisplayNameByKey,
+    connectionPhaseById,
+  });
   const listedThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
@@ -3176,12 +3189,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  const newThreadShortcutLabel =
+  // Both shortcuts start in the current project, so while a click opens the picker they label
+  // Shift+click instead of the click.
+  const newThreadInProjectShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
-    (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
-      ? shortcutLabelForCommand(keybindings, "chat.newLocal")
-      : undefined);
-  const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+    shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const newThreadShortcutLabel = shouldCreateNewThreadInCurrentProject(
+    false,
+    scopeGroups.length,
+    projectGroups.length,
+  )
+    ? newThreadInProjectShortcutLabel
+    : undefined;
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3674,6 +3693,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
                           environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
+                          rowEnvironment={rowEnvironmentByKey.get(threadKey) ?? "hidden"}
                           environmentMachine={
                             environmentMachineById.get(thread.environmentId) ?? "server"
                           }

@@ -32,8 +32,9 @@ function project(id: string): Project {
 
 describe("new thread commands", () => {
   it.each([
-    { mode: "normal", count: 2, command: "chat.new", picker: true },
-    { mode: "boring", count: 2, command: "chat.new", picker: true },
+    // New thread starts in the last used project without asking; the palette keeps the picker.
+    { mode: "normal", count: 2, command: "chat.new", picker: false },
+    { mode: "boring", count: 2, command: "chat.new", picker: false },
     { mode: "boring", count: 1, command: "chat.new", picker: false },
     { mode: "boring", count: 2, command: "chat.newLocal", picker: false },
   ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
@@ -74,6 +75,37 @@ describe("new thread commands", () => {
         projectId: scenario.count === 1 ? "active" : "idle",
       });
     }
+  });
+});
+
+describe("chat.new without a project to start in", () => {
+  it("opens the project picker", async () => {
+    using _settings = vi
+      .spyOn(settings, "getClientSettings")
+      .mockReturnValue(DEFAULT_CLIENT_SETTINGS);
+    using _projects = vi.spyOn(entities, "readProjects").mockReturnValue([]);
+    using _ready = vi
+      .spyOn(projectsState, "defaultProjectFallbackReadyAtom")
+      .mockReturnValue(Atom.make(true));
+    using _storedProject = vi.spyOn(storage, "getLocalStorageItem").mockReturnValue(null);
+    using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
+    const started = Promise.resolve(false);
+    using startLocal = vi
+      .spyOn(threadActions, "startNewThreadFromContext")
+      .mockReturnValue(started);
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const router = { state: { matches: [] } } as unknown as AnyRouter;
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() } as unknown as KeyboardEvent;
+
+    register.mock.calls[0]![0]["chat.new"]!(event);
+    await started;
+    await Promise.resolve();
+
+    expect(startLocal).toHaveBeenCalledOnce();
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(openPicker).toHaveBeenCalledWith({ open: "new-thread-in" });
   });
 });
 

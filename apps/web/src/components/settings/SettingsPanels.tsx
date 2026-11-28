@@ -585,6 +585,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.hideCyberAccess !== DEFAULT_UNIFIED_SETTINGS.hideCyberAccess
       ? [gt("Hide Cyber Access")]
       : []),
+    ...(settings.showSourceControlControls !== DEFAULT_UNIFIED_SETTINGS.showSourceControlControls
+      ? [gt("Source control controls")]
+      : []),
     ...getChangedTypographySettingLabels(settings, messages),
     ...(settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed
       ? [gt("Default diff file state")]
@@ -740,6 +743,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       hideThreadDetails: DEFAULT_UNIFIED_SETTINGS.hideThreadDetails,
       hideTerminalToggle: DEFAULT_UNIFIED_SETTINGS.hideTerminalToggle,
       hideCyberAccess: DEFAULT_UNIFIED_SETTINGS.hideCyberAccess,
+      showSourceControlControls: DEFAULT_UNIFIED_SETTINGS.showSourceControlControls,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,

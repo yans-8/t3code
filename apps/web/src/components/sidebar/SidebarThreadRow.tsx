@@ -96,6 +96,7 @@ import {
   hasUnseenCompletion,
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
+  type SidebarRowEnvironment,
   resolveSidebarRowStatus,
   resolveNeedsYouReason,
   resolveThreadLastVisitedAt,
@@ -610,7 +611,9 @@ type SidebarThreadRowProps = {
   // Read at click time; a prop would re-render every row on entering or leaving a thread route.
   readOpensPullRequestsInRightPanel: () => boolean;
   jumpLabel: string | null;
+  /** Shown in the hover card always; on the row only as `rowEnvironment` says. */
   environmentLabel: string | null;
+  rowEnvironment: SidebarRowEnvironment;
   environmentMachine: EnvironmentMachineKind;
   project: EnvironmentProject | null;
   projectDisplayName: string | null;
@@ -1265,22 +1268,28 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
 
   const diff = latestRunDiff(thread);
   // Only the trailing icons would remain, so the row moves them to the title line instead.
+  const rowEnvironmentLabel =
+    props.environmentLabel === null || props.rowEnvironment === "hidden"
+      ? null
+      : props.rowEnvironment === "unreachable"
+        ? gt("{environment} · Not connected", { environment: props.environmentLabel })
+        : props.environmentLabel;
   const metaLineEmpty =
-    props.environmentLabel === null &&
+    rowEnvironmentLabel === null &&
     prBadge === null &&
     issueBadge === null &&
     diff === null &&
     runningTerminalIds.length === 0;
   const metaLine = metaLineEmpty ? null : (
     <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
-      {props.environmentLabel !== null ? (
+      {rowEnvironmentLabel !== null ? (
         <>
           <EnvironmentMachineIcon
             aria-hidden
             kind={props.environmentMachine}
             className="size-3.5 shrink-0 text-icon-muted"
           />
-          <span className="min-w-0 flex-1 truncate">{props.environmentLabel}</span>
+          <span className="min-w-0 flex-1 truncate">{rowEnvironmentLabel}</span>
         </>
       ) : (
         <span className="flex-1" />
