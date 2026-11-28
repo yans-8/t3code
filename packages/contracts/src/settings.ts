@@ -338,6 +338,13 @@ const RetiredNotificationSound = Schema.Literals([
 );
 const NotificationSoundSetting = Schema.Union([NotificationSound, RetiredNotificationSound]);
 
+/** Minutes a running thread may go without a new event before it counts as stuck; 0 turns it off. */
+export const MAX_STUCK_THREAD_MINUTES = 1440;
+export const StuckThreadMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: MAX_STUCK_THREAD_MINUTES }),
+);
+export type StuckThreadMinutes = typeof StuckThreadMinutes.Type;
+
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
 const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = "hold";
@@ -534,6 +541,8 @@ export const ClientSettingsSchema = Schema.Struct({
   /** After Next opens a thread that needs the user, acting there opens the next one. */
   nextNeedsYouAutoAdvance: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   showNextNeedsYouButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** A running thread with no new event for this long joins Needs you; 0 turns it off. */
+  stuckThreadMinutes: StuckThreadMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
@@ -2312,6 +2321,7 @@ export const ClientSettingsPatch = Schema.Struct({
   notificationCompletionSound: Schema.optionalKey(NotificationSound),
   nextNeedsYouAutoAdvance: Schema.optionalKey(Schema.Boolean),
   showNextNeedsYouButton: Schema.optionalKey(Schema.Boolean),
+  stuckThreadMinutes: Schema.optionalKey(StuckThreadMinutes),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),

@@ -2,6 +2,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+import { StuckForLabel, StuckThreadRestartButton, useStuckThread } from "../StuckThread";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -691,6 +692,7 @@ function ThreadRenameInput(props: {
 const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const messages = useMessages();
+  const stuck = useStuckThread(props.variant === "needs-you" ? props.thread : null);
   const {
     isRenaming,
     onCancelRename,
@@ -1328,12 +1330,18 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     const multiline = variant === "folder-multiline" || needsYou;
     const inFolder = variant === "folder" || variant === "folder-multiline";
     const needsYouReason = needsYou ? resolveNeedsYouReason(thread) : null;
+    const stuckRun = needsYou && needsYouReason === null ? stuck : null;
     const needsYouLine = needsYou ? (
       // Indented past the favicon so the reason lines up with the title.
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 ps-6.5 text-xs">
         <span className="min-w-0 truncate text-warning-foreground">
-          {needsYouReason === null ? null : messages(needsYouReason)}
+          {needsYouReason !== null ? (
+            messages(needsYouReason)
+          ) : stuckRun !== null ? (
+            <StuckForLabel thread={thread} stuck={stuckRun} />
+          ) : null}
         </span>
+        {stuckRun !== null ? <StuckThreadRestartButton thread={thread} stuck={stuckRun} /> : null}
         {props.projectDisplayName ? (
           <span className="min-w-0 flex-1 truncate text-secondary-label">
             {props.projectDisplayName}

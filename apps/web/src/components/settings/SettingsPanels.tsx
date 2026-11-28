@@ -547,6 +547,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     settings.notificationCompletionSound !== DEFAULT_UNIFIED_SETTINGS.notificationCompletionSound
       ? [gt("Notification sounds")]
       : []),
+    ...(settings.stuckThreadMinutes !== DEFAULT_UNIFIED_SETTINGS.stuckThreadMinutes
+      ? [gt("Stuck thread alert")]
+      : []),
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt("In-app notifications")]
       : []),
@@ -774,6 +777,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       notificationCompletionSound: DEFAULT_UNIFIED_SETTINGS.notificationCompletionSound,
       dayStartHour: DEFAULT_UNIFIED_SETTINGS.dayStartHour,
       endOfDayReminderTime: DEFAULT_UNIFIED_SETTINGS.endOfDayReminderTime,
+      stuckThreadMinutes: DEFAULT_UNIFIED_SETTINGS.stuckThreadMinutes,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       hideThreadDetails: DEFAULT_UNIFIED_SETTINGS.hideThreadDetails,

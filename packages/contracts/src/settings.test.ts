@@ -571,3 +571,10 @@ describe("notification sounds", () => {
     expect(settings.notificationCompletionSound).toBe("classic");
   });
 });
+
+describe("stuck thread alert", () => {
+  it("defaults to ten minutes and accepts zero to turn it off", () => {
+    expect(decodeClientSettings({}).stuckThreadMinutes).toBe(10);
+    expect(decodeClientSettings({ stuckThreadMinutes: 0 }).stuckThreadMinutes).toBe(0);
+  });
+});

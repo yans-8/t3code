@@ -246,6 +246,7 @@ import {
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
+import { useStuckThreads } from "./StuckThread";
 import {
   pickSnoozePreset,
   resolveSnoozePresets,
@@ -572,11 +573,15 @@ function useSidebarThreads(input: {
   const visibleWorkingThreads = workingShelfExpanded
     ? workingThreads
     : routeThreadOnly(workingThreads, routeRowThreadKey);
+  const stuckThreads = useStuckThreads();
   // Folders scatter threads that wait on the user, so boring mode lifts them into one group above.
   const needsYouThreads =
     folderGroups === null
       ? EMPTY_THREADS
-      : activeThreads.filter((thread) => resolveNeedsYouReason(thread) !== null);
+      : activeThreads.filter(
+          (thread) =>
+            resolveNeedsYouReason(thread) !== null || stuckThreads.has(threadShellKey(thread)),
+        );
   const folderedActiveThreads =
     needsYouThreads.length === 0
       ? activeThreads
