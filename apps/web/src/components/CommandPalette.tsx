@@ -69,6 +69,7 @@ import {
   ArrowRightIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  SunsetIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -1941,6 +1942,18 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "thread.nextNeedsYou",
     run: async () => {
       goToNextNeedsYou();
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:end-of-day-summary",
+    searchTerms: ["end of day", "summary", "eod", "today", "recap", "waiting", "finished"],
+    title: gt("End-of-day summary"),
+    icon: <SunsetIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "summary.endOfDay",
+    run: async () => {
+      await navigate({ to: "/end-of-day" });
     },
   });
 

@@ -120,6 +120,7 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { formatTimeOfDay } from "../../timestampFormat";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
@@ -171,6 +172,7 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 };
 
 const CONTEXT_CONTINUE_SUGGESTION_OPTIONS = [0, 20, 30, 40, 50, 60, 70, 80, 90] as const;
+const DAY_START_HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => hour);
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
   const setting = useSearchableSetting();
@@ -552,6 +554,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.showNextNeedsYouButton !== DEFAULT_UNIFIED_SETTINGS.showNextNeedsYouButton
       ? [gt("Next button")]
       : []),
+    ...(settings.dayStartHour !== DEFAULT_UNIFIED_SETTINGS.dayStartHour
+      ? [gt("Day starts at")]
+      : []),
+    ...(settings.endOfDayReminderTime !== DEFAULT_UNIFIED_SETTINGS.endOfDayReminderTime
+      ? [gt("End-of-day reminder")]
+      : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt("Project Grouping")]
       : []),
@@ -756,6 +764,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       showNextNeedsYouButton: DEFAULT_UNIFIED_SETTINGS.showNextNeedsYouButton,
       notificationAttentionSound: DEFAULT_UNIFIED_SETTINGS.notificationAttentionSound,
       notificationCompletionSound: DEFAULT_UNIFIED_SETTINGS.notificationCompletionSound,
+      dayStartHour: DEFAULT_UNIFIED_SETTINGS.dayStartHour,
+      endOfDayReminderTime: DEFAULT_UNIFIED_SETTINGS.endOfDayReminderTime,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       hideThreadDetails: DEFAULT_UNIFIED_SETTINGS.hideThreadDetails,
@@ -948,6 +958,81 @@ export function GeneralSettingsPanel() {
               checked={settings.showNextNeedsYouButton}
               onCheckedChange={(checked) => updateSettings({ showNextNeedsYouButton: checked })}
               aria-label={gt("Next button")}
+            />
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection id="end-of-day" title={gt("End-of-day summary")}>
+        <SettingsRow
+          {...setting("day-start-hour")}
+          description={gt(
+            "The end-of-day summary counts work from this time. Pick a later hour if you work past midnight.",
+          )}
+          resetAction={
+            settings.dayStartHour !== DEFAULT_UNIFIED_SETTINGS.dayStartHour ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset day start to default")}
+                onClick={() =>
+                  updateSettings({ dayStartHour: DEFAULT_UNIFIED_SETTINGS.dayStartHour })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={String(settings.dayStartHour)}
+              onValueChange={(value) => {
+                const hour = DAY_START_HOUR_OPTIONS.find((option) => String(option) === value);
+                if (hour !== undefined) updateSettings({ dayStartHour: hour });
+              }}
+            >
+              <SelectTrigger size="sm" className="w-auto min-w-0" aria-label={gt("Day starts at")}>
+                <SelectValue>
+                  {formatTimeOfDay(`${settings.dayStartHour}:00`, settings.timestampFormat)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {DAY_START_HOUR_OPTIONS.map((hour) => (
+                  <SelectItem key={hour} value={String(hour)}>
+                    {formatTimeOfDay(`${hour}:00`, settings.timestampFormat)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...setting("end-of-day-reminder")}
+          description={gt(
+            "While the app is open, show a notice at this time that opens the end-of-day summary. Leave empty for no reminder.",
+          )}
+          resetAction={
+            settings.endOfDayReminderTime !== DEFAULT_UNIFIED_SETTINGS.endOfDayReminderTime ? (
+              <SettingResetButton
+                ariaLabel={gt("Turn off the end-of-day reminder")}
+                onClick={() =>
+                  updateSettings({
+                    endOfDayReminderTime: DEFAULT_UNIFIED_SETTINGS.endOfDayReminderTime,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Input
+              nativeInput
+              size="sm"
+              type="time"
+              className="w-32"
+              aria-label={gt("End-of-day reminder")}
+              value={settings.endOfDayReminderTime}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "" || /^\d{2}:\d{2}$/.test(value)) {
+                  updateSettings({ endOfDayReminderTime: value });
+                }
+              }}
             />
           }
         />
