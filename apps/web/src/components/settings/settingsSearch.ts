@@ -990,6 +990,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "session-mode-start-prompt",
+    title: msg("Session mode start prompt"),
+    to: "/settings/chat",
+    searchTerms: [msg("session mode coordinator plate lanes atlas first message start prompt")],
+  },
+  {
     id: "side-thread-open-target",
     title: msg("Open subagents and side chats in"),
     to: "/settings/chat",

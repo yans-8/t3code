@@ -352,6 +352,8 @@ interface MessagesTimelineProps {
   emptyPlaceholderInset: number;
   topFadeEnabled?: boolean;
   historyControls?: MessagesTimelineHistoryControls | undefined;
+  /** Entries a timeline window left out before the last exchange, and how to show them. */
+  earlierEntries?: { readonly count: number; readonly onShow: () => void } | undefined;
   findExpanded?: boolean;
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
@@ -451,6 +453,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   emptyPlaceholderInset,
   topFadeEnabled = false,
   historyControls,
+  earlierEntries,
 }: MessagesTimelineProps) {
   const gt = useGT();
   const canvas = useChatCanvas();
@@ -824,6 +827,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !isWorking &&
     parentThreadLink === null &&
     historyControls === undefined &&
+    earlierEntries === undefined &&
     footer === null;
   const [listOpening, setListOpening] = useState<TimelineListOpening>(() =>
     nextListOpening({ mounted: false }, !showsEmptyState, listIdentityKey),
@@ -1283,6 +1287,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <>
       {parentThreadLink === null ? listHeaderLeadingContent : null}
       {historyControls ? <TimelineHistoryControl {...historyControls} /> : null}
+      {earlierEntries ? (
+        <div className="messages-timeline-row-frame">
+          <div className="chat-content-lane pb-2">
+            <TimelineDividerButton
+              label={gt("Show earlier ({count})", { count: earlierEntries.count })}
+              onClick={earlierEntries.onShow}
+            />
+          </div>
+        </div>
+      ) : null}
       {parentThreadLink !== null ? listHeaderLeadingContent : null}
     </>
   );
@@ -1614,19 +1628,12 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
     <div className="messages-timeline-row-frame">
       <div className="chat-content-lane flex flex-col gap-1.5 pb-2">
         {props.hasMoreHistory ? (
-          <button
-            type="button"
+          <TimelineDividerButton
             disabled={props.loading}
-            aria-label={gt("Load earlier turns")}
+            ariaLabel={gt("Load earlier turns")}
+            label={props.loading ? gt("Loading earlier turns…") : gt("Load earlier turns")}
             onClick={() => props.onLoadEarlier()}
-            className="flex w-full cursor-pointer items-center gap-3 py-1.5 text-muted-foreground text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
-          >
-            <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
-            <span className="shrink-0">
-              {props.loading ? gt("Loading earlier turns…") : gt("Load earlier turns")}
-            </span>
-            <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
-          </button>
+          />
         ) : null}
         {props.error !== null ? (
           <p role="status" className="text-center text-muted-foreground text-xs">
@@ -1635,6 +1642,27 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function TimelineDividerButton(props: {
+  readonly label: string;
+  readonly ariaLabel?: string;
+  readonly disabled?: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={props.disabled}
+      aria-label={props.ariaLabel}
+      onClick={props.onClick}
+      className="flex w-full cursor-pointer items-center gap-3 py-1.5 text-muted-foreground text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
+    >
+      <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
+      <span className="shrink-0">{props.label}</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-border/70" />
+    </button>
   );
 }
 

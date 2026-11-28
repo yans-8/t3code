@@ -130,6 +130,11 @@ const needsYouQueueAtom = Atom.make((get): ReadonlyArray<NeedsYouEntry> => {
   return next;
 }).pipe(Atom.withLabel("next-needs-you-queue"));
 
+/** Every thread that needs the user, oldest wait first. */
+export function useNeedsYouQueue(): ReadonlyArray<NeedsYouEntry> {
+  return useAtomValue(needsYouQueueAtom);
+}
+
 export function useNextNeedsYouCount(currentKey: string | null): number {
   return countOtherNeedsYou(useAtomValue(needsYouQueueAtom), currentKey);
 }

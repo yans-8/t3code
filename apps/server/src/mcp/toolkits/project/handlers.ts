@@ -47,7 +47,13 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
-import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
+import {
+  dispatchFailure,
+  newCommandId,
+  readCaller,
+  resolveProjectId,
+  unavailable,
+} from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
@@ -182,7 +188,8 @@ const defaultWorktreeStrategy = Effect.fn("mcp.defaultWorktreeStrategy")(functio
 });
 
 /** A fixed-length id, so a long key fits in the scratch folder name derived from it. */
-const launchCommandId = Effect.fn("mcp.launchCommandId")(function* (
+const derivedCommandId = Effect.fn("mcp.derivedCommandId")(function* (
+  kind: "launch" | "launch-tag",
   namespace: string,
   key: string,
 ) {
@@ -190,7 +197,7 @@ const launchCommandId = Effect.fn("mcp.launchCommandId")(function* (
   // @effect-diagnostics-next-line globalJsonInEffect:off - a JSON pair keeps the caller apart from the key.
   const bytes = new TextEncoder().encode(JSON.stringify([namespace, key]));
   const digest = yield* crypto.digest(Digest.sha256, bytes).pipe(Effect.mapError(unavailable));
-  return CommandId.make(`mcp:launch:${Hex.encode(digest)}`);
+  return CommandId.make(`mcp:${kind}:${Hex.encode(digest)}`);
 });
 
 const access = Effect.gen(function* () {
@@ -236,7 +243,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const commandId =
           input.clientRequestId === undefined
             ? yield* newCommandId()
-            : yield* launchCommandId(scope.requestNamespace, input.clientRequestId);
+            : yield* derivedCommandId("launch", scope.requestNamespace, input.clientRequestId);
         const threadId = ThreadId.make(commandId);
         const messageId = MessageId.make(commandId);
         const attachments = input.attachments ?? [];
@@ -526,6 +533,18 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             return unavailable();
           }),
         );
+        // Ids derive from the launch, so a replayed launch replays its tags too.
+        for (const tag of new Set(input.tags ?? [])) {
+          yield* context.threads
+            .dispatch({
+              type: "thread.tag.set",
+              commandId: yield* derivedCommandId("launch-tag", commandId, tag),
+              threadId,
+              tag,
+              tagged: true,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+        }
         const thread = result.projection.thread;
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
         return {

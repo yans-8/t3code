@@ -45,6 +45,12 @@ const FIXTURES = "../src/orchestration-v2/testkit/fixtures";
 export const SCENARIOS = [
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
   { id: "atlas-desk", name: "Atlas desk", file: "./dev-replay/atlas_desk_transcript.ndjson" },
+  {
+    id: "session-plate",
+    name: "Session plate",
+    file: "./dev-replay/session_plate_transcript.ndjson",
+  },
+  { id: "session-lane", name: "Session lane", file: "./dev-replay/session_lane_transcript.ndjson" },
   { id: "stall", name: "Goes silent", file: "./dev-replay/stall_transcript.ndjson" },
   {
     id: "todo-list",

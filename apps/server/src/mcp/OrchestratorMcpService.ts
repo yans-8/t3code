@@ -1046,6 +1046,7 @@ function listItemFromShell(
     parentThreadId: shell.lineage.parentThreadId,
     relationshipToParent: shell.lineage.relationshipToParent,
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
+    ...(shell.tags?.length ? { tags: shell.tags } : {}),
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
     updatedAt: DateTime.formatIso(shell.updatedAt),
@@ -3635,6 +3636,7 @@ const make = Effect.gen(function* () {
           (thread) =>
             titleContains === undefined || thread.title.toLocaleLowerCase().includes(titleContains),
         )
+        .filter((thread) => input.tag === undefined || thread.tags?.includes(input.tag) === true)
         // Only a snooze that ends later can hold, so the rest skip building a shell.
         .filter(
           (thread) =>

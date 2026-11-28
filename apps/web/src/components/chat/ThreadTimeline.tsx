@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { type ComponentProps, useLayoutEffect } from "react";
+import { type ComponentProps, useLayoutEffect, useState } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
 import { useTimelineVisibleTurnItems } from "../../state/entities";
@@ -10,6 +10,7 @@ import {
   timelineHasEphemeralPreviewUrls,
 } from "../ChatView.logic";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { type TimelineWindow, windowTimelineEntries } from "./timelineWindow";
 
 /**
  * The timeline with the streamed text. ChatView reads the thread through its quiet
@@ -24,6 +25,8 @@ export function ThreadTimeline({
   activeThreadKey,
   syncing,
   detailLoading,
+  timelineWindow,
+  historyControls,
   ...timelineProps
 }: Omit<ComponentProps<typeof MessagesTimeline>, "timelineEntries"> & {
   /** Null until the thread's detail may load; see resolveThreadDetailRef. */
@@ -34,6 +37,8 @@ export function ThreadTimeline({
   activeThreadKey: string | null;
   syncing: boolean;
   detailLoading: boolean;
+  /** Shows only the last exchange, with a control that expands the rest. */
+  timelineWindow?: TimelineWindow | undefined;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
   const serverEntries = useIncrementalTimelineEntries(activeThreadKey, {
@@ -54,7 +59,23 @@ export function ThreadTimeline({
     }
     rememberReadyThreadTimeline({ threadKey: activeThreadKey, entries });
   }, [activeThreadKey, detailLoading, entries]);
+  const [windowExpanded, setWindowExpanded] = useState(false);
+  const windowed =
+    timelineWindow === undefined
+      ? null
+      : windowTimelineEntries(displayedEntries, timelineWindow, windowExpanded);
+  const collapsed = windowed !== null && windowed.earlierCount > 0;
   return (
-    <MessagesTimeline {...timelineProps} syncing={syncing} timelineEntries={displayedEntries} />
+    <MessagesTimeline
+      {...timelineProps}
+      historyControls={collapsed ? undefined : historyControls}
+      earlierEntries={
+        collapsed
+          ? { count: windowed.earlierCount, onShow: () => setWindowExpanded(true) }
+          : undefined
+      }
+      syncing={syncing}
+      timelineEntries={windowed?.entries ?? displayedEntries}
+    />
   );
 }

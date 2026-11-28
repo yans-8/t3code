@@ -22,6 +22,13 @@ import { toastManager } from "./ui/toast";
 // Dev servers register this free ACP agent; see ProviderInstanceRegistryHydration.ts.
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
+interface DevReplayOptions {
+  /** Thread tags set once the thread exists, such as a session lane's `session:<id>`. */
+  readonly tags?: ReadonlyArray<string>;
+  /** False keeps the current page, so a session view can watch the lane arrive. */
+  readonly navigate?: boolean;
+}
+
 /**
  * Starts free replay threads on the primary environment in dev builds. Ctrl+Alt+Shift+R
  * opens a picker, and `window.t3dev.replay(scenario)` does the same from the console.
@@ -36,6 +43,7 @@ export function DevReplayHost() {
   const target = resolveThreadRouteTarget(useParams({ strict: false }));
   const routeThread = useThreadShell(target?.kind === "server" ? target.threadRef : null);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
 
   const replayProvider = providers.find(
     (provider) => provider.instanceId === DEV_REPLAY_INSTANCE_ID && provider.enabled,
@@ -46,7 +54,7 @@ export function DevReplayHost() {
     environmentProjects.find((candidate) => candidate.id === routeThread?.projectId) ??
     environmentProjects[0];
 
-  const replay = async (scenario?: string): Promise<ThreadId> => {
+  const replay = async (scenario?: string, options: DevReplayOptions = {}): Promise<ThreadId> => {
     const model = scenario ?? scenarios[0]?.slug;
     if (environmentId === null || project === undefined || model === undefined) {
       throw new Error(
@@ -84,6 +92,14 @@ export function DevReplayHost() {
       },
     });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+    for (const tag of options.tags ?? []) {
+      const tagged = await setThreadTag({
+        environmentId,
+        input: { threadId, tag, tagged: true },
+      });
+      if (tagged._tag === "Failure") throw squashAtomCommandFailure(tagged);
+    }
+    if (options.navigate === false) return threadId;
     await navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
@@ -98,7 +114,7 @@ export function DevReplayHost() {
   useEffect(() => {
     window.t3dev = {
       replayScenarios: () => listScenarios(),
-      replay: (scenario) => replayFromConsole(scenario),
+      replay: (scenario, options) => replayFromConsole(scenario, options),
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;

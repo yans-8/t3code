@@ -60,7 +60,7 @@ import {
   type ScopedProjectRef,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -69,6 +69,8 @@ import {
   ArrowRightIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
+  Columns3Icon,
+  LogOutIcon,
   SunsetIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -98,6 +100,11 @@ import {
 import { openThreadFind } from "./chat/threadFindStore";
 import { runChatNavigation } from "./chat/chatNavigation";
 import { goToNextNeedsYou, useNextNeedsYouCount } from "./nextNeedsYou";
+import {
+  exitSessionMode,
+  sessionCoordinatorRefFromParams,
+  startSessionMode,
+} from "./sessionMode/sessionModeNavigation";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -471,7 +478,13 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
+  const router = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const sessionEnvironmentId = useParams({
+    strict: false,
+    select: (params) => params.sessionEnvironmentId,
+  });
+  const sessionThreadId = useParams({ strict: false, select: (params) => params.sessionThreadId });
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
   // mount, and closing must not change what the closing palette shows.
@@ -1973,6 +1986,32 @@ function OpenCommandPaletteDialog(props: {
       goToNextNeedsYou();
     },
   });
+
+  const sessionCoordinatorRef = sessionCoordinatorRefFromParams({
+    sessionEnvironmentId,
+    sessionThreadId,
+  });
+  actionItems.push(
+    sessionCoordinatorRef === null
+      ? {
+          kind: "action",
+          value: "action:session-mode",
+          searchTerms: ["session mode", "lanes", "plate", "atlas", "work session", "blitz"],
+          title: gt("Session mode"),
+          icon: <Columns3Icon className={ITEM_ICON_CLASS} />,
+          shortcutCommand: "sessionMode.toggle",
+          run: () => startSessionMode(router),
+        }
+      : {
+          kind: "action",
+          value: "action:exit-session-mode",
+          searchTerms: ["exit session mode", "leave session", "lanes", "back to thread"],
+          title: gt("Exit session mode"),
+          icon: <LogOutIcon className={ITEM_ICON_CLASS} />,
+          shortcutCommand: "sessionMode.toggle",
+          run: () => exitSessionMode(router, sessionCoordinatorRef),
+        },
+  );
 
   actionItems.push({
     kind: "action",

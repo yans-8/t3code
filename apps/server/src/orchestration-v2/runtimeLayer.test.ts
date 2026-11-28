@@ -3837,6 +3837,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           expected,
           step,
         );
+        assert.deepEqual(
+          (yield* orchestrator.listActiveThreads()).find((thread) => thread.id === threadId)
+            ?.tags ?? [],
+          expected,
+          step,
+        );
       }
       const taggedShell = shellOf(yield* orchestrator.getShellSnapshot());
       // Tags are not activity, so the thread keeps its place in thread lists.

@@ -5783,7 +5783,7 @@ describe("OrchestratorMcpService thread list", () => {
   });
   const shells = [
     shell("thread:a-snoozed", "project:a", true),
-    shell("thread:a-awake", "project:a", false),
+    { ...shell("thread:a-awake", "project:a", false), tags: ["session:lead", "atlas:task-1"] },
     shell("thread:b-snoozed", "project:b", true, true, true),
     {
       ...shell("thread:a-awaiting-command", "project:a", false),
@@ -5959,6 +5959,21 @@ describe("OrchestratorMcpService thread list", () => {
         [["thread:a-snoozed"], 3, 1],
       );
       assert.deepStrictEqual(shellRequests, [[ThreadId.make("thread:a-snoozed")]]);
+    }).pipe(Effect.provide(service)),
+  );
+
+  it.effect("lists only the threads carrying a tag, with their tags", () =>
+    Effect.gen(function* () {
+      const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+      shellRequests.length = 0;
+      const listed = yield* mcp.listThreads(client, { allProjects: true, tag: "session:lead" });
+      assert.deepStrictEqual(
+        listed.threads.map(({ threadId, tags }) => ({ threadId, tags })),
+        [{ threadId: ThreadId.make("thread:a-awake"), tags: ["session:lead", "atlas:task-1"] }],
+      );
+      assert.deepStrictEqual(shellRequests, [[ThreadId.make("thread:a-awake")]]);
+      const prefix = yield* mcp.listThreads(client, { allProjects: true, tag: "session" });
+      assert.equal(prefix.total, 0);
     }).pipe(Effect.provide(service)),
   );
 
