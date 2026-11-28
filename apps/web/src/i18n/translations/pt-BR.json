@@ -3151,6 +3151,8 @@
   "e928fb1fc671f2f6": "Settle it when its work is done.",
   "61b715e068806a25": "Excluir a thread \"esta thread\"?",
   "d0a47c4ff6edf2ae": "Could not move threads",
+  "0745a1a6c442a31f": "{count, plural, one {Removed {count} thread from its folder} other {Removed {count} threads from their folders}}",
+  "fd78fdc8eb96169c": "{count, plural, one {Moved {count} thread to {name}} other {Moved {count} threads to {name}}}",
   "b22315ce22283b05": "Folder limit reached",
   "0d48f2284894f699": "Delete a folder to make room for another.",
   "dd55d5888a716ef5": "Deleted folder {name}",
