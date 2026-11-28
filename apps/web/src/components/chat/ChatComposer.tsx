@@ -305,6 +305,8 @@ import { useComposerImageGroups } from "./useComposerImageGroups";
 import { useComposerStash } from "./useComposerStash";
 import { useComposerContextImport } from "./useComposerContextImport";
 import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
+import { ComposerLinkPreviewCards } from "./ComposerLinkPreviewCards";
+import { requestLinkPreviews } from "../../lib/linkPreviewStore";
 import { isQueuedFileAttachment, isQueuedImageAttachment } from "./queuedMessageEdit";
 import {
   cancelHeldComposerSend,
@@ -3080,6 +3082,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
 
     if (pastedContext) return;
+    requestLinkPreviews({
+      draftKey: composerDraftTargetKey,
+      environmentId,
+      pastedText: plainText,
+      prompt: promptRef.current,
+    });
     const imagesBesideText = imagesToAttachBesidePastedText({
       files,
       plainText,
@@ -3946,6 +3954,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               {composerAttachmentMediaRow}
 
               {composerAttachmentFileList}
+
+              {isComposerCollapsedMobile ? null : (
+                <ComposerLinkPreviewCards draftKey={composerDraftTargetKey} prompt={prompt} />
+              )}
 
               <div
                 className={cn(

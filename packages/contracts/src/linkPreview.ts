@@ -1,0 +1,76 @@
+import * as Schema from "effect/Schema";
+
+import { TrimmedString } from "./baseSchemas.ts";
+
+const LINK_PREVIEW_URL_MAX_LENGTH = 2048;
+/** Messages past this many are dropped; the composer shows only the last few. */
+export const LINK_PREVIEW_MESSAGE_LIMIT = 20;
+
+export const LinkPreviewInput = Schema.Struct({
+  /** Only web links, so the command never receives something it could read as an option. */
+  url: TrimmedString.check(
+    Schema.isMaxLength(LINK_PREVIEW_URL_MAX_LENGTH),
+    Schema.isPattern(/^https?:\/\/\S+$/iu),
+  ),
+});
+export type LinkPreviewInput = typeof LinkPreviewInput.Type;
+
+export const LinkPreviewMessage = Schema.Struct({
+  from: Schema.String,
+  /** When the message was sent, as the command wrote it (ISO 8601 when it follows the contract). */
+  at: Schema.NullOr(Schema.String),
+  text: Schema.String,
+});
+export type LinkPreviewMessage = typeof LinkPreviewMessage.Type;
+
+/**
+ * What the external preview command read behind a pasted link. The server bounds every field;
+ * see docs/user/link-previews.md for the command's output contract.
+ */
+export const LinkPreview = Schema.Struct({
+  url: Schema.String,
+  /** `superhuman`, `slack`, `linkedin`, or another name the command chose. */
+  source: Schema.String,
+  title: Schema.String,
+  people: Schema.Array(Schema.String),
+  when: Schema.NullOr(Schema.String),
+  /** Oldest first, as the command listed them. */
+  messages: Schema.Array(LinkPreviewMessage),
+  summary: Schema.NullOr(Schema.String),
+});
+export type LinkPreview = typeof LinkPreview.Type;
+
+export const LinkPreviewFailure = Schema.Literals([
+  "not-configured",
+  "invalid-command",
+  "failed",
+  "timed-out",
+  "output-too-large",
+  "invalid-output",
+]);
+export type LinkPreviewFailure = typeof LinkPreviewFailure.Type;
+
+export class LinkPreviewError extends Schema.TaggedError<LinkPreviewError>()("LinkPreviewError", {
+  reason: LinkPreviewFailure,
+  exitCode: Schema.optional(Schema.Number),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not-configured":
+        return "No link preview command is set in Settings.";
+      case "invalid-command":
+        return "The link preview command must be an absolute path to a program.";
+      case "failed":
+        return this.exitCode === undefined
+          ? "The link preview command could not be run."
+          : `The link preview command exited with code ${this.exitCode}.`;
+      case "timed-out":
+        return "The link preview command took too long and was stopped.";
+      case "output-too-large":
+        return "The link preview command printed more output than T3 Code accepts.";
+      case "invalid-output":
+        return "The link preview command did not print the expected JSON.";
+    }
+  }
+}
