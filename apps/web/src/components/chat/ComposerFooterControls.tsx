@@ -237,6 +237,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   hideCompactToggle: boolean;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
+  compareWith?: string | null;
 }) {
   return (
     <>
@@ -268,6 +269,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         hideCompactToggle={props.hideCompactToggle}
         keepFullHistory={props.keepFullHistory}
         onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+        compareWith={props.compareWith ?? null}
       >
         {props.children}
       </ComposerPrimaryActions>
@@ -286,6 +288,7 @@ export function ComposerModelPicker({
   onMultipleModelSelectionsChange,
   selectedModelSelection,
   onProviderModelSelect,
+  comparePick,
   ...pickerProps
 }: Omit<
   ComponentProps<typeof ProviderModelPicker>,
@@ -305,6 +308,10 @@ export function ComposerModelPicker({
       modelOptions?: ReadonlyArray<ProviderOptionSelection>;
     },
   ) => void;
+  /** Set while the user picks the model to compare with; a pick goes here instead. */
+  readonly comparePick?:
+    | ((selection: ModelSelection, presetName: string | null) => void)
+    | undefined;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
@@ -333,6 +340,20 @@ export function ComposerModelPicker({
       });
     }
   };
+  if (comparePick) {
+    return (
+      <ProviderModelPicker
+        {...pickerProps}
+        onInstanceModelChange={(instanceId, model) =>
+          comparePick(createModelSelection(instanceId, model), null)
+        }
+        modelPresets={{
+          current: null,
+          onApply: (preset) => comparePick(preset.modelSelection, preset.name),
+        }}
+      />
+    );
+  }
   return (
     <ProviderModelPicker
       {...pickerProps}
