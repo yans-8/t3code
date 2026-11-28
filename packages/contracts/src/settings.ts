@@ -542,6 +542,9 @@ export const VoiceTranscriptionDestination = Schema.Union([
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
+export const SessionLaneSource = Schema.Literals(["session", "needs-you"]);
+export type SessionLaneSource = typeof SessionLaneSource.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -694,6 +697,12 @@ export const ClientSettingsSchema = Schema.Struct({
   autoContinueEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
+  ),
+  /** Sent as the first message of a new session mode coordinator; empty opens a blank thread. */
+  sessionModeStartPrompt: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Session mode lanes: this session's tagged threads, or every thread that needs the user. */
+  sessionLaneSource: SessionLaneSource.pipe(
+    Schema.withDecodingDefault(Effect.succeed("session" as const)),
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -2416,6 +2425,8 @@ export const ClientSettingsPatch = Schema.Struct({
   quickRepliesEnabled: Schema.optionalKey(Schema.Boolean),
   autoContinueEnabled: Schema.optionalKey(Schema.Boolean),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
+  sessionModeStartPrompt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4000))),
+  sessionLaneSource: Schema.optionalKey(SessionLaneSource),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),

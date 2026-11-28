@@ -6,6 +6,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
   | "find"
+  | "open-session-mode"
   | "new-thread-on-branch"
   | "continue-in-new-thread"
   | "filter-by-project"
@@ -188,12 +189,15 @@ export interface ThreadActionMenuState {
   readonly continueInNewThread?: { readonly disabled: boolean } | null;
   /** Personal folders, offered where the sidebar shows them. */
   readonly folderMenu?: MoveToFolderMenuState | null;
+  /** Offers opening the thread as a session mode coordinator. */
+  readonly canOpenSessionMode?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
   return ![
     "find",
+    "open-session-mode",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -233,6 +237,15 @@ export function buildThreadActionMenuItems(
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      : []),
+    ...(state.canOpenSessionMode
+      ? [
+          {
+            id: "open-session-mode" as const,
+            label: resolve(msg("Open in session mode")),
+            icon: "message-square",
+          },
+        ]
       : []),
     ...(state.branch
       ? [

@@ -96,6 +96,7 @@ import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { Textarea } from "../ui/textarea";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -646,6 +647,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget
       ? [gt("Open subagents and side chats in")]
       : []),
+    ...(settings.sessionModeStartPrompt !== DEFAULT_UNIFIED_SETTINGS.sessionModeStartPrompt
+      ? [gt("Session mode start prompt")]
+      : []),
     ...(settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility
       ? [gt("Tool calls in chat")]
       : []),
@@ -796,6 +800,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       quickRepliesEnabled: DEFAULT_UNIFIED_SETTINGS.quickRepliesEnabled,
       autoContinueEnabled: DEFAULT_UNIFIED_SETTINGS.autoContinueEnabled,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
+      sessionModeStartPrompt: DEFAULT_UNIFIED_SETTINGS.sessionModeStartPrompt,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       replyScroll: DEFAULT_UNIFIED_SETTINGS.replyScroll,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
@@ -1719,6 +1724,46 @@ export function ChatSettingsPanel() {
       {!isProjectScope ? (
         <SettingsSection id="playbooks" title={gt("Playbooks")}>
           <PlaybooksRow />
+        </SettingsSection>
+      ) : null}
+
+      {!isProjectScope ? (
+        <SettingsSection id="session-mode" title={gt("Session mode")}>
+          <SettingsRow
+            {...setting("session-mode-start-prompt")}
+            description={gt(
+              "Sent as the first message when Session mode starts a new coordinator thread. Leave empty to open a blank thread.",
+            )}
+            resetAction={
+              settings.sessionModeStartPrompt !==
+              DEFAULT_UNIFIED_SETTINGS.sessionModeStartPrompt ? (
+                <SettingResetButton
+                  ariaLabel={gt("Reset session mode start prompt to default")}
+                  onClick={() =>
+                    updateSettings({
+                      sessionModeStartPrompt: DEFAULT_UNIFIED_SETTINGS.sessionModeStartPrompt,
+                    })
+                  }
+                />
+              ) : null
+            }
+          >
+            <div className="mt-3 max-w-2xl pb-3.5">
+              <Textarea
+                key={settings.sessionModeStartPrompt}
+                aria-label={gt("Session mode start prompt")}
+                rows={3}
+                maxLength={4000}
+                defaultValue={settings.sessionModeStartPrompt}
+                onBlur={(event) => {
+                  const value = event.target.value.trim();
+                  if (value !== settings.sessionModeStartPrompt) {
+                    updateSettings({ sessionModeStartPrompt: value });
+                  }
+                }}
+              />
+            </div>
+          </SettingsRow>
         </SettingsSection>
       ) : null}
 

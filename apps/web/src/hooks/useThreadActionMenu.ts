@@ -28,6 +28,7 @@ import {
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
+import { openSessionMode } from "../components/sessionMode/sessionModeNavigation";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -205,6 +206,7 @@ export function useThreadActionMenu(input: {
       snoozePresets,
       canShareWithGuest,
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+      canOpenSessionMode: true,
       continueInNewThread:
         readEnvironmentSupportsFreshSessionFork(threadRef.environmentId) &&
         isListedThreadLineage(thread.lineage)
@@ -260,6 +262,9 @@ export function useThreadActionMenu(input: {
       switch (action) {
         case "find":
           onFind?.(threadRef);
+          return;
+        case "open-session-mode":
+          await openSessionMode(router, threadRef);
           return;
         case "project-settings": {
           const project = projects.find(

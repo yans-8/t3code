@@ -198,6 +198,7 @@ import {
   type MoveToFolderChoice,
   type MoveToFolderMenuState,
 } from "./threadActionMenu.logic";
+import { openSessionMode } from "./sessionMode/sessionModeNavigation";
 import {
   applySidebarThreadDrop,
   filterSidebarV2VisibleThreads,
@@ -2991,6 +2992,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuestAtom(threadRef.environmentId),
               ),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              canOpenSessionMode: isListedThreadLineage(thread.lineage),
               canRename: !fromSearch,
               folderMenu: folderMenuFor([thread]),
               continueInNewThread:
@@ -3041,6 +3043,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "open-session-mode":
+            if (isMobile) setOpenMobile(false);
+            await openSessionMode(router, threadRef);
+            return;
           case "filter-by-project":
             if (threadProjectGroup) {
               setProjectScopeKeys(
