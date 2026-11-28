@@ -543,6 +543,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt("In-app notifications")]
       : []),
+    ...(settings.nextNeedsYouAutoAdvance !== DEFAULT_UNIFIED_SETTINGS.nextNeedsYouAutoAdvance
+      ? [gt("Auto-advance with Next")]
+      : []),
+    ...(settings.showNextNeedsYouButton !== DEFAULT_UNIFIED_SETTINGS.showNextNeedsYouButton
+      ? [gt("Next button")]
+      : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt("Project Grouping")]
       : []),
@@ -724,6 +730,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
+      nextNeedsYouAutoAdvance: DEFAULT_UNIFIED_SETTINGS.nextNeedsYouAutoAdvance,
+      showNextNeedsYouButton: DEFAULT_UNIFIED_SETTINGS.showNextNeedsYouButton,
       notificationAttentionSound: DEFAULT_UNIFIED_SETTINGS.notificationAttentionSound,
       notificationCompletionSound: DEFAULT_UNIFIED_SETTINGS.notificationCompletionSound,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
@@ -880,6 +888,38 @@ export function GeneralSettingsPanel() {
               checked={settings.inAppNotificationsEnabled}
               onCheckedChange={(checked) => updateSettings({ inAppNotificationsEnabled: checked })}
               aria-label={gt("In-app notifications")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("next-needs-you-auto-advance")}
+          description={
+            <T>
+              After Next opens a thread that needs you, answering it opens the next one. Threads you
+              open yourself are unaffected.
+            </T>
+          }
+          control={
+            <Switch
+              checked={settings.nextNeedsYouAutoAdvance}
+              onCheckedChange={(checked) => updateSettings({ nextNeedsYouAutoAdvance: checked })}
+              aria-label={gt("Auto-advance with Next")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("next-needs-you-button")}
+          description={
+            <T>
+              Show a Next button with the number of other threads that need you in the thread
+              header. The shortcut and command palette work either way.
+            </T>
+          }
+          control={
+            <Switch
+              checked={settings.showNextNeedsYouButton}
+              onCheckedChange={(checked) => updateSettings({ showNextNeedsYouButton: checked })}
+              aria-label={gt("Next button")}
             />
           }
         />

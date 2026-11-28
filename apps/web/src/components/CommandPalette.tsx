@@ -63,6 +63,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  ArrowRightIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -88,6 +89,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { goToNextNeedsYou, useNextNeedsYouCount } from "./nextNeedsYou";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -758,6 +760,7 @@ function OpenCommandPaletteDialog(props: {
   const activeThreadKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
     : null;
+  const nextNeedsYouCount = useNextNeedsYouCount(activeThreadKey);
   const previewPanelThreadRef = activeThread
     ? scopeThreadRef(activeThread.environmentId, activeThread.id)
     : activeDraftThread
@@ -1819,6 +1822,18 @@ function OpenCommandPaletteDialog(props: {
     shortcutCommand: "usage.open",
     run: async () => {
       await navigate({ to: "/usage" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:next-needs-you",
+    searchTerms: ["next", "needs you", "waiting", "approval", "question", "inbox", "attention"],
+    title: gt("Next thread that needs you ({count})", { count: nextNeedsYouCount }),
+    icon: <ArrowRightIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "thread.nextNeedsYou",
+    run: async () => {
+      goToNextNeedsYou();
     },
   });
 
