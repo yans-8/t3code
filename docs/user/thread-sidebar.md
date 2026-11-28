@@ -40,6 +40,15 @@ While enabled, Active is sorted by most recent return (manual reordering is paus
 
 Enable **Settings → Labs → Boring sidebar (group by project)** on web/desktop (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and sidebar drag-reordering are disabled (dragging a thread onto the composer still works).
 
+Your own folders group threads by topic, whatever project they run in. Choose **Move to folder → New folder…** from a thread's menu (or a multi-selection's). A thread in one of your folders shows there instead of under its project, and keeps its folder when archived. Right-click a folder to rename or delete it; deleting a folder returns its threads to their projects and never deletes threads (**Undo** restores it). Folders follow you across linked environments.
+
+### Tidy threads
+
+Open **Tidy threads** from the sidebar footer or the command palette:
+
+- **Rename** lists threads whose title came only from their first message and was never chosen by you, up to 20 at a time. Each rename calls your title model once. **Undo** puts back the old title.
+- **Suggested to archive** lists threads that look finished: the latest run completed, nothing is waiting, you have seen the result, and nothing happened for the chosen number of days. Pinned and snoozed threads are never suggested, and nothing is archived until you tick threads and confirm.
+
 ## Settle, snooze, and archive
 
 | Action      | When to use          | Effect                                                                                                                                         |

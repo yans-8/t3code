@@ -65,6 +65,7 @@ import {
   ArrowDownIcon,
   ArrowLeftIcon,
   ArrowUpIcon,
+  BrushCleaningIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -125,6 +126,7 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetItems";
+import { openTidyDialog } from "./tidy/TidyDialog";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -1876,6 +1878,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:tidy",
+    searchTerms: ["tidy", "clean up", "cleanup", "rename", "retitle", "archive", "organize"],
+    title: gt("Tidy threads"),
+    icon: <BrushCleaningIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openTidyDialog();
+    },
+  });
 
   actionItems.push({
     kind: "action",
