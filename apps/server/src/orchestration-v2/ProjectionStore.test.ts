@@ -2975,6 +2975,24 @@ const snapshotsReadDeletedThreadAsMissing = Effect.gen(function* () {
   assert.equal((yield* store.getThreadProjection(threadId)).thread.id, threadId);
 });
 
+// Clients offer to retitle only threads whose title nobody chose, so both shell paths carry it.
+const shellsCarryChosenTitles = Effect.gen(function* () {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  for (const titleRenamed of [true, false]) {
+    const threadId = ThreadId.make(`thread:records:title-renamed-${titleRenamed}`);
+    const created: { readonly payload: object } = recordsThreadCreated(threadId);
+    yield* store.apply({ ...created, payload: { ...created.payload, titleRenamed } } as never);
+    const shells = [
+      (yield* store.getShellSnapshot()).threads.find((thread) => thread.id === threadId),
+      ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(threadId)),
+    ];
+    assert.deepEqual(
+      shells.map((shell) => (shell === undefined ? "missing" : shell.titleRenamed)),
+      titleRenamed ? [true, true] : [undefined, undefined],
+    );
+  }
+});
+
 const queryPlan = Effect.fn("queryPlan")(function* (statement: string | undefined) {
   assert.isDefined(statement);
   const sql = yield* SqlClient.SqlClient;
@@ -4066,6 +4084,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     "snapshot reads report a deleted thread as missing",
     () => snapshotsReadDeletedThreadAsMissing,
   );
+  it.effect("shells say which titles someone chose", () => shellsCarryChosenTitles);
   it.effect(
     "worktree path and title lookups skip deleted threads, and can include archived ones",
     () => threadWorktreePathsIncludeArchivedOnRequest,

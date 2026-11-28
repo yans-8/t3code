@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildMoveToFolderMenuItem,
+  buildThreadActionMenuItems,
+  parseMoveToFolderChoice,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -87,5 +92,50 @@ describe("buildThreadActionMenuItems", () => {
   it("disables only rename where no inline title editor exists", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
+  });
+});
+
+describe("Move to folder", () => {
+  const folders = [
+    { id: "f-clients", name: "Clients" },
+    { id: "f-hiring", name: "Hiring" },
+  ];
+
+  it("lists folders with the current one checked, then new and remove", () => {
+    const item = buildThreadActionMenuItems({
+      ...baseState,
+      folderMenu: { folders, currentFolderId: "f-hiring", anyInFolder: true },
+    }).find((candidate) => candidate.id === "move-to-folder");
+    expect(item?.children?.map((child) => [child.id, child.label, child.checked ?? false])).toEqual(
+      [
+        ["move-to-folder:f-clients", "Clients", false],
+        ["move-to-folder:f-hiring", "Hiring", true],
+        ["move-to-folder:new", "New folder…", false],
+        ["move-to-folder:none", "Remove from folder", false],
+      ],
+    );
+  });
+
+  it("offers no removal for threads in no folder, and no menu outside folders", () => {
+    const item = buildMoveToFolderMenuItem(
+      { folders: [], currentFolderId: null, anyInFolder: false },
+      "Move to folder",
+    );
+    expect(item.children?.map((child) => child.id)).toEqual(["move-to-folder:new"]);
+    expect(
+      buildThreadActionMenuItems(baseState).some((candidate) => candidate.id === "move-to-folder"),
+    ).toBe(false);
+  });
+
+  it("parses each choice back, and nothing else", () => {
+    expect(parseMoveToFolderChoice("move-to-folder:f-hiring")).toEqual({
+      kind: "folder",
+      folderId: "f-hiring",
+    });
+    expect(parseMoveToFolderChoice("move-to-folder:new")).toEqual({ kind: "new" });
+    expect(parseMoveToFolderChoice("move-to-folder:none")).toEqual({ kind: "none" });
+    expect(parseMoveToFolderChoice("move-to-folder")).toBeNull();
+    expect(parseMoveToFolderChoice("move-to-folder:")).toBeNull();
+    expect(parseMoveToFolderChoice("snooze:hour")).toBeNull();
   });
 });

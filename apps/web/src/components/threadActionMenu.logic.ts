@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem, ThreadFolder } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -20,6 +20,7 @@ export type ThreadActionMenuId =
   | "snooze"
   | `snooze:${string}`
   | "unsnooze"
+  | MoveToFolderMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -31,6 +32,61 @@ export type ThreadActionMenuId =
   | "copy-thread-id"
   | "archive"
   | "delete";
+
+export type MoveToFolderMenuId = "move-to-folder" | `move-to-folder:${string}`;
+
+const MOVE_TO_FOLDER_PREFIX = "move-to-folder:";
+const NEW_FOLDER_ID = `${MOVE_TO_FOLDER_PREFIX}new` as const;
+const NO_FOLDER_ID = `${MOVE_TO_FOLDER_PREFIX}none` as const;
+
+export interface MoveToFolderMenuState {
+  readonly folders: ReadonlyArray<ThreadFolder>;
+  /** The one folder every target is in, checked in the menu; null when none or mixed. */
+  readonly currentFolderId: string | null;
+  /** Whether any target is in a folder, so "Remove from folder" has something to do. */
+  readonly anyInFolder: boolean;
+}
+
+export function buildMoveToFolderMenuItem(
+  state: MoveToFolderMenuState,
+  label: string,
+  resolve: MessageResolver = m,
+): ContextMenuItem<MoveToFolderMenuId> {
+  return {
+    id: "move-to-folder",
+    label,
+    icon: "folder",
+    children: [
+      ...state.folders.map((folder) => ({
+        id: `${MOVE_TO_FOLDER_PREFIX}${folder.id}` as const,
+        label: folder.name,
+        checked: folder.id === state.currentFolderId,
+      })),
+      {
+        id: NEW_FOLDER_ID,
+        label: resolve(msg("New folder…")),
+        icon: "folder-plus",
+        separatorBefore: state.folders.length > 0,
+      },
+      ...(state.anyInFolder
+        ? [{ id: NO_FOLDER_ID, label: resolve(msg("Remove from folder")) }]
+        : []),
+    ],
+  };
+}
+
+export type MoveToFolderChoice =
+  | { readonly kind: "folder"; readonly folderId: string }
+  | { readonly kind: "new" }
+  | { readonly kind: "none" };
+
+export function parseMoveToFolderChoice(id: string): MoveToFolderChoice | null {
+  if (id === NEW_FOLDER_ID) return { kind: "new" };
+  if (id === NO_FOLDER_ID) return { kind: "none" };
+  if (!id.startsWith(MOVE_TO_FOLDER_PREFIX)) return null;
+  const folderId = id.slice(MOVE_TO_FOLDER_PREFIX.length);
+  return folderId.length === 0 ? null : { kind: "folder", folderId };
+}
 
 export type DraftActionMenuId =
   | "copy"
@@ -127,6 +183,8 @@ export interface ThreadActionMenuState {
   readonly canShareWithGuest?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** Personal folders, offered where the sidebar shows them. */
+  readonly folderMenu?: MoveToFolderMenuState | null;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -223,6 +281,9 @@ export function buildThreadActionMenuItems(
                 ],
               },
         ]
+      : []),
+    ...(state.folderMenu
+      ? [buildMoveToFolderMenuItem(state.folderMenu, resolve(msg("Move to folder")), resolve)]
       : []),
     {
       id: "rename",

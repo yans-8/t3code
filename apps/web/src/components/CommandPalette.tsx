@@ -63,6 +63,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BrushCleaningIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -119,6 +120,7 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
+import { openTidyDialog } from "./tidy/TidyDialog";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -1809,6 +1811,17 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:tidy",
+    searchTerms: ["tidy", "clean up", "cleanup", "rename", "retitle", "archive", "organize"],
+    title: gt("Tidy threads"),
+    icon: <BrushCleaningIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openTidyDialog();
+    },
+  });
 
   actionItems.push({
     kind: "action",
