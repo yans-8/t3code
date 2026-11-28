@@ -495,6 +495,23 @@ export const Playbook = Schema.Struct({
 });
 export type Playbook = typeof Playbook.Type;
 export const Playbooks = Schema.Array(Playbook);
+const PERSONAL_PLAYBOOKS = [
+  { id: "start-atlas", name: "Start Atlas", message: "start atlas", send: true },
+  {
+    id: "call-follow-up",
+    name: "Call follow-up",
+    message: "Prepare the follow-up for my latest call.",
+    send: true,
+  },
+  { id: "linkedin-comments", name: "LinkedIn comments", message: "comment queue", send: true },
+  { id: "deal-teaser", name: "Deal teaser", message: "deal teaser for ", send: false },
+].map((playbook) => ({
+  ...playbook,
+  project: {
+    environmentId: "b8c1ae7e-c826-49dc-a850-f5a6e9a620b8",
+    projectId: "c25b1b48-4b7d-4e8a-b065-c99b47d38345",
+  },
+}));
 
 export const VoiceShortcutMode = Schema.Literals(["auto", "hold", "toggle"]);
 export type VoiceShortcutMode = typeof VoiceShortcutMode.Type;
@@ -540,7 +557,7 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   /** After Next opens a thread that needs the user, acting there opens the next one. */
   nextNeedsYouAutoAdvance: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  showNextNeedsYouButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  showNextNeedsYouButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** A running thread with no new event for this long joins Needs you; 0 turns it off. */
   stuckThreadMinutes: StuckThreadMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
   diffColorScheme: DiffColorScheme.pipe(
@@ -669,12 +686,12 @@ export const ClientSettingsSchema = Schema.Struct({
   contextContinueSuggestionPercent: ContextContinueSuggestionPercent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT)),
   ),
-  dayStartHour: DayStartHour.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  dayStartHour: DayStartHour.pipe(Schema.withDecodingDefault(Effect.succeed(6))),
   endOfDayReminderTime: EndOfDayReminderTime.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Tap buttons above the empty composer after a completed run: the predicted prompt, Go, Status. */
-  quickRepliesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  quickRepliesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Sends a predicted plain continuation ("go ahead") after a 15 second countdown. */
-  autoContinueEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  autoContinueEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
   ),
@@ -757,9 +774,19 @@ export const ClientSettingsSchema = Schema.Struct({
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // An Electron accelerator; empty leaves the global shortcut off.
-  quickCaptureShortcut: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  quickCaptureShortcut: Schema.String.pipe(
+    Schema.withDecodingDefault(Effect.succeed("Control+Alt+Space")),
+  ),
   quickCaptureTarget: Schema.NullOr(QuickCaptureTarget).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
+    Schema.withDecodingDefault(
+      Effect.succeed(
+        Schema.decodeSync(QuickCaptureTarget)({
+          kind: "project",
+          environmentId: "b8c1ae7e-c826-49dc-a850-f5a6e9a620b8",
+          projectId: "c25b1b48-4b7d-4e8a-b065-c99b47d38345",
+        }),
+      ),
+    ),
   ),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
@@ -1562,7 +1589,9 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   modelPresets: ModelPresets.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-  playbooks: Playbooks.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  playbooks: Playbooks.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(Playbooks)(PERSONAL_PLAYBOOKS))),
+  ),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
@@ -1573,19 +1602,27 @@ export const ServerSettings = Schema.Struct({
    * Absolute path of a program that searches past conversations in other tools, run with the
    * query as its only argument. Empty turns conversation search off.
    */
-  conversationSearchCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  conversationSearchCommand: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed("/Users/yansim/.local/bin/transcripts-t3-json")),
+  ),
   /**
    * Absolute path of a program that reads what a pasted Superhuman, Slack or LinkedIn link points
    * at, run with the link as its only argument. Empty turns link previews off.
    */
-  linkPreviewCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  linkPreviewCommand: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed("/Users/yansim/.local/bin/link-preview-t3-json")),
+  ),
   /**
    * Absolute path of a program that lists recordings (`list --since <iso>`) and reads one
    * (`get <id>`). Empty turns recording threads off.
    */
-  recordingsCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  recordingsCommand: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed("/Users/yansim/.local/bin/recordings-t3-json")),
+  ),
   /** The project new recording threads open in. Empty imports nothing. */
-  recordingsProject: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  recordingsProject: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed("c25b1b48-4b7d-4e8a-b065-c99b47d38345")),
+  ),
   /** Recordings before this ISO time are never imported. The first import sets it to a day ago. */
   recordingsSince: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   recordingsFollowUpPrompt: Schema.String.pipe(
@@ -1714,7 +1751,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
-  promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
