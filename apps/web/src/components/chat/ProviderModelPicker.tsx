@@ -1,5 +1,7 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type ModelPreset,
+  type ModelSelection,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -128,6 +130,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  /** Named presets in Favorites; applying one sets the whole selection and closes the picker. */
+  modelPresets?: {
+    current: ModelSelection | null;
+    onApply: (preset: ModelPreset) => void;
+  };
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -319,6 +326,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           : (props.getModelDisabledReason?.(instanceId, model) ?? null)
       }
       onInstanceModelChange={handleInstanceModelChange}
+      {...(props.modelPresets
+        ? {
+            modelPresets: {
+              current: props.modelPresets.current,
+              onApply: (preset: ModelPreset) => {
+                if (props.disabled) return;
+                props.modelPresets?.onApply(preset);
+                setIsMenuOpen(false);
+              },
+            },
+          }
+        : {})}
       {...(docked
         ? {
             docked,

@@ -34,9 +34,11 @@ import type {
   ChatAttachment as ContractChatAttachment,
   ChatFileAttachment,
   EnvironmentId,
+  ModelPreset,
   ModelSelection,
   ProjectId,
   PreviewAnnotationPayload,
+  ProviderOptionSelection,
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResolvedKeybindingsConfig,
@@ -345,6 +347,8 @@ export interface ChatComposerHandle {
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
+  /** Applies a preset's whole model selection, as picking it in the model picker does. */
+  applyModelPreset: (preset: ModelPreset) => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
@@ -521,7 +525,11 @@ export interface ChatComposerProps {
   onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: {
+      focusComposer?: boolean;
+      /** Replaces the model's options exactly, as a preset does; empty means the defaults. */
+      modelOptions?: ReadonlyArray<ProviderOptionSelection>;
+    },
   ) => void;
   onOpenProviderSetup: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason: (instanceId: ProviderInstanceId, model: string) => string | null;
@@ -3391,6 +3399,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         return true;
       },
       openModelPicker: openModelPickerStable,
+      applyModelPreset: ({ modelSelection }) => {
+        handleMultipleModelSelectionsChangeStable(null);
+        onProviderModelSelect(modelSelection.instanceId, modelSelection.model, {
+          modelOptions: modelSelection.options ?? [],
+        });
+      },
       stepReasoningEffort: (direction) => {
         if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
           return;
@@ -3571,6 +3585,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activeThread,
       addComposerAttachments,
       addComposerFoldersStable,
+      handleMultipleModelSelectionsChangeStable,
+      onProviderModelSelect,
       canInsertComposerText,
       foldPastedText,
       composerDraftTarget,

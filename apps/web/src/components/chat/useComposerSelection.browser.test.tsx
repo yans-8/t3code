@@ -83,6 +83,7 @@ function Picker(props: {
   thread: EnvironmentThreadShell;
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
+  modelOptions?: ReadonlyArray<{ id: string; value: string | boolean }>;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
 }) {
   const { onProviderModelSelectStable } = useComposerSelection({
@@ -107,7 +108,13 @@ function Picker(props: {
   return (
     <button
       type="button"
-      onClick={() => onProviderModelSelectStable(cursor, props.model ?? stored.model)}
+      onClick={() =>
+        onProviderModelSelectStable(
+          cursor,
+          props.model ?? stored.model,
+          props.modelOptions ? { modelOptions: props.modelOptions } : undefined,
+        )
+      }
     >
       Pick the model
     </button>
@@ -125,6 +132,24 @@ it("keeps a Cursor thread's stored model and options when the user re-picks its 
       .getState()
       .getComposerDraft(scopeThreadRef(environmentId, thread.id));
     expect(draft?.modelSelectionByProvider[cursor] ?? thread.modelSelection).toEqual(stored);
+  });
+});
+
+it("applies a preset's options exactly, even on the model the thread already shows", async () => {
+  setup();
+  const thread = cursorThread("thread-cursor-preset");
+  await using _screen = await render(
+    <Picker thread={thread} runtime={null} modelOptions={[{ id: "effort", value: "high" }]} />,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() => {
+    const draft = useComposerDraftStore
+      .getState()
+      .getComposerDraft(scopeThreadRef(environmentId, thread.id));
+    expect(draft?.modelSelectionByProvider[cursor]).toEqual(
+      createModelSelection(cursor, stored.model, [{ id: "effort", value: "high" }]),
+    );
   });
 });
 

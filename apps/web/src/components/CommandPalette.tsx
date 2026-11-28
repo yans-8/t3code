@@ -119,6 +119,7 @@ import {
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
+import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetItems";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -565,6 +566,14 @@ function OpenCommandPaletteDialog(props: {
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
+  const composerEnvironmentId = (activeThread ?? activeDraftThread)?.environmentId ?? null;
+  const modelPresetItems = useCommandPaletteModelPresetItems({
+    environmentId: composerEnvironmentId,
+    providers:
+      composerEnvironmentId === null
+        ? undefined
+        : providersByEnvironment.get(composerEnvironmentId),
+  });
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -1480,6 +1489,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (portForwardItem) actionItems.push(portForwardItem);
+  actionItems.push(...modelPresetItems);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"

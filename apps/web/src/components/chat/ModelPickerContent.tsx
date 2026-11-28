@@ -2,13 +2,15 @@ import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type ModelPreset,
+  type ModelSelection,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
-import { resolveSelectableModel } from "@t3tools/shared/model";
+import { modelSelectionsEqual, resolveSelectableModel } from "@t3tools/shared/model";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,
@@ -29,15 +31,23 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
+import {
+  type ModelPresetAction,
+  ModelPresetFooter,
+  type ModelPresetNaming,
+  ModelPresetRow,
+} from "./ModelPresetRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
   modelPickerLegacySectionKey,
   modelPickerModelKey,
+  modelPickerPresetKey,
   modelPickerSubProviderSectionKey,
   parseModelPickerLegacySectionKey,
   parseModelPickerModelKey,
+  parseModelPickerPresetKey,
 } from "./modelPickerKeys";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
@@ -59,10 +69,17 @@ import {
 } from "../../keybindings";
 import {
   useEnvironmentModelPreferences,
+  useEnvironmentModelPresets,
   useToggleEnvironmentModelFavorite,
+  useUpdateEnvironmentModelPresets,
 } from "~/hooks/useSettings";
+import {
+  moveModelPreset,
+  resolveModelPresetState,
+  type ModelPresetState,
+} from "../../modelPresets";
 import { announce } from "~/lib/announce";
-import { cn } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import { InlineButton } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -175,6 +192,7 @@ const EMPTY_MODEL_JUMP_LABELS = new Map<string, string>();
 const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 // Rendered heights in `--spacing` units. Chrome is the search box and list padding, plus a 1px border.
 const ROW_UNITS = 8;
+const PRESET_ROW_UNITS = 11;
 const ROW_SEPARATOR_UNITS = 0.5;
 const LIST_CHROME_UNITS = 15.5;
 
@@ -369,6 +387,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onFocusEffort?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
+  /**
+   * Lists named presets in Favorites. Only a picker that can apply a whole selection (model and
+   * its options together) offers them.
+   */
+  modelPresets?: {
+    /** What saving stores; null when there is no single pick, such as while several are picked. */
+    current: ModelSelection | null;
+    onApply: (preset: ModelPreset) => void;
+  };
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -391,6 +418,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   useLayoutEffect(() => registerModelPickerContent(), []);
   const highlightedModelKeyRef = useRef<string | null>(null);
   const { favorites } = useEnvironmentModelPreferences(props.environmentId);
+  const savedPresets = useEnvironmentModelPresets(props.environmentId);
+  const presetsOffered = props.modelPresets !== undefined;
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -459,7 +488,18 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           )
         );
       });
-      return hasPickableFavorite ? "favorites" : props.activeInstanceId;
+      const hasReadyPreset =
+        presetsOffered &&
+        savedPresets.some(
+          (preset) =>
+            resolveModelPresetState({
+              preset,
+              entries: instanceEntries,
+              getModelDisabledReason,
+              resolve: messages,
+            }).kind === "ready",
+        );
+      return hasPickableFavorite || hasReadyPreset ? "favorites" : props.activeInstanceId;
     },
   );
   const { scanning: workspaceModelsScanning } = useProviderWorkspaceSnapshotRefresh({
@@ -490,6 +530,21 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const keybindings = providedKeybindings ?? serverKeybindings;
   const [searchHeight, setSearchHeight] = useState(0);
   const toggleFavorite = useToggleEnvironmentModelFavorite(props.environmentId);
+  const updatePresets = useUpdateEnvironmentModelPresets(props.environmentId);
+  const [presetNaming, setPresetNaming] = useState<ModelPresetNaming | null>(null);
+  const currentPresetSelection = props.modelPresets?.current ?? null;
+  const presetStates: ReadonlyArray<{ preset: ModelPreset; state: ModelPresetState }> =
+    presetsOffered
+      ? savedPresets.map((preset) => ({
+          preset,
+          state: resolveModelPresetState({
+            preset,
+            entries: instanceEntries,
+            getModelDisabledReason,
+            resolve: messages,
+          }),
+        }))
+      : [];
 
   const focusSearchInput = () => {
     searchInputRef.current?.focus({ preventScroll: true });
@@ -548,6 +603,60 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       onInstanceModelChange(instanceId, resolvedModel);
     }
     return resolvedModel;
+  };
+
+  // An unavailable preset changes nothing rather than applying part of its selection.
+  const applyPreset = (presetId: string) => {
+    const item = presetStates.find((candidate) => candidate.preset.id === presetId);
+    if (!item || item.state.kind !== "ready" || !props.modelPresets) return;
+    props.modelPresets.onApply(item.preset);
+    announce(gt("Preset: {name}", { name: item.preset.name }), "model-picker");
+  };
+
+  const handlePresetAction = (preset: ModelPreset, action: ModelPresetAction) => {
+    if (action === "rename") {
+      setPresetNaming({ mode: "rename", preset });
+      return;
+    }
+    if (action === "update") {
+      const current = currentPresetSelection;
+      if (!current) return;
+      updatePresets((presets) =>
+        presets.map((candidate) =>
+          candidate.id === preset.id ? { ...candidate, modelSelection: current } : candidate,
+        ),
+      );
+      announce(gt("Updated preset {name}", { name: preset.name }), "model-picker");
+      return;
+    }
+    if (action === "delete") {
+      updatePresets((presets) => presets.filter((candidate) => candidate.id !== preset.id));
+      announce(gt("Deleted preset {name}", { name: preset.name }), "model-picker");
+      focusSearchInput();
+      return;
+    }
+    updatePresets((presets) => moveModelPreset(presets, preset.id, action === "move-up" ? -1 : 1));
+  };
+
+  const submitPresetName = (name: string) => {
+    const naming = presetNaming;
+    if (!naming) return;
+    if (naming.mode === "create") {
+      const current = currentPresetSelection;
+      if (!current) return;
+      updatePresets((presets) => [...presets, { id: randomUUID(), name, modelSelection: current }]);
+      announce(gt("Saved preset {name}", { name }), "model-picker");
+      // Presets list in Favorites, so show the one just saved.
+      setSelectedInstanceId("favorites");
+    } else {
+      updatePresets((presets) =>
+        presets.map((candidate) =>
+          candidate.id === naming.preset.id ? { ...candidate, name } : candidate,
+        ),
+      );
+    }
+    setPresetNaming(null);
+    focusSearchInput();
   };
 
   const modelJumpShortcutContext = {
@@ -643,13 +752,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
   const tallestTabUnits = (() => {
     const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
-    const addRow = (tab: ProviderInstanceId | "favorites") => {
+    const addRow = (tab: ProviderInstanceId | "favorites", units = ROW_UNITS) => {
       const previous = unitsByTab.get(tab);
-      unitsByTab.set(
-        tab,
-        previous === undefined ? ROW_UNITS : previous + ROW_SEPARATOR_UNITS + ROW_UNITS,
-      );
+      unitsByTab.set(tab, previous === undefined ? units : previous + ROW_SEPARATOR_UNITS + units);
     };
+    for (const _preset of presetStates) addRow("favorites", PRESET_ROW_UNITS);
     const tabsWithLegacyRow = new Set<ProviderInstanceId>();
     for (const model of flatModels) {
       if (!matchesLockedProvider(model)) continue;
@@ -841,11 +948,33 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       : [];
   });
 
-  const modelJumpModelKeys = visibleModels
-    .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
-    .slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length)
-    .map((model) => modelPickerModelKey(model.instanceId, model.slug));
+  const normalizedPresetQuery = searchQuery.trim().toLowerCase();
+  const visiblePresets = isSearching
+    ? presetStates.filter(
+        ({ preset, state }) =>
+          preset.name.toLowerCase().includes(normalizedPresetQuery) ||
+          state.summary.toLowerCase().includes(normalizedPresetQuery),
+      )
+    : selectedInstanceId === "favorites"
+      ? presetStates
+      : [];
+  const visiblePresetKeys = visiblePresets.map(({ preset }) => modelPickerPresetKey(preset.id));
+  const visiblePresetByKey = new Map(
+    visiblePresets.map((item) => [modelPickerPresetKey(item.preset.id), item] as const),
+  );
+  // Every tab offers saving, since the current pick may be on any of them.
+  const showPresetFooter = presetsOffered && !isSearching;
+
+  const modelJumpModelKeys = [
+    ...visiblePresets
+      .filter(({ state }) => state.kind === "ready")
+      .map(({ preset }) => modelPickerPresetKey(preset.id)),
+    ...visibleModels
+      .filter((model) => !getModelDisabledReason?.(model.instanceId, model.slug))
+      .map((model) => modelPickerModelKey(model.instanceId, model.slug)),
+  ].slice(0, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.length);
   const allItemKeys = ((): string[] => [
+    ...presetStates.map(({ preset }) => modelPickerPresetKey(preset.id)),
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
     ...new Set(
       flatModels
@@ -869,7 +998,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ]),
       ];
     }
-    const modelKeys = visibleModels.map(keyOf);
+    const modelKeys = [...visiblePresetKeys, ...visibleModels.map(keyOf)];
     // The toggle trails the list, so expanding it reveals older models above it.
     return legacySection ? [...modelKeys, legacySection.key] : modelKeys;
   })();
@@ -891,6 +1020,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       .map((entry) => entry.instanceId),
   );
   const modelListExtraData = {
+    presetStates,
+    currentPresetSelection,
     badgedInstanceIds,
     favoritesSet,
     modelJumpLabelByKey,
@@ -940,6 +1071,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
     const targetModelKey = modelJumpModelKeys[jumpIndex];
     if (!targetModelKey) {
+      return;
+    }
+    const presetId = parseModelPickerPresetKey(targetModelKey);
+    if (presetId !== null) {
+      applyPreset(presetId);
       return;
     }
     const model = parseModelPickerModelKey(targetModelKey);
@@ -1021,6 +1157,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 [...selectedModelKeySet].find((key) => !value.includes(key)))
               : value;
             if (typeof modelKey !== "string") {
+              return;
+            }
+            const presetId = parseModelPickerPresetKey(modelKey);
+            if (presetId !== null) {
+              applyPreset(presetId);
               return;
             }
             const legacyInstanceId = parseModelPickerLegacySectionKey(modelKey);
@@ -1117,6 +1258,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   (e as typeof e & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
                   e.preventDefault();
                   e.stopPropagation();
+                  const presetId = parseModelPickerPresetKey(highlightedModelKeyRef.current);
+                  if (presetId !== null) {
+                    applyPreset(presetId);
+                    return;
+                  }
                   const legacyInstanceId = parseModelPickerLegacySectionKey(
                     highlightedModelKeyRef.current,
                   );
@@ -1145,6 +1291,30 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               itemKeys={filteredItemKeys}
               extraData={modelListExtraData}
               renderItem={({ item: modelKey, index }) => {
+                const presetItem = visiblePresetByKey.get(modelKey);
+                if (presetItem) {
+                  const { preset, state } = presetItem;
+                  const matchesCurrent =
+                    currentPresetSelection !== null &&
+                    modelSelectionsEqual(currentPresetSelection, preset.modelSelection);
+                  return (
+                    <ModelPresetRow
+                      key={modelKey}
+                      index={index}
+                      preset={preset}
+                      state={state}
+                      isSelected={matchesCurrent}
+                      showInstanceBadge={
+                        state.entry !== undefined && badgedInstanceIds.has(state.entry.instanceId)
+                      }
+                      canUpdate={currentPresetSelection !== null && !matchesCurrent}
+                      isFirst={savedPresets[0]?.id === preset.id}
+                      isLast={savedPresets.at(-1)?.id === preset.id}
+                      jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
+                      onAction={handlePresetAction}
+                    />
+                  );
+                }
                 if (legacySection?.key === modelKey) {
                   return (
                     <ComboboxItem
@@ -1252,6 +1422,22 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onRequestClose={onRequestClose}
               onOpenProviderSetup={onOpenProviderSetup}
             />
+            {showPresetFooter ? (
+              <ModelPresetFooter
+                naming={presetNaming}
+                saveDisabledReason={
+                  currentPresetSelection === null
+                    ? gt("Pick a single model to save it as a preset.")
+                    : null
+                }
+                onStartCreate={() => setPresetNaming({ mode: "create" })}
+                onSubmit={submitPresetName}
+                onCancel={() => {
+                  setPresetNaming(null);
+                  focusSearchInput();
+                }}
+              />
+            ) : null}
             {props.listFooter}
           </div>
         </Combobox>
