@@ -168,7 +168,7 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
   "double-click": msg("Double press"),
 };
 
-const CONTEXT_CONTINUE_SUGGESTION_OPTIONS = [0, 50, 60, 70, 80, 90] as const;
+const CONTEXT_CONTINUE_SUGGESTION_OPTIONS = [0, 20, 30, 40, 50, 60, 70, 80, 90] as const;
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 function AboutVersionSection() {
   const setting = useSearchableSetting();
