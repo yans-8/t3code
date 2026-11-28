@@ -4,11 +4,13 @@ import { Toast } from "@base-ui/react/toast";
 import { msg, useGT } from "gt-react";
 import {
   useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type ComponentPropsWithoutRef,
   type KeyboardEvent,
   type ReactNode,
+  type WheelEvent,
 } from "react";
 import { type ScopedThreadRef, type ThreadId } from "@t3tools/contracts";
 import {
@@ -28,7 +30,9 @@ import { Button, buttonVariants } from "~/components/ui/button";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
+  advanceToastSwipeGesture,
   buildVisibleToastLayout,
+  type ToastSwipeGesture,
   hasVisibleToastAction,
   shouldHideCollapsedToastContent,
   shouldRenderThreadScopedToast,
@@ -141,6 +145,16 @@ function handleToastDismissClick(
 ) {
   onClose?.();
   manager.close(toastId);
+}
+
+/** Dismisses the toast a two-finger horizontal swipe crosses, as its close button would. */
+function useToastSwipeDismiss(manager: typeof toastManager | typeof anchoredToastManager) {
+  const gesture = useRef<ToastSwipeGesture | null>(null);
+  return (toastId: ToastId, onClose: (() => void) | undefined) => (event: WheelEvent) => {
+    const next = advanceToastSwipeGesture(gesture.current, event);
+    gesture.current = next.gesture;
+    if (next.dismiss) handleToastDismissClick(manager, toastId, onClose);
+  };
 }
 
 function CopyErrorButton({ text }: { text: string }) {
@@ -577,6 +591,7 @@ function Toasts({ position }: { position: ToastPosition }) {
     shouldRenderThreadScopedToast(toast.data, activeThreadRef),
   );
   const visibleToastLayout = buildVisibleToastLayout(visibleToasts);
+  const swipeToDismiss = useToastSwipeDismiss(toastManager);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes the module-level remaining-time map of toasts the manager has dropped
   useEffect(() => {
@@ -659,6 +674,7 @@ function Toasts({ position }: { position: ToastPosition }) {
               )}
               data-position={position}
               key={toast.id}
+              onWheel={swipeToDismiss(toast.id, toast.data?.onClose)}
               style={
                 {
                   "--toast-index": visibleIndex,
@@ -732,6 +748,7 @@ function AnchoredToasts() {
   const { toasts } = Toast.useToastManager<ThreadToastData>();
   const activeThreadRef = useActiveThreadRefFromRoute();
   const gt = useGT();
+  const swipeToDismiss = useToastSwipeDismiss(anchoredToastManager);
 
   return (
     <Toast.Portal data-slot="toast-portal-anchored">
@@ -767,6 +784,7 @@ function AnchoredToasts() {
                     tooltipStyle ? "rounded-md" : "rounded-lg",
                   )}
                   data-slot="toast-popup"
+                  onWheel={swipeToDismiss(toast.id, toast.data?.onClose)}
                   toast={toast}
                 >
                   {tooltipStyle ? (

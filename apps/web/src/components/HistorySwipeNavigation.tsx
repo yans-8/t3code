@@ -68,12 +68,13 @@ function lockSwipeAxis(
     return { kind: "ignored" };
   }
   // Preview contents can scroll in another document or on the server, outside this DOM.
+  // A swipe over a toast dismisses the toast instead.
   if (
     path.some(
       (node) =>
         node instanceof Element &&
         node.matches(
-          '[role="dialog"], [role="alertdialog"], [data-preview-panel-mode], [data-preview-viewport], [data-server-browser-surface]',
+          '[role="dialog"], [role="alertdialog"], [data-preview-panel-mode], [data-preview-viewport], [data-server-browser-surface], [data-slot="toast-viewport"], [data-slot="toast-popup"]',
         ),
     )
   ) {

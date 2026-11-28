@@ -571,6 +571,15 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip
       ? [gt("Composer context")]
       : []),
+    ...(settings.hideThreadDetails !== DEFAULT_UNIFIED_SETTINGS.hideThreadDetails
+      ? [gt("Hide thread details")]
+      : []),
+    ...(settings.hideTerminalToggle !== DEFAULT_UNIFIED_SETTINGS.hideTerminalToggle
+      ? [gt("Hide terminal button")]
+      : []),
+    ...(settings.hideCyberAccess !== DEFAULT_UNIFIED_SETTINGS.hideCyberAccess
+      ? [gt("Hide Cyber Access")]
+      : []),
     ...getChangedTypographySettingLabels(settings, messages),
     ...(settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed
       ? [gt("Default diff file state")]
@@ -721,6 +730,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
+      hideThreadDetails: DEFAULT_UNIFIED_SETTINGS.hideThreadDetails,
+      hideTerminalToggle: DEFAULT_UNIFIED_SETTINGS.hideTerminalToggle,
+      hideCyberAccess: DEFAULT_UNIFIED_SETTINGS.hideCyberAccess,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,

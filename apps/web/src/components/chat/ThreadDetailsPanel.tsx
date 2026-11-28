@@ -95,6 +95,11 @@ interface ThreadDetailsPanelProps extends Pick<
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  const hidden = useClientSettings((settings) => settings.hideThreadDetails);
+  return hidden ? null : <ThreadDetailsPanelContent {...props} />;
+}
+
+function ThreadDetailsPanelContent(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const gt = useGT();
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);

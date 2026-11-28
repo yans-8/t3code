@@ -32,3 +32,37 @@ describe("toastManager", () => {
     expect(anchoredViewport).toHaveAttribute("aria-live", "polite");
   });
 });
+
+describe("toast swipe to dismiss", () => {
+  const wheel = (target: Element, deltaX: number, deltaY = 0) =>
+    target.dispatchEvent(new WheelEvent("wheel", { deltaX, deltaY, bubbles: true }));
+
+  it("dismisses one toast per horizontal two-finger swipe", async () => {
+    await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+    const behind = toastManager.add({ type: "info", title: "Toast behind" });
+    toastManager.add({ type: "info", title: "Toast in front" });
+    const front = page.getByText("Toast in front");
+    await expect.element(front).toBeVisible();
+
+    for (const deltaX of [-20, -25, -30]) wheel(front.element(), deltaX);
+    await expect.element(front).not.toBeInTheDocument();
+
+    // The same gesture's momentum lands on the toast that moved up; it stays.
+    const next = page.getByText("Toast behind");
+    for (const deltaX of [-30, -30, -30]) wheel(next.element(), deltaX);
+    await expect.element(next).toBeInTheDocument();
+    toastManager.close(behind);
+  });
+
+  it("keeps the toast through a vertical scroll that drifts sideways", async () => {
+    await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+    const id = toastManager.add({ type: "info", title: "Scrolled toast" });
+    const toast = page.getByText("Scrolled toast");
+    await expect.element(toast).toBeVisible();
+
+    wheel(toast.element(), 4, 30);
+    for (const deltaX of [-30, -30, -30]) wheel(toast.element(), deltaX);
+    await expect.element(toast).toBeInTheDocument();
+    toastManager.close(id);
+  });
+});
