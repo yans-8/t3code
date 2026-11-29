@@ -178,6 +178,13 @@ export function startThreadNotifications(
         description: thread.title,
         data: {
           hideCopyButton: true,
+          onActivate: () => {
+            toastManager.close(toastId);
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: { environmentId, threadId: thread.id },
+            });
+          },
           leadingIcon:
             kind === "completion" ? (
               <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
@@ -190,16 +197,6 @@ export function startThreadNotifications(
             ) : (
               <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
             ),
-        },
-        actionProps: {
-          children: m(msg("Open thread")),
-          onClick: () => {
-            toastManager.close(toastId);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
-          },
         },
       });
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);

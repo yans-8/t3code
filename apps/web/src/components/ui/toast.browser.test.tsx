@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
@@ -11,6 +11,16 @@ describe("toastManager", () => {
     await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
 
     await expect.element(page.getByText("Raised before the first render")).toBeVisible();
+  });
+
+  it("opens an actionable toast from its body without opening it on dismiss", async () => {
+    await using _screen = await render(<ToastProvider>{null}</ToastProvider>);
+    const activate = vi.fn();
+    toastManager.add({ title: "Completed conversation", data: { onActivate: activate } });
+    await page.getByText("Completed conversation").click();
+    expect(activate).toHaveBeenCalledOnce();
+    await page.getByRole("button", { name: "Dismiss notification" }).click();
+    expect(activate).toHaveBeenCalledOnce();
   });
 
   it("exposes one Notifications landmark when both toast providers mount", async () => {

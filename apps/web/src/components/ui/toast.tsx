@@ -48,6 +48,7 @@ export type ThreadToastData = {
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
   hideCopyButton?: boolean;
+  onActivate?: () => void;
   additionalActions?: ReadonlyArray<{
     id: string;
     props: ComponentPropsWithoutRef<"button">;
@@ -635,6 +636,8 @@ function Toasts({ position }: { position: ToastPosition }) {
             <Toast.Root
               className={cn(
                 "dropdown-glass absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25 [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s]",
+                toast.data?.onActivate &&
+                  "cursor-pointer focus-visible:outline-2 focus-visible:outline-ring",
                 "data-[position*=right]:right-0 data-[position*=right]:left-auto",
                 "data-[position*=left]:right-auto data-[position*=left]:left-0",
                 "data-[position*=center]:right-0 data-[position*=center]:left-0",
@@ -675,6 +678,19 @@ function Toasts({ position }: { position: ToastPosition }) {
               data-position={position}
               key={toast.id}
               onWheel={swipeToDismiss(toast.id, toast.data?.onClose)}
+              onClick={(event) => {
+                if ((event.target as Element).closest("button, a")) return;
+                toast.data?.onActivate?.();
+              }}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget || !toast.data?.onActivate) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  toast.data.onActivate();
+                }
+              }}
+              tabIndex={toast.data?.onActivate ? 0 : undefined}
+              role={toast.data?.onActivate ? "button" : undefined}
               style={
                 {
                   "--toast-index": visibleIndex,
