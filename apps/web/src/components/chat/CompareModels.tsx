@@ -18,15 +18,17 @@ import { Atom } from "effect/reactivity";
 import { useState } from "react";
 
 import {
-  cancelComparePick,
-  compareModelLabel,
   compareSideFinished,
   compareStartedAt,
   compareTagsOf,
-  composerCompareAtom,
   findComparePartner,
-  IDLE_COMPOSER_COMPARE,
   resolveCompareKeep,
+} from "@t3tools/client-runtime/personal/compare-models";
+import {
+  cancelComparePick,
+  compareModelLabel,
+  composerCompareAtom,
+  IDLE_COMPOSER_COMPARE,
   startComparePick,
 } from "../../compareModels";
 import { useThreadActions } from "../../hooks/useThreadActions";

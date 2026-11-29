@@ -71,7 +71,7 @@ import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { contextContinueBannerItem } from "./chat/ComposerContextMeter";
 import { contextUsedPercent, shouldSuggestContinue } from "./chat/contextContinue.logic";
-import { deriveReopenHandoff } from "./chat/reopenHandoff.logic";
+import { deriveReopenHandoff } from "@t3tools/client-runtime/personal/reopen-handoff";
 import { ThreadReopenHandoff } from "./chat/ThreadReopenHandoff";
 import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { useThreadActions } from "../hooks/useThreadActions";

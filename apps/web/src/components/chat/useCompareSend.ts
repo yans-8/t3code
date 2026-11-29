@@ -14,7 +14,11 @@ import type {
 import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
 
-import { compareForkRunId, compareTagsOf, compareThreadTag } from "../../compareModels";
+import {
+  compareForkRunId,
+  compareTagsOf,
+  compareThreadTag,
+} from "@t3tools/client-runtime/personal/compare-models";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { readThreadShell, waitForThreadShell } from "../../state/entities";

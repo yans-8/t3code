@@ -5,7 +5,12 @@ import * as Schema from "effect/Schema";
 import { splitSharedServerPatch } from "./sharedSettings.ts";
 import {
   groupThreadsByFolder,
+  MOVE_TO_NEW_FOLDER_ID,
+  MOVE_TO_NO_FOLDER_ID,
+  moveToFolderItemId,
+  moveToFolderMenuState,
   normalizeThreadFolderName,
+  parseMoveToFolderChoice,
   planThreadFolderDrop,
   planThreadFolderMove,
   tagsAfterThreadFolderMove,
@@ -131,5 +136,31 @@ describe("threadFolders setting", () => {
       sharedPatch: { threadFolders: [clients] },
       localPatch: {},
     });
+  });
+});
+
+describe("moveToFolderMenuState and parseMoveToFolderChoice", () => {
+  it("checks the folder every target shares and offers removal when any is filed", () => {
+    const state = moveToFolderMenuState(
+      [clients, hiring],
+      [thread("a", [threadFolderTag(hiring.id)]), thread("b", [threadFolderTag(hiring.id)])],
+    );
+    expect(state).toMatchObject({ currentFolderId: hiring.id, anyInFolder: true });
+    const mixed = moveToFolderMenuState(
+      [clients, hiring],
+      [thread("a"), thread("b", [threadFolderTag(clients.id)])],
+    );
+    expect(mixed).toMatchObject({ currentFolderId: null, anyInFolder: true });
+    expect(moveToFolderMenuState([clients], [])).toBeNull();
+  });
+
+  it("round-trips menu ids", () => {
+    expect(parseMoveToFolderChoice(moveToFolderItemId("f-1"))).toEqual({
+      kind: "folder",
+      folderId: "f-1",
+    });
+    expect(parseMoveToFolderChoice(MOVE_TO_NEW_FOLDER_ID)).toEqual({ kind: "new" });
+    expect(parseMoveToFolderChoice(MOVE_TO_NO_FOLDER_ID)).toEqual({ kind: "none" });
+    expect(parseMoveToFolderChoice("rename")).toBeNull();
   });
 });

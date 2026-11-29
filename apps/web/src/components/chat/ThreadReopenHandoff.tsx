@@ -2,7 +2,7 @@ import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
-import type { ReopenHandoff } from "./reopenHandoff.logic";
+import type { ReopenHandoff } from "@t3tools/client-runtime/personal/reopen-handoff";
 
 /**
  * Where the thread stands, shown once when you return to a run that finished while you were

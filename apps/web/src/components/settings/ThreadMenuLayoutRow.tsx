@@ -7,7 +7,7 @@ import {
   resolveThreadMenuSlotOrder,
   THREAD_MENU_ESSENTIAL_SLOTS,
   type ThreadMenuSlot,
-} from "../threadActionMenu.logic";
+} from "@t3tools/client-runtime/personal/thread-menu-layout";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";

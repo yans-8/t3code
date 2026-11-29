@@ -1,12 +1,15 @@
 import {
   AuthOrchestrationOperateScope,
-  CONVERSATION_SEARCH_QUERY_MAX_LENGTH,
   type ConversationSearchResult,
   type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  conversationSearchResultAction,
+  searchableConversationQuery,
+} from "@t3tools/client-runtime/personal/conversation-search";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -65,8 +68,7 @@ interface ConversationSearchRun {
   readonly failures: ReadonlyArray<string>;
 }
 
-const searchableQuery = (query: string) =>
-  query.trim().slice(0, CONVERSATION_SEARCH_QUERY_MAX_LENGTH).trim();
+const searchableQuery = searchableConversationQuery;
 
 function ConversationSearchResultLine(props: {
   readonly entry: ConversationSearchEntry;
@@ -170,16 +172,15 @@ export function useCommandPaletteConversationSearch(input: {
   };
 
   const openEntry = async (entry: ConversationSearchEntry): Promise<void> => {
-    const { url, id } = entry.result;
-    if (url === null) {
-      if (id === null) return;
-      await writeTextToClipboard(id);
+    const action = conversationSearchResultAction(entry.result, entry.environmentId);
+    if (action.kind === "none") return;
+    if (action.kind === "copy-id") {
+      await writeTextToClipboard(action.id);
       toastManager.add({ type: "success", title: gt("Copied the conversation's ID") });
       return;
     }
-    const threadLink = parseThreadLinkHref(url);
-    if (threadLink) {
-      const environmentId = threadLink.environmentId ?? entry.environmentId;
+    if (action.kind === "thread") {
+      const { environmentId } = action;
       if (!environments.some((environment) => environment.environmentId === environmentId)) {
         toastManager.add(
           stackedThreadToast({
@@ -192,10 +193,11 @@ export function useCommandPaletteConversationSearch(input: {
       }
       await navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, threadLink.threadId)),
+        params: buildThreadRouteParams(scopeThreadRef(environmentId, action.threadId)),
       });
       return;
     }
+    const { url } = action;
     if (isWebUrl(url)) {
       await openLink(url);
       return;

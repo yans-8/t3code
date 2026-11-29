@@ -1,8 +1,9 @@
+// @effect-diagnostics globalDate:off - Fixtures build local wall-clock times.
 import { CommandId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isArchiveRecommendation, isRetitleCandidate, sortByRecentActivity } from "./tidy.logic";
+import { isArchiveRecommendation, isRetitleCandidate, sortByRecentActivity } from "./tidy.ts";
 
 const DAY = 86_400_000;
 const now = Date.parse("2026-11-28T12:00:00.000Z");
@@ -69,7 +70,7 @@ describe("isRetitleCandidate", () => {
 });
 
 describe("isArchiveRecommendation", () => {
-  const seen = { nowMs: now, idleDays: 7, lastVisitedAt: daysAgo(9) };
+  const seen = { nowMs: now, idleDays: 7, lastVisitedAt: daysAgo(9), ready: true };
 
   it("suggests a finished, seen thread idle past the threshold", () => {
     expect(isArchiveRecommendation(thread(), seen)).toBe(true);
@@ -88,16 +89,17 @@ describe("isArchiveRecommendation", () => {
   it.each([
     ["pinned", { pinnedAt: daysAgo(20) }],
     ["snoozed", { snoozedUntil: new Date(now + DAY).toISOString() }],
-    ["awaiting approval", { hasPendingApprovals: true }],
-    ["awaiting input", { hasPendingUserInput: true }],
     ["holding a plan", { hasActionableProposedPlan: true }],
     ["running background work", { pendingBackgroundTasks: [{ id: "task" }] }],
     ["failed", { latestRun: { ...thread().latestRun, status: "failed" } }],
     ["never run", { latestRun: null }],
-    ["working", { runtime: { status: "running", activeRunId: "run-2" } }],
     ["archived", { archivedAt: daysAgo(1) }],
   ])("never suggests a thread that is %s", (_label, overrides) => {
     expect(isArchiveRecommendation(thread(overrides), seen)).toBe(false);
+  });
+
+  it("never suggests a thread its client does not read as ready", () => {
+    expect(isArchiveRecommendation(thread(), { ...seen, ready: false })).toBe(false);
   });
 
   it("suggests a thread whose snooze already woke", () => {

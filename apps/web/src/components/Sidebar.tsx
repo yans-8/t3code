@@ -45,8 +45,11 @@ import {
 import { activeThreadSortKey, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
   groupThreadsByFolder,
+  moveToFolderMenuState,
+  parseMoveToFolderChoice,
   planThreadFolderDrop,
-  threadFolderIdOf,
+  type MoveToFolderChoice,
+  type MoveToFolderMenuState,
 } from "@t3tools/client-runtime/state/thread-folders";
 import {
   nextShownOrder,
@@ -190,16 +193,14 @@ import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
   buildDraftActionMenuItems,
-  applyThreadMenuLayout,
   buildThreadActionMenuItems,
   buildMoveToFolderMenuItem,
   canMarkLatestRunUnread,
   isThreadTriageAction,
-  parseMoveToFolderChoice,
   threadActionRequiresOperate,
-  type MoveToFolderChoice,
-  type MoveToFolderMenuState,
 } from "./threadActionMenu.logic";
+import { applyThreadMenuLayout } from "@t3tools/client-runtime/personal/thread-menu-layout";
+
 import { openSessionMode } from "./sessionMode/sessionModeNavigation";
 import {
   applySidebarThreadDrop,
@@ -1486,14 +1487,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const folderMenuFor = (
     targets: readonly EnvironmentThreadShell[],
   ): MoveToFolderMenuState | null => {
-    if (!boringSidebarEnabled || !threadFolders.available || targets.length === 0) return null;
-    const folderIds = new Set(threadFolders.folders.map((folder) => folder.id));
-    const current = targets.map((thread) => threadFolderIdOf(thread.source.tags, folderIds));
-    return {
-      folders: threadFolders.folders,
-      currentFolderId: current.every((id) => id === current[0]) ? (current[0] ?? null) : null,
-      anyInFolder: current.some((id) => id !== null),
-    };
+    if (!boringSidebarEnabled || !threadFolders.available) return null;
+    return moveToFolderMenuState(threadFolders.folders, targets);
   };
   const applyFolderChoice = (
     targets: readonly EnvironmentThreadShell[],

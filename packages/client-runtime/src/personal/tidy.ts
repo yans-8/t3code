@@ -1,7 +1,6 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 
-import { resolveSidebarThreadStatus } from "../Sidebar.logic";
+import type { EnvironmentThreadShell } from "../state/models.ts";
 
 /** Each retitle is one title-model call, so one run asks for at most this many. */
 export const TIDY_RETITLE_BATCH_LIMIT = 20;
@@ -21,12 +20,6 @@ type TidyThread = Pick<
   | "updatedAt"
   | "pinnedAt"
   | "snoozedUntil"
-  | "runtime"
-  | "hasPendingApprovals"
-  | "hasPendingUserInput"
-  | "pendingSubagentRequest"
-  | "pendingGuestMessageCount"
-  | "blockedOnThreadWait"
   | "hasActionableProposedPlan"
   | "pendingBackgroundTasks"
 > & {
@@ -73,6 +66,11 @@ export function isArchiveRecommendation(
     readonly idleDays: number;
     /** The visit watermark, server or local, resolved by the caller. */
     readonly lastVisitedAt: string | undefined;
+    /**
+     * Whether the client's own thread status reads "ready": no approval, question or guest
+     * waits, and the runtime is neither working nor failed.
+     */
+    readonly ready: boolean;
   },
 ): boolean {
   if (thread.archivedAt !== null || thread.deletedAt !== null) return false;
@@ -82,7 +80,7 @@ export function isArchiveRecommendation(
   if (thread.latestRun?.status !== "completed") return false;
   const completedMs = parseMs(thread.latestRun.completedAt);
   if (completedMs === null) return false;
-  if (resolveSidebarThreadStatus(thread) !== "ready") return false;
+  if (!input.ready) return false;
   if (thread.hasActionableProposedPlan || thread.pendingBackgroundTasks.length > 0) return false;
   // Never opened since it finished counts as unread, so it stays.
   const visitedMs = parseMs(input.lastVisitedAt);

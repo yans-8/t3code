@@ -91,3 +91,54 @@ export function normalizeThreadFolderName(name: string): string | null {
   const normalized = name.replace(/\s+/gu, " ").trim().slice(0, 64).trim();
   return normalized.length === 0 ? null : normalized;
 }
+
+/** What a Move to folder menu offers for some threads. */
+export interface MoveToFolderMenuState {
+  readonly folders: ReadonlyArray<ThreadFolder>;
+  /** The one folder every target is in, checked in the menu; null when none or mixed. */
+  readonly currentFolderId: string | null;
+  /** Whether any target is in a folder, so "Remove from folder" has something to do. */
+  readonly anyInFolder: boolean;
+}
+
+/** The Move to folder menu for `targets`; null when there is nothing to move. */
+export function moveToFolderMenuState(
+  folders: ReadonlyArray<ThreadFolder>,
+  targets: ReadonlyArray<TaggedThread>,
+): MoveToFolderMenuState | null {
+  if (targets.length === 0) return null;
+  const folderIds = new Set(folders.map((folder) => folder.id));
+  const current = targets.map((thread) => threadFolderIdOf(thread.source.tags, folderIds));
+  return {
+    folders,
+    currentFolderId: current.every((id) => id === current[0]) ? (current[0] ?? null) : null,
+    anyInFolder: current.some((id) => id !== null),
+  };
+}
+
+const MOVE_TO_FOLDER_MENU_ID = "move-to-folder";
+const MOVE_TO_FOLDER_PREFIX = `${MOVE_TO_FOLDER_MENU_ID}:`;
+export const MOVE_TO_NEW_FOLDER_ID = `${MOVE_TO_FOLDER_PREFIX}new` as const;
+export const MOVE_TO_NO_FOLDER_ID = `${MOVE_TO_FOLDER_PREFIX}none` as const;
+
+export type MoveToFolderMenuId =
+  | typeof MOVE_TO_FOLDER_MENU_ID
+  | `${typeof MOVE_TO_FOLDER_PREFIX}${string}`;
+
+/** The menu item id that picks `folderId`. */
+export function moveToFolderItemId(folderId: string): MoveToFolderMenuId {
+  return `${MOVE_TO_FOLDER_PREFIX}${folderId}`;
+}
+
+export type MoveToFolderChoice =
+  | { readonly kind: "folder"; readonly folderId: string }
+  | { readonly kind: "new" }
+  | { readonly kind: "none" };
+
+export function parseMoveToFolderChoice(id: string): MoveToFolderChoice | null {
+  if (id === MOVE_TO_NEW_FOLDER_ID) return { kind: "new" };
+  if (id === MOVE_TO_NO_FOLDER_ID) return { kind: "none" };
+  if (!id.startsWith(MOVE_TO_FOLDER_PREFIX)) return null;
+  const folderId = id.slice(MOVE_TO_FOLDER_PREFIX.length);
+  return folderId.length === 0 ? null : { kind: "folder", folderId };
+}

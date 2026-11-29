@@ -1,8 +1,9 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+// @effect-diagnostics globalDate:off - The summary works in the device's local wall-clock day, which DateTime.Utc does not model.
+import type { EnvironmentThreadShell } from "../state/models.ts";
 import type { OrchestrationV2ProviderFailureClass, ScheduledTask } from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
-import { leadOfMessage } from "../chat/reopenHandoff.logic";
+import { leadOfMessage } from "./reopenHandoff.ts";
 
 /** What the summary reads from a thread; every field is on the sidebar's thread shell. */
 export interface EndOfDayThread {
@@ -316,10 +317,10 @@ export function buildEndOfDaySummary(input: {
   }
 
   return {
-    finished: finished.toSorted(byAtDescending),
-    waitingOnYou: waitingOnYou.toSorted(byAtDescending),
-    running: running.toSorted(byAtDescending),
-    queued: queued.toSorted(byAtAscending),
+    finished: [...finished].sort(byAtDescending),
+    waitingOnYou: [...waitingOnYou].sort(byAtDescending),
+    running: [...running].sort(byAtDescending),
+    queued: [...queued].sort(byAtAscending),
   };
 }
 

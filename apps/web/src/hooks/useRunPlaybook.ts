@@ -8,7 +8,10 @@ import { m } from "../i18n/messages";
 import { resolveThreadActionProjectRef } from "../lib/chatThreadActions";
 import { resolveModelPresetState } from "../modelPresets";
 import { queuePlaybookLaunch } from "../playbookLaunchStore";
-import { playbookLaunchMode, resolvePlaybookTarget } from "../playbooks";
+import {
+  playbookLaunchMode,
+  resolvePlaybookTarget,
+} from "@t3tools/client-runtime/personal/playbooks";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readProjects } from "../state/entities";
