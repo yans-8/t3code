@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { deriveReopenHandoff, leadOfMessage, nextStepOfMessage } from "./reopenHandoff.logic";
+import { deriveReopenHandoff, leadOfMessage, nextStepOfMessage } from "./reopenHandoff.ts";
 
 describe("leadOfMessage", () => {
   it("takes the first sentence as plain text", () => {

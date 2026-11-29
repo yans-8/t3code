@@ -674,6 +674,42 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./personal/email-cards": {
+      "types": "./src/personal/emailCards.ts",
+      "default": "./src/personal/emailCards.ts"
+    },
+    "./personal/quick-replies": {
+      "types": "./src/personal/quickReplies.ts",
+      "default": "./src/personal/quickReplies.ts"
+    },
+    "./personal/quote-reply": {
+      "types": "./src/personal/quoteReply.ts",
+      "default": "./src/personal/quoteReply.ts"
+    },
+    "./personal/read-aloud": {
+      "types": "./src/personal/readAloud.ts",
+      "default": "./src/personal/readAloud.ts"
+    },
+    "./personal/context-meter": {
+      "types": "./src/personal/contextMeter.ts",
+      "default": "./src/personal/contextMeter.ts"
+    },
+    "./personal/message-actions": {
+      "types": "./src/personal/messageActions.ts",
+      "default": "./src/personal/messageActions.ts"
+    },
+    "./personal/message-scrubber": {
+      "types": "./src/personal/messageScrubber.ts",
+      "default": "./src/personal/messageScrubber.ts"
+    },
+    "./personal/reopen-handoff": {
+      "types": "./src/personal/reopenHandoff.ts",
+      "default": "./src/personal/reopenHandoff.ts"
+    },
+    "./personal/link-preview": {
+      "types": "./src/personal/linkPreview.ts",
+      "default": "./src/personal/linkPreview.ts"
     }
   },
   "scripts": {
