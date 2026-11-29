@@ -111,31 +111,46 @@ function shallowEqual(previous: object, next: object): boolean {
 
 const ThreadScreenContext = createContext<ReturnType<typeof createThreadScreenStore> | null>(null);
 
-function ThreadScreenOutlet() {
+/** Wraps the thread's content, such as with the personal shell's open-thread tabs. */
+export type ThreadScreenFrame = (
+  thread: ThreadDetailScreenProps["selectedThread"] | null,
+  content: ReactNode,
+) => ReactNode;
+
+function ThreadScreenOutlet(props: { readonly frame?: ThreadScreenFrame }) {
   const store = useContext(ThreadScreenContext)!;
   const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
   if (content === null) return null;
   const screenProps = "props" in content ? content.props : null;
   const fallback = "fallback" in content ? content.fallback : null;
+  const body = (
+    <ScreenContent surface="canvas">
+      {screenProps === null ? fallback : <ThreadDetailScreen {...screenProps} />}
+    </ScreenContent>
+  );
   return (
     <>
       {content.header}
-      <ScreenContent surface="canvas">
-        {screenProps === null ? fallback : <ThreadDetailScreen {...screenProps} />}
-      </ScreenContent>
+      {props.frame ? props.frame(screenProps?.selectedThread ?? null, body) : body}
     </>
   );
 }
 
 // Controllers can change from draft to live without replacing the native screen,
 // the keyboard host, or the editor. Publish before paint to avoid an intermediate frame.
-export function ThreadScreenHost({ children }: { readonly children: ReactNode }) {
+export function ThreadScreenHost({
+  children,
+  frame,
+}: {
+  readonly children: ReactNode;
+  readonly frame?: ThreadScreenFrame;
+}) {
   const [store] = useState(createThreadScreenStore);
   return (
     <ThreadScreenContext.Provider value={store}>
       {children}
       <View className="flex-1 bg-screen android:bg-header">
-        <ThreadScreenOutlet />
+        <ThreadScreenOutlet frame={frame} />
       </View>
     </ThreadScreenContext.Provider>
   );

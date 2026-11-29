@@ -122,6 +122,8 @@ import {
   threadRouteOpensDraft,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
+import { openThreadTabsFrame } from "../personal/OpenThreadTabs";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { resumeThread } from "./resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -240,7 +242,7 @@ function UnavailableThreadDraftRedirect(props: { readonly environmentId: Environ
 
 export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
   return (
-    <ThreadScreenHost>
+    <ThreadScreenHost frame={PERSONAL_SHELL ? openThreadTabsFrame : undefined}>
       {props.route.params?.draft ? (
         <NewTaskDraftRouteScreen
           key={draftRouteIdentity(props.route.params.draft)}
@@ -1059,6 +1061,7 @@ function ThreadRouteContent(
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
               onReturnToThread={props.onReturnToThread}
+              threadKey={scopedThreadKey(selectedThread.environmentId, selectedThread.id)}
             />
           )
         }
