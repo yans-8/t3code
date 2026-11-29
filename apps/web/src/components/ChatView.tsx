@@ -12,6 +12,7 @@ import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { TimelineScrollControls, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import type { TimelineNavigationHandle } from "./chat/MessagesTimeline.logic";
+import { useChatJumpHold } from "./chat/useChatJumpHold";
 import { registerChatNavigation, type ChatNavigationAction } from "./chat/chatNavigation";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
@@ -257,6 +258,7 @@ import {
   shouldShowInstanceBadge,
 } from "../providerInstances";
 import {
+  getClientSettings,
   useClientSettings,
   useClientSettingsHydrated,
   useEnvironmentSettings,
@@ -3121,8 +3123,29 @@ export default function ChatView(props: ChatViewProps) {
 
   const runChatNavigationAction = (action: ChatNavigationAction) => {
     if (action.type === "toggleScrollLock") toggleScrollLock();
-    else timelineNavigationRef.current?.jump(action.target, action.direction);
+    else timelineNavigationRef.current?.jump(action.target, action.direction, action.options);
   };
+  const jumpHold = useChatJumpHold();
+  const runChatJump = (
+    target: "message" | "favorite",
+    direction: "previous" | "next",
+    event: KeyboardEvent,
+  ) =>
+    runChatNavigationAction(
+      getClientSettings().chatJumpAcceleration
+        ? {
+            type: "jump",
+            target,
+            direction,
+            options: jumpHold.press({
+              id: `${target}:${direction}`,
+              code: event.code,
+              repeat: event.repeat,
+              now: event.timeStamp,
+            }),
+          }
+        : { type: "jump", target, direction },
+    );
   const runChatNavigationActionStable = useStableCallback(runChatNavigationAction);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the main chat's scroll lock and message jumps with the module the command palette runs them through
   useEffect(() => {
@@ -3175,14 +3198,10 @@ export default function ChatView(props: ChatViewProps) {
       "chat.toggleScrollLock": ({ event }) => {
         if (!event.repeat) runChatNavigationAction({ type: "toggleScrollLock" });
       },
-      "chat.previousMessage": () =>
-        runChatNavigationAction({ type: "jump", target: "message", direction: "previous" }),
-      "chat.nextMessage": () =>
-        runChatNavigationAction({ type: "jump", target: "message", direction: "next" }),
-      "chat.previousFavorite": () =>
-        runChatNavigationAction({ type: "jump", target: "favorite", direction: "previous" }),
-      "chat.nextFavorite": () =>
-        runChatNavigationAction({ type: "jump", target: "favorite", direction: "next" }),
+      "chat.previousMessage": ({ event }) => runChatJump("message", "previous", event),
+      "chat.nextMessage": ({ event }) => runChatJump("message", "next", event),
+      "chat.previousFavorite": ({ event }) => runChatJump("favorite", "previous", event),
+      "chat.nextFavorite": ({ event }) => runChatJump("favorite", "next", event),
       "composer.cycleHost": ({ event }) => {
         if (!canChangeEnvironment) return false;
         if (event.repeat) return;

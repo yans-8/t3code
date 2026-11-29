@@ -506,9 +506,21 @@ export type TimelineJumpTarget = "message" | "favorite";
 export type TimelineJumpDirection = "previous" | "next";
 
 /** The main timeline's message jumps, for its shortcuts and the command palette. */
+export interface TimelineJumpOptions {
+  /** Targets to move over; the jump stops at the first or last one. */
+  readonly steps?: number;
+  readonly instant?: boolean;
+  /** Continue from the row the previous jump of this target landed on. */
+  readonly continueHold?: boolean;
+}
+
 export interface TimelineNavigationHandle {
   /** False when there is nothing to jump to in that direction. */
-  readonly jump: (target: TimelineJumpTarget, direction: TimelineJumpDirection) => boolean;
+  readonly jump: (
+    target: TimelineJumpTarget,
+    direction: TimelineJumpDirection,
+    options?: TimelineJumpOptions,
+  ) => boolean;
 }
 
 // Absorbs device-pixel rounding where a jump left its target row.
@@ -538,6 +550,37 @@ export function resolveTimelineJumpRowIndex(input: {
     if (top !== undefined && top < readingLine - TIMELINE_JUMP_TOLERANCE_PX) return rowIndex;
   }
   return null;
+}
+
+/** Like resolveTimelineJumpRowIndex, moving `steps` targets and clamping at either end. */
+export function resolveTimelineJumpRowIndexBySteps(input: {
+  readonly rowIndices: ReadonlyArray<number>;
+  readonly positionAtIndex: (index: number) => number | undefined;
+  readonly readingLine: number;
+  readonly direction: TimelineJumpDirection;
+  readonly steps: number;
+  readonly fromRowIndex?: number | null;
+}): number | null {
+  const { rowIndices, direction } = input;
+  const sign = direction === "next" ? 1 : -1;
+  const fromPosition =
+    input.fromRowIndex === null || input.fromRowIndex === undefined
+      ? -1
+      : rowIndices.indexOf(input.fromRowIndex);
+  let base: number;
+  let remaining: number;
+  if (fromPosition >= 0) {
+    base = fromPosition;
+    remaining = input.steps;
+  } else {
+    const first = resolveTimelineJumpRowIndex(input);
+    if (first === null) return null;
+    base = rowIndices.indexOf(first);
+    remaining = input.steps - 1;
+  }
+  const target = Math.min(rowIndices.length - 1, Math.max(0, base + sign * remaining));
+  if (target === base && fromPosition >= 0) return null;
+  return rowIndices[target] ?? null;
 }
 
 export function resolveTimelineMinimapHasPersistentGutter(sideGutter: number): boolean {

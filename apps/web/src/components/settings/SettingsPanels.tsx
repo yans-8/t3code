@@ -663,6 +663,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.replyScroll !== DEFAULT_UNIFIED_SETTINGS.replyScroll
       ? [gt("When a reply arrives")]
       : []),
+    ...(settings.chatJumpAcceleration !== DEFAULT_UNIFIED_SETTINGS.chatJumpAcceleration
+      ? [gt("Accelerate message jumps")]
+      : []),
     ...(settings.screenReaderAnnouncements !== DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements
       ? [gt("Screen reader announcements")]
       : []),
@@ -812,6 +815,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sessionModeStartPrompt: DEFAULT_UNIFIED_SETTINGS.sessionModeStartPrompt,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       replyScroll: DEFAULT_UNIFIED_SETTINGS.replyScroll,
+      chatJumpAcceleration: DEFAULT_UNIFIED_SETTINGS.chatJumpAcceleration,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
@@ -1863,6 +1867,7 @@ export function ChatSettingsPanel() {
 
       <SettingsSection id="scrolling" title={gt("Scrolling")}>
         <ReplyScrollRow />
+        <ChatJumpAccelerationRow />
       </SettingsSection>
 
       <SettingsSection id="activity" title={gt("Activity")}>
@@ -1982,6 +1987,38 @@ function ReplyScrollRow() {
             ))}
           </SelectPopup>
         </Select>
+      }
+    />
+  );
+}
+
+function ChatJumpAccelerationRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...setting("chat-jump-acceleration")}
+      description={gt("Hold the jump shortcut to move faster.")}
+      resetAction={
+        settings.chatJumpAcceleration !== DEFAULT_UNIFIED_SETTINGS.chatJumpAcceleration ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset accelerate message jumps to default")}
+            onClick={() =>
+              updateSettings({
+                chatJumpAcceleration: DEFAULT_UNIFIED_SETTINGS.chatJumpAcceleration,
+              })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Switch
+          checked={settings.chatJumpAcceleration}
+          onCheckedChange={(checked) => updateSettings({ chatJumpAcceleration: checked })}
+          aria-label={gt("Accelerate message jumps")}
+        />
       }
     />
   );
