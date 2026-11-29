@@ -227,6 +227,8 @@ export interface Preferences {
   readonly readAloudButton?: boolean;
   /** Personal folders shown open in the thread list; the rest stay closed. */
   readonly collapsedThreadFolders?: readonly string[];
+  /** Individual quota rows/pools hidden in the iPhone Usage Limits cockpit. */
+  readonly hiddenUsageLimitKeys?: readonly string[];
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -337,6 +339,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     nextNeedsYouAutoAdvance?: boolean;
     readAloudButton?: boolean;
     collapsedThreadFolders?: readonly string[];
+    hiddenUsageLimitKeys?: readonly string[];
   } = {};
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
@@ -564,6 +567,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (Array.isArray(parsed.collapsedThreadFolders)) {
     preferences.collapsedThreadFolders = parsed.collapsedThreadFolders.filter(
       (id): id is string => typeof id === "string",
+    );
+  }
+  if (Array.isArray(parsed.hiddenUsageLimitKeys)) {
+    preferences.hiddenUsageLimitKeys = parsed.hiddenUsageLimitKeys.filter(
+      (key): key is string => typeof key === "string",
     );
   }
   if (Array.isArray(parsed.issueSavedViews)) {

@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -37,6 +39,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { cn } from "../../lib/cn";
 import type { MessageResolver } from "../../i18n/messages";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { mobilePreferencesAtom } from "../../state/preferences";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
@@ -210,7 +214,16 @@ function UsageScreen(props: {
   };
   const providers = <ProviderSection merged={merged} metric={metric} compact={wide} />;
 
-  const showEnvironmentFilter = environments.length > 0 || selectedEnvironmentIds !== null;
+  const [customizeLimitsOpen, setCustomizeLimitsOpen] = useState(false);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const hiddenLimitsCount = AsyncResult.isSuccess(preferencesResult)
+    ? (preferencesResult.value.hiddenUsageLimitKeys?.length ?? 0)
+    : 0;
+
+  const showEnvironmentFilter = PERSONAL_SHELL
+    ? environments.length > 1 || selectedEnvironmentIds !== null
+    : environments.length > 0 || selectedEnvironmentIds !== null;
+  const showCustomizeLimits = PERSONAL_SHELL && !wide && showingLimits;
   const selectEnvironment = (value: string) => {
     if (value === "all") {
       setSelectedEnvironmentIds(null);
@@ -246,6 +259,18 @@ function UsageScreen(props: {
   return (
     <SettingsScreen
       title={gt("Usage", { $context: "screen title" })}
+      actions={
+        showCustomizeLimits
+          ? [
+              {
+                accessibilityLabel: gt("Customize visible limits"),
+                icon: "slider.horizontal.3",
+                selected: hiddenLimitsCount > 0,
+                onPress: () => setCustomizeLimitsOpen(true),
+              },
+            ]
+          : undefined
+      }
       menus={showEnvironmentFilter ? [environmentMenu] : undefined}
       workspaceRoot={props.workspace}
     >
@@ -308,6 +333,8 @@ function UsageScreen(props: {
                   failedLabels={limits.failedLabels}
                   selectedEnvironmentIds={selectedEnvironmentIds}
                   wide={wide}
+                  customizeOpen={customizeLimitsOpen}
+                  onCloseCustomize={() => setCustomizeLimitsOpen(false)}
                 />
               ) : (
                 <>

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ServerProviderUsageWindow } from "@t3tools/contracts";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -11,6 +11,7 @@ import {
   paceRemainingPercent,
   remainingPercent,
   type LimitAccount,
+  type LimitPoolMember,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 import {
@@ -18,6 +19,8 @@ import {
   collectLimitNotices,
   cursorUsageWindowDetails,
 } from "@t3tools/shared/usageLimitsCopy";
+import { AsyncResult } from "effect/reactivity";
+import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -28,6 +31,9 @@ import { Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { RelativeTime } from "../../components/RelativeTime";
+import { Button } from "../../components/ui/Button";
+import { ListToggleRow } from "../../components/ui/ListToggleRow";
+import { Sheet } from "../../components/ui/Sheet";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
@@ -35,7 +41,18 @@ import type { MessageResolver } from "../../i18n/messages";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
+import {
+  buildCapacityVerdict,
+  isShortRollingWindow,
+  toggleHiddenLimitKey,
+  windowPaceDelta,
+  windowPacePercent,
+  windowResetMillis,
+  type CockpitVerdictItem,
+} from "./usageLimitsCockpit";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
 const PACE_LABEL = {
@@ -510,70 +527,324 @@ function PoolWindowCard({
   );
 }
 
-function CompactSingleAccountPoolCard(props: {
-  readonly windows: ReadonlyArray<{
-    readonly pool: LimitPoolWindow;
-    readonly label: string | null | undefined;
-  }>;
+interface CustomizeLimitItem {
+  readonly key: string;
+  readonly label: string;
+  readonly detail: string;
+}
+
+interface CustomizeLimitGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly items: ReadonlyArray<CustomizeLimitItem>;
+}
+
+function shortPillLabel(raw: string): string {
+  return raw
+    .replace(/\s+models$/i, "")
+    .replace(/\s+and\s+/i, " & ")
+    .trim();
+}
+
+function CockpitPaceBar(props: {
+  readonly remaining: number;
+  readonly pacePercent: number | null;
   readonly color: string;
-  readonly now: number;
-  readonly environmentIds: readonly string[] | null;
+  readonly slim?: boolean;
 }) {
-  const navigation = useNavigation();
-  const m = useMessages();
+  const remaining = Math.max(0, Math.min(100, props.remaining));
+  const pace =
+    props.pacePercent === null ? null : Math.max(2, Math.min(98, Math.round(props.pacePercent)));
+  const surplusWidth = pace !== null && remaining > pace + 10 ? remaining - pace : 0;
+
+  return (
+    <View
+      className={
+        props.slim
+          ? "relative h-1.5 overflow-hidden rounded-full bg-subtle"
+          : "relative h-2.5 overflow-hidden rounded-full bg-subtle"
+      }
+    >
+      <View
+        className="h-full rounded-full"
+        style={{ width: `${remaining}%`, backgroundColor: props.color }}
+      />
+      {surplusWidth > 0 && pace !== null ? (
+        <View
+          pointerEvents="none"
+          className="absolute top-0 bottom-0 rounded-r-full"
+          style={{
+            left: `${pace}%`,
+            width: `${surplusWidth}%`,
+            backgroundColor: "rgba(52, 211, 153, 0.52)",
+          }}
+        />
+      ) : null}
+      {pace !== null ? (
+        <View
+          pointerEvents="none"
+          className="absolute top-0 bottom-0 w-[2px] bg-foreground"
+          style={{ left: `${pace}%`, marginLeft: -1 }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function CockpitQuotaRow(props: {
+  readonly title: string;
+  readonly remaining: number;
+  readonly pacePercent: number | null;
+  readonly paceDelta: number | null;
+  readonly resetCompact: string | null;
+  readonly inlineSubNote?: string | null;
+  readonly subWindow?: {
+    readonly label: string;
+    readonly remaining: number;
+    readonly pacePercent: number | null;
+    readonly resetCompact: string | null;
+  } | null;
+  readonly color: string;
+  readonly onPress?: () => void;
+}) {
+  const gt = useGT();
+  const isEmpty = props.remaining <= 0;
+  const isLow = props.remaining > 0 && props.remaining <= 15;
+  const isSurplus = !isEmpty && !isLow && props.paceDelta !== null && props.paceDelta >= 15;
+  const isFast = !isEmpty && !isLow && props.paceDelta !== null && props.paceDelta <= -15;
+  const isUntouched =
+    !isEmpty &&
+    !isLow &&
+    !isSurplus &&
+    !isFast &&
+    props.remaining >= 99 &&
+    props.pacePercent === null;
+
+  const badge = isEmpty
+    ? { label: gt("Empty"), className: "text-danger-foreground" }
+    : isLow
+      ? { label: gt("Low"), className: "text-danger-foreground" }
+      : isSurplus && props.paceDelta !== null
+        ? { label: `+${props.paceDelta}%`, className: "text-success-foreground" }
+        : isFast && props.paceDelta !== null
+          ? { label: `${props.paceDelta}%`, className: "text-warning-foreground" }
+          : isUntouched
+            ? { label: gt("Spare"), className: "text-success-foreground" }
+            : null;
+
+  const accessibilitySummary = [
+    props.title,
+    `${props.remaining}%`,
+    badge?.label ?? null,
+    props.resetCompact,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(", ");
+
+  const content = (
+    <View className="gap-1.5">
+      <View className="flex-row items-baseline justify-between gap-2">
+        <Text numberOfLines={1} className="min-w-0 shrink text-sm font-t3-medium text-foreground">
+          {props.title}
+        </Text>
+        <View className="shrink-0 flex-row items-baseline gap-1.5">
+          <Text className="text-sm font-t3-semibold tabular-nums text-foreground">
+            {props.remaining}%
+          </Text>
+          {badge ? (
+            <Text className={`text-xs font-t3-semibold tabular-nums ${badge.className}`}>
+              {badge.label}
+            </Text>
+          ) : null}
+          {props.resetCompact ? (
+            <Text className="text-xs tabular-nums text-foreground-tertiary">
+              {`· ${props.resetCompact}`}
+            </Text>
+          ) : props.inlineSubNote ? (
+            <Text className="text-xs tabular-nums text-foreground-tertiary">
+              {`· ${props.inlineSubNote}`}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <CockpitPaceBar
+        remaining={props.remaining}
+        pacePercent={props.pacePercent}
+        color={props.color}
+      />
+      {props.subWindow ? (
+        <View className="gap-1 pt-0.5">
+          <View className="flex-row items-baseline justify-between gap-2">
+            <Text numberOfLines={1} className="text-xs text-foreground-muted">
+              {props.subWindow.label}
+            </Text>
+            <Text numberOfLines={1} className="text-xs tabular-nums text-foreground-tertiary">
+              <Text className="font-t3-medium text-foreground-muted">
+                {props.subWindow.remaining}%
+              </Text>
+              {props.subWindow.resetCompact ? ` · ${props.subWindow.resetCompact}` : ""}
+            </Text>
+          </View>
+          <CockpitPaceBar
+            remaining={props.subWindow.remaining}
+            pacePercent={props.subWindow.pacePercent}
+            color={props.color}
+            slim
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+
+  if (!props.onPress) {
+    return (
+      <View accessible accessibilityLabel={accessibilitySummary}>
+        {content}
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilitySummary}
+      onPress={props.onPress}
+      className="active:opacity-70"
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+function CapacityVerdictBanner(props: { readonly items: ReadonlyArray<CockpitVerdictItem> }) {
+  const gt = useGT();
+  if (props.items.length === 0) return null;
+  const verdict = buildCapacityVerdict(props.items);
+  const hasSparePools = verdict.sparePools.length > 0;
+  const hasWatch = verdict.watch.length > 0;
+
   return (
     <View className="gap-2 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-2.5">
-      {props.windows.map(({ pool, label }) => {
-        const member = pool.columns[0];
-        const window = member?.window;
-        if (!member || !window) return null;
-        const remaining = remainingPercent(window);
-        const reset = resetLabels(window, props.now, m);
-        const segmentColor =
-          normalizeProviderAccentColor(member.account.accentColor) ?? props.color;
-        const title = label ?? pool.label;
-        const meta = [
-          `${remaining}%`,
-          reset ? reset.compact : null,
-          pool.pace ? m(PACE_LABEL[pool.pace]) : null,
-        ]
-          .filter((part): part is string => part !== null)
-          .join(" · ");
-        return (
-          <Pressable
-            key={`${pool.kind}:${pool.id}`}
-            accessibilityRole="button"
-            accessibilityLabel={`${title}, ${meta}`}
-            onPress={() =>
-              navigation.navigate("SettingsUsageAccount", {
-                accountKey: member.account.key,
-                windowId: pool.id,
-                windowKind: pool.kind,
-                environmentIds: props.environmentIds,
-              })
-            }
-            className="gap-1 active:opacity-70"
-          >
-            <View className="flex-row items-baseline justify-between gap-2">
-              <Text numberOfLines={1} className="text-xs font-t3-medium text-foreground">
-                {title}
-              </Text>
-              <Text numberOfLines={1} className="text-xs tabular-nums text-foreground-muted">
-                <Text className="font-t3-semibold text-foreground">{remaining}%</Text>
-                {reset ? ` · ${reset.compact}` : ""}
-                {pool.pace ? ` · ${m(PACE_LABEL[pool.pace])}` : ""}
-              </Text>
-            </View>
-            <View className="h-2 overflow-hidden rounded-full bg-subtle">
-              <View
-                className="h-full rounded-full"
-                style={{ width: `${remaining}%`, backgroundColor: segmentColor }}
-              />
-            </View>
-          </Pressable>
-        );
-      })}
+      {hasSparePools ? (
+        <View className="gap-1.5">
+          <Text className="text-2xs font-t3-semibold uppercase tracking-wide text-foreground-tertiary">
+            {gt("Spare to use")}
+          </Text>
+          <View className="flex-row flex-wrap gap-1.5">
+            {verdict.sparePools.map((item) => {
+              const detail =
+                item.paceDelta !== null && item.paceDelta >= 15
+                  ? item.resetCompact
+                    ? `+${item.paceDelta}% · ${item.resetCompact}`
+                    : `+${item.paceDelta}%`
+                  : `${item.remaining}%`;
+              return (
+                <View
+                  key={item.key}
+                  className="flex-row items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-1"
+                >
+                  <View className="size-1.5 rounded-full bg-success-foreground" />
+                  <Text className="text-xs font-t3-semibold text-foreground">{item.label}</Text>
+                  <Text className="text-xs font-t3-medium tabular-nums text-success-foreground">
+                    {detail}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+      {hasWatch ? (
+        <View className="flex-row flex-wrap items-center gap-x-2.5 gap-y-1">
+          <Text className="text-2xs font-t3-semibold uppercase tracking-wide text-foreground-tertiary">
+            {gt("Watch")}
+          </Text>
+          {verdict.watch.map((item) => {
+            const isLow = item.remaining <= 15;
+            const detail = isLow
+              ? item.resetCompact
+                ? `${item.remaining}% · ${item.resetCompact}`
+                : `${item.remaining}%`
+              : item.paceDelta !== null
+                ? `${item.paceDelta}%`
+                : `${item.remaining}%`;
+            return (
+              <View key={item.key} className="flex-row items-center gap-1">
+                <View
+                  className={
+                    isLow
+                      ? "size-1.5 rounded-full bg-danger-foreground"
+                      : "size-1.5 rounded-full bg-warning-foreground"
+                  }
+                />
+                <Text className="text-xs font-t3-medium text-foreground">{item.label}</Text>
+                <Text
+                  className={
+                    isLow
+                      ? "text-xs font-t3-semibold tabular-nums text-danger-foreground"
+                      : "text-xs font-t3-semibold tabular-nums text-warning-foreground"
+                  }
+                >
+                  {detail}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+      {!hasSparePools && !hasWatch ? (
+        <View className="flex-row items-center gap-2">
+          <View className="size-1.5 rounded-full bg-success-foreground" />
+          <Text className="text-xs font-t3-medium text-foreground-muted">
+            {gt("All visible pools are on pace.")}
+          </Text>
+        </View>
+      ) : null}
     </View>
+  );
+}
+
+function CustomizeLimitsSheet(props: {
+  readonly groups: ReadonlyArray<CustomizeLimitGroup>;
+  readonly hiddenKeys: ReadonlySet<string>;
+  readonly onToggle: (key: string) => void;
+  readonly onShowAll: () => void;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <Sheet title={gt("Visible limits")} onClose={props.onClose}>
+      <View className="gap-4 pb-6">
+        <Text className="text-sm text-foreground-muted">
+          {gt("Hide models or accounts you do not use. Hidden limits stay out of the summary bar.")}
+        </Text>
+        {props.groups.map((group) => (
+          <View key={group.id} className="gap-1.5">
+            <Text className="px-1 text-xs font-t3-semibold uppercase tracking-wide text-foreground-tertiary">
+              {group.title}
+            </Text>
+            <View className="overflow-hidden rounded-[18px] border-continuous bg-grouped-card">
+              {group.items.map((item, index) => (
+                <View
+                  key={item.key}
+                  className={index > 0 ? "border-t border-border-subtle px-3.5" : "px-3.5"}
+                >
+                  <ListToggleRow
+                    label={item.label}
+                    description={item.detail}
+                    value={!props.hiddenKeys.has(item.key)}
+                    onValueChange={() => props.onToggle(item.key)}
+                  />
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+        {props.hiddenKeys.size > 0 ? (
+          <Button label={gt("Show all limits")} tone="secondary" onPress={props.onShowAll} />
+        ) : null}
+      </View>
+    </Sheet>
   );
 }
 
@@ -592,18 +863,52 @@ function quotaSourceTitle(label: string, driver: "antigravity" | "codex" | "clau
   return label;
 }
 
+function splitAccountWindows(windows: ReadonlyArray<ServerProviderUsageWindow>): {
+  readonly primary: ServerProviderUsageWindow | null;
+  readonly short: ServerProviderUsageWindow | null;
+} {
+  if (windows.length === 0) return { primary: null, short: null };
+  const longWindows = windows.filter((window) => !isShortRollingWindow(window));
+  const shortWindows = windows.filter((window) => isShortRollingWindow(window));
+  return {
+    primary: longWindows[0] ?? windows[0] ?? null,
+    short: longWindows.length > 0 ? (shortWindows[0] ?? null) : null,
+  };
+}
+
 export function UsageLimitsSection({
   now,
   failedLabels,
   selectedEnvironmentIds,
   wide = false,
+  customizeOpen = false,
+  onCloseCustomize,
 }: {
   readonly now: number;
   readonly failedLabels: readonly string[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly wide?: boolean;
+  readonly customizeOpen?: boolean;
+  readonly onCloseCustomize?: () => void;
 }) {
+  const navigation = useNavigation();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const hiddenLimitList = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value.hiddenUsageLimitKeys
+    : undefined;
+  const hiddenKeys = new Set(hiddenLimitList ?? []);
+  const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
+  const toggleLimitVisibility = (key: string) => {
+    void Haptics.selectionAsync();
+    const next = toggleHiddenLimitKey(hiddenLimitList, key);
+    void savePreferences({ hiddenUsageLimitKeys: next });
+  };
+  const showAllLimits = () => {
+    void Haptics.selectionAsync();
+    void savePreferences({ hiddenUsageLimitKeys: [] });
+  };
+
   const selected =
     selectedEnvironmentIds === null
       ? presentations
@@ -616,6 +921,134 @@ export function UsageLimitsSection({
   const colors = useProviderColors();
   const gt = useGT();
   const compact = PERSONAL_SHELL && !wide;
+
+  const envIds = selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds];
+  const customizeGroups: CustomizeLimitGroup[] = [];
+  const verdictItems: CockpitVerdictItem[] = [];
+  let latestQuotaCheckedAt: number | null = null;
+
+  if (compact) {
+    for (const source of quotaSources) {
+      const checkedAtMs = Date.parse(source.checkedAt);
+      if (Number.isFinite(checkedAtMs)) {
+        latestQuotaCheckedAt =
+          latestQuotaCheckedAt === null ? checkedAtMs : Math.max(latestQuotaCheckedAt, checkedAtMs);
+      }
+      const driver = quotaSourceDriver(source.label);
+      const title = quotaSourceTitle(source.label, driver);
+      const items: CustomizeLimitItem[] = [];
+      for (const account of source.quotaAccounts ?? []) {
+        const key = `quota:${driver ?? source.id}:${account.id}`;
+        const { primary } = splitAccountWindows(account.windows);
+        if (!primary) continue;
+        const remaining = remainingPercent(primary);
+        const pacePercent = windowPacePercent(primary, now);
+        const paceDelta = windowPaceDelta(remaining, pacePercent);
+        const reset = resetLabels(primary, now, m);
+        items.push({
+          key,
+          label: account.label,
+          detail: `${remaining}%${reset ? ` · ${reset.compact}` : ""}`,
+        });
+        if (!hiddenKeys.has(key)) {
+          verdictItems.push({
+            key,
+            label: shortPillLabel(account.label),
+            remaining,
+            pacePercent,
+            paceDelta,
+            resetCompact: reset?.compact ?? null,
+            resetsAtMs: windowResetMillis(primary),
+          });
+        }
+      }
+      if (items.length > 0) {
+        customizeGroups.push({ id: `source:${source.key}`, title, items });
+      }
+    }
+
+    for (const pool of pools) {
+      const providerLabel = providerClients.get(pool.driver)?.label ?? pool.driver;
+      const windows = displayLimitWindows(pool);
+      const isMultiAccount = pool.accounts.length > 1;
+      const items: CustomizeLimitItem[] = [];
+
+      if (isMultiAccount) {
+        const primaryPoolWindow =
+          windows.find((window) => !isShortRollingWindow(window)) ?? windows[0];
+        if (primaryPoolWindow) {
+          for (const column of primaryPoolWindow.columns) {
+            if (!column.window) continue;
+            const key = `account:${pool.driver}:${column.account.key}`;
+            const label = accountName(column.account, m);
+            const remaining = remainingPercent(column.window);
+            const pacePercent = windowPacePercent(column.window, now);
+            const paceDelta = windowPaceDelta(remaining, pacePercent);
+            const reset = resetLabels(column.window, now, m);
+            items.push({
+              key,
+              label,
+              detail: `${remaining}%${reset ? ` · ${reset.compact}` : ""}`,
+            });
+            if (!hiddenKeys.has(key)) {
+              verdictItems.push({
+                key,
+                label: `${providerLabel} ${label}`,
+                remaining,
+                pacePercent,
+                paceDelta,
+                resetCompact: reset?.compact ?? null,
+                resetsAtMs: windowResetMillis(column.window),
+              });
+            }
+          }
+        }
+      } else {
+        for (const windowPool of windows) {
+          const member = windowPool.columns[0];
+          const window = member?.window;
+          if (!member || !window) continue;
+          const key = `window:${pool.driver}:${windowPool.kind}:${windowPool.id}`;
+          const details =
+            pool.driver === "cursor" ? cursorUsageWindowDetails(windowPool.id, pool, m) : undefined;
+          const title = details?.label ?? windowPool.label;
+          const remaining = remainingPercent(window);
+          const pacePercent = windowPacePercent(window, now);
+          const paceDelta = windowPaceDelta(remaining, pacePercent);
+          const reset = resetLabels(window, now, m);
+          items.push({
+            key,
+            label: title,
+            detail: `${remaining}%${reset ? ` · ${reset.compact}` : ""}`,
+          });
+          if (!hiddenKeys.has(key) && !isShortRollingWindow(window)) {
+            const pillName =
+              title.toLowerCase() === "weekly" ? providerLabel : `${providerLabel} · ${title}`;
+            verdictItems.push({
+              key,
+              label: pillName,
+              remaining,
+              pacePercent,
+              paceDelta,
+              resetCompact: reset?.compact ?? null,
+              resetsAtMs: windowResetMillis(window),
+            });
+          }
+        }
+      }
+
+      if (items.length > 0) {
+        customizeGroups.push({ id: `pool:${pool.driver}`, title: providerLabel, items });
+      }
+    }
+  }
+
+  const totalCompactItems = customizeGroups.reduce((sum, group) => sum + group.items.length, 0);
+  const allCompactHidden =
+    compact &&
+    totalCompactItems > 0 &&
+    customizeGroups.every((g) => g.items.every((i) => hiddenKeys.has(i.key)));
+
   return (
     <View className={compact ? "gap-3" : "gap-6"}>
       {pools.length === 0 &&
@@ -629,37 +1062,86 @@ export function UsageLimitsSection({
             : gt("No provider on the selected environments reports subscription limits.")}
         </Text>
       ) : null}
+      {compact && !allCompactHidden && verdictItems.length > 0 ? (
+        <CapacityVerdictBanner items={verdictItems} />
+      ) : null}
+      {allCompactHidden ? (
+        <View className="items-center gap-3 rounded-[18px] border-continuous bg-grouped-card px-4 py-6">
+          <Text className="text-center text-sm text-foreground-muted">
+            {gt("All limits are hidden.")}
+          </Text>
+          <Button label={gt("Show all limits")} tone="secondary" onPress={showAllLimits} />
+        </View>
+      ) : null}
       {quotaSources.map((source) => {
         const driver = quotaSourceDriver(source.label);
         const title = quotaSourceTitle(source.label, driver);
         const barColor =
           colors[driver ? (usageProviderKind(driver) ?? "antigravity") : "antigravity"];
+        if (compact) {
+          const visibleAccounts = (source.quotaAccounts ?? []).filter(
+            (account) => !hiddenKeys.has(`quota:${driver ?? source.id}:${account.id}`),
+          );
+          if (visibleAccounts.length === 0) return null;
+          return (
+            <View key={source.key} className="gap-1.5">
+              <View className="flex-row items-center gap-2 px-1">
+                {driver ? <ProviderIcon provider={driver} size={16} /> : null}
+                <Text className="text-sm font-t3-semibold text-foreground">{title}</Text>
+              </View>
+              <View className="gap-3 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-3">
+                {visibleAccounts.map((account) => {
+                  const { primary, short } = splitAccountWindows(account.windows);
+                  if (!primary) return null;
+                  const remaining = remainingPercent(primary);
+                  const pacePercent = windowPacePercent(primary, now);
+                  const paceDelta = windowPaceDelta(remaining, pacePercent);
+                  const reset = resetLabels(primary, now, m);
+                  const shortRemaining = short ? remainingPercent(short) : null;
+                  const shortReset = short ? resetLabels(short, now, m) : null;
+                  const showShortBar =
+                    short !== null && shortRemaining !== null && shortRemaining < 100;
+                  const inlineShortNote =
+                    short !== null && shortRemaining === 100 ? gt("5h 100%") : null;
+                  return (
+                    <CockpitQuotaRow
+                      key={account.id}
+                      title={shortPillLabel(account.label)}
+                      remaining={remaining}
+                      pacePercent={pacePercent}
+                      paceDelta={paceDelta}
+                      resetCompact={reset?.compact ?? null}
+                      inlineSubNote={inlineShortNote}
+                      subWindow={
+                        showShortBar && short && shortRemaining !== null
+                          ? {
+                              label: short.label,
+                              remaining: shortRemaining,
+                              pacePercent: windowPacePercent(short, now),
+                              resetCompact: shortReset?.compact ?? null,
+                            }
+                          : null
+                      }
+                      color={barColor}
+                    />
+                  );
+                })}
+              </View>
+            </View>
+          );
+        }
         return (
-          <View key={source.key} className={compact ? "gap-1.5" : "gap-3"}>
+          <View key={source.key} className="gap-3">
             <View className="flex-row items-center justify-between gap-2 px-1">
               <View className="flex-row items-center gap-2">
-                {driver ? <ProviderIcon provider={driver} size={compact ? 16 : 18} /> : null}
-                <Text
-                  className={
-                    compact
-                      ? "text-sm font-t3-semibold text-foreground"
-                      : "text-base font-t3-medium text-foreground"
-                  }
-                >
-                  {title}
-                </Text>
+                {driver ? <ProviderIcon provider={driver} size={18} /> : null}
+                <Text className="text-base font-t3-medium text-foreground">{title}</Text>
               </View>
               <Text className="text-xs text-foreground-tertiary">
                 <RelativeTime timestamp={new Date(source.checkedAt).toISOString()} />
               </Text>
             </View>
-            <View
-              className={
-                compact
-                  ? "gap-2 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-2.5"
-                  : "gap-3 rounded-[24px] border-continuous bg-grouped-card p-4"
-              }
-            >
+            <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
               {source.quotaAccounts?.map((account) => (
                 <View key={account.id} className="gap-1.5">
                   <Text className="text-xs font-t3-semibold text-foreground">{account.label}</Text>
@@ -703,64 +1185,217 @@ export function UsageLimitsSection({
       })}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
-        const singleAccountCompact =
-          compact &&
-          windows.length > 0 &&
-          windows.every((window) => window.columns.length === 1 && window.columns[0]?.window);
         const poolColor = colors[usageProviderKind(pool.driver) ?? "codex"];
-        const envIds = selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds];
+        const providerTitle = providerClients.get(pool.driver)?.label ?? pool.driver;
+
+        if (compact) {
+          const isMultiAccount = pool.accounts.length > 1;
+          if (isMultiAccount) {
+            const primaryPoolWindow =
+              windows.find((window) => !isShortRollingWindow(window)) ?? windows[0];
+            if (!primaryPoolWindow) return null;
+            const visibleMembers = primaryPoolWindow.columns.filter(
+              (column): column is LimitPoolMember =>
+                column.window !== null &&
+                !hiddenKeys.has(`account:${pool.driver}:${column.account.key}`),
+            );
+            if (visibleMembers.length === 0) return null;
+            return (
+              <View key={pool.driver} className="gap-1.5">
+                <View className="flex-row items-baseline justify-between gap-2 px-1">
+                  <View className="flex-row items-center gap-2">
+                    <ProviderIcon provider={pool.driver} size={16} />
+                    <Text className="text-sm font-t3-semibold text-foreground">
+                      {providerTitle}
+                    </Text>
+                  </View>
+                  {visibleMembers.length > 1 ? (
+                    <Text className="text-xs tabular-nums text-foreground-tertiary">
+                      {gt("{percent}% pool", { percent: primaryPoolWindow.remainingPercent })}
+                    </Text>
+                  ) : null}
+                </View>
+                <View className="gap-3 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-3">
+                  {visibleMembers.map((member) => {
+                    const remaining = remainingPercent(member.window);
+                    const pacePercent = windowPacePercent(member.window, now);
+                    const paceDelta = windowPaceDelta(remaining, pacePercent);
+                    const reset = resetLabels(member.window, now, m);
+                    const shortWindow = member.account.limits.windows.find(
+                      (candidate) =>
+                        candidate.id !== member.window.id &&
+                        isShortRollingWindow(candidate) &&
+                        remainingPercent(candidate) < 100,
+                    );
+                    const shortReset = shortWindow ? resetLabels(shortWindow, now, m) : null;
+                    const segmentColor =
+                      normalizeProviderAccentColor(member.account.accentColor) ?? poolColor;
+                    return (
+                      <CockpitQuotaRow
+                        key={member.account.key}
+                        title={accountName(member.account, m)}
+                        remaining={remaining}
+                        pacePercent={pacePercent}
+                        paceDelta={paceDelta}
+                        resetCompact={reset?.compact ?? null}
+                        subWindow={
+                          shortWindow
+                            ? {
+                                label: shortWindow.label,
+                                remaining: remainingPercent(shortWindow),
+                                pacePercent: windowPacePercent(shortWindow, now),
+                                resetCompact: shortReset?.compact ?? null,
+                              }
+                            : null
+                        }
+                        color={segmentColor}
+                        onPress={() =>
+                          navigation.navigate("SettingsUsageAccount", {
+                            accountKey: member.account.key,
+                            windowId: primaryPoolWindow.id,
+                            windowKind: primaryPoolWindow.kind,
+                            environmentIds: envIds,
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          }
+
+          const visibleWindows = windows.filter((windowPool) => {
+            const member = windowPool.columns[0];
+            return (
+              member?.window !== null &&
+              member?.window !== undefined &&
+              !hiddenKeys.has(`window:${pool.driver}:${windowPool.kind}:${windowPool.id}`)
+            );
+          });
+          if (visibleWindows.length === 0) return null;
+
+          const collapsedShortHeaders: string[] = [];
+          const expandedRows: Array<{
+            readonly windowPool: LimitPoolWindow;
+            readonly account: LimitAccount;
+            readonly window: ServerProviderUsageWindow;
+            readonly title: string;
+          }> = [];
+
+          for (const windowPool of visibleWindows) {
+            const member = windowPool.columns[0];
+            const window = member?.window;
+            if (!member || !window) continue;
+            const details =
+              pool.driver === "cursor"
+                ? cursorUsageWindowDetails(windowPool.id, pool, m)
+                : undefined;
+            const title = details?.label ?? windowPool.label;
+            if (
+              isShortRollingWindow(window) &&
+              remainingPercent(window) === 100 &&
+              visibleWindows.length > 1
+            ) {
+              collapsedShortHeaders.push(`${title} 100%`);
+              continue;
+            }
+            expandedRows.push({ windowPool, account: member.account, window, title });
+          }
+
+          return (
+            <View key={pool.driver} className="gap-1.5">
+              <View className="flex-row items-baseline justify-between gap-2 px-1">
+                <View className="flex-row items-center gap-2">
+                  <ProviderIcon provider={pool.driver} size={16} />
+                  <Text className="text-sm font-t3-semibold text-foreground">{providerTitle}</Text>
+                </View>
+                {collapsedShortHeaders.length > 0 ? (
+                  <Text className="text-xs tabular-nums text-foreground-tertiary">
+                    {collapsedShortHeaders.join(" · ")}
+                  </Text>
+                ) : null}
+              </View>
+              {expandedRows.length > 0 ? (
+                <View className="gap-3 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-3">
+                  {expandedRows.map(({ windowPool, account, window, title }) => {
+                    const remaining = remainingPercent(window);
+                    const pacePercent = windowPacePercent(window, now);
+                    const paceDelta = windowPaceDelta(remaining, pacePercent);
+                    const reset = resetLabels(window, now, m);
+                    const segmentColor =
+                      normalizeProviderAccentColor(account.accentColor) ?? poolColor;
+                    return (
+                      <CockpitQuotaRow
+                        key={`${windowPool.kind}:${windowPool.id}`}
+                        title={title}
+                        remaining={remaining}
+                        pacePercent={pacePercent}
+                        paceDelta={paceDelta}
+                        resetCompact={reset?.compact ?? null}
+                        color={segmentColor}
+                        onPress={() =>
+                          navigation.navigate("SettingsUsageAccount", {
+                            accountKey: account.key,
+                            windowId: windowPool.id,
+                            windowKind: windowPool.kind,
+                            environmentIds: envIds,
+                          })
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          );
+        }
+
         return (
           <Fragment key={pool.driver}>
-            <View className={compact ? "gap-1.5" : "gap-3"}>
+            <View className="gap-3">
               <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={compact ? 16 : 18} />
-                <Text
-                  className={
-                    compact
-                      ? "text-sm font-t3-semibold text-foreground"
-                      : "text-base font-t3-medium text-foreground"
-                  }
-                >
-                  {providerClients.get(pool.driver)?.label ?? pool.driver}
-                </Text>
+                <ProviderIcon provider={pool.driver} size={18} />
+                <Text className="text-base font-t3-medium text-foreground">{providerTitle}</Text>
               </View>
-              {singleAccountCompact ? (
-                <CompactSingleAccountPoolCard
-                  windows={windows.map((window) => ({
-                    pool: window,
-                    label:
-                      pool.driver === "cursor"
-                        ? cursorUsageWindowDetails(window.id, pool, m)?.label
-                        : undefined,
-                  }))}
-                  color={poolColor}
-                  now={now}
-                  environmentIds={envIds}
-                />
-              ) : (
-                windows.map((window) => {
-                  const details =
-                    pool.driver === "cursor"
-                      ? cursorUsageWindowDetails(window.id, pool, m)
-                      : undefined;
-                  return (
-                    <PoolWindowCard
-                      key={`${window.kind}:${window.id}`}
-                      pool={window}
-                      color={poolColor}
-                      now={now}
-                      environmentIds={envIds}
-                      label={details?.label}
-                      description={details?.description}
-                      wide={wide}
-                    />
-                  );
-                })
-              )}
+              {windows.map((window) => {
+                const details =
+                  pool.driver === "cursor"
+                    ? cursorUsageWindowDetails(window.id, pool, m)
+                    : undefined;
+                return (
+                  <PoolWindowCard
+                    key={`${window.kind}:${window.id}`}
+                    pool={window}
+                    color={poolColor}
+                    now={now}
+                    environmentIds={envIds}
+                    label={details?.label}
+                    description={details?.description}
+                    wide={wide}
+                  />
+                );
+              })}
             </View>
           </Fragment>
         );
       })}
+      {compact && latestQuotaCheckedAt !== null ? (
+        <Text className="pt-0.5 text-center text-xs text-foreground-tertiary">
+          <T>
+            Updated <RelativeTime timestamp={new Date(latestQuotaCheckedAt).toISOString()} />
+          </T>
+        </Text>
+      ) : null}
+      {customizeOpen && onCloseCustomize ? (
+        <CustomizeLimitsSheet
+          groups={customizeGroups}
+          hiddenKeys={hiddenKeys}
+          onToggle={toggleLimitVisibility}
+          onShowAll={showAllLimits}
+          onClose={onCloseCustomize}
+        />
+      ) : null}
       {externalLinks.map((link) => (
         <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
