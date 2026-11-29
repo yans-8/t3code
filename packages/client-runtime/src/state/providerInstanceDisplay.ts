@@ -46,6 +46,10 @@ export function providerInstanceInitials(label: string): string {
     .join("");
 }
 
+export function providerInstanceBadgeInitial(label: string): string {
+  return Array.from(providerInstanceInitials(label))[0] ?? "";
+}
+
 export function normalizeProviderAccentColor(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;

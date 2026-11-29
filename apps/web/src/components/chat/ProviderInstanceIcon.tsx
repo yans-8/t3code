@@ -3,6 +3,7 @@ import { type CSSProperties, memo } from "react";
 import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
+  providerInstanceBadgeInitial,
   providerInstanceInitials,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
@@ -186,7 +187,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           style={{ borderColor: indicatorBackground }}
           aria-hidden
         >
-          {badgeContent === "initials" ? providerInstanceInitials(props.displayName) : null}
+          {badgeContent === "initials" ? providerInstanceBadgeInitial(props.displayName) : null}
         </span>
       ) : null}
     </span>

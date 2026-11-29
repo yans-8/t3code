@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
+  providerInstanceBadgeInitial,
   providerInstanceInitials,
   shouldShowInstanceBadge,
 } from "./providerInstanceDisplay.ts";
@@ -29,6 +30,17 @@ describe("providerInstanceInitials", () => {
   it("keeps an emoji whole instead of splitting its surrogate pair", () => {
     expect(providerInstanceInitials("😀 Work")).toBe("😀W");
     expect(providerInstanceInitials("😀")).toBe("😀");
+  });
+});
+
+describe("providerInstanceBadgeInitial", () => {
+  it.each([
+    ["Yan Sim", "Y"],
+    ["Sonam", "S"],
+    ["(Second account)", "S"],
+    ["😀 Work", "😀"],
+  ])("shows one character for %s", (name, initial) => {
+    expect(providerInstanceBadgeInitial(name)).toBe(initial);
   });
 });
 
