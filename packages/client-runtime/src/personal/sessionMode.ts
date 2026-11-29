@@ -1,14 +1,19 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  type OrchestrationV2ProjectedTurnItem,
-  type ScopedThreadRef,
-  sessionThreadTag,
-} from "@t3tools/contracts";
+/**
+ * Session mode, shared by web and mobile: a coordinator thread pins its plate, and the threads
+ * tagged with its session open beside it as lanes. Everything here is pure; the clients render.
+ */
+import { type OrchestrationV2ProjectedTurnItem, sessionThreadTag } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 
-import { findEmailDrafts } from "../chat/EmailCard.logic";
+import type { EnvironmentThreadShell } from "../state/models.ts";
 
-/** Side-by-side lanes: Mac and web with a mouse, or an iPad. A phone pages one lane at a time. */
+/**
+ * Side-by-side lanes: Mac and web with a mouse, or an iPad. A phone pages one lane at a time.
+ */
 export type SessionLaneFit = "desktop" | "tablet";
+
+/** Where a session's lanes come from: its own tagged threads, or every thread that needs the user. */
+export type SessionLaneSource = "session" | "needs-you";
 
 const LANE_FIT: Record<
   SessionLaneFit,
@@ -26,6 +31,12 @@ type LaneThread = Pick<
   "environmentId" | "id" | "createdAt" | "archivedAt" | "deletedAt" | "settledOverride"
 > & { readonly source: { readonly tags?: ReadonlyArray<string> | undefined } };
 
+function isOpenLane(thread: LaneThread): boolean {
+  return (
+    thread.archivedAt === null && thread.deletedAt === null && thread.settledOverride !== "settled"
+  );
+}
+
 /**
  * A session's open lanes: threads beside the coordinator tagged with its session, oldest first.
  * A lane closes when it is settled, archived or deleted.
@@ -35,20 +46,66 @@ export function listSessionLaneThreads<T extends LaneThread>(
   coordinator: ScopedThreadRef,
 ): T[] {
   const tag = sessionThreadTag(coordinator.threadId);
-  return threads
+  return [...threads]
     .filter(
       (thread) =>
         thread.environmentId === coordinator.environmentId &&
         thread.id !== coordinator.threadId &&
-        thread.archivedAt === null &&
-        thread.deletedAt === null &&
-        thread.settledOverride !== "settled" &&
+        isOpenLane(thread) &&
         (thread.source.tags ?? []).includes(tag),
     )
-    .toSorted(
+    .sort(
       (left, right) =>
         left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
     );
+}
+
+const SESSION_TAG_PREFIX = sessionThreadTag("");
+
+export interface SessionCoordinatorSummary<T> {
+  readonly thread: T;
+  /** Lanes still open. */
+  readonly openLaneCount: number;
+  /** The coordinator's or a lane's latest activity, for ordering. */
+  readonly lastActivityAt: string;
+}
+
+type CoordinatorThread = LaneThread & Pick<EnvironmentThreadShell, "updatedAt">;
+
+/**
+ * Sessions to reopen: every live thread that some thread in its environment names as its
+ * session, newest activity first.
+ */
+export function listSessionCoordinators<T extends CoordinatorThread>(
+  threads: ReadonlyArray<T>,
+): SessionCoordinatorSummary<T>[] {
+  const lanes = new Map<string, { open: number; lastAt: string }>();
+  for (const thread of threads) {
+    if (thread.deletedAt !== null) continue;
+    for (const tag of thread.source.tags ?? []) {
+      if (!tag.startsWith(SESSION_TAG_PREFIX)) continue;
+      const key = `${thread.environmentId}\u0000${tag.slice(SESSION_TAG_PREFIX.length)}`;
+      const entry = lanes.get(key) ?? { open: 0, lastAt: "" };
+      if (isOpenLane(thread)) entry.open += 1;
+      if (thread.updatedAt > entry.lastAt) entry.lastAt = thread.updatedAt;
+      lanes.set(key, entry);
+    }
+  }
+  const summaries: SessionCoordinatorSummary<T>[] = [];
+  for (const thread of threads) {
+    const entry = lanes.get(`${thread.environmentId}\u0000${thread.id}`);
+    if (entry === undefined || thread.archivedAt !== null || thread.deletedAt !== null) continue;
+    summaries.push({
+      thread,
+      openLaneCount: entry.open,
+      lastActivityAt: entry.lastAt > thread.updatedAt ? entry.lastAt : thread.updatedAt,
+    });
+  }
+  return summaries.sort(
+    (left, right) =>
+      right.lastActivityAt.localeCompare(left.lastActivityAt) ||
+      left.thread.id.localeCompare(right.thread.id),
+  );
 }
 
 /** How many lanes fit side by side; all of them before the width is known. */
@@ -150,7 +207,7 @@ export function closedLaneUndo(
 
 export type LaneArtifactKind = "plate" | "item";
 
-type AssistantMessageItem = Extract<
+export type AssistantMessageItem = Extract<
   OrchestrationV2ProjectedTurnItem["item"],
   { readonly type: "assistant_message" }
 >;
@@ -158,26 +215,37 @@ type AssistantMessageItem = Extract<
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
 const TABLE_SEPARATOR = /^ {0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
-/** The language of each fenced block's opening line, and the lines outside any fence. */
+interface FencedBlock {
+  readonly language: string;
+  readonly body: string;
+}
+
+/** Each fenced block's language and body, and the lines outside any fence. */
 function scanMarkdown(text: string): {
-  readonly fenceLanguages: ReadonlyArray<string>;
+  readonly fences: ReadonlyArray<FencedBlock>;
   readonly proseLines: ReadonlyArray<string>;
 } {
-  const fenceLanguages: string[] = [];
+  const fences: FencedBlock[] = [];
   const proseLines: string[] = [];
-  let open: string | null = null;
+  let open: { readonly marker: string; readonly language: string; lines: string[] } | null = null;
   for (const line of text.split("\n")) {
     const fence = FENCE.exec(line);
     if (open === null && fence) {
-      open = fence[1]!;
-      fenceLanguages.push(fence[2]!.toLowerCase());
+      open = { marker: fence[1]!, language: fence[2]!.toLowerCase(), lines: [] };
     } else if (open !== null) {
-      if (fence && fence[1]!.startsWith(open) && fence[2] === "") open = null;
+      if (fence && fence[1]!.startsWith(open.marker) && fence[2] === "") {
+        fences.push({ language: open.language, body: open.lines.join("\n") });
+        open = null;
+      } else {
+        open.lines.push(line);
+      }
     } else {
       proseLines.push(line);
     }
   }
-  return { fenceLanguages, proseLines };
+  // An unclosed fence (a reply still streaming) runs to the end of the text.
+  if (open !== null) fences.push({ language: open.language, body: open.lines.join("\n") });
+  return { fences, proseLines };
 }
 
 /** A GFM table: a row with a pipe over a delimiter row with one, outside code fences. */
@@ -192,7 +260,52 @@ export function hasMarkdownTable(text: string): boolean {
 }
 
 export function hasEmailFence(text: string): boolean {
-  return scanMarkdown(text).fenceLanguages.includes("email");
+  return scanMarkdown(text).fences.some((fence) => fence.language === "email");
+}
+
+/** A message cut into prose and its ```email fences, in order; an email card renders each fence. */
+export type EmailFenceSegment =
+  | { readonly kind: "markdown"; readonly text: string }
+  | { readonly kind: "email"; readonly body: string };
+
+export function splitEmailFences(text: string): ReadonlyArray<EmailFenceSegment> {
+  const segments: EmailFenceSegment[] = [];
+  let prose: string[] = [];
+  let open: { readonly marker: string; readonly email: boolean; lines: string[] } | null = null;
+  const flushProse = () => {
+    if (prose.join("").trim().length > 0)
+      segments.push({ kind: "markdown", text: prose.join("\n") });
+    prose = [];
+  };
+  for (const line of text.split("\n")) {
+    const fence = FENCE.exec(line);
+    if (open === null) {
+      if (fence) {
+        open = { marker: fence[1]!, email: fence[2]!.toLowerCase() === "email", lines: [] };
+        if (open.email) flushProse();
+        else prose.push(line);
+      } else {
+        prose.push(line);
+      }
+      continue;
+    }
+    const closes = fence !== null && fence[1]!.startsWith(open.marker) && fence[2] === "";
+    if (open.email) {
+      if (closes) {
+        segments.push({ kind: "email", body: open.lines.join("\n") });
+        open = null;
+      } else {
+        open.lines.push(line);
+      }
+    } else {
+      prose.push(line);
+      if (closes) open = null;
+    }
+  }
+  // An unclosed fence (a reply still streaming) runs to the end of the text.
+  if (open?.email) segments.push({ kind: "email", body: open.lines.join("\n") });
+  else flushProse();
+  return segments;
 }
 
 /**
@@ -219,12 +332,13 @@ const MARKDOWN_LINE_MARKERS = /^\s{0,3}(#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)+/;
 const MARKDOWN_INLINE_MARKERS = /\*\*|__|`/g;
 
 /**
- * One line that stands for a pinned card when it is collapsed: the email's subject, else the
- * first line of prose with its markdown markers and table pipes taken out.
+ * One line that stands for a pinned card when it is collapsed: the email's subject when the
+ * caller found one, else the first line of prose with its markdown markers and table pipes
+ * taken out.
  */
-export function pinnedCardSummary(text: string): string | null {
-  const subject = findEmailDrafts(text).findLast((draft) => draft.subject.trim().length > 0);
-  if (subject) return subject.subject.trim();
+export function pinnedCardSummary(text: string, emailSubject: string | null): string | null {
+  const subject = emailSubject?.trim() ?? "";
+  if (subject.length > 0) return subject;
   for (const line of scanMarkdown(text).proseLines) {
     if (TABLE_SEPARATOR.test(line) && line.includes("-")) continue;
     const plain = line
@@ -237,4 +351,37 @@ export function pinnedCardSummary(text: string): string | null {
     if (plain.length > 0) return plain;
   }
   return null;
+}
+
+/** A timeline cut to its last exchange: from the last user message on, minus hidden entries. */
+export interface LastExchangeWindow<T> {
+  readonly entries: ReadonlyArray<T>;
+  /** Messages before the last exchange that the window leaves out. */
+  readonly earlierCount: number;
+}
+
+/**
+ * Keeps the entries from the last user message on, minus `hiddenIds`. Expanded, or with no
+ * earlier message to leave out, it keeps every entry that is not hidden.
+ */
+export function windowLastExchange<T>(
+  entries: ReadonlyArray<T>,
+  options: {
+    readonly id: (entry: T) => string;
+    readonly isMessage: (entry: T) => boolean;
+    readonly isUserMessage: (entry: T) => boolean;
+    readonly hiddenIds: ReadonlySet<string>;
+    readonly expanded: boolean;
+  },
+): LastExchangeWindow<T> {
+  const visible =
+    options.hiddenIds.size === 0
+      ? entries
+      : entries.filter((entry) => !options.hiddenIds.has(options.id(entry)));
+  if (options.expanded) return { entries: visible, earlierCount: 0 };
+  const start = visible.findLastIndex(options.isUserMessage);
+  if (start <= 0) return { entries: visible, earlierCount: 0 };
+  const earlierCount = visible.slice(0, start).filter(options.isMessage).length;
+  if (earlierCount === 0) return { entries: visible, earlierCount: 0 };
+  return { entries: visible.slice(start), earlierCount };
 }

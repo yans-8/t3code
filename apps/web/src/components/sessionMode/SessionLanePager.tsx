@@ -19,7 +19,7 @@ import {
   pageIndexFromScroll,
   pullCommits,
   resolvePagerIndex,
-} from "./sessionMode.logic";
+} from "@t3tools/client-runtime/personal/session-mode";
 
 /** Movement before a pull takes the pointer from the buttons under it. */
 const PULL_SLOP_PX = 8;
