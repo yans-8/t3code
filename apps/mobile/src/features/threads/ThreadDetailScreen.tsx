@@ -1136,7 +1136,8 @@ function ThreadDetailBody(
   // The question card reads the keyboard frame on the UI thread, in the same frame the sticky
   // view translates, so it gets the full height while the keyboard is closed and never crosses
   // the header while the keyboard moves.
-  const { height: keyboardTranslation } = useReanimatedKeyboardAnimation();
+  const { height: keyboardTranslation, progress: keyboardProgress } =
+    useReanimatedKeyboardAnimation();
   const pendingUserInputMaxHeight = useDerivedValue(() =>
     derivePendingUserInputMaxHeight({
       windowHeight: screenAreaHeight,
@@ -1247,6 +1248,22 @@ function ThreadDetailBody(
     },
     [questionInFlow, userInputCoverageApplies],
   );
+  // Keep the native list's frame and keyboard insets stable while clipping its visible edge.
+  const feedBottomClip = useDerivedValue(() => {
+    if (Platform.OS !== "ios") return 0;
+    const keyboardLift = keyboardStickyEnabled
+      ? Math.max(0, -keyboardTranslation.value - composerKeyboardOffset * keyboardProgress.value)
+      : 0;
+    return Math.min(
+      screenAreaHeight,
+      controlInsets.bottom +
+        keyboardLift +
+        contentInsetEndAdjustment.value +
+        (userInputCoverageApplies ? userInputCardProgress.value * userInputCardCoverage.value : 0),
+    );
+  });
+  const feedClipStyle = useAnimatedStyle(() => ({ bottom: feedBottomClip.value }));
+  const feedFrameStyle = useAnimatedStyle(() => ({ bottom: -feedBottomClip.value }));
   const composerPopoverLift = useDerivedValue(() =>
     withTiming(
       !composerSlotHidden && composerPopoverHeight.value > 0 ? composerPopoverHeight.value + 8 : 0,
@@ -1578,96 +1595,108 @@ function ThreadDetailBody(
           draftViewportHeight,
         )
       ) : showContent ? (
-        <View
-          style={{ flex: 1 }}
-          onTouchStart={handleFeedTouchStart}
-          onTouchMove={handleFeedTouchMove}
-          onTouchEnd={handleFeedTouchEnd}
-          onTouchCancel={handleFeedTouchCancel}
-        >
-          <View
-            pointerEvents="none"
-            className={
-              Platform.OS === "android"
-                ? "absolute inset-0 bg-thread-canvas"
-                : "absolute inset-0 bg-screen"
-            }
-          />
-          <RenderErrorBoundary
-            key={selectedThreadKey}
-            resetKeys={[props.threadCwd]}
-            renderFallback={(fallback) => (
-              <RenderFailureView
-                {...fallback}
-                title={gt("The conversation couldn't be displayed")}
-                bottomInset={estimatedOverlayHeight}
-              />
-            )}
+        <View className={Platform.OS === "ios" ? "flex-1 bg-screen" : "flex-1"}>
+          <Animated.View
+            className={Platform.OS === "ios" ? "absolute inset-0 overflow-hidden" : "flex-1"}
+            style={Platform.OS === "ios" ? feedClipStyle : undefined}
           >
-            <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
-              <PersonalThreadContext value={personal.actions}>
-                <ColumnWidth width={columnWidth}>
-                  <ThreadFeed
-                    listHeaderAccessory={personal.feedHeader}
-                    listFooterAccessory={personal.feedFooter}
-                    toolCallVisibility={toolCallVisibility}
-                    environmentId={props.environmentId}
-                    threadId={props.selectedThread.id}
-                    detailRef={props.selectedThreadDetailRef}
-                    workspaceRoot={props.threadCwd}
-                    feed={props.selectedThreadFeed}
-                    pendingHandoff={props.pendingHandoff}
-                    statusLines={statusLines}
-                    worktreeSetup={props.worktreeSetup}
-                    preparingWorktree={
-                      props.creationState?.kind === "preparing" &&
-                      props.creationState.preparingWorktree &&
-                      !props.worktreeSetup
-                    }
-                    queuedMessages={props.queuedMessages}
-                    dispatchingMessageId={props.dispatchingMessageId}
-                    // A native subagent has no composer to edit a pending message in;
-                    // Cancel on the edit banner would discard it.
-                    onEditPendingMessage={
-                      isProviderSubagent || pendingMessageEditBlocked
-                        ? null
-                        : handleEditPendingMessage
-                    }
-                    contentPresentation={props.contentPresentation}
-                    threadTitle={props.selectedThread.title}
-                    latestRun={props.activityRun}
-                    activeWorkStartedAt={props.activeWorkStartedAt}
-                    runlessWorkActive={props.runlessWorkActive ?? false}
-                    listRef={listRef}
-                    freeze={freeze}
-                    anchorMessageId={anchorMessageId}
-                    jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
-                    onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
-                    contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
-                    keyboardOffset={composerKeyboardOffset}
-                    sendingWithKeyboard={sendingWithKeyboard}
-                    fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
-                    contentBottomInset={
-                      questionInFlow
-                        ? 0
-                        : estimatedOverlayHeight +
-                          (showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : FEED_END_GAP)
-                    }
-                    contentMaxWidth={contentMaxWidth}
-                    historyControls={props.historyControls}
-                    contentSideInsets={deriveContentSideInsets(nativeMetrics)}
-                    layoutVariant={layoutVariant}
-                    usesAutomaticContentInsets={props.usesAutomaticContentInsets}
-                    onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
-                    onIsAtEndChange={setIsAtEnd}
-                    skills={selectedProviderSkills}
-                    onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
-                    onUseArtifactTemplate={handleUseArtifactTemplate}
+            <Animated.View
+              className={Platform.OS === "ios" ? "absolute inset-0" : "flex-1"}
+              style={Platform.OS === "ios" ? feedFrameStyle : undefined}
+              onTouchStart={handleFeedTouchStart}
+              onTouchMove={handleFeedTouchMove}
+              onTouchEnd={handleFeedTouchEnd}
+              onTouchCancel={handleFeedTouchCancel}
+            >
+              <View
+                pointerEvents="none"
+                className={
+                  Platform.OS === "android"
+                    ? "absolute inset-0 bg-thread-canvas"
+                    : "absolute inset-0 bg-screen"
+                }
+              />
+              <RenderErrorBoundary
+                key={selectedThreadKey}
+                resetKeys={[props.threadCwd]}
+                renderFallback={(fallback) => (
+                  <RenderFailureView
+                    {...fallback}
+                    title={gt("The conversation couldn't be displayed")}
+                    bottomInset={estimatedOverlayHeight}
                   />
-                </ColumnWidth>
-              </PersonalThreadContext>
-            </WorkspaceMutationIdProvider>
-          </RenderErrorBoundary>
+                )}
+              >
+                <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
+                  <PersonalThreadContext value={personal.actions}>
+                    <ColumnWidth width={columnWidth}>
+                      <ThreadFeed
+                        listHeaderAccessory={personal.feedHeader}
+                        listFooterAccessory={personal.feedFooter}
+                        toolCallVisibility={toolCallVisibility}
+                        environmentId={props.environmentId}
+                        threadId={props.selectedThread.id}
+                        detailRef={props.selectedThreadDetailRef}
+                        workspaceRoot={props.threadCwd}
+                        feed={props.selectedThreadFeed}
+                        pendingHandoff={props.pendingHandoff}
+                        statusLines={statusLines}
+                        worktreeSetup={props.worktreeSetup}
+                        preparingWorktree={
+                          props.creationState?.kind === "preparing" &&
+                          props.creationState.preparingWorktree &&
+                          !props.worktreeSetup
+                        }
+                        queuedMessages={props.queuedMessages}
+                        dispatchingMessageId={props.dispatchingMessageId}
+                        // A native subagent has no composer to edit a pending message in;
+                        // Cancel on the edit banner would discard it.
+                        onEditPendingMessage={
+                          isProviderSubagent || pendingMessageEditBlocked
+                            ? null
+                            : handleEditPendingMessage
+                        }
+                        contentPresentation={props.contentPresentation}
+                        threadTitle={props.selectedThread.title}
+                        latestRun={props.activityRun}
+                        activeWorkStartedAt={props.activeWorkStartedAt}
+                        runlessWorkActive={props.runlessWorkActive ?? false}
+                        listRef={listRef}
+                        freeze={freeze}
+                        anchorMessageId={anchorMessageId}
+                        jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
+                        onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
+                        contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
+                        keyboardOffset={composerKeyboardOffset}
+                        sendingWithKeyboard={sendingWithKeyboard}
+                        fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
+                        contentBottomInset={
+                          questionInFlow
+                            ? 0
+                            : estimatedOverlayHeight +
+                              (showFloatingStatus
+                                ? FLOATING_WORKING_CONTROL_COVERAGE
+                                : FEED_END_GAP)
+                        }
+                        contentMaxWidth={contentMaxWidth}
+                        historyControls={props.historyControls}
+                        contentSideInsets={deriveContentSideInsets(nativeMetrics)}
+                        layoutVariant={layoutVariant}
+                        usesAutomaticContentInsets={props.usesAutomaticContentInsets}
+                        onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
+                        onIsAtEndChange={setIsAtEnd}
+                        skills={selectedProviderSkills}
+                        onCiteAssistantText={
+                          canCiteAssistantText ? handleCiteAssistantText : undefined
+                        }
+                        onUseArtifactTemplate={handleUseArtifactTemplate}
+                      />
+                    </ColumnWidth>
+                  </PersonalThreadContext>
+                </WorkspaceMutationIdProvider>
+              </RenderErrorBoundary>
+            </Animated.View>
+          </Animated.View>
         </View>
       ) : (
         <View className="flex-1" />

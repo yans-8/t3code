@@ -4426,7 +4426,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             {...(Platform.OS === "ios" ? { ScrollViewComponent: ThreadFeedScrollView } : {})}
             contentInsetAdjustmentBehavior="never"
             automaticallyAdjustsScrollIndicatorInsets={usesNativeAutomaticInsets}
-            scrollIndicatorInsets={{ top: anchorTopInset, bottom: 0 }}
+            scrollIndicatorInsets={{
+              top: anchorTopInset,
+              bottom: Platform.OS === "ios" ? bottomContentInset : 0,
+            }}
             {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
             contentInsetEndAdjustment={props.contentInsetEndAdjustment}
             keyboardOffset={props.keyboardOffset}
