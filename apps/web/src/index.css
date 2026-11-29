@@ -2733,3 +2733,71 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Touch layout. touch/touchLayout.ts sets data-touch on <html> only when touch mode is on, so a
+   Mac with a mouse never matches these. */
+:root {
+  --touch-tabbar-height: 3.25rem;
+}
+
+/* The invisible 44px hit box buttons already get on coarse pointers, also when touch mode is
+   forced on. Abspos in a centered flex box, so it centers itself on the button. */
+[data-touch] :is([data-slot="button"], [data-slot="toggle"])::after {
+  content: "";
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Approve, Edit and Skip on email cards are the phone's main job: full-size buttons. Quick-reply
+   chips grow less so a row of them still fits. */
+[data-touch] [data-email-card] [data-slot="button"] {
+  height: auto;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 15px;
+}
+[data-touch] [data-chat-composer-quick-replies] [data-slot="button"] {
+  height: auto;
+  min-height: 36px;
+  font-size: 15px;
+}
+[data-touch] [data-composer-send] {
+  width: 44px;
+  height: 44px;
+}
+
+/* iOS zooms into any field under 16px when it takes focus. */
+[data-touch]
+  :is(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+    textarea,
+    select,
+    [contenteditable="true"]
+  ) {
+  font-size: max(1em, 16px);
+}
+
+/* Sideways drags on the thread header switch open-thread tabs instead of panning the page. */
+[data-touch] [data-chat-header] {
+  touch-action: pan-y;
+}
+
+/* Phone: the Threads tab replaces the sidebar toggle, so headers start at the gutter. */
+html[data-touch="phone"] [data-sidebar-control] {
+  display: none;
+}
+html[data-touch="phone"] [data-slot="sidebar-wrapper"] {
+  --workspace-titlebar-content-left: var(--workspace-gutter-start) !important;
+}
+
+/* Phone: pages end above the bottom tab bar, which already clears the home indicator. The bar
+   hides while the keyboard is up, and pages take the full height back. */
+html[data-touch="phone"][data-touch-tabbar] [data-slot="sidebar-inset"] {
+  height: calc(100svh - var(--touch-tabbar-height) - env(safe-area-inset-bottom));
+}
+html[data-touch="phone"][data-touch-tabbar] [data-composer-bottom-spacer] {
+  height: 0.75rem;
+}

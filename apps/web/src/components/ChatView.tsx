@@ -236,6 +236,8 @@ import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
 import { useDeviceState } from "~/state/device";
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
+import { OpenThreadTabs } from "../touch/OpenThreadTabs";
+import { useTouchLayout } from "../touch/touchLayout";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
@@ -659,6 +661,9 @@ export default function ChatView(props: ChatViewProps) {
     return ids;
   })();
   const settings = useEnvironmentSettings(environmentId);
+  const touchLayout = useTouchLayout();
+  // Touch hides the developer chrome (git, branches, terminal) Yan never uses there.
+  const showSourceControlControls = settings.showSourceControlControls && !touchLayout.touch;
   const clientSettingsHydrated = useClientSettingsHydrated();
   const timestampFormat = settings.timestampFormat;
   const navigate = useNavigate();
@@ -1976,7 +1981,7 @@ export default function ChatView(props: ChatViewProps) {
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
       // Hidden source control controls leave the strip only the machine to show.
-      isGitRepo: isGitRepo && settings.showSourceControlControls,
+      isGitRepo: isGitRepo && showSourceControlControls,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
     });
   const terminalShortcutLabelOptions = {
@@ -2380,7 +2385,8 @@ export default function ChatView(props: ChatViewProps) {
     workspaceLayoutElement,
     !embedded,
     terminalUiState.terminalOpen,
-    isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
+    // Focusing would raise the keyboard (and hide the tab bar) on every thread open.
+    isCoarsePointer || touchLayout.touch ? ignoreComposerFocus : focusComposerStable,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
@@ -3815,8 +3821,14 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar && !threadDetailsHidden}
-      showTerminalControl={!terminalToggleHidden}
+      // Touch shows a panel toggle only while its panel is open, as the way to close it.
+      showThreadPanelControl={
+        !inlineRightPanelOwnsTitleBar &&
+        !threadDetailsHidden &&
+        (!touchLayout.touch || threadPanelOpen)
+      }
+      showTerminalControl={!terminalToggleHidden && !touchLayout.touch}
+      showRightPanelControl={!touchLayout.touch || rightPanelOpen}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -3901,6 +3913,7 @@ export default function ChatView(props: ChatViewProps) {
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              panelControlsHidden={touchLayout.touch && !rightPanelOpen && !threadPanelOpen}
               onNewThreadInProject={handleNewThreadInActiveProjectStable}
               {...(activeDraftLogicalProjectKey
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
@@ -3909,6 +3922,9 @@ export default function ChatView(props: ChatViewProps) {
             />
           </header>
         )}
+        {touchLayout.touch && !embedded && isServerThread && activeThreadKey !== null ? (
+          <OpenThreadTabs activeKey={activeThreadKey} />
+        ) : null}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
@@ -4370,11 +4386,9 @@ export default function ChatView(props: ChatViewProps) {
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
                                   showGitControls={
-                                    workspaceModesOffered && settings.showSourceControlControls
+                                    workspaceModesOffered && showSourceControlControls
                                   }
-                                  showBranchControls={
-                                    isGitRepo && settings.showSourceControlControls
-                                  }
+                                  showBranchControls={isGitRepo && showSourceControlControls}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
                                   onEnvModeChange={onEnvModeChangeStable}
                                   startFromOrigin={startFromOrigin}
@@ -4442,6 +4456,7 @@ export default function ChatView(props: ChatViewProps) {
                     </div>
                     <div
                       aria-hidden
+                      data-composer-bottom-spacer=""
                       className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
                     />
                   </div>

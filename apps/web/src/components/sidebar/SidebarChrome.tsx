@@ -12,6 +12,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useTouchLayout } from "../../touch/touchLayout";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -240,7 +241,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
   // Pull requests and issues are source-control tools, so the same setting hides them.
-  const showSourceControlControls = useClientSettings((s) => s.showSourceControlControls);
+  const touchLayout = useTouchLayout();
+  // Touch hides them too: they are desk tools, not phone ones.
+  const showSourceControlControls =
+    useClientSettings((s) => s.showSourceControlControls) && !touchLayout.touch;
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const closeMobileSidebar = () => {
