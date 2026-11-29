@@ -11,9 +11,15 @@ import {
   closedLaneUndo,
   hasEmailFence,
   hasMarkdownTable,
+  isPageMounted,
+  laneSlotCount,
   lanesThatLeft,
   listSessionLaneThreads,
+  pageIndexFromScroll,
   pickLaneArtifact,
+  pinnedCardSummary,
+  pullCommits,
+  resolvePagerIndex,
   splitLanes,
   visibleLaneCount,
 } from "./sessionMode.logic";
@@ -73,6 +79,79 @@ describe("visibleLaneCount", () => {
     expect(visibleLaneCount(200)).toBe(1);
     expect(visibleLaneCount(700)).toBe(2);
     expect(visibleLaneCount(5000)).toBe(3);
+  });
+
+  it("fits at most two narrower lanes on an iPad", () => {
+    expect(visibleLaneCount(null, "tablet")).toBe(2);
+    expect(visibleLaneCount(200, "tablet")).toBe(1);
+    // An 820pt iPad in portrait, less the 300pt plate column.
+    expect(visibleLaneCount(520, "tablet")).toBe(2);
+    expect(visibleLaneCount(5000, "tablet")).toBe(2);
+  });
+});
+
+describe("laneSlotCount", () => {
+  it("gives the tab strip room only when lanes overflow", () => {
+    expect(laneSlotCount(2, 700, "desktop")).toBe(2);
+    expect(laneSlotCount(3, 1020, "desktop")).toBe(3);
+    expect(laneSlotCount(4, 1020, "desktop")).toBe(2);
+    expect(laneSlotCount(4, null, "desktop")).toBe(3);
+  });
+
+  it("keeps two lanes beside the iPad tabs in portrait", () => {
+    expect(laneSlotCount(2, 520, "tablet")).toBe(2);
+    expect(laneSlotCount(5, 520, "tablet")).toBe(2);
+    expect(laneSlotCount(5, 480, "tablet")).toBe(1);
+  });
+});
+
+describe("phone pager", () => {
+  it("follows its lane as others open and close", () => {
+    expect(resolvePagerIndex(["a", "b", "c"], { key: "b", index: 1 })).toBe(1);
+    expect(resolvePagerIndex(["b", "c"], { key: "b", index: 1 })).toBe(0);
+    expect(resolvePagerIndex(["a", "b", "c", "d"], { key: "b", index: 1 })).toBe(1);
+  });
+
+  it("moves to the neighbor when its lane closes", () => {
+    expect(resolvePagerIndex(["a", "c"], { key: "b", index: 1 })).toBe(1);
+    expect(resolvePagerIndex(["a", "b"], { key: "c", index: 2 })).toBe(1);
+    expect(resolvePagerIndex([], { key: "a", index: 0 })).toBe(0);
+    expect(resolvePagerIndex(["a", "b"], { key: null, index: 0 })).toBe(0);
+  });
+
+  it("reads the page from the scroll offset, either direction", () => {
+    expect(pageIndexFromScroll(0, 390, 3)).toBe(0);
+    expect(pageIndexFromScroll(400, 390, 3)).toBe(1);
+    expect(pageIndexFromScroll(-780, 390, 3)).toBe(2);
+    expect(pageIndexFromScroll(5000, 390, 3)).toBe(2);
+    expect(pageIndexFromScroll(100, 0, 3)).toBe(0);
+  });
+
+  it("renders the shown lane and its neighbors", () => {
+    expect([0, 1, 2, 3].map((index) => isPageMounted(index, 1))).toEqual([true, true, true, false]);
+  });
+
+  it("commits a pull past the threshold in its direction only", () => {
+    expect(pullCommits(60, "down")).toBe(true);
+    expect(pullCommits(20, "down")).toBe(false);
+    expect(pullCommits(-60, "down")).toBe(false);
+    expect(pullCommits(-60, "up")).toBe(true);
+  });
+});
+
+describe("pinnedCardSummary", () => {
+  it("uses the email's subject", () => {
+    expect(
+      pinnedCardSummary('Draft:\n\n```email\n{"to": "a@b.c", "subject": "Re: Mailers"}\n```'),
+    ).toBe("Re: Mailers");
+    expect(pinnedCardSummary("```email\nTo: a@b.c\nSubject: Samples\n\nHi\n```")).toBe("Samples");
+  });
+
+  it("falls back to the first line of prose without markdown", () => {
+    expect(pinnedCardSummary("## **Acme** · mailers\n\nMore")).toBe("Acme · mailers");
+    expect(pinnedCardSummary("\n- `Nudge` Tatiana")).toBe("Nudge Tatiana");
+    expect(pinnedCardSummary("| # | Item |\n| --- | --- |\n| 1 | Acme |")).toBe("# · Item");
+    expect(pinnedCardSummary("```json\n{}\n```")).toBeNull();
   });
 });
 
