@@ -3151,22 +3151,22 @@ export default function ChatView(props: ChatViewProps) {
     target: "message" | "favorite",
     direction: "previous" | "next",
     event: KeyboardEvent,
-  ) =>
-    runChatNavigationAction(
-      getClientSettings().chatJumpAcceleration
-        ? {
-            type: "jump",
-            target,
-            direction,
-            options: jumpHold.press({
-              id: `${target}:${direction}`,
-              code: event.code,
-              repeat: event.repeat,
-              now: event.timeStamp,
-            }),
-          }
-        : { type: "jump", target, direction },
-    );
+  ) => {
+    const hold = getClientSettings().chatJumpAcceleration
+      ? jumpHold.press({
+          id: `${target}:${direction}`,
+          code: event.code,
+          repeat: event.repeat,
+          now: event.timeStamp,
+        })
+      : undefined;
+    runChatNavigationAction({
+      type: "jump",
+      target,
+      direction,
+      options: { ...hold, instant: true },
+    });
+  };
   const runChatNavigationActionStable = useStableCallback(runChatNavigationAction);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the main chat's scroll lock and message jumps with the module the command palette runs them through
   useEffect(() => {
