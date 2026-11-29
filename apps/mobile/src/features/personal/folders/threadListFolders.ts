@@ -11,7 +11,10 @@ export interface ThreadListFolderListItem {
   readonly expanded: boolean;
 }
 
-export type HomeThreadListItem = ThreadListV2ListItem | ThreadListFolderListItem;
+export type HomeThreadListItem =
+  | Exclude<ThreadListV2ListItem, ThreadListV2ThreadListItem>
+  | (ThreadListV2ThreadListItem & { readonly folderId?: string })
+  | ThreadListFolderListItem;
 
 export function threadListFolderKey(folderId: string): string {
   return `personal-folder:${folderId}`;
@@ -44,7 +47,10 @@ export function withThreadListFolders(
 ): ReadonlyArray<HomeThreadListItem> {
   if (input.folders.length === 0) return items;
   const folderIds = new Set(input.folders.map((folder) => folder.id));
-  const filed = new Map<string, ThreadListV2ThreadListItem[]>();
+  const filed = new Map<
+    string,
+    Array<ThreadListV2ThreadListItem & { readonly folderId: string }>
+  >();
   const rest: ThreadListV2ListItem[] = [];
   let insertAt: number | null = null;
   let inInbox = true;
@@ -58,7 +64,7 @@ export function withThreadListFolders(
       const selected =
         `${item.item.thread.environmentId}:${item.item.thread.id}` === input.selectedThreadKey;
       if (folderId !== null && !selected && input.canFile(item)) {
-        filed.set(folderId, [...(filed.get(folderId) ?? []), item]);
+        filed.set(folderId, [...(filed.get(folderId) ?? []), { ...item, folderId }]);
         continue;
       }
     }
@@ -98,5 +104,11 @@ export function homeThreadListItemsAreEqual(
       previous.expanded === item.expanded
     );
   }
+  if (
+    previous.type === "v2-thread" &&
+    item.type === "v2-thread" &&
+    previous.folderId !== item.folderId
+  )
+    return false;
   return threadItemsAreEqual(previous, item);
 }

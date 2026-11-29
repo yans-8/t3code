@@ -27,6 +27,7 @@ export function useVoiceInputController(input: {
   // oxlint-disable-next-line react/refs -- Transcription finishes asynchronously and must reach the composer's current selection setter, not the one captured at start.
   latestInput.current = input;
   const mounted = useRef(true);
+  const commit = useRef<{ readonly text: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mount so async transcription results skip a composer that has unmounted
   useEffect(() => {
     mounted.current = true;
@@ -53,6 +54,7 @@ export function useVoiceInputController(input: {
         captured.readDraftMessage,
         (text, selection) => {
           captured.onChangeDraftMessage(text);
+          commit.current = { text };
           if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
             latestInput.current.onChangeSelection(selection);
           }
@@ -62,6 +64,23 @@ export function useVoiceInputController(input: {
       label: captured.label,
     });
   }, [session]);
+  const finishForSend = useCallback(async () => {
+    const owner = latestInput.current.ownerKey;
+    if (owner === null || session.ownerKey !== owner) return null;
+    if (session.getSnapshot().state.phase === "preparing") {
+      session.cancel(owner);
+      return null;
+    }
+    const before = commit.current;
+    await session.controller.stop();
+    return mounted.current &&
+      latestInput.current.ownerKey === owner &&
+      session.ownerKey === owner &&
+      commit.current !== before
+      ? (commit.current?.text ?? null)
+      : null;
+  }, [session]);
+
   const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;
   const isBusy = voiceInputBlocksSubmission(state);
   return {
@@ -69,10 +88,12 @@ export function useVoiceInputController(input: {
     state,
     audioLevels: global.audioLevels,
     elapsedSeconds: global.elapsedSeconds,
+    partialText: global.ownerKey === input.ownerKey ? global.partialText : "",
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
     start,
+    finishForSend,
     stop: global.stop,
     cancel: global.cancel,
   };

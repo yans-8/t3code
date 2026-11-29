@@ -1,7 +1,14 @@
 import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { useGT } from "gt-react-native";
-import { memo, useState, type ReactNode } from "react";
-import { Linking, Pressable, Text as SystemText, View, type LayoutChangeEvent } from "react-native";
+import { memo, useRef, useState, type ReactNode } from "react";
+import {
+  Linking,
+  Pressable,
+  Text as SystemText,
+  View,
+  type LayoutChangeEvent,
+  type PressableProps,
+} from "react-native";
 import Animated, {
   Easing,
   ReduceMotion,
@@ -258,6 +265,9 @@ function VoiceActionButton(props: {
   readonly icon: AppSymbolName;
   readonly loading?: boolean;
   readonly onPress: () => void;
+  readonly onLongPress?: PressableProps["onLongPress"];
+  readonly onTouchEnd?: PressableProps["onTouchEnd"];
+  readonly onTouchCancel?: PressableProps["onTouchCancel"];
   readonly variant?: "plain" | "primary";
 }) {
   const { scale } = useAndroidControlSizing();
@@ -279,7 +289,11 @@ function VoiceActionButton(props: {
       accessibilityState={{ busy: props.loading, disabled: props.disabled }}
       className="size-[44px] shrink-0 items-center justify-center active:opacity-70"
       disabled={props.disabled}
+      delayLongPress={280}
       onPress={props.onPress}
+      onLongPress={props.onLongPress}
+      onTouchEnd={props.onTouchEnd}
+      onTouchCancel={props.onTouchCancel}
       style={{
         opacity: props.disabled && !props.loading ? 0.4 : 1,
         // Matches ComposerActionButton so the circle stays concentric with the large composer corner.
@@ -413,6 +427,7 @@ export function ComposerDictationPrimaryAction(props: {
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
   readonly onStart: () => void;
+  readonly keepAsDraft?: boolean;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }) {
@@ -423,11 +438,13 @@ export function ComposerDictationPrimaryAction(props: {
         size={props.size}
         accessibilityLabel={
           props.presentation.confirmationEnabled
-            ? gt("Finish dictation")
+            ? props.keepAsDraft
+              ? gt("Keep as draft")
+              : gt("Finish dictation")
             : (props.presentation.statusLabel ?? gt("Preparing voice input"))
         }
         disabled={!props.presentation.confirmationEnabled}
-        icon="checkmark"
+        icon={props.keepAsDraft ? "text.bubble" : "checkmark"}
         loading={!props.presentation.confirmationEnabled}
         onPress={props.onConfirm}
         variant="primary"
@@ -444,9 +461,13 @@ export function ComposerDictationStartAction(props: {
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
   readonly onStart: () => void;
+  readonly onHoldStart?: () => void;
+  readonly onHoldRelease?: () => void;
+  readonly onHoldCancel?: () => void;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
+  const held = useRef(false);
   if (!props.isAvailable) return null;
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
   return (
@@ -455,6 +476,24 @@ export function ComposerDictationStartAction(props: {
       accessibilityLabel={openSettings ? gt("Open microphone settings") : gt("Start dictation")}
       disabled={props.disabled}
       icon="mic"
+      onLongPress={
+        openSettings || !props.onHoldStart
+          ? undefined
+          : () => {
+              held.current = true;
+              props.onHoldStart?.();
+            }
+      }
+      onTouchEnd={() => {
+        if (!held.current) return;
+        held.current = false;
+        props.onHoldRelease?.();
+      }}
+      onTouchCancel={() => {
+        if (!held.current) return;
+        held.current = false;
+        props.onHoldCancel?.();
+      }}
       onPress={
         openSettings
           ? () => {

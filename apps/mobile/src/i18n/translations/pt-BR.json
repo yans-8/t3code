@@ -5723,5 +5723,9 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
   "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "915fda26a466179f": "Opens the thread. Swipe right to archive."
+  "915fda26a466179f": "Opens the thread. Swipe right to archive.",
+  "bb43c83d24d41888": "Remove from folder",
+  "5b551a9c6a347872": "Drag the handles to reorder threads or move them between sections and folders.",
+  "0f652b8ca376017e": "Send dictation",
+  "869d15f58af51819": "Keep as draft"
 }

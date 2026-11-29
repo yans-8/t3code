@@ -119,6 +119,7 @@ export type VoiceInputControllerDependencies = {
     selection: { readonly start: number; readonly end: number },
   ) => void;
   readonly onStateChange: (state: VoiceInputState) => void;
+  readonly onPartial?: (text: string) => void;
   /** Resolves error copy in the UI language; English when omitted. */
   readonly resolve?: MFunctionType;
 };
@@ -410,10 +411,13 @@ export class VoiceInputController {
       await this.dependencies.configureRecording();
       this.recordingConfigured = true;
       if (!this.isCurrent(operationToken)) return;
-      await this.dependencies.recorder.prepareToRecordAsync(abortController.signal);
-      if (!this.isCurrent(operationToken)) return;
-      this.recordingUri = this.dependencies.recorder.uri;
-      this.rememberRecordingUri(this.recordingUri);
+      const streaming = this.transcription.streaming;
+      if (!streaming?.start) {
+        await this.dependencies.recorder.prepareToRecordAsync(abortController.signal);
+        if (!this.isCurrent(operationToken)) return;
+        this.recordingUri = this.dependencies.recorder.uri;
+        this.rememberRecordingUri(this.recordingUri);
+      }
 
       const capturedDraft = this.dependencies.readDraft();
       if (!capturedDraft || capturedDraft.ownerKey !== initiatingDraft.ownerKey) {
@@ -441,7 +445,17 @@ export class VoiceInputController {
           },
         );
       }
-      this.dependencies.recorder.record({ forDuration: VOICE_RECORDING_LIMIT_SECONDS });
+      if (streaming?.start) {
+        await streaming.start({
+          signal: abortController.signal,
+          onPartial: (text) => {
+            if (this.isCurrent(operationToken)) this.dependencies.onPartial?.(text);
+          },
+        });
+        if (!this.isCurrent(operationToken)) return;
+      } else {
+        this.dependencies.recorder.record({ forDuration: VOICE_RECORDING_LIMIT_SECONDS });
+      }
       this.setState({ phase: "recording", error: null, errorAction: null });
     } catch (error) {
       if (this.isCurrent(operationToken))
@@ -574,10 +588,13 @@ export class VoiceInputController {
     this.setState({ phase: "transcribing", error: null, errorAction: null });
 
     try {
-      if (!alreadyStopped) await this.dependencies.recorder.stop();
-      await this.releaseAudioSession();
-      this.recordingUri = completedUri ?? this.dependencies.recorder.uri ?? this.recordingUri;
-      this.rememberRecordingUri(this.recordingUri);
+      const ownsCapture = this.transcription?.streaming?.start !== undefined;
+      if (!ownsCapture) {
+        if (!alreadyStopped) await this.dependencies.recorder.stop();
+        await this.releaseAudioSession();
+        this.recordingUri = completedUri ?? this.dependencies.recorder.uri ?? this.recordingUri;
+        this.rememberRecordingUri(this.recordingUri);
+      }
       if (!this.isCurrent(operationToken)) return;
       const transcription = this.transcription;
       const recordingUri = this.recordingUri;
@@ -627,6 +644,7 @@ export class VoiceInputController {
         }
         return;
       }
+      if (ownsCapture) await this.releaseAudioSession();
       if (!this.isCurrent(operationToken)) return;
 
       const postProcessingAbortController = new AbortController();
@@ -718,14 +736,19 @@ export class VoiceInputController {
   private async releaseResources(): Promise<void> {
     this.transcriptionAbortController?.abort();
     this.postProcessingAbortController?.abort();
-    this.rememberRecordingUri(this.recordingUri);
-    try {
-      this.rememberRecordingUri(this.dependencies.recorder.uri);
-    } catch {}
-    if (this.recordingConfigured) {
+    const streaming = this.transcription?.streaming;
+    if (streaming?.start) {
+      await streaming.cancelCapture?.().catch(() => {});
+    } else {
+      this.rememberRecordingUri(this.recordingUri);
       try {
-        await this.dependencies.recorder.stop();
+        this.rememberRecordingUri(this.dependencies.recorder.uri);
       } catch {}
+      if (this.recordingConfigured) {
+        try {
+          await this.dependencies.recorder.stop();
+        } catch {}
+      }
     }
     await this.liveTranscription;
     this.liveTranscription = null;

@@ -618,6 +618,39 @@ describe("VoiceInputController", () => {
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
 
+  it("publishes live microphone text and only commits the final transcript", async () => {
+    const events: string[] = [];
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async () => ({
+          ...preparedTranscription(),
+          streaming: {
+            start: async ({ onPartial }) => onPartial("speech in progress"),
+            finish: async () => {
+              events.push("finished");
+              return "final speech";
+            },
+            cancelCapture: async () => {},
+          },
+        }),
+      }),
+      onPartial: (text) => events.push(text),
+      releaseRecording: async () => {
+        events.push("released");
+      },
+    });
+    await harness.controller.start();
+    expect(harness.recorder.prepareToRecordAsync).not.toHaveBeenCalled();
+    expect(harness.recorder.record).not.toHaveBeenCalled();
+    expect(events).toEqual(["speech in progress"]);
+    expect(harness.commits).toEqual([]);
+
+    await harness.controller.stop();
+    expect(events).toEqual(["speech in progress", "finished", "released"]);
+    expect(harness.commits[0]?.text).toBe("hello final speech");
+    expect(harness.recorder.stop).not.toHaveBeenCalled();
+  });
+
   it("waits for canceled live inference before deleting its recording or starting again", async () => {
     const transcript = deferred<string>();
     const released = deferred<void>();

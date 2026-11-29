@@ -4,6 +4,7 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useActiveNewTask } from "../../state/active-new-task";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
@@ -16,7 +17,13 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type SidebarProjectGroupingMode,
+} from "@t3tools/contracts";
+import { threadFolderIdOf } from "@t3tools/client-runtime/state/thread-folders";
+import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,
@@ -69,7 +76,24 @@ import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
-import { usePendingThreadOrder } from "../../state/thread-order";
+import {
+  getPendingThreadOrder,
+  threadDropBusyAtom,
+  usePendingThreadOrder,
+} from "../../state/thread-order";
+import { readEnvironmentScope } from "../../state/session";
+import { steadyShellsHoldingAtom } from "../../state/threads";
+import { moveThreadsToFolder } from "../personal/folders/threadFolderActions";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
+import {
+  ThreadListDragOverlay,
+  ThreadListDragRow,
+  threadListDragSection,
+  useThreadListDrag,
+  type ThreadListDragSource,
+  type ThreadListDrop,
+} from "./ThreadListDrag";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { useQueuedThreadKeys } from "../../state/use-thread-outbox";
@@ -309,6 +333,7 @@ export function HomeScreen(props: HomeScreenProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the row activation timer on unmount
   useEffect(() => () => clearTimeout(activationTimerRef.current), []);
   const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    drag.refresh();
     onFabScroll?.(event);
     if (workspace)
       workspace.recordScrollOffset(
@@ -498,6 +523,101 @@ export function HomeScreen(props: HomeScreenProps) {
     if (swipeEnabled) activateVisibleRows(homeItems);
   }, [activateVisibleRows, swipeEnabled, homeItems]);
 
+  const dragEnabled = PERSONAL_SHELL && Platform.OS === "ios" && props.visible && !hasSearchQuery;
+  const [snoozeDrop, setSnoozeDrop] = useState<EnvironmentThreadShell | null>(null);
+  const folderIds = new Set(threadFolders.map((folder) => folder.id));
+  const folderDropId = (row: HomeThreadListItem | undefined) =>
+    row?.type === "personal-folder"
+      ? row.folder.id
+      : row?.type === "v2-thread"
+        ? row.folderId
+        : undefined;
+  const canDrop = (source: ThreadListDragSource, drop: ThreadListDrop) => {
+    const { thread } = source.item;
+    const id = thread.environmentId;
+    if (
+      appAtomRegistry.get(threadDropBusyAtom) ||
+      getPendingThreadOrder() ||
+      appAtomRegistry.get(steadyShellsHoldingAtom) ||
+      !readEnvironmentScope(id, AuthOrchestrationOperateScope)
+    )
+      return false;
+    const from = threadListDragSection(source);
+    switch (drop.section) {
+      case "folder": {
+        const folder = folderDropId(drop.row);
+        return (
+          folder !== undefined &&
+          folderIds.has(folder) &&
+          (from !== "active" || threadFolderIdOf(thread.source.tags, folderIds) !== folder) &&
+          (from === "active" || activeReorderEnvironmentIds.has(id)) &&
+          source.item.wokeAt === null &&
+          resolveThreadListV2Status(thread) === "ready"
+        );
+      }
+      case "snoozed":
+        return from !== "snoozed" && snoozeEnvironmentIds.has(id) && canSnooze(thread, { now });
+      case "settled":
+        return from !== "settled" && settlementEnvironmentIds.has(id);
+      case "pinned":
+        return pinReorderEnvironmentIds.has(id) && (from !== "pinned" || drop.row !== undefined);
+      case "active":
+        return (
+          (from === "active" && source.folderId !== undefined) ||
+          (activeReorderEnvironmentIds.has(id) &&
+            (from !== "active" || (!workingShelfEnabled && drop.row !== undefined)))
+        );
+    }
+  };
+  const dropThread = async (source: ThreadListDragSource, drop: ThreadListDrop) => {
+    const { thread } = source.item;
+    const from = threadListDragSection(source);
+    const { section } = drop;
+    if (section === "snoozed") {
+      setSnoozeDrop(thread);
+      return;
+    }
+    if (section === "folder") {
+      const folder = folderDropId(drop.row);
+      if (!folder) return;
+      if (
+        from !== "active" &&
+        !(await handleMoveThread(thread, {
+          section: "active",
+          targetId: null,
+          placement: "before",
+        }))
+      )
+        return;
+      await moveThreadsToFolder([thread], folder);
+      return;
+    }
+    if (section === "active" && from === "active" && source.folderId) {
+      await moveThreadsToFolder([thread], null);
+      return;
+    }
+    const target = drop.row;
+    const targetId =
+      section !== "settled" &&
+      (section !== "active" || !workingShelfEnabled) &&
+      target?.type === "v2-thread"
+        ? scopedThreadKey(target.item.thread.environmentId, target.item.thread.id)
+        : null;
+    if (await handleMoveThread(thread, { section, targetId, placement: drop.placement })) {
+      if (section === "active" && threadFolderIdOf(thread.source.tags, folderIds) !== null)
+        await moveThreadsToFolder([thread], null);
+    }
+  };
+  const drag = useThreadListDrag({
+    list: listRef,
+    enabled: dragEnabled,
+    topInset: contentTopInset,
+    bottomInset: iosBottomClearance,
+    canDrop,
+    onDrop: dropThread,
+    onLift: handleScrollBeginDrag,
+  });
+
   const renderV2Item = ({ item }: { readonly item: HomeThreadListItem }) => {
     if (item.type === "personal-folder") {
       return (
@@ -575,8 +695,11 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     const thread = item.item.thread;
-    return (
+    const directDrag =
+      dragEnabled && readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+    const row = (
       <ThreadListV2Row
+        directDrag={directDrag}
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
         fullSwipeWidth={fullSwipeWidth}
@@ -644,11 +767,26 @@ export function HomeScreen(props: HomeScreenProps) {
         activationKey={item.key}
       />
     );
+    return directDrag ? (
+      <ThreadListDragRow
+        item={item}
+        scrollGesture={homeScrollGesture}
+        lifted={drag.lifted?.source.key === item.key}
+        onStart={drag.start}
+        onUpdate={drag.update}
+        onFinish={drag.finish}
+      >
+        {row}
+      </ThreadListDragRow>
+    ) : (
+      row
+    );
   };
   const v2KeyExtractor = (item: HomeThreadListItem) => item.key;
 
   // extraData changes invalidate every visible row; put the minute clock on items to limit updates.
   const v2ExtraData = {
+    liftedKey: drag.lifted?.source.key,
     activeNewTask,
     projectByKey,
     projectTitleByProjectKey: v2ProjectTitleByProjectKey,
@@ -727,8 +865,9 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
+  const { viewport, measureHeader } = drag;
   const v2ListHeader = (
-    <>
+    <View onLayout={measureHeader}>
       {listHeader}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
@@ -759,7 +898,7 @@ export function HomeScreen(props: HomeScreenProps) {
       ) : null}
       {props.listTop}
       {hasSearchQuery ? <ConversationSearchPanel query={props.searchQuery} /> : null}
-    </>
+    </View>
   );
 
   const v2ListEmpty =
@@ -819,7 +958,11 @@ export function HomeScreen(props: HomeScreenProps) {
   return (
     <View className={containerClassName}>
       <ScreenContent surface="screen">
-        <View className={cn("flex-1", Platform.OS !== "android" && contentBackground)}>
+        <View
+          ref={viewport}
+          collapsable={false}
+          className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
+        >
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
             <GestureDetector gesture={homeScrollGesture}>
               <AnimatedLegendList
@@ -843,6 +986,8 @@ export function HomeScreen(props: HomeScreenProps) {
                 estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
                 drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
                 recycleItems
+                alwaysRender={drag.lifted ? { keys: [drag.lifted.source.key] } : undefined}
+                scrollEnabled={drag.lifted === null}
                 extraData={v2ExtraData}
                 ListHeaderComponent={v2ListHeader}
                 // Lifted above the rows so an iOS filter menu's dismissal morph is not covered.
@@ -891,6 +1036,29 @@ export function HomeScreen(props: HomeScreenProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
+          {drag.lifted ? (
+            <ThreadListDragOverlay
+              thread={drag.lifted.source.item.thread}
+              sections={drag.lifted.sections}
+              bottomInset={iosBottomClearance}
+              hasRowTarget={
+                drag.targetKey !== null &&
+                !drag.lifted.sections.some((section) => section === drag.targetKey)
+              }
+              targetKey={drag.targetKey}
+              cardY={drag.cardY}
+              outlineY={drag.outlineY}
+              outlineHeight={drag.outlineHeight}
+            />
+          ) : null}
+          {snoozeDrop ? (
+            <CustomSnoozeSheet
+              onClose={() => setSnoozeDrop(null)}
+              onSnooze={(until) => {
+                void handleSnoozeThread(snoozeDrop, until);
+              }}
+            />
+          ) : null}
         </View>
       </ScreenContent>
     </View>

@@ -5700,5 +5700,9 @@
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "チャット内のツール呼び出し",
   "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
-  "915fda26a466179f": "Opens the thread. Swipe right to archive."
+  "915fda26a466179f": "Opens the thread. Swipe right to archive.",
+  "bb43c83d24d41888": "Remove from folder",
+  "5b551a9c6a347872": "Drag the handles to reorder threads or move them between sections and folders.",
+  "0f652b8ca376017e": "Send dictation",
+  "869d15f58af51819": "Keep as draft"
 }

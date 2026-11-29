@@ -5710,5 +5710,9 @@
   "3328503592789bed": "专注模式",
   "856812e7e1fc445e": "聊天中的工具调用",
   "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
-  "915fda26a466179f": "Opens the thread. Swipe right to archive."
+  "915fda26a466179f": "Opens the thread. Swipe right to archive.",
+  "bb43c83d24d41888": "Remove from folder",
+  "5b551a9c6a347872": "Drag the handles to reorder threads or move them between sections and folders.",
+  "0f652b8ca376017e": "Send dictation",
+  "869d15f58af51819": "Keep as draft"
 }

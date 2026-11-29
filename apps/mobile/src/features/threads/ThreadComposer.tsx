@@ -29,9 +29,9 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import type { ReactNode } from "react";
+import type { ComponentRef, ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Keyboard, Platform, ScrollView, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -123,6 +123,7 @@ import {
   ComposerDictationStatus,
   ComposerDictationToolbar,
 } from "../voice-input/ComposerDictationControl";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
@@ -462,6 +463,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     offersSideChat: props.offersSideChat === true,
   });
+  const [heldVoice, setHeldVoice] = useState(false);
+  const dictationPreview = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [voiceSendRequest, setVoiceSendRequest] = useState<{ key: string; text: string } | null>(
+    null,
+  );
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
     label: props.selectedThread.title || gt("Untitled thread"),
@@ -489,8 +495,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     draftMessage,
     Platform.OS === "ios" && isFocused,
   );
-  const showsCompactDictation = isVoiceInputPresented;
-  const isToolbarVisible = isVoiceInputPresented;
+  const showsCompactDictation = isVoiceInputPresented && !heldVoice;
+  const isToolbarVisible = showsCompactDictation;
+  const canFinishVoice = PERSONAL_SHELL && voiceInput.state.phase === "recording";
   const hasEditingAttachments =
     (queuedEdit !== null && queuedEdit.existingAttachments.length > 0) ||
     stripAttachments.length > 0 ||
@@ -621,6 +628,30 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onPasteImages: props.onNativePasteImages,
     onSubmit: (followUp) => void handleSend(followUp),
   });
+
+  const finishAndSendVoice = async () => {
+    const text = await voiceInput.finishForSend();
+    if (text !== null) setVoiceSendRequest({ key: composerDraftKey, text });
+  };
+  const handledVoiceSendRequest = useRef<typeof voiceSendRequest>(null);
+  const sendFinishedVoice = useEffectEvent((request: NonNullable<typeof voiceSendRequest>) => {
+    if (handledVoiceSendRequest.current === request) return;
+    handledVoiceSendRequest.current = request;
+    const { key, text } = request;
+    if (
+      key === composerDraftKey &&
+      navigation.isFocused() &&
+      !props.hidden &&
+      canSend &&
+      getComposerDraftSnapshot(key).text === text
+    ) {
+      void handleSend();
+    }
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the captured transcript after the async recorder releases the composer
+  useEffect(() => {
+    if (voiceSendRequest && !voiceInput.blocksSubmission) sendFinishedVoice(voiceSendRequest);
+  }, [voiceSendRequest, voiceInput.blocksSubmission]);
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
@@ -777,6 +808,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       >
         {props.draftControls}
         {props.topAccessory}
+        {PERSONAL_SHELL && isVoiceInputPresented && voiceInput.partialText.length > 0 ? (
+          <ScrollView
+            ref={dictationPreview}
+            className="mb-2 max-h-36 rounded-xl bg-card px-3 py-2"
+            keyboardShouldPersistTaps="handled"
+            onContentSizeChange={() => dictationPreview.current?.scrollToEnd({ animated: false })}
+          >
+            <Text className="text-sm text-foreground">{voiceInput.partialText}</Text>
+          </ScrollView>
+        ) : null}
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
@@ -1073,9 +1114,25 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}
                   isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
+                  disabled={isSubmissionLocked && !heldVoice}
                   onStart={voiceInput.start}
                   onCancel={voiceInput.cancel}
+                  onHoldStart={
+                    PERSONAL_SHELL
+                      ? () => {
+                          setHeldVoice(true);
+                          voiceInput.start();
+                        }
+                      : undefined
+                  }
+                  onHoldRelease={() => {
+                    setHeldVoice(false);
+                    void finishAndSendVoice();
+                  }}
+                  onHoldCancel={() => {
+                    setHeldVoice(false);
+                    voiceInput.cancel();
+                  }}
                 />
                 {showStopAction ? (
                   <ComposerActionButton
@@ -1114,7 +1171,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             style={{ position: "absolute", bottom: surfacePaddingVertical, left: 0, right: 0 }}
           >
             <ComposerDictationToolbar
-              showsDictation={isVoiceInputPresented}
+              showsDictation={showsCompactDictation}
               visible={isToolbarVisible}
             >
               <ComposerToolbarRow
@@ -1143,9 +1200,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     disabled={isSubmissionLocked}
                     onStart={voiceInput.start}
                     onConfirm={voiceInput.stop}
+                    keepAsDraft={PERSONAL_SHELL}
                     onCancel={voiceInput.cancel}
                   />
-                  {showStopAction ? (
+                  {canFinishVoice ? (
+                    <ComposerActionButton
+                      size={usesLargeControls ? "large" : "regular"}
+                      accessibilityLabel={gt("Send dictation")}
+                      icon="arrow.up"
+                      variant="primary"
+                      disabled={
+                        (!props.canOperateThread && props.connectionState === "connected") ||
+                        modelUnavailable ||
+                        sendBlockedReason !== null ||
+                        props.interactionLocked
+                      }
+                      onPress={() => void finishAndSendVoice()}
+                    />
+                  ) : showStopAction ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={gt("Stop agent")}

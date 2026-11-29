@@ -1,6 +1,8 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { threadFolderIdOf } from "@t3tools/client-runtime/state/thread-folders";
+import { AuthOrchestrationOperateScope, type ThreadFolder } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
@@ -28,6 +30,11 @@ import {
   threadArrangementOpenAtom,
 } from "../../state/thread-order";
 import { queuedThreadKeysAtom } from "../../state/use-thread-outbox";
+import { readEnvironmentScope } from "../../state/session";
+import { moveThreadsToFolder } from "../personal/folders/threadFolderActions";
+import { useThreadRowFolders } from "../personal/folders/threadRowMenu";
+import { threadListFolderKey } from "../personal/folders/threadListFolders";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { useThreadListActions } from "../home/useThreadListActions";
 import {
   createThreadMovePlanner,
@@ -46,23 +53,32 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 
 const keyOf = (thread: EnvironmentThreadShell) => scopedThreadKey(thread.environmentId, thread.id);
 type Section = "pinned" | "active" | "snoozed" | "settled";
-type Destination = Exclude<ThreadMoveDestination, string>;
+type SectionDestination = Exclude<ThreadMoveDestination, string> & {
+  readonly section: "active" | "pinned" | "settled";
+};
+type Destination =
+  | { readonly type: "section"; readonly move: SectionDestination }
+  | { readonly type: "folder"; readonly folder: ThreadFolder | null };
 type Row = {
   key: string;
   section: Section;
   thread?: EnvironmentThreadShell;
+  folder?: ThreadFolder;
   /** The Settled section's "Show more" row. */
   more?: true;
+  count?: number;
   offset: number;
   height: number;
 };
 type Drag = {
   orderVersion: string;
   sourceSection: Section;
+  sourceFolder: ThreadFolder | null;
   thread: EnvironmentThreadShell;
   startY: number;
   translation: number;
   destination: Destination | null;
+  destinationKey: string | null;
 };
 
 const SECTION_LABELS = {
@@ -184,6 +200,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     fontScale,
   });
   const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const configuredFolders = useThreadRowFolders();
+  const folders = PERSONAL_SHELL ? configuredFolders : [];
   const configs = useAtomValue(environmentServerConfigsAtom);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const queuedThreadKeys = useAtomValue(queuedThreadKeysAtom);
@@ -249,22 +267,62 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;
-    for (const section of ["pinned", "active", "snoozed", "settled"] as const) {
-      if (section === "snoozed" && sections[section].length === 0) continue;
-      result.push({ key: section, section, offset, height: headerHeight });
+    const append = (
+      section: Section,
+      threads: ReadonlyArray<EnvironmentThreadShell>,
+      folder?: ThreadFolder,
+    ) => {
+      const folderFields = folder ? { folder } : {};
+      result.push({
+        key: folder ? threadListFolderKey(folder.id) : section,
+        section,
+        offset,
+        height: headerHeight,
+        count:
+          section === "settled"
+            ? settledCount
+            : section === "snoozed"
+              ? sections.snoozed.length
+              : threads.length,
+        ...folderFields,
+      });
       offset += headerHeight;
-      if ((section === "snoozed" || section === "settled") && !expanded[section]) continue;
-      for (const thread of section === "settled" ? visibleSettled : sections[section]) {
-        result.push({ key: keyOf(thread), section, thread, offset, height: rowHeight });
+      for (const thread of threads) {
+        result.push({
+          key: keyOf(thread),
+          section,
+          thread,
+          offset,
+          height: rowHeight,
+          ...folderFields,
+        });
         offset += rowHeight;
       }
-      if (section === "settled" && settledCount > visibleSettled.length) {
-        result.push({ key: "settled-more", section, more: true, offset, height: rowHeight });
-        offset += rowHeight;
-      }
+    };
+    const folderIds = new Set(folders.map((folder) => folder.id));
+    const activeGroups = new Map<string | null, EnvironmentThreadShell[]>();
+    for (const thread of sections.active) {
+      const folderId = threadFolderIdOf(thread.source.tags, folderIds);
+      const group = activeGroups.get(folderId);
+      if (group) group.push(thread);
+      else activeGroups.set(folderId, [thread]);
+    }
+    append("pinned", sections.pinned);
+    for (const folder of folders) append("active", activeGroups.get(folder.id) ?? [], folder);
+    append("active", activeGroups.get(null) ?? []);
+    if (sections.snoozed.length > 0) append("snoozed", expanded.snoozed ? sections.snoozed : []);
+    append("settled", expanded.settled ? visibleSettled : []);
+    if (expanded.settled && settledCount > visibleSettled.length) {
+      result.push({
+        key: "settled-more",
+        section: "settled",
+        more: true,
+        offset,
+        height: rowHeight,
+      });
     }
     return result;
-  }, [sections, expanded, visibleSettled, settledCount, rowHeight, headerHeight]);
+  }, [sections, expanded, visibleSettled, settledCount, rowHeight, headerHeight, folders]);
   const list = useRef<LegendListRef>(null);
   const geometry = useRef({ height: 0, offset: 0 });
   const drag = useRef<Drag | null>(null);
@@ -283,7 +341,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   }
   const orderVersion = rows
     .map(
-      (row) => `${row.key}:${row.height}:${row.thread?.pinOrderKey}:${row.thread?.activeOrderKey}`,
+      (row) =>
+        `${row.key}:${row.height}:${row.folder?.id}:${row.thread?.pinOrderKey}:${row.thread?.activeOrderKey}`,
     )
     .join("|");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels the in-progress drag gesture when the thread order changes underneath it
@@ -311,30 +370,49 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       latest.current.rows.find((row) => contentY < row.offset + row.height) ??
       latest.current.rows.at(-1);
     let destination: Destination | null = null;
-    if (
-      target &&
-      y >= 0 &&
-      y <= height &&
-      (target.section === "pinned" || target.section === "active" || target.section === "settled")
-    ) {
-      const candidate: Destination = {
-        section: target.section,
-        targetId: target.thread ? target.key : null,
-        placement:
-          !target.thread || contentY < target.offset + target.height / 2 ? "before" : "after",
-      };
-      if (target.section === "settled") {
-        if (current.sourceSection !== "settled" && configs.has(current.thread.environmentId))
-          destination = { section: "settled", targetId: null, placement: "before" };
-      } else if (latest.current.planners[target.section](keyOf(current.thread), candidate) !== null)
-        destination = candidate;
+    let destinationKey: string | null = null;
+    if (target && y >= 0 && y <= height && target.section !== "snoozed") {
+      const folder = target.folder ?? null;
+      const filing =
+        target.section === "active" &&
+        (folder !== null || (current.sourceSection === "active" && current.sourceFolder !== null));
+      if (filing) {
+        if (
+          current.sourceSection === "active" &&
+          folder?.id !== current.sourceFolder?.id &&
+          readEnvironmentScope(current.thread.environmentId, AuthOrchestrationOperateScope)
+        ) {
+          destination = { type: "folder", folder };
+          destinationKey = folder ? threadListFolderKey(folder.id) : "active";
+        }
+      } else {
+        const section = target.section;
+        const move: SectionDestination = {
+          section,
+          targetId: section !== "settled" && target.thread ? target.key : null,
+          placement:
+            section === "settled" || !target.thread || contentY < target.offset + target.height / 2
+              ? "before"
+              : "after",
+        };
+        const allowed =
+          section === "settled"
+            ? current.sourceSection !== "settled" && configs.has(current.thread.environmentId)
+            : latest.current.planners[section](keyOf(current.thread), move) !== null;
+        if (allowed) {
+          destination = { type: "section", move };
+          destinationKey = move.targetId ?? section;
+        }
+      }
     }
-    if (
-      current.destination?.targetId !== destination?.targetId ||
-      current.destination?.section !== destination?.section ||
-      current.destination?.placement !== destination?.placement
-    ) {
+    const previous = current.destination;
+    const samePlacement =
+      previous?.type === "section" && destination?.type === "section"
+        ? previous.move.placement === destination.move.placement
+        : previous?.type === destination?.type;
+    if (current.destinationKey !== destinationKey || !samePlacement) {
       current.destination = destination;
+      current.destinationKey = destinationKey;
       setPreview({ ...current });
     }
   }
@@ -343,10 +421,12 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     drag.current = {
       orderVersion,
       sourceSection: row.section,
+      sourceFolder: row.folder ?? null,
       thread: row.thread,
       startY: row.offset + row.height / 2 - geometry.current.offset,
       translation: 0,
       destination: null,
+      destinationKey: null,
     };
     setPreview({ ...drag.current });
     update(0);
@@ -383,17 +463,22 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     ? rows.find((row) => row.key === keyOf(visiblePreview.thread))
     : undefined;
   const destination = visiblePreview?.destination;
-  const targetRow = destination
-    ? rows.find(
-        (row) =>
-          row.section === destination.section &&
-          row.key === (destination.targetId ?? destination.section),
-      )
+  const targetRow = visiblePreview?.destinationKey
+    ? rows.find((row) => row.key === visiblePreview.destinationKey)
     : undefined;
   const insertionOffset = targetRow
     ? targetRow.offset +
-      (!targetRow.thread || destination?.placement === "after" ? targetRow.height : 0)
+      (!targetRow.thread ||
+      (destination?.type === "section" && destination.move.placement === "after")
+        ? targetRow.height
+        : 0)
     : sourceRow?.offset;
+  const dropLabel =
+    destination?.type === "folder"
+      ? (destination.folder?.name ?? gt("Remove from folder"))
+      : destination?.type === "section" && visiblePreview
+        ? threadDragAction(visiblePreview.sourceSection, destination.move.section, m)
+        : null;
   return (
     <Modal
       visible
@@ -414,7 +499,13 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                 accessibilityLabel={gt("Close arrange threads")}
               />
               <Text className="px-5 pb-3 text-sm text-foreground-muted">
-                <T>Drag to reorder, pin, or settle. Changes save when you drop.</T>
+                {folders.length > 0 ? (
+                  <T>
+                    Drag the handles to reorder threads or move them between sections and folders.
+                  </T>
+                ) : (
+                  <T>Drag to reorder, pin, or settle. Changes save when you drop.</T>
+                )}
               </Text>
               <View
                 onLayout={(event) => {
@@ -437,7 +528,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                     planners,
                     configs,
                   }}
-                  // Rows hold their drag gesture, so each keeps its own view.
+                  // Keep the source gesture mounted even when edge scrolling carries it offscreen.
+                  alwaysRender={{ keys: sourceRow ? [sourceRow.key] : [] }}
                   recycleItems={false}
                   scrollEnabled={visiblePreview === null}
                   onScroll={(event) => {
@@ -452,6 +544,11 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                         ? planners[item.section]
                         : null;
                     const configLoaded = thread ? configs.has(thread.environmentId) : false;
+                    const canFile =
+                      item.section === "active" &&
+                      thread !== undefined &&
+                      folders.length > 0 &&
+                      readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
                     const sectionActions = thread
                       ? (["pinned", "active", "settled"] as const).flatMap<{
                           name: "pinned" | "active" | "settled";
@@ -504,9 +601,10 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                                 dropBusy ||
                                 pendingOrder !== null ||
                                 holdingRows ||
-                                (!listEnvironments.pinReorderEnvironmentIds.has(
-                                  thread.environmentId,
-                                ) &&
+                                (!canFile &&
+                                  !listEnvironments.pinReorderEnvironmentIds.has(
+                                    thread.environmentId,
+                                  ) &&
                                   !listEnvironments.activeReorderEnvironmentIds.has(
                                     thread.environmentId,
                                   ))
@@ -535,7 +633,15 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                                 if (frame.current !== null) cancelAnimationFrame(frame.current);
                                 frame.current = null;
                                 drag.current = null;
-                                void moveThread(current.thread, current.destination).finally(stop);
+                                const destination = current.destination;
+                                const move =
+                                  destination.type === "folder"
+                                    ? moveThreadsToFolder(
+                                        [current.thread],
+                                        destination.folder?.id ?? null,
+                                      )
+                                    : moveThread(current.thread, destination.move);
+                                void move.finally(stop);
                               }}
                             />
                           </>
@@ -575,11 +681,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                           >
                             <Text className="text-sm font-t3-semibold text-foreground-muted">
                               {gt("{section} ({count})", {
-                                section: m(SECTION_LABELS[item.section]),
-                                count:
-                                  item.section === "settled"
-                                    ? settledCount
-                                    : sections[item.section].length,
+                                section: item.folder?.name ?? m(SECTION_LABELS[item.section]),
+                                count: item.count ?? 0,
                               })}
                             </Text>
                           </Pressable>
@@ -594,19 +697,12 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                     className="absolute left-5 right-5 justify-center rounded-xl border border-border bg-screen px-4"
                     style={{ top: 0, height: rowHeight, transform: [{ translateY }] }}
                   >
-                    <Text
-                      numberOfLines={visiblePreview.destination?.section ? 1 : 2}
-                      className="text-base font-t3-medium"
-                    >
+                    <Text numberOfLines={dropLabel ? 1 : 2} className="text-base font-t3-medium">
                       {visiblePreview.thread.title}
                     </Text>
-                    {visiblePreview.destination?.section ? (
-                      <Text className="text-xs text-foreground-muted">
-                        {threadDragAction(
-                          visiblePreview.sourceSection,
-                          visiblePreview.destination.section,
-                          m,
-                        )}
+                    {dropLabel ? (
+                      <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                        {dropLabel}
                       </Text>
                     ) : null}
                   </Animated.View>

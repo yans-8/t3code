@@ -8,6 +8,11 @@ export type VoiceTranscriptionOptions = {
 };
 
 export type VoiceStreamingSession = {
+  /** If present, the transcriber owns microphone capture instead of the file recorder. */
+  readonly start?: (
+    options: VoiceTranscriptionOptions & { readonly onPartial: (text: string) => void },
+  ) => Promise<void>;
+  readonly cancelCapture?: () => Promise<void>;
   readonly finish: (options: VoiceTranscriptionOptions) => Promise<string>;
 };
 

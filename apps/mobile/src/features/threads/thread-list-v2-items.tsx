@@ -745,6 +745,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 });
 
 export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
+  readonly directDrag?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly variant: "card" | "slim";
   readonly hasQueuedMessages?: boolean;
@@ -981,7 +982,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
   const swipeActions = resolveThreadListV2SwipeActions({
     variant,
-    settlementSupported: props.settlementSupported,
+    settlementSupported: !PERSONAL_SHELL && props.settlementSupported,
     snoozeSupported: props.snoozeSupported,
     snoozable: canSnooze(thread, { now: snoozeGateNow }),
     snoozed: snoozedRow,
@@ -1834,20 +1835,39 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         simultaneousWith={props.simultaneousSwipeGesture}
         threadTitle={thread.title}
       >
-        {(close) => (
-          <Menu
-            accessibilityLabel={rowAccessibilityLabel}
-            actions={
-              triageOnly
-                ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-                : menuActions
-            }
-            onPressAction={handleMenuAction}
-            shouldOpenOnLongPress
-          >
-            {rowContent(close)}
-          </Menu>
-        )}
+        {(close) =>
+          props.directDrag ? (
+            <View className="flex-row items-center">
+              <View className="min-w-0 flex-1">{rowContent(close)}</View>
+              <Menu actions={menuActions} onPressAction={handleMenuAction}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("Actions for {title}", { title: thread.title })}
+                  className="size-11 items-center justify-center"
+                >
+                  <SymbolView
+                    name="ellipsis"
+                    size={17}
+                    tintColorClassName={rowAppearance.mutedIconTintClassName}
+                  />
+                </Pressable>
+              </Menu>
+            </View>
+          ) : (
+            <Menu
+              accessibilityLabel={rowAccessibilityLabel}
+              actions={
+                triageOnly
+                  ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
+                  : menuActions
+              }
+              onPressAction={handleMenuAction}
+              shouldOpenOnLongPress
+            >
+              {rowContent(close)}
+            </Menu>
+          )
+        }
       </ThreadSwipeable>
     </View>
   );

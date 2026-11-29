@@ -27,6 +27,7 @@ export type VoiceInputSnapshot = {
   readonly ownerKey: string | null;
   readonly label: string | null;
   readonly elapsedSeconds: number;
+  readonly partialText: string;
   readonly focusedOwners: ReadonlySet<string>;
 };
 
@@ -77,11 +78,13 @@ export class VoiceInputSession {
     ownerKey: null,
     label: null,
     elapsedSeconds: 0,
+    partialText: "",
     focusedOwners: new Set(),
   };
   private readonly listeners = new Set<() => void>();
   private audioLevels = SILENT_LEVELS;
   private releaseKeepAwake: (() => void) | null = null;
+  private recordingStartedAt = 0;
   private meteringInterval: ReturnType<typeof setInterval> | null = null;
 
   constructor(dependencies: VoiceInputSessionDependencies) {
@@ -90,6 +93,11 @@ export class VoiceInputSession {
       resolve: m,
       ...dependencies,
       onStateChange: (state) => this.handleStateChange(state),
+      onPartial: (partialText) => {
+        if (partialText !== this.snapshot.partialText) {
+          this.publish({ ...this.snapshot, partialText });
+        }
+      },
       // The target's selection is fixed at start, so a draft changed since refuses the transcript.
       readDraft: () => {
         const draft = this.target?.readDraft() ?? null;
@@ -146,6 +154,10 @@ export class VoiceInputSession {
   private handleStateChange(state: VoiceInputState): void {
     const previousPhase = this.snapshot.state.phase;
     let elapsedSeconds = this.snapshot.elapsedSeconds;
+    const partialText =
+      state.phase === "recording" || state.phase === "transcribing"
+        ? this.snapshot.partialText
+        : "";
     if (state.phase !== previousPhase) {
       if (previousPhase === "recording") this.stopRecordingActivity();
       if (capturesAudio(state.phase)) {
@@ -159,6 +171,7 @@ export class VoiceInputSession {
       ownerKey: this.ownerKey,
       label: this.label,
       elapsedSeconds,
+      partialText,
     });
     if (state.phase === "recording" && previousPhase !== "recording") {
       this.startRecordingActivity();
@@ -166,6 +179,7 @@ export class VoiceInputSession {
   }
 
   private startRecordingActivity(): void {
+    this.recordingStartedAt = Date.now();
     this.releaseKeepAwake = this.dependencies.keepAwake();
     this.sampleRecording();
     this.meteringInterval = setInterval(() => this.sampleRecording(), VOICE_METERING_INTERVAL_MS);
@@ -181,19 +195,23 @@ export class VoiceInputSession {
   private sampleRecording(): void {
     if (this.controller.currentState.phase !== "recording") return;
     const sample = this.dependencies.sampleRecording();
-    if (!sample) return;
-
-    const level = normalizeVoiceInputDecibels(sample.metering);
+    const level = normalizeVoiceInputDecibels(sample?.metering);
     if (level !== 0 || this.audioLevels.some((sample) => sample !== 0)) {
       this.setAudioLevels([...this.audioLevels.slice(1), level]);
     }
 
     const elapsedSeconds = Math.min(
       VOICE_RECORDING_LIMIT_SECONDS,
-      Math.max(0, Math.floor(sample.durationMillis / 1_000)),
+      Math.max(
+        0,
+        Math.floor((sample?.durationMillis ?? Date.now() - this.recordingStartedAt) / 1_000),
+      ),
     );
     if (elapsedSeconds !== this.snapshot.elapsedSeconds) {
       this.publish({ ...this.snapshot, elapsedSeconds });
+    }
+    if (sample === null && elapsedSeconds >= VOICE_RECORDING_LIMIT_SECONDS) {
+      void this.controller.stop();
     }
   }
 

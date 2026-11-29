@@ -67,12 +67,15 @@ describe("withThreadListFolders", () => {
       row("a", { tags: [threadFolderTag("clients")] }),
       row("b", { tags: [threadFolderTag("ops")] }),
     ];
-    expect(keys(withThreadListFolders(items, base))).toEqual([
+    const result = withThreadListFolders(items, base);
+    expect(keys(result)).toEqual([
       "personal-folder:clients",
       "v2-thread:env:a",
       "personal-folder:ops",
       "v2-thread:env:b",
     ]);
+    expect(result[1]).toMatchObject({ folderId: "clients" });
+    expect(result[3]).toMatchObject({ folderId: "ops" });
   });
 
   it("leaves threads that need the user and the open thread in place", () => {
@@ -87,6 +90,7 @@ describe("withThreadListFolders", () => {
       onlyNonEmpty: true,
     });
     expect(keys(result)).toEqual(["v2-thread:env:waiting", "v2-thread:env:open"]);
+    expect(result.every((item) => !("folderId" in item))).toBe(true);
   });
 
   it("changes nothing without folders", () => {

@@ -15,11 +15,19 @@ import {
 interface AppleSpeechModule {
   isAppleSpeechAvailable?: () => boolean;
   prepareAppleSpeech: (locale: string) => Promise<string | null>;
+  addListener?: (
+    event: "appleSpeechPartial",
+    listener: (value: { id: number; text: string }) => void,
+  ) => { remove(): void };
+  startAppleLiveSpeech?: (id: number, locale: string) => Promise<void>;
+  finishAppleLiveSpeech?: (id: number) => Promise<string>;
+  cancelAppleLiveSpeech?: (id: number) => Promise<void>;
   transcribeWithAppleSpeech: (uri: string, locale: string) => Promise<string>;
 }
 
 const native = requireOptionalNativeModule<AppleSpeechModule>("T3VoiceTranscription");
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
+let captureId = 0;
 
 /** The user's ordered Language & Region list, then the app locale; the app ships in English only. */
 function getPreferredLocales(): string[] {
@@ -87,6 +95,47 @@ async function prepareVoiceTranscription(
     } finally {
       signal.removeEventListener("abort", cancel);
     }
+  }
+  const { startAppleLiveSpeech, finishAppleLiveSpeech, cancelAppleLiveSpeech } = native;
+  if (
+    startAppleLiveSpeech &&
+    finishAppleLiveSpeech &&
+    cancelAppleLiveSpeech &&
+    native.addListener
+  ) {
+    const id = ++captureId;
+    let subscription: { remove(): void } | undefined;
+    let removeAbortListener: (() => void) | undefined;
+    let cancelled: Promise<void> | undefined;
+    const abort = () => {
+      cancelled ??= native.cancelAppleLiveSpeech!(id).catch(() => {});
+      return cancelled;
+    };
+    return {
+      get locale() {
+        return locale;
+      },
+      streaming: {
+        start: async ({ signal, onPartial }) => {
+          await ready(signal);
+          subscription = native.addListener?.("appleSpeechPartial", (event) => {
+            if (event.id === id && !signal.aborted) onPartial(event.text);
+          });
+          signal.addEventListener("abort", abort, { once: true });
+          removeAbortListener = () => signal.removeEventListener("abort", abort);
+          await native.startAppleLiveSpeech!(id, locale);
+          throwIfVoiceTranscriptionAborted(signal);
+        },
+        finish: () => native.finishAppleLiveSpeech!(id),
+        cancelCapture: async () => {
+          subscription?.remove();
+          removeAbortListener?.();
+          await abort();
+        },
+      },
+      transcribe: async (uri, options) =>
+        transcribeVoiceRecording(native, uri, await ready(options.signal), options),
+    };
   }
   return {
     get locale() {
