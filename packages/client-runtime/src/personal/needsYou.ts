@@ -1,0 +1,262 @@
+// @effect-diagnostics globalDate:off - the queue reads the wall clock for snoozes, outside an Effect runtime.
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
+import { msg } from "gt-i18n";
+
+import { scopedThreadKey, scopeThreadRef } from "../environment/index.ts";
+import type { EnvironmentThreadShell } from "../state/models.ts";
+import { effectiveSnoozed } from "../state/threadSettled.ts";
+import { isShownUnderParent } from "../state/threadShell.ts";
+import type { StuckThread } from "./stuckThreads.ts";
+
+/** The first candidate that parses as a date, in epoch milliseconds; 0 when none does. */
+export function firstValidTimestampMs(
+  ...candidates: ReadonlyArray<string | null | undefined>
+): number {
+  for (const candidate of candidates) {
+    if (candidate == null) continue;
+    const parsed = Date.parse(candidate);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
+
+export type NeedsYouInput = Pick<
+  EnvironmentThreadShell,
+  | "hasPendingApprovals"
+  | "hasPendingUserInput"
+  | "pendingSubagentRequest"
+  | "pendingGuestMessageCount"
+  | "runtime"
+  | "hasActionableProposedPlan"
+  | "interactionMode"
+  | "latestRun"
+  | "source"
+>;
+
+// The same rule as the web client's `isLatestRunSettled`: the latest run ended and no run is active.
+function latestRunSettled(thread: Pick<NeedsYouInput, "latestRun" | "runtime">): boolean {
+  const run = thread.latestRun;
+  if (run === null) return false;
+  if (
+    run.status === "preparing" ||
+    run.status === "queued" ||
+    run.status === "starting" ||
+    run.status === "running" ||
+    run.status === "waiting"
+  )
+    return false;
+  return thread.runtime?.activeRunId !== run.runId;
+}
+
+/**
+ * What the user must do for a thread to move on, as a `msg()` string, or null when the thread is
+ * not waiting on the user. Feeds Needs you on every client; stuck threads add their own reason.
+ */
+export function resolveNeedsYouReason(thread: NeedsYouInput): string | null {
+  const request = thread.source.pendingRuntimeRequest;
+  if (thread.hasPendingApprovals) {
+    switch (request?.kind) {
+      case "command":
+        return msg("Approve a command");
+      case "file-change":
+        return msg("Approve file changes");
+      case "file-read":
+        return msg("Approve a file read");
+      case "mcp-elicitation":
+        return msg("Answer a tool's request");
+      case "permission":
+        return msg("Grant a permission");
+      default:
+        return msg("Approve a request");
+    }
+  }
+  if (thread.hasPendingUserInput) {
+    return request?.userOnly === true ? msg("Sign in or enter a secret") : msg("Answer a question");
+  }
+  if (thread.pendingSubagentRequest === "approval") return msg("Approve a subagent's request");
+  if (thread.pendingSubagentRequest === "user_input") return msg("Answer a subagent's question");
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) return msg("Review a guest message");
+  if (
+    thread.interactionMode === "plan" &&
+    thread.hasActionableProposedPlan &&
+    latestRunSettled(thread)
+  ) {
+    return msg("Review the plan");
+  }
+  return null;
+}
+
+export interface NeedsYouEntry {
+  readonly key: string;
+  readonly ref: ScopedThreadRef;
+  /** When the thread started waiting on the user, in epoch milliseconds. */
+  readonly sinceMs: number;
+}
+
+type NeedsYouThread = NeedsYouInput & Pick<EnvironmentThreadShell, "updatedAt">;
+
+/** Its open request's start, else its last activity: guest messages, plans and subagents carry no time. */
+export function needsYouSinceMs(thread: NeedsYouThread): number {
+  const request = thread.source.pendingRuntimeRequest;
+  return request
+    ? DateTime.toEpochMillis(request.createdAt)
+    : firstValidTimestampMs(thread.updatedAt);
+}
+
+/** Oldest wait first; the key breaks ties so every client orders alike. */
+export function orderNeedsYouQueue(entries: ReadonlyArray<NeedsYouEntry>): NeedsYouEntry[] {
+  return [...entries].sort(
+    (left, right) => left.sinceMs - right.sinceMs || left.key.localeCompare(right.key),
+  );
+}
+
+/** The thread after the open one, wrapping to the oldest; null when no other thread needs the user. */
+export function resolveNextNeedsYou<T extends Pick<NeedsYouEntry, "key">>(
+  queue: ReadonlyArray<T>,
+  currentKey: string | null,
+): T | null {
+  if (!queue.some((entry) => entry.key !== currentKey)) return null;
+  const index = queue.findIndex((entry) => entry.key === currentKey);
+  return queue[index + 1] ?? queue[0] ?? null;
+}
+
+/** How many threads other than the open one wait on the user. */
+export function countOtherNeedsYou(
+  queue: ReadonlyArray<Pick<NeedsYouEntry, "key">>,
+  currentKey: string | null,
+): number {
+  return queue.filter((entry) => entry.key !== currentKey).length;
+}
+
+/**
+ * Whether a Next session advances: the thread it opened is still open and stopped waiting on the
+ * user. Navigating elsewhere ends the session, which `resolveNextNeedsYouSessionAfterRoute` decides.
+ */
+export function shouldAdvanceNextNeedsYou(input: {
+  readonly sessionKey: string | null;
+  readonly openKey: string | null;
+  readonly queue: ReadonlyArray<Pick<NeedsYouEntry, "key">>;
+}): boolean {
+  return (
+    input.sessionKey !== null &&
+    input.openKey === input.sessionKey &&
+    !input.queue.some((entry) => entry.key === input.sessionKey)
+  );
+}
+
+/** A session survives only arriving at its own thread; any other route was the user's choice. */
+export function resolveNextNeedsYouSessionAfterRoute(
+  sessionKey: string | null,
+  openKey: string | null,
+): string | null {
+  return sessionKey !== null && openKey === sessionKey ? sessionKey : null;
+}
+
+/**
+ * Every listed thread that waits on the user or is stuck, oldest wait first. Archived, settled,
+ * snoozed and nested threads (subagents, tasks shown under their parent) are left out.
+ */
+export function listNeedsYouThreads(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  delegatedUnderParent: ReadonlySet<string>,
+  now: string,
+  stuck: ReadonlyMap<string, StuckThread>,
+): NeedsYouEntry[] {
+  const entries: NeedsYouEntry[] = [];
+  for (const thread of threads) {
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    if (thread.archivedAt !== null || isShownUnderParent(ref, thread.lineage, delegatedUnderParent))
+      continue;
+    if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
+    const key = scopedThreadKey(ref);
+    const stuckRun = stuck.get(key);
+    if (resolveNeedsYouReason(thread) === null && stuckRun === undefined) continue;
+    entries.push({ key, ref, sinceMs: stuckRun?.lastEventAt ?? needsYouSinceMs(thread) });
+  }
+  return orderNeedsYouQueue(entries);
+}
+
+/**
+ * The threads Next visits, oldest first, recomputed when the shells or the stuck set change.
+ * Kept by identity while the keys and order hold, so readers re-render only on a real change.
+ */
+export function createNeedsYouQueueAtom(input: {
+  readonly threadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
+  readonly delegatedUnderParentAtom: Atom.Atom<ReadonlySet<string>>;
+  readonly stuckThreadsAtom: Atom.Atom<ReadonlyMap<string, StuckThread>>;
+}): Atom.Atom<ReadonlyArray<NeedsYouEntry>> {
+  let previous: ReadonlyArray<NeedsYouEntry> = [];
+  return Atom.make((get): ReadonlyArray<NeedsYouEntry> => {
+    const next = listNeedsYouThreads(
+      get(input.threadShellsAtom),
+      get(input.delegatedUnderParentAtom),
+      new Date().toISOString(),
+      get(input.stuckThreadsAtom),
+    );
+    if (
+      next.length === previous.length &&
+      next.every((entry, index) => entry.key === previous[index]?.key)
+    ) {
+      return previous;
+    }
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel("next-needs-you-queue"));
+}
+
+/**
+ * Next and its auto-advance, without a router: the client reports the open thread and queue
+ * changes, and supplies how to read a fresh queue, open a thread and say nothing else waits.
+ */
+export function createNextNeedsYouSession(input: {
+  /** A fresh queue, so a snooze that just ended counts. */
+  readonly readQueue: () => ReadonlyArray<NeedsYouEntry>;
+  readonly open: (entry: NeedsYouEntry) => void;
+  readonly onNothingElse: () => void;
+  readonly autoAdvance: () => boolean;
+  readonly initialOpenKey?: string | null;
+}) {
+  let sessionKey: string | null = null;
+  let openKey: string | null = input.initialOpenKey ?? null;
+
+  const goNext = () => {
+    const next = resolveNextNeedsYou(input.readQueue(), openKey);
+    if (next === null) {
+      sessionKey = null;
+      input.onNothingElse();
+      return;
+    }
+    sessionKey = next.key;
+    input.open(next);
+  };
+
+  return {
+    goNext,
+    /** Opens one entry of the queue as a Next session, so acting there moves on to the next. */
+    openEntry: (entry: NeedsYouEntry) => {
+      sessionKey = entry.key;
+      input.open(entry);
+    },
+    /** The client's queue changed; advances when the thread Next opened stopped needing the user. */
+    queueChanged: (queue: ReadonlyArray<Pick<NeedsYouEntry, "key">>) => {
+      if (!shouldAdvanceNextNeedsYou({ sessionKey, openKey, queue })) return;
+      if (input.autoAdvance()) goNext();
+      else sessionKey = null;
+    },
+    /** The open thread changed (null when none is open). */
+    openKeyChanged: (next: string | null) => {
+      if (next === openKey) return;
+      openKey = next;
+      sessionKey = resolveNextNeedsYouSessionAfterRoute(sessionKey, openKey);
+    },
+    openKey: () => openKey,
+  };
+}
+
+/** A tab badge for the Needs you count: none at zero, "9+" past nine so it stays one size. */
+export function formatNeedsYouBadge(count: number): string | null {
+  if (count <= 0) return null;
+  return count > 9 ? "9+" : String(count);
+}

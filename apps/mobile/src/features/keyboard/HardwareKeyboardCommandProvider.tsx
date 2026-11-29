@@ -1,4 +1,5 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
+import { hidesEntryPoint } from "../personal/personal-shell";
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
 import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
@@ -178,10 +179,14 @@ export function HardwareKeyboardCommandProvider({
 
       const thread = parseActiveThreadPath(pathname);
       if (!thread) return;
-      if (command === "files" && !/\/files(?:\/|$)/.test(pathname)) {
+      if (command === "files" && !hidesEntryPoint("files") && !/\/files(?:\/|$)/.test(pathname)) {
         navigation.navigate("ThreadFiles", thread);
       }
-      if (command === "terminal" && !/\/terminal(?:\/|$)/.test(pathname)) {
+      if (
+        command === "terminal" &&
+        !hidesEntryPoint("terminal") &&
+        !/\/terminal(?:\/|$)/.test(pathname)
+      ) {
         navigation.navigate("ThreadTerminal", thread);
       }
       if (command === "review" && !/\/review(?:\/|$)/.test(pathname)) {

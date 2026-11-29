@@ -41,6 +41,8 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
+import { NeedsYouSidebarSection } from "../personal/NeedsYouSidebarSection";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 
 export function HomeRouteScreen() {
   const gt = useGT();
@@ -233,6 +235,10 @@ export function HomeRouteScreen() {
           selectedProjectKey={selectedProjectKey}
           threads={threads}
           visible={visible}
+          listTop={
+            // Beside a detail column Needs you heads the sidebar; the phone has its own tab.
+            PERSONAL_SHELL && layout.usesSplitView ? <NeedsYouSidebarSection /> : undefined
+          }
         />
         <ThreadUndoNotice visible={visible} />
       </>

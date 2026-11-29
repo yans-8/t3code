@@ -2,13 +2,14 @@ import { RegistryContext } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import {
-  type EnvironmentThreadShell,
-  threadRuntimeIsActive,
-} from "@t3tools/client-runtime/state/models";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+  minuteTickMs,
+  restartStuckRun,
+  STUCK_RESTART_PROMPT,
+  type StuckThread,
+  stuckMinutes,
+  stuckThreadKey,
+} from "@t3tools/client-runtime/personal/stuck-threads";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { RunId } from "@t3tools/contracts";
 import { msg, useGT, useMessages } from "gt-react";
 import { TimerOffIcon } from "lucide-react";
@@ -21,20 +22,9 @@ import { newMessageId } from "../lib/utils";
 import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { dismissStuckThread, stuckThreads } from "../stuckThreads";
-import {
-  minuteTickMs,
-  type StuckThread,
-  stuckMinutes,
-  stuckThreadKey,
-} from "../stuckThreads.logic";
 import type { ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
-
-/** The prompt a restart sends; it is for the agent, so it is not translated. */
-const RESTART_PROMPT = "continue";
-// A stop the provider never acknowledges must not leave the restart waiting forever.
-const INTERRUPT_SETTLE_TIMEOUT_MS = 60_000;
 
 export function useStuckThreads(): ReadonlyMap<string, StuckThread> {
   return useSyncExternalStore(stuckThreads.subscribe, stuckThreads.getSnapshot);
@@ -62,8 +52,6 @@ export function StuckForLabel(props: {
   return <>{gt("No progress for {minutes} min", { minutes })}</>;
 }
 
-type SettleOutcome = "settled" | "replaced" | "timeout";
-
 /**
  * Interrupts a stuck run, waits until the shell shows it ended, then sends "continue" with the
  * thread's model. Nothing is sent when the interrupt fails or never lands.
@@ -78,29 +66,6 @@ function useRestartStuckThread() {
   });
   const [restarting, setRestarting] = useState(false);
 
-  const waitForRunToEnd = (thread: EnvironmentThreadShell, runId: RunId) =>
-    new Promise<SettleOutcome>((resolve) => {
-      const atom = environmentThreadShells.threadShellAtom({
-        environmentId: thread.environmentId,
-        threadId: thread.id,
-      });
-      let done = false;
-      let unsubscribe = () => {};
-      const timeout = setTimeout(() => finish("timeout"), INTERRUPT_SETTLE_TIMEOUT_MS);
-      function finish(outcome: SettleOutcome) {
-        if (done) return;
-        done = true;
-        clearTimeout(timeout);
-        unsubscribe();
-        resolve(outcome);
-      }
-      const check = (shell: EnvironmentThreadShell | null) => {
-        if (shell === null || !threadRuntimeIsActive(shell.runtime)) finish("settled");
-        else if (shell.runtime?.activeRunId !== runId) finish("replaced");
-      };
-      unsubscribe = registry.subscribe(atom, check, { immediate: true });
-    });
-
   const fail = (title: string, error?: unknown) => {
     toastManager.add(
       stackedThreadToast({
@@ -111,44 +76,40 @@ function useRestartStuckThread() {
     );
   };
 
-  const interruptAndContinue = async (thread: EnvironmentThreadShell, runId: RunId) => {
-    const interrupted = await interruptTurn({
-      environmentId: thread.environmentId,
-      input: { threadId: thread.id },
-    });
-    if (interrupted._tag === "Failure") {
-      if (!isAtomCommandInterrupted(interrupted)) {
-        fail(m(msg("Could not stop the stuck run")), squashAtomCommandFailure(interrupted));
-      }
-      return;
-    }
-    const outcome = await waitForRunToEnd(thread, runId);
-    if (outcome === "timeout") {
-      fail(m(msg("The stuck run did not stop")));
-      return;
-    }
-    // A queued message took over the thread, so it is moving again without a nudge.
-    if (outcome === "replaced") return;
-    const sent = await startTurn({
-      environmentId: thread.environmentId,
-      input: {
-        threadId: thread.id,
-        message: { messageId: newMessageId(), role: "user", text: RESTART_PROMPT, attachments: [] },
-        modelSelection: thread.modelSelection,
-        runtimeMode: thread.runtimeMode,
-        interactionMode: thread.interactionMode,
-        createdAt: new Date().toISOString(),
-      },
-    });
-    if (sent._tag === "Failure" && !isAtomCommandInterrupted(sent)) {
-      fail(m(msg("Stopped the run, but could not send continue")), squashAtomCommandFailure(sent));
-    }
-  };
-
   const restart = async (thread: EnvironmentThreadShell, runId: RunId) => {
     if (restarting) return;
     setRestarting(true);
-    await interruptAndContinue(thread, runId);
+    const outcome = await restartStuckRun({
+      registry,
+      threadShellAtom: environmentThreadShells.threadShellAtom({
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+      }),
+      runId,
+      interrupt: () =>
+        interruptTurn({ environmentId: thread.environmentId, input: { threadId: thread.id } }),
+      sendContinue: () =>
+        startTurn({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            message: {
+              messageId: newMessageId(),
+              role: "user",
+              text: STUCK_RESTART_PROMPT,
+              attachments: [],
+            },
+            modelSelection: thread.modelSelection,
+            runtimeMode: thread.runtimeMode,
+            interactionMode: thread.interactionMode,
+            createdAt: new Date().toISOString(),
+          },
+        }),
+    });
+    if (outcome.kind === "stop-failed") fail(m(msg("Could not stop the stuck run")), outcome.error);
+    else if (outcome.kind === "did-not-stop") fail(m(msg("The stuck run did not stop")));
+    else if (outcome.kind === "send-failed")
+      fail(m(msg("Stopped the run, but could not send continue")), outcome.error);
     setRestarting(false);
   };
 

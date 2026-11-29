@@ -1,9 +1,15 @@
-import type { ThreadRuntimeSummary } from "@t3tools/client-runtime/state/models";
+// @effect-diagnostics globalDate:off -- Tests build host timestamps from fixed epochs.
+import type { ThreadRuntimeSummary } from "../state/models.ts";
 import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import * as Cause from "effect/Cause";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { EnvironmentThreadShell } from "../state/models.ts";
 import {
+  createStuckThreadWatch,
   isStuck,
+  restartStuckRun,
   minuteTickMs,
   scanStuckThreads,
   type StuckScanThread,
@@ -11,7 +17,7 @@ import {
   stuckMinutes,
   stuckRunKey,
   stuckThreadKey,
-} from "./stuckThreads.logic";
+} from "./stuckThreads.ts";
 
 const MINUTE = 60_000;
 const THRESHOLD = 10 * MINUTE;
@@ -144,5 +150,108 @@ describe("scanStuckThreads", () => {
     });
     expect(scan([parent, child], T0 + 30 * MINUTE).stuck.size).toBe(0);
     expect(scan([parent], T0 + 30 * MINUTE).stuck.size).toBe(1);
+  });
+});
+
+describe("createStuckThreadWatch", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("flags a running thread once one timeout passes, then clears it on its next event", () => {
+    vi.useFakeTimers({ now: T0 });
+    let clock = T0;
+    const registry = AtomRegistry.make();
+    const shells = Atom.make<ReadonlyArray<StuckScanThread>>([thread()]);
+    const watch = createStuckThreadWatch();
+    const crossed: string[] = [];
+    const stop = watch.start({
+      registry,
+      threadShellsAtom: shells,
+      thresholdMinutes: () => 10,
+      subscribeThreshold: () => () => {},
+      now: () => clock,
+      onBecameStuck: (stuckThread) => crossed.push(stuckThread.id),
+    });
+    expect(registry.get(watch.stuckThreadsAtom).size).toBe(0);
+    clock = T0 + THRESHOLD;
+    vi.advanceTimersByTime(THRESHOLD);
+    expect([...registry.get(watch.stuckThreadsAtom).keys()]).toEqual([stuckThreadKey(thread())]);
+    expect(crossed).toEqual(["thread-1"]);
+    registry.set(shells, [thread({ updatedAt: new Date(clock).toISOString() })]);
+    expect(registry.get(watch.stuckThreadsAtom).size).toBe(0);
+    stop();
+  });
+
+  it("drops a dismissed run until the next one", () => {
+    const registry = AtomRegistry.make();
+    const shells = Atom.make<ReadonlyArray<StuckScanThread>>([thread()]);
+    const watch = createStuckThreadWatch();
+    const stop = watch.start({
+      registry,
+      threadShellsAtom: shells,
+      thresholdMinutes: () => 10,
+      subscribeThreshold: () => () => {},
+      now: () => T0 + THRESHOLD,
+    });
+    expect(registry.get(watch.stuckThreadsAtom).size).toBe(1);
+    watch.dismiss(stuckThreadKey(thread()), runId);
+    expect(registry.get(watch.stuckThreadsAtom).size).toBe(0);
+    stop();
+  });
+});
+
+describe("restartStuckRun", () => {
+  const success = { _tag: "Success", value: undefined } as never;
+  const shell = (status: "running" | "idle", activeRunId = runId) =>
+    ({ runtime: { ...running, status, activeRunId } }) as unknown as EnvironmentThreadShell;
+
+  it("stops the run, waits for it to end, then sends continue", async () => {
+    const registry = AtomRegistry.make();
+    const threadShellAtom = Atom.make<EnvironmentThreadShell | null>(shell("running"));
+    let sent = 0;
+    const outcome = restartStuckRun({
+      registry,
+      threadShellAtom,
+      runId,
+      interrupt: async () => {
+        queueMicrotask(() => registry.set(threadShellAtom, shell("idle", null as never)));
+        return success;
+      },
+      sendContinue: async () => {
+        sent += 1;
+        return success;
+      },
+    });
+    expect(await outcome).toEqual({ kind: "sent" });
+    expect(sent).toBe(1);
+  });
+
+  it("sends nothing when the stop fails or another run took over", async () => {
+    const registry = AtomRegistry.make();
+    let sent = 0;
+    const sendContinue = async () => {
+      sent += 1;
+      return success;
+    };
+    const failed = await restartStuckRun({
+      registry,
+      threadShellAtom: Atom.make<EnvironmentThreadShell | null>(shell("running")),
+      runId,
+      interrupt: async () => ({ _tag: "Failure", cause: Cause.fail("nope") }) as never,
+      sendContinue,
+    });
+    expect(failed.kind).toBe("stop-failed");
+    const replaced = await restartStuckRun({
+      registry,
+      threadShellAtom: Atom.make<EnvironmentThreadShell | null>(
+        shell("running", RunId.make("run-2")),
+      ),
+      runId,
+      interrupt: async () => success,
+      sendContinue,
+    });
+    expect(replaced).toEqual({ kind: "replaced" });
+    expect(sent).toBe(0);
   });
 });

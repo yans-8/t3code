@@ -15,7 +15,7 @@ import {
   openThreadTab,
   parseStoredThreadTabs,
   resolveThreadTabSwipe,
-} from "./openThreadTabs.logic";
+} from "@t3tools/client-runtime/personal/open-thread-tabs";
 
 const OPEN_THREAD_TABS_STORAGE_KEY = "t3code:touch-open-thread-tabs:v1";
 const StoredTabs = Schema.Array(Schema.String);

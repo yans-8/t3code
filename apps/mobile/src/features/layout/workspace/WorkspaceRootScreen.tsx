@@ -49,6 +49,9 @@ import {
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
+import { NeedsYouScreen } from "../../personal/NeedsYouScreen";
+import { SessionRouteScreen } from "../../personal/session/SessionRouteScreen";
+import { TodayRouteScreen } from "../../personal/today/TodayRouteScreen";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -182,6 +185,12 @@ function WorkspaceRootContent() {
             <WorkspaceNoTabs />
           ) : state.selectedTab === "threads" ? (
             <HomeRouteScreen />
+          ) : state.selectedTab === "needsYou" ? (
+            <NeedsYouScreen />
+          ) : state.selectedTab === "session" ? (
+            <SessionRouteScreen />
+          ) : state.selectedTab === "today" ? (
+            <TodayRouteScreen />
           ) : state.selectedTab === "pullRequests" ? (
             <PullRequestsScreen />
           ) : state.selectedTab === "issues" ? (

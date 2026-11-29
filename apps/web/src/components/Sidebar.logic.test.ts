@@ -20,7 +20,6 @@ import {
   resolveSidebarRowEnvironments,
   resolveSidebarRowStatus,
   resolveSidebarThreadStatus,
-  resolveNeedsYouReason,
   resolveThreadStatusPill,
   resolveWindowTitleThreadStatus,
   resolveWorkingStartedAt,
@@ -220,57 +219,6 @@ describe("orderItemsByPreferredIds", () => {
       "physical-a",
       "physical-b",
     ]);
-  });
-});
-
-describe("resolveNeedsYouReason", () => {
-  const base = {
-    hasPendingApprovals: false,
-    hasPendingUserInput: false,
-    runtime: null,
-    hasActionableProposedPlan: false,
-    interactionMode: "default" as const,
-    latestRun: null,
-    source: { pendingRuntimeRequest: null },
-  } as unknown as Parameters<typeof resolveNeedsYouReason>[0];
-  const asking = (kind: string, extra: object = {}) =>
-    ({
-      ...base,
-      source: { pendingRuntimeRequest: { kind, ...extra } },
-    }) as unknown as Parameters<typeof resolveNeedsYouReason>[0];
-
-  it("is null for a thread that is not waiting on the user", () => {
-    expect(resolveNeedsYouReason(base)).toBeNull();
-  });
-
-  it("names the approval by its request kind", () => {
-    expect(resolveNeedsYouReason({ ...asking("command"), hasPendingApprovals: true })).toBe(
-      "Approve a command",
-    );
-    expect(resolveNeedsYouReason({ ...asking("file-change"), hasPendingApprovals: true })).toBe(
-      "Approve file changes",
-    );
-  });
-
-  it("tells a sign-in or secret card from an ordinary question", () => {
-    expect(resolveNeedsYouReason({ ...asking("user_input"), hasPendingUserInput: true })).toBe(
-      "Answer a question",
-    );
-    expect(
-      resolveNeedsYouReason({
-        ...asking("user_input", { userOnly: true }),
-        hasPendingUserInput: true,
-      }),
-    ).toBe("Sign in or enter a secret");
-  });
-
-  it("covers subagent requests and guest messages", () => {
-    expect(resolveNeedsYouReason({ ...base, pendingSubagentRequest: "approval" })).toBe(
-      "Approve a subagent's request",
-    );
-    expect(resolveNeedsYouReason({ ...base, pendingGuestMessageCount: 2 })).toBe(
-      "Review a guest message",
-    );
   });
 });
 

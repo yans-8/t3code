@@ -20,6 +20,9 @@ import {
   type WorkspaceTabsAction,
   type WorkspaceTabsState,
 } from "./workspace-tabs-state";
+import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
+import { PERSONAL_SHELL } from "../../personal/personal-shell";
+import { PERSONAL_HOME_TAB, resolvePersonalSelectedTab } from "../../personal/personal-tabs";
 
 export const WorkspaceTabsContext = createContext<{
   readonly state: WorkspaceTabsState;
@@ -44,6 +47,8 @@ function resolveWorkspaceTabsSelection(
   state: WorkspaceTabsState,
   preferences: MobilePreferencesResult,
 ): WorkspaceTabsState {
+  // The personal shell has no hidden or reordered tabs; its layout rule applies in the provider.
+  if (PERSONAL_SHELL) return state;
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const order = resolveWorkspaceTabOrder(saved?.navigationTabOrder);
   const hidden = [
@@ -68,6 +73,9 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
     issues: 0,
     workflows: 0,
     usage: 0,
+    needsYou: 0,
+    session: 0,
+    today: 0,
     settings: 0,
   };
   return {
@@ -88,8 +96,17 @@ export function WorkspaceTabsProvider(props: {
   readonly initialTab?: WorkspaceTab;
 }) {
   const registry = use(RegistryContext);
-  const [model] = useState(() => createWorkspaceTabsModel(props.initialTab));
-  const state = useAtomValue(model.resolved);
+  const [model] = useState(() =>
+    createWorkspaceTabsModel(props.initialTab ?? (PERSONAL_SHELL ? PERSONAL_HOME_TAB : undefined)),
+  );
+  const { layout } = useAdaptiveWorkspaceLayout();
+  const resolved = useAtomValue(model.resolved);
+  // Beside a sidebar Needs you lives at the top of Threads, so its tab shows Threads.
+  const personalTab = PERSONAL_SHELL
+    ? resolvePersonalSelectedTab(resolved.selectedTab, layout.usesSplitView)
+    : resolved.selectedTab;
+  const state =
+    personalTab === resolved.selectedTab ? resolved : { ...resolved, selectedTab: personalTab };
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
     registry.set(model.stored, workspaceTabsReducer(registry.get(model.resolved), action));
@@ -99,7 +116,10 @@ export function WorkspaceTabsProvider(props: {
   const context = {
     state,
     dispatch,
-    isTabActive: (tab: WorkspaceTab) => registry.get(model.resolved).selectedTab === tab,
+    isTabActive: (tab: WorkspaceTab) =>
+      (PERSONAL_SHELL
+        ? resolvePersonalSelectedTab(registry.get(model.resolved).selectedTab, layout.usesSplitView)
+        : registry.get(model.resolved).selectedTab) === tab,
     bottomClearance: 0,
     settingsOpen: props.settingsOpen ?? false,
     getScrollOffset: model.getScrollOffset,

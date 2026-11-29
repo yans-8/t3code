@@ -1,4 +1,6 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
+import { minuteTickMs } from "@t3tools/client-runtime/personal/stuck-threads";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -6,7 +8,6 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { goToNextNeedsYou, useNeedsYouQueue, type NeedsYouEntry } from "../components/nextNeedsYou";
 import { ProjectFavicon } from "../components/ProjectFavicon";
-import { resolveNeedsYouReason } from "../components/Sidebar.logic";
 import { StuckForLabel, useStuckThread } from "../components/StuckThread";
 import { Button } from "../components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "../components/ui/empty";
@@ -15,7 +16,6 @@ import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { useProject, useQuietThreadShell } from "../state/entities";
-import { minuteTickMs } from "../stuckThreads.logic";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeElapsed } from "../timestampFormat";
 

@@ -1,12 +1,9 @@
-import {
-  navigationCustomizationAvailable,
-  overflowNavigationTabs,
-} from "../layout/workspace/navigation-tab-order";
+import { navigationCustomizationAvailable } from "../layout/workspace/navigation-tab-order";
+import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
-  useNavigationTabOrder,
-  useHiddenNavigationTabs,
+  useWorkspaceTabBar,
 } from "../layout/workspace/navigation-tabs";
 import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
 import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
@@ -273,6 +270,8 @@ function useSettingsIndexSections(): SettingsListSection[] {
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt("Providers")),
         serverPage("SettingsThreads", "text.bubble", gt("Threads")),
         page("SettingsScheduledTasks", "clock", gt("Scheduled tasks")),
+        // The personal shell's four tabs leave Usage out of the bar, so it lives here.
+        ...(PERSONAL_SHELL ? [page("SettingsUsage", "chart.bar.xaxis", gt("Usage"))] : []),
       ],
     },
     {
@@ -284,12 +283,16 @@ function useSettingsIndexSections(): SettingsListSection[] {
           gt("Projects"),
           selectedProjectKey !== null ? { value: projectLabel } : undefined,
         ),
-        serverPage(
-          "SettingsEnvironmentSourceControl",
-          "arrow.triangle.branch",
-          gt("Source control & issues"),
-        ),
-        serverPage("SettingsWorktrees", "square.on.square", gt("Worktrees")),
+        ...(hidesEntryPoint("git")
+          ? []
+          : [
+              serverPage(
+                "SettingsEnvironmentSourceControl",
+                "arrow.triangle.branch",
+                gt("Source control & issues"),
+              ),
+              serverPage("SettingsWorktrees", "square.on.square", gt("Worktrees")),
+            ]),
       ],
     },
     {
@@ -305,11 +308,9 @@ function useSettingsIndexSections(): SettingsListSection[] {
 
 function useOverflowRows(): SettingsListRow[] {
   const m = useMessages();
-  const order = useNavigationTabOrder();
-  const hidden = useHiddenNavigationTabs();
+  const { overflow } = useWorkspaceTabBar();
   const { layout } = useAdaptiveWorkspaceLayout();
-  const tabs =
-    Platform.OS === "android" && layout.usesSplitView ? [] : overflowNavigationTabs(order, hidden);
+  const tabs = Platform.OS === "android" && layout.usesSplitView ? [] : overflow;
   const selectTab = useSelectWorkspaceTab();
   return tabs.map((tab) => ({
     id: tab,

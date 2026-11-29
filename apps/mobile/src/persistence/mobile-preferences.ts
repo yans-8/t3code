@@ -192,6 +192,10 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  /** The desktop app's client settings the personal features read, copied from the host. */
+  readonly hostClientSettings?: Readonly<Record<string, unknown>>;
+  /** Open-thread tabs under a thread's title, newest first, as scoped thread keys. */
+  readonly openThreadTabs?: readonly string[];
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -284,6 +288,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    hostClientSettings?: Readonly<Record<string, unknown>>;
+    openThreadTabs?: readonly string[];
   } = {};
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
@@ -468,6 +474,18 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
+  }
+  if (
+    typeof parsed.hostClientSettings === "object" &&
+    parsed.hostClientSettings !== null &&
+    !Array.isArray(parsed.hostClientSettings)
+  ) {
+    preferences.hostClientSettings = parsed.hostClientSettings;
+  }
+  if (Array.isArray(parsed.openThreadTabs)) {
+    preferences.openThreadTabs = parsed.openThreadTabs.filter(
+      (key): key is string => typeof key === "string",
+    );
   }
   return preferences;
 }
