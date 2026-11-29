@@ -358,7 +358,6 @@ private final class LiveAppleSpeechCapture {
       options.insert(.allowBluetoothHFP)
     }
     try session.setCategory(.playAndRecord, mode: .measurement, options: options)
-    try session.setActive(true)
     if let uid = preferredInputUid,
       let preferred = session.availableInputs?.first(where: { $0.uid == uid })
     {
@@ -370,6 +369,7 @@ private final class LiveAppleSpeechCapture {
     } else {
       try? session.setPreferredInput(nil)
     }
+    try session.setActive(true)
   }
 
   func start(
@@ -377,7 +377,6 @@ private final class LiveAppleSpeechCapture {
     onError: @escaping @MainActor (String, String) -> Void
   ) async throws {
     try configureAudioSession()
-    engine.prepare()
     let node = engine.inputNode
     let source = node.outputFormat(forBus: 0)
     guard source.sampleRate > 0, source.channelCount > 0 else {
@@ -392,6 +391,7 @@ private final class LiveAppleSpeechCapture {
       bridge.handleTapBuffer(buffer)
     }
     tapInstalled = true
+    engine.prepare()
     try engine.start()
     observeAudioInterruptions(onError: onError)
 

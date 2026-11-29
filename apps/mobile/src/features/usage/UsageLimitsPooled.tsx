@@ -207,26 +207,30 @@ function PoolWindowCard({
       environmentIds,
     });
   const compact = PERSONAL_SHELL && !wide;
+  const compactMeta = [
+    nextRefill ? refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m) : null,
+    pool.pace ? m(PACE_LABEL[pool.pace]) : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
   const summary = compact ? (
     <View className="flex-row items-baseline justify-between gap-2">
-      <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
+      <View className="shrink-0 flex-row items-baseline gap-1.5">
         <Text className="text-lg font-t3-bold tabular-nums text-foreground">
           {pool.remainingPercent}%
         </Text>
-        <Text className="text-xs text-foreground-muted">
-          {label !== null ? `${label ?? pool.label} · ${gt("left")}` : gt("left")}
+        {label !== null ? (
+          <Text className="text-xs text-foreground-muted">{label ?? pool.label}</Text>
+        ) : null}
+      </View>
+      {compactMeta.length > 0 ? (
+        <Text
+          numberOfLines={1}
+          className="min-w-0 shrink text-xs tabular-nums text-foreground-muted"
+        >
+          {compactMeta}
         </Text>
-      </View>
-      <View className="shrink-0 flex-row items-center gap-1.5">
-        {nextRefill ? (
-          <Text className="text-xs tabular-nums text-foreground-muted">
-            {refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)}
-          </Text>
-        ) : null}
-        {pool.pace ? (
-          <Text className="text-xs text-foreground-tertiary">{m(PACE_LABEL[pool.pace])}</Text>
-        ) : null}
-      </View>
+      ) : null}
     </View>
   ) : (
     <>
@@ -298,7 +302,13 @@ function PoolWindowCard({
             }
             accessibilityHint={gt("Show account details")}
             onPress={() => openAccount(account)}
-            className={wide ? "h-9 min-w-0 flex-1 rounded-md" : "h-7 min-w-0 flex-1 rounded-md"}
+            className={
+              wide
+                ? "h-9 min-w-0 flex-1 rounded-md"
+                : compact
+                  ? "h-6 min-w-0 flex-1 rounded-md"
+                  : "h-7 min-w-0 flex-1 rounded-md"
+            }
           >
             <PaceGap timeLeft={timeLeft}>
               <View className="absolute inset-0 rounded-md bg-subtle" />
@@ -423,7 +433,7 @@ function PoolWindowCard({
             onPress={() => openAccount(account)}
             className={
               compact
-                ? "min-h-[32px] flex-row items-center gap-2 active:opacity-60"
+                ? "min-h-[28px] flex-row items-center gap-2 active:opacity-60"
                 : "min-h-[44px] flex-row items-center gap-2 active:opacity-60"
             }
           >
@@ -496,6 +506,73 @@ function PoolWindowCard({
       {summary}
       {bar}
       {legend}
+    </View>
+  );
+}
+
+function CompactSingleAccountPoolCard(props: {
+  readonly windows: ReadonlyArray<{
+    readonly pool: LimitPoolWindow;
+    readonly label: string | null | undefined;
+  }>;
+  readonly color: string;
+  readonly now: number;
+  readonly environmentIds: readonly string[] | null;
+}) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  return (
+    <View className="gap-2 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-2.5">
+      {props.windows.map(({ pool, label }) => {
+        const member = pool.columns[0];
+        const window = member?.window;
+        if (!member || !window) return null;
+        const remaining = remainingPercent(window);
+        const reset = resetLabels(window, props.now, m);
+        const segmentColor =
+          normalizeProviderAccentColor(member.account.accentColor) ?? props.color;
+        const title = label ?? pool.label;
+        const meta = [
+          `${remaining}%`,
+          reset ? reset.compact : null,
+          pool.pace ? m(PACE_LABEL[pool.pace]) : null,
+        ]
+          .filter((part): part is string => part !== null)
+          .join(" · ");
+        return (
+          <Pressable
+            key={`${pool.kind}:${pool.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${title}, ${meta}`}
+            onPress={() =>
+              navigation.navigate("SettingsUsageAccount", {
+                accountKey: member.account.key,
+                windowId: pool.id,
+                windowKind: pool.kind,
+                environmentIds: props.environmentIds,
+              })
+            }
+            className="gap-1 active:opacity-70"
+          >
+            <View className="flex-row items-baseline justify-between gap-2">
+              <Text numberOfLines={1} className="text-xs font-t3-medium text-foreground">
+                {title}
+              </Text>
+              <Text numberOfLines={1} className="text-xs tabular-nums text-foreground-muted">
+                <Text className="font-t3-semibold text-foreground">{remaining}%</Text>
+                {reset ? ` · ${reset.compact}` : ""}
+                {pool.pace ? ` · ${m(PACE_LABEL[pool.pace])}` : ""}
+              </Text>
+            </View>
+            <View className="h-2 overflow-hidden rounded-full bg-subtle">
+              <View
+                className="h-full rounded-full"
+                style={{ width: `${remaining}%`, backgroundColor: segmentColor }}
+              />
+            </View>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -626,6 +703,12 @@ export function UsageLimitsSection({
       })}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
+        const singleAccountCompact =
+          compact &&
+          windows.length > 0 &&
+          windows.every((window) => window.columns.length === 1 && window.columns[0]?.window);
+        const poolColor = colors[usageProviderKind(pool.driver) ?? "codex"];
+        const envIds = selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds];
         return (
           <Fragment key={pool.driver}>
             <View className={compact ? "gap-1.5" : "gap-3"}>
@@ -641,26 +724,39 @@ export function UsageLimitsSection({
                   {providerClients.get(pool.driver)?.label ?? pool.driver}
                 </Text>
               </View>
-              {windows.map((window) => {
-                const details =
-                  pool.driver === "cursor"
-                    ? cursorUsageWindowDetails(window.id, pool, m)
-                    : undefined;
-                return (
-                  <PoolWindowCard
-                    key={`${window.kind}:${window.id}`}
-                    pool={window}
-                    color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                    now={now}
-                    environmentIds={
-                      selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                    }
-                    label={details?.label}
-                    description={details?.description}
-                    wide={wide}
-                  />
-                );
-              })}
+              {singleAccountCompact ? (
+                <CompactSingleAccountPoolCard
+                  windows={windows.map((window) => ({
+                    pool: window,
+                    label:
+                      pool.driver === "cursor"
+                        ? cursorUsageWindowDetails(window.id, pool, m)?.label
+                        : undefined,
+                  }))}
+                  color={poolColor}
+                  now={now}
+                  environmentIds={envIds}
+                />
+              ) : (
+                windows.map((window) => {
+                  const details =
+                    pool.driver === "cursor"
+                      ? cursorUsageWindowDetails(window.id, pool, m)
+                      : undefined;
+                  return (
+                    <PoolWindowCard
+                      key={`${window.kind}:${window.id}`}
+                      pool={window}
+                      color={poolColor}
+                      now={now}
+                      environmentIds={envIds}
+                      label={details?.label}
+                      description={details?.description}
+                      wide={wide}
+                    />
+                  );
+                })
+              )}
             </View>
           </Fragment>
         );
