@@ -1,29 +1,81 @@
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
+import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
-import { stopReading, useReadingKey } from "./readAloudPlayer";
+import {
+  cycleReadingSpeed,
+  stopReading,
+  togglePauseReading,
+  useReadingState,
+} from "./readAloudPlayer";
 
-/** Stop, shown while a reply in this thread is being read aloud. */
-export function ReadingStopButton(props: { readonly threadKey: string; readonly top: number }) {
+function formatSpeed(speed: number): string {
+  return `${Number.isInteger(speed) ? `${speed}.0` : String(speed)}×`;
+}
+
+/**
+ * Global read-aloud mini-player pill: works across thread tabs, docked above the composer so
+ * it stays reachable and never collides with PinnedReplyCard or the header.
+ */
+export function ReadingStopButton(_props: { readonly threadKey?: string; readonly top?: number }) {
   const gt = useGT();
-  const key = useReadingKey();
-  if (key === null || !key.startsWith(`${props.threadKey}:`)) return null;
+  const reading = useReadingState();
+  if (reading === null) return null;
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={gt("Stop reading")}
-      onPress={() => {
-        void Haptics.selectionAsync();
-        stopReading();
-      }}
-      className="absolute min-h-11 flex-row items-center gap-2 self-center rounded-full border border-border bg-card px-4 active:opacity-70"
-      style={{ top: props.top }}
+    <Animated.View
+      entering={FadeInDown.duration(160)}
+      exiting={FadeOut.duration(100)}
+      className="mb-2 self-center"
     >
-      <SymbolView name="stop.fill" size={12} tintColorClassName="accent-foreground" />
-      <Text className="font-t3-medium text-sm text-foreground">{gt("Stop reading")}</Text>
-    </Pressable>
+      <View className="min-h-11 flex-row items-center gap-1 rounded-full border border-border bg-card pl-3 pr-1">
+        <SymbolView name="headphones" size={14} tintColorClassName="accent-foreground-secondary" />
+        <Text className="px-1 font-t3-medium text-xs text-foreground">
+          {reading.paused ? gt("Paused") : gt("Reading")}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={reading.paused ? gt("Resume reading") : gt("Pause reading")}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            togglePauseReading();
+          }}
+          className="size-10 items-center justify-center rounded-full active:opacity-70"
+        >
+          <SymbolView
+            name={reading.paused ? "play" : "pause"}
+            size={13}
+            tintColorClassName="accent-foreground"
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Reading speed {speed}", { speed: formatSpeed(reading.speed) })}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            cycleReadingSpeed();
+          }}
+          className="min-h-10 min-w-11 items-center justify-center rounded-full bg-subtle px-2.5 active:opacity-70"
+        >
+          <Text className="font-t3-medium text-xs tabular-nums text-foreground">
+            {formatSpeed(reading.speed)}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Stop reading")}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            stopReading();
+          }}
+          className="size-10 items-center justify-center rounded-full active:opacity-70"
+        >
+          <SymbolView name="stop.fill" size={12} tintColorClassName="accent-foreground" />
+        </Pressable>
+      </View>
+    </Animated.View>
   );
 }

@@ -5,14 +5,19 @@ import {
   parseEmailBlock,
   uniqueAtlasDrafts,
 } from "@t3tools/client-runtime/personal/email-cards";
+import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-reply";
 import { splitEmailFences } from "@t3tools/client-runtime/personal/session-mode";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { type ComponentType, useMemo } from "react";
 import { View } from "react-native";
 
 import { scopedThreadKey } from "../../../lib/scopedEntities";
+import { getComposerDraftSnapshot, setComposerDraftText } from "../../../state/use-composer-drafts";
 import { EmailCard } from "../../threads/personal/EmailCard";
-import { PersonalThreadContext } from "../../threads/personal/PersonalThreadContext";
+import {
+  type MessageActionTarget,
+  PersonalThreadContext,
+} from "../../threads/personal/PersonalThreadContext";
 import { LaneMarkdown } from "./LaneMarkdown";
 
 export interface SessionPinnedCardProps {
@@ -22,6 +27,8 @@ export interface SessionPinnedCardProps {
   readonly streaming: boolean;
   /** Posts a user message into the pinned reply's thread; null when the connection cannot. */
   readonly send: ((text: string) => Promise<void>) | null;
+  readonly onQuoteIntoComposer?: () => void;
+  readonly onOpenMessageActions?: (target: MessageActionTarget) => void;
 }
 
 /**
@@ -32,16 +39,17 @@ export interface SessionPinnedCardProps {
 export type SessionPinnedCardComponent = ComponentType<SessionPinnedCardProps>;
 
 /**
- * The default pinned reply: its prose as markdown and each email fence as the thread screen's
- * email card, acting on the lane's own thread.
+ * Renders prose as markdown and each ```email fence as an interactive EmailCard acting on the
+ * lane's own thread, with Reply/quote and message actions wired into the lane.
  */
 export function SessionPinnedCard(props: SessionPinnedCardProps) {
-  const { send } = props;
+  const { send, onQuoteIntoComposer, onOpenMessageActions } = props;
+  const threadKey = scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId);
   const actions = useMemo(
     () => ({
       environmentId: props.threadRef.environmentId,
       threadId: props.threadRef.threadId,
-      threadKey: scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId),
+      threadKey,
       canOperate: send !== null,
       send: async (text: string) => {
         if (send === null) return false;
@@ -50,11 +58,31 @@ export function SessionPinnedCard(props: SessionPinnedCardProps) {
           () => false,
         );
       },
-      quoteIntoComposer: () => {},
-      openMessageActions: () => {},
+      quoteIntoComposer: (quote: string) => {
+        const current = getComposerDraftSnapshot(threadKey).text;
+        setComposerDraftText(threadKey, `${quote}${current}`);
+        onQuoteIntoComposer?.();
+      },
+      openMessageActions: (target: MessageActionTarget) => {
+        onOpenMessageActions?.(target);
+      },
     }),
-    [props.threadRef.environmentId, props.threadRef.threadId, send],
+    [
+      onOpenMessageActions,
+      onQuoteIntoComposer,
+      props.threadRef.environmentId,
+      props.threadRef.threadId,
+      send,
+      threadKey,
+    ],
   );
+  const replySelectedText =
+    send === null
+      ? undefined
+      : (selected: string) => {
+          const quote = formatSelectionQuote(selected);
+          if (quote !== null) actions.quoteIntoComposer(quote);
+        };
   const atlasDrafts = props.streaming ? [] : uniqueAtlasDrafts(emailDraftsInMarkdown(props.text));
   const lastAtlasKey = atlasDrafts.length >= 2 ? emailCardKey(atlasDrafts.at(-1)!) : null;
   return (
@@ -62,7 +90,13 @@ export function SessionPinnedCard(props: SessionPinnedCardProps) {
       <View>
         {splitEmailFences(props.text).map((segment) => {
           if (segment.kind === "markdown") {
-            return <LaneMarkdown key={`markdown:${segment.line}`} markdown={segment.text} />;
+            return (
+              <LaneMarkdown
+                key={`markdown:${segment.line}`}
+                markdown={segment.text}
+                onReplyText={replySelectedText}
+              />
+            );
           }
           const draft = parseEmailBlock(segment.body);
           if (draft === null) return null;

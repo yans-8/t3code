@@ -565,6 +565,16 @@ export function NewTaskDraftScreen(props: {
     loadBranches();
   }, [loadBranches, selectedProject]);
 
+  const { draftKey: flowDraftKey, setWorkspaceMode, workspaceMode: flowWorkspaceMode } = flow;
+  // When git controls are hidden, force local mode so hidden worktree settings never block sending.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps hidden worktree mode forced to local in the personal shell
+  useEffect(() => {
+    if (hidesEntryPoint("git") && flowDraftKey !== null && flowWorkspaceMode !== "local") {
+      setWorkspaceMode("local");
+    }
+  }, [flowDraftKey, flowWorkspaceMode, setWorkspaceMode]);
+
+  const effectiveWorkspaceMode = hidesEntryPoint("git") ? "local" : flow.workspaceMode;
   const selectedEnvironmentLabel =
     flow.environments.find(
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
@@ -574,24 +584,24 @@ export function NewTaskDraftScreen(props: {
     flow.availableBranches.find((branch) => branch.isDefault)?.name ??
     null;
   const selectedBranchName = resolveProjectThreadCreationBranch({
-    workspaceMode: flow.workspaceMode,
+    workspaceMode: effectiveWorkspaceMode,
     selectedBranch:
       flow.selectedBranchName ??
-      (flow.workspaceMode === "worktree" ? availableCurrentBranchName : null),
+      (effectiveWorkspaceMode === "worktree" ? availableCurrentBranchName : null),
     currentCheckoutBranch: flow.currentCheckoutBranchName,
   });
   const selectedBranchLabel = resolveNewTaskBranchLabel(
     {
       branchName: selectedBranchName,
       startFromOrigin: flow.startFromOrigin,
-      workspaceMode: flow.workspaceMode,
+      workspaceMode: effectiveWorkspaceMode,
       pullRequestReference: flow.pullRequestReference,
     },
     m,
   );
   const workspaceLabel = resolveNewTaskWorkspaceLabel(
     {
-      workspaceMode: flow.workspaceMode,
+      workspaceMode: effectiveWorkspaceMode,
       worktreePath: flow.selectedWorktreePath,
     },
     m,
@@ -638,7 +648,7 @@ export function NewTaskDraftScreen(props: {
         selectedProject.id,
       ) ?? flow.selectedModel;
     const workspaceSelection = flow.resolveWorkspaceSelection(draft.workspaceSelection);
-    const workspaceMode = workspaceSelection.mode;
+    const workspaceMode = hidesEntryPoint("git") ? "local" : workspaceSelection.mode;
     const selectedBranchName = workspaceSelection.branch;
     const initialMessageText = draft.text.trim();
 
@@ -650,6 +660,16 @@ export function NewTaskDraftScreen(props: {
       (workspaceMode === "worktree" && flow.isGitRepo && !selectedBranchName)
     ) {
       return null;
+    }
+    if (hidesEntryPoint("git") && workspaceSelection.mode !== "local") {
+      updateComposerDraftSettings(draftKey, {
+        workspaceSelection: {
+          mode: "local",
+          branch: null,
+          worktreePath: null,
+          startFromOrigin: false,
+        },
+      });
     }
     if (
       environmentConnected &&
@@ -747,9 +767,23 @@ export function NewTaskDraftScreen(props: {
     return message.messageId;
   }
 
-  // A playbook's draft sends, or takes focus, once its project and model are in place.
+  const setupBlockReason =
+    isIncomingShareReady && !isImportingShare
+      ? cloneBlocksStart
+        ? gt("Wait for the project clone to finish.")
+        : flow.submitting
+          ? gt("Starting the thread…")
+          : effectiveWorkspaceMode === "worktree" &&
+              (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
+            ? gt("Choose a base branch before creating a worktree.")
+            : null
+      : gt("Wait for shared content to finish importing.");
+
+  // A playbook's draft sends, or takes focus, once its project, model and setup are ready.
   const playbookLaunchKey =
-    selectedProject && flow.selectedModel && isIncomingShareReady ? flow.draftKey : null;
+    selectedProject && flow.selectedModel && isIncomingShareReady && setupBlockReason === null
+      ? flow.draftKey
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a playbook's new draft is sent or focused once, when the draft first becomes ready
   useEffect(() => {
     const launch = takePlaybookLaunch(playbookLaunchKey);
@@ -760,18 +794,6 @@ export function NewTaskDraftScreen(props: {
   // Keep the current surface until the local draft selection is ready. Publishing
   // an empty loading surface here flashes between two already-cached threads.
   if (!selectedProject) return null;
-
-  const setupBlockReason =
-    isIncomingShareReady && !isImportingShare
-      ? cloneBlocksStart
-        ? gt("Wait for the project clone to finish.")
-        : flow.submitting
-          ? gt("Starting the thread…")
-          : flow.workspaceMode === "worktree" &&
-              (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
-            ? gt("Choose a base branch before creating a worktree.")
-            : null
-      : gt("Wait for shared content to finish importing.");
   const chooseProject = () => {
     if (isComposerInteractionLocked) {
       return;

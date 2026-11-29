@@ -1,14 +1,22 @@
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
-
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
-import { ScreenHeaderButton } from "../../components/ui/ScreenHeaderButton";
-import { goToNextNeedsYou, useNextNeedsYouCount } from "../personal/needs-you-state";
-import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
-import { AppText as Text } from "../../components/ui/AppText";
 import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Toolbar } from "../../components/ui/Toolbar";
+import { useEnvironmentThread } from "../../state/threads";
+import { useWorkspaceState } from "../../state/workspace";
+import {
+  goToNextNeedsYou,
+  useNextNeedsYouCount,
+  useShowNextNeedsYouButton,
+} from "../personal/needs-you-state";
+import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -43,6 +51,24 @@ export function ThreadHeader(props: {
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const nextCount = useNextNeedsYouCount(props.threadKey ?? null);
+  const showNextButton = useShowNextNeedsYouButton();
+  const { environments, state: workspaceState } = useWorkspaceState();
+  const threadRef = props.threadKey ? parseScopedThreadKey(props.threadKey) : null;
+  const routeEnvironment = threadRef
+    ? environments.find((env) => env.environmentId === threadRef.environmentId)
+    : undefined;
+  const envThread = useEnvironmentThread(
+    threadRef?.environmentId ?? null,
+    threadRef?.threadId ?? null,
+  );
+  // Don't clobber active connection or sync error subtitles with "Regenerating title…".
+  const hasActiveConnectionOrSyncStatus =
+    workspaceState.networkStatus === "offline" ||
+    (routeEnvironment !== undefined &&
+      (routeEnvironment.connectionState !== "connected" ||
+        routeEnvironment.connectionError !== null)) ||
+    (threadRef !== null &&
+      (envThread.status === "synchronizing" || Option.isSome(envThread.error)));
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] =
     props.hasThreadCwd && !hidesEntryPoint("files")
@@ -61,18 +87,26 @@ export function ThreadHeader(props: {
     hidesEntryPoint("git") ? null : gitMenu,
     hidesEntryPoint("terminal") ? null : terminalMenu,
   ].filter((menu): menu is AppBarMenu => menu !== null);
-  // "Next · n": the oldest other thread waiting on the user; hidden while none does.
+  const nextBadge = nextCount > 9 ? "9+" : String(nextCount);
+  // Compact count + chevron pill so it leaves room for the thread title on narrow phones.
   const nextButton =
-    PERSONAL_SHELL && nextCount > 0 && props.threadKey !== undefined ? (
-      <ScreenHeaderButton
-        accessibilityLabel={gt("Next thread that needs you ({count})", { count: nextCount })}
-        label={gt("Next · {count}", {
-          count: nextCount,
-          $context: "button: open the next thread that needs you",
-        })}
-        onPress={goToNextNeedsYou}
-        separateBackground
-      />
+    PERSONAL_SHELL && showNextButton && nextCount > 0 && props.threadKey !== undefined ? (
+      <Toolbar.Custom>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Next thread that needs you ({count})", { count: nextCount })}
+          hitSlop={6}
+          onPress={goToNextNeedsYou}
+          className="flex-row items-center gap-0.5 rounded-full bg-subtle-strong px-2.5 py-1.5 active:opacity-60"
+        >
+          <Text className="font-t3-semibold text-xs text-warning-foreground">{nextBadge}</Text>
+          <SymbolView
+            name="chevron.right"
+            size={12}
+            tintColorClassName="accent-warning-foreground"
+          />
+        </Pressable>
+      </Toolbar.Custom>
     ) : null;
 
   return (
@@ -92,7 +126,11 @@ export function ThreadHeader(props: {
         ) : undefined
       }
       // The iOS title is the system's own text, so the spinner there is the subtitle's words.
-      subtitle={props.titleRegenerating ? gt("Regenerating title…") : props.subtitle}
+      subtitle={
+        props.titleRegenerating && !hasActiveConnectionOrSyncStatus
+          ? gt("Regenerating title…")
+          : props.subtitle
+      }
       onBackToList={goBack}
       onCompose={props.draft ? undefined : startNewTask}
       backInSplitView={

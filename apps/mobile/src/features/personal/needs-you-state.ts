@@ -5,6 +5,7 @@ import {
   createNeedsYouQueueAtom,
   createNextNeedsYouSession,
   listNeedsYouThreads,
+  nextNeedsYouSnoozeWakeMs,
   type NeedsYouEntry,
 } from "@t3tools/client-runtime/personal/needs-you";
 import {
@@ -12,11 +13,13 @@ import {
   type StuckThread,
 } from "@t3tools/client-runtime/personal/stuck-threads";
 import type { NavigationState } from "@react-navigation/native";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
+import { AppState } from "react-native";
 
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { mobilePreferencesAtom } from "../../state/preferences";
 import { environmentThreadShells } from "../../state/threads";
 import { startOpeningDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import {
@@ -25,18 +28,35 @@ import {
 } from "../layout/workspace/workspace-detail-selection";
 import { personalClientSettingsAtom, readPersonalClientSettings } from "./host-client-settings";
 import { openThreadKeyFromState } from "./open-thread-key";
+import { PERSONAL_SHELL } from "./personal-shell";
 
 export { openThreadKeyFromState } from "./open-thread-key";
 
 export type { NeedsYouEntry } from "@t3tools/client-runtime/personal/needs-you";
 
+/** Brief pause before auto-advancing so the user sees their approval or reply land first. */
+const AUTO_ADVANCE_DELAY_MS = 350;
+const CAUGHT_UP_NOTICE_MS = 2_800;
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 const stuckWatch = createStuckThreadWatch();
+
+const snoozeWakeTickAtom = Atom.make(0).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:personal:needs-you-snooze-wake"),
+);
+
+/** Forces Needs you to re-evaluate snooze expirations right now (timer wake or pull-to-refresh). */
+export function bumpNeedsYouSnoozeClock() {
+  appAtomRegistry.set(snoozeWakeTickAtom, appAtomRegistry.get(snoozeWakeTickAtom) + 1);
+}
 
 /** Every thread that needs the user, oldest wait first; stuck threads included. */
 export const needsYouQueueAtom = createNeedsYouQueueAtom({
   threadShellsAtom: environmentThreadShells.quietThreadShellsAtom,
   delegatedUnderParentAtom: environmentThreadShells.delegatedUnderParentAtom,
   stuckThreadsAtom: stuckWatch.stuckThreadsAtom,
+  clockAtom: snoozeWakeTickAtom,
   includeCompletions: true,
 }).pipe(Atom.keepAlive);
 
@@ -53,6 +73,15 @@ export function useNextNeedsYouCount(currentKey: string | null): number {
   return useAtomValue(needsYouQueueAtom, (queue) => countOtherNeedsYou(queue, currentKey));
 }
 
+/** Honors host client setting `showNextNeedsYouButton`, defaulting true in the personal shell. */
+export function useShowNextNeedsYouButton(): boolean {
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const hostValue = AsyncResult.isSuccess(preferences)
+    ? preferences.value.hostClientSettings?.showNextNeedsYouButton
+    : undefined;
+  return typeof hostValue === "boolean" ? hostValue : PERSONAL_SHELL;
+}
+
 export function useNeedsYouKeys(): ReadonlySet<string> {
   const queue = useNeedsYouQueue();
   return new Set(queue.map((entry) => entry.key));
@@ -65,6 +94,35 @@ export function useStuckThread(threadKey: string | null): StuckThread | null {
 }
 
 export const dismissStuckThread = stuckWatch.dismiss;
+
+const caughtUpNoticeAtom = Atom.make(false).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mobile:personal:caught-up-notice"),
+);
+let caughtUpTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function dismissCaughtUpNotice() {
+  if (caughtUpTimer !== null) {
+    clearTimeout(caughtUpTimer);
+    caughtUpTimer = null;
+  }
+  if (appAtomRegistry.get(caughtUpNoticeAtom)) {
+    appAtomRegistry.set(caughtUpNoticeAtom, false);
+  }
+}
+
+function showCaughtUpNotice() {
+  if (caughtUpTimer !== null) clearTimeout(caughtUpTimer);
+  appAtomRegistry.set(caughtUpNoticeAtom, true);
+  caughtUpTimer = setTimeout(() => {
+    caughtUpTimer = null;
+    appAtomRegistry.set(caughtUpNoticeAtom, false);
+  }, CAUGHT_UP_NOTICE_MS);
+}
+
+export function useCaughtUpNoticeVisible(): boolean {
+  return useAtomValue(caughtUpNoticeAtom);
+}
 
 /** Shows a thread the way selecting its row does: in the detail column, or over the list. */
 export function openThreadDetail(ref: NeedsYouEntry["ref"]) {
@@ -90,7 +148,16 @@ const nextSession = createNextNeedsYouSession({
       true,
     ),
   open: (entry) => openThreadDetail(entry.ref),
-  onNothingElse: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),
+  autoAdvanceDelayMs: AUTO_ADVANCE_DELAY_MS,
+  onAutoAdvance: () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light),
+  onNothingElse: (reason) => {
+    if (reason === "auto") {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showCaughtUpNotice();
+    } else {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    }
+  },
   autoAdvance: () => readPersonalClientSettings().nextNeedsYouAutoAdvance,
 });
 
@@ -118,8 +185,7 @@ export function recordNeedsYouNavigationState(state: NavigationState | undefined
 }
 
 /**
- * Runs the stuck-thread watch and Next's auto-advance for the life of the app. The watch arms one
- * timeout only while a thread is running; with nothing running, nothing runs.
+ * Runs the stuck-thread watch, snooze wake timer, and Next's auto-advance for the life of the app.
  */
 export function installNeedsYou(): () => void {
   const stopStuckWatch = stuckWatch.start({
@@ -133,7 +199,45 @@ export function installNeedsYou(): () => void {
   const stopQueue = appAtomRegistry.subscribe(needsYouQueueAtom, (queue) =>
     nextSession.queueChanged(queue),
   );
+  let snoozeTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearSnoozeTimer = () => {
+    if (snoozeTimer !== null) {
+      clearTimeout(snoozeTimer);
+      snoozeTimer = null;
+    }
+  };
+  const scheduleSnoozeWake = () => {
+    clearSnoozeTimer();
+    const nowMs = Date.now();
+    const wakeMs = nextNeedsYouSnoozeWakeMs(
+      appAtomRegistry.get(environmentThreadShells.quietThreadShellsAtom),
+      nowMs,
+    );
+    if (wakeMs === null) return;
+    const delayMs = Math.min(Math.max(100, wakeMs - nowMs + 50), MAX_TIMEOUT_MS);
+    snoozeTimer = setTimeout(() => {
+      snoozeTimer = null;
+      bumpNeedsYouSnoozeClock();
+      scheduleSnoozeWake();
+    }, delayMs);
+  };
+  const stopSnoozeWatch = appAtomRegistry.subscribe(
+    environmentThreadShells.quietThreadShellsAtom,
+    scheduleSnoozeWake,
+    { immediate: true },
+  );
+  const appStateSub = AppState.addEventListener("change", (nextState) => {
+    if (nextState === "active") {
+      bumpNeedsYouSnoozeClock();
+      scheduleSnoozeWake();
+    }
+  });
   return () => {
+    clearSnoozeTimer();
+    stopSnoozeWatch();
+    appStateSub.remove();
+    nextSession.dispose();
+    dismissCaughtUpNotice();
     stopStuckWatch();
     stopQueue();
   };

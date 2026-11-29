@@ -5,6 +5,7 @@ import {
   neighborThreadTab,
   openThreadTab,
   parseStoredThreadTabs,
+  pruneOpenThreadTabs,
   resolveThreadTabSwipe,
 } from "./openThreadTabs.ts";
 
@@ -75,5 +76,15 @@ describe("parseStoredThreadTabs", () => {
   it("reads anything else as no tabs", () => {
     expect(parseStoredThreadTabs(null)).toEqual([]);
     expect(parseStoredThreadTabs({ a: 1 })).toEqual([]);
+  });
+});
+
+describe("pruneOpenThreadTabs", () => {
+  it("drops archived or deleted keys while keeping active order", () => {
+    expect(pruneOpenThreadTabs(["a", "b", "c", "d"], new Set(["a", "c"]))).toEqual(["a", "c"]);
+  });
+  it("keeps the same array reference when every stored tab is still active", () => {
+    const tabs = ["a", "b"];
+    expect(pruneOpenThreadTabs(tabs, new Set(["a", "b", "c"]))).toBe(tabs);
   });
 });

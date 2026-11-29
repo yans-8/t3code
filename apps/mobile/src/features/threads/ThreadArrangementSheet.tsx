@@ -7,6 +7,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-inbox";
+import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Pressable, useWindowDimensions, View } from "react-native";
@@ -358,7 +359,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     [],
   );
 
-  function update(translation: number) {
+  function update(translation: number, isInitial = false) {
     const current = drag.current;
     if (current === null) return;
     current.translation = translation;
@@ -413,11 +414,13 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     if (current.destinationKey !== destinationKey || !samePlacement) {
       current.destination = destination;
       current.destinationKey = destinationKey;
+      if (!isInitial) void Haptics.selectionAsync();
       setPreview({ ...current });
     }
   }
   function start(row: Row) {
     if (!row.thread || preview !== null) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     drag.current = {
       orderVersion,
       sourceSection: row.section,
@@ -429,7 +432,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       destinationKey: null,
     };
     setPreview({ ...drag.current });
-    update(0);
+    update(0, true);
     // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
     let last = performance.now();
     const tick = () => {

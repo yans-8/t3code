@@ -309,6 +309,10 @@ export class VoiceInputController {
   private readonly ownedRecordingUris = new Set<string>();
   private recordingConfigured = false;
   private finishing = false;
+  private pendingFinish: {
+    readonly promise: Promise<void>;
+    readonly resolve: () => void;
+  } | null = null;
   private retryRecording: {
     uri: string;
     ownerKey: string;
@@ -457,6 +461,12 @@ export class VoiceInputController {
         this.dependencies.recorder.record({ forDuration: VOICE_RECORDING_LIMIT_SECONDS });
       }
       this.setState({ phase: "recording", error: null, errorAction: null });
+      if (this.pendingFinish !== null) {
+        const pending = this.pendingFinish;
+        this.pendingFinish = null;
+        await this.finishRecording(false, null);
+        pending.resolve();
+      }
     } catch (error) {
       if (this.isCurrent(operationToken))
         this.setError(
@@ -474,10 +484,23 @@ export class VoiceInputController {
           await this.releaseResources();
         }
       }
+      if (this.isCurrent(operationToken)) {
+        this.resolvePendingFinish();
+      }
     }
   }
 
   stop(): Promise<void> {
+    if (this.state.phase === "preparing") {
+      if (this.pendingFinish === null) {
+        let resolve!: () => void;
+        const promise = new Promise<void>((resolvePromise) => {
+          resolve = resolvePromise;
+        });
+        this.pendingFinish = { promise, resolve };
+      }
+      return this.pendingFinish.promise;
+    }
     if (this.state.phase !== "recording") return Promise.resolve();
     return this.finishRecording(false, null);
   }
@@ -787,8 +810,16 @@ export class VoiceInputController {
     } catch {}
   }
 
+  private resolvePendingFinish(): void {
+    const pending = this.pendingFinish;
+    if (pending === null) return;
+    this.pendingFinish = null;
+    pending.resolve();
+  }
+
   private invalidateOperation(): void {
     this.operationToken += 1;
+    this.resolvePendingFinish();
     if (this.sessionToken) this.sessionToken.abandoned = true;
     this.transcriptionAbortController?.abort();
     this.postProcessingAbortController?.abort();

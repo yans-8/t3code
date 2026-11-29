@@ -191,6 +191,24 @@ export function listNeedsYouThreads(
   return orderNeedsYouQueue(entries);
 }
 
+/** Earliest future `snoozedUntil` timestamp in epoch ms across active threads, or null. */
+export function nextNeedsYouSnoozeWakeMs(
+  threads: ReadonlyArray<
+    Pick<EnvironmentThreadShell, "archivedAt" | "settledOverride" | "snoozedUntil">
+  >,
+  nowMs: number,
+): number | null {
+  let earliest: number | null = null;
+  for (const thread of threads) {
+    if (thread.archivedAt !== null || thread.settledOverride === "settled") continue;
+    if (!thread.snoozedUntil) continue;
+    const wakeMs = Date.parse(thread.snoozedUntil);
+    if (Number.isNaN(wakeMs) || wakeMs <= nowMs) continue;
+    if (earliest === null || wakeMs < earliest) earliest = wakeMs;
+  }
+  return earliest;
+}
+
 /**
  * The threads Next visits, oldest first, recomputed when the shells or the stuck set change.
  * Kept by identity while the keys and order hold, so readers re-render only on a real change.
@@ -199,10 +217,13 @@ export function createNeedsYouQueueAtom(input: {
   readonly threadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
   readonly delegatedUnderParentAtom: Atom.Atom<ReadonlySet<string>>;
   readonly stuckThreadsAtom: Atom.Atom<ReadonlyMap<string, StuckThread>>;
+  /** Optional revision/tick atom bumped when a snooze expires so the queue recomputes. */
+  readonly clockAtom?: Atom.Atom<number>;
   readonly includeCompletions?: boolean;
 }): Atom.Atom<ReadonlyArray<NeedsYouEntry>> {
   let previous: ReadonlyArray<NeedsYouEntry> = [];
   return Atom.make((get): ReadonlyArray<NeedsYouEntry> => {
+    if (input.clockAtom !== undefined) get(input.clockAtom);
     const next = listNeedsYouThreads(
       get(input.threadShellsAtom),
       get(input.delegatedUnderParentAtom),
@@ -234,44 +255,88 @@ export function createNextNeedsYouSession(input: {
   /** A fresh queue, so a snooze that just ended counts. */
   readonly readQueue: () => ReadonlyArray<NeedsYouEntry>;
   readonly open: (entry: NeedsYouEntry) => void;
-  readonly onNothingElse: () => void;
+  readonly onNothingElse: (reason: "manual" | "auto") => void;
   readonly autoAdvance: () => boolean;
+  /** Optional pause before auto-advancing, so the user sees their action land first. */
+  readonly autoAdvanceDelayMs?: number;
+  /** Called right as an auto-advance opens the next entry (not on manual Next). */
+  readonly onAutoAdvance?: (entry: NeedsYouEntry) => void;
   readonly initialOpenKey?: string | null;
 }) {
   let sessionKey: string | null = null;
   let openKey: string | null = input.initialOpenKey ?? null;
+  let pendingAdvance: ReturnType<typeof setTimeout> | null = null;
 
-  const goNext = () => {
+  const cancelPendingAdvance = () => {
+    if (pendingAdvance !== null) {
+      clearTimeout(pendingAdvance);
+      pendingAdvance = null;
+    }
+  };
+
+  const advance = (reason: "manual" | "auto") => {
+    cancelPendingAdvance();
     const next = resolveNextNeedsYou(input.readQueue(), openKey);
     if (next === null) {
       sessionKey = null;
-      input.onNothingElse();
+      input.onNothingElse(reason);
       return;
     }
     sessionKey = next.reviewCompletion ? null : next.key;
+    if (reason === "auto") input.onAutoAdvance?.(next);
     input.open(next);
   };
+
+  const goNext = () => advance("manual");
 
   return {
     goNext,
     /** Opens one entry of the queue as a Next session, so acting there moves on to the next. */
     openEntry: (entry: NeedsYouEntry) => {
+      cancelPendingAdvance();
       sessionKey = entry.reviewCompletion ? null : entry.key;
       input.open(entry);
     },
     /** The client's queue changed; advances when the thread Next opened stopped needing the user. */
     queueChanged: (queue: ReadonlyArray<Pick<NeedsYouEntry, "key">>) => {
-      if (!shouldAdvanceNextNeedsYou({ sessionKey, openKey, queue })) return;
-      if (input.autoAdvance()) goNext();
-      else sessionKey = null;
+      if (!shouldAdvanceNextNeedsYou({ sessionKey, openKey, queue })) {
+        if (
+          pendingAdvance !== null &&
+          openKey !== null &&
+          queue.some((entry) => entry.key === openKey)
+        ) {
+          cancelPendingAdvance();
+        }
+        return;
+      }
+      if (!input.autoAdvance()) {
+        cancelPendingAdvance();
+        sessionKey = null;
+        return;
+      }
+      const delayMs = input.autoAdvanceDelayMs ?? 0;
+      if (delayMs <= 0) {
+        advance("auto");
+        return;
+      }
+      if (pendingAdvance !== null) return;
+      const expectedKey = sessionKey;
+      // @effect-diagnostics-next-line globalTimers:off
+      pendingAdvance = setTimeout(() => {
+        pendingAdvance = null;
+        if (sessionKey !== expectedKey || openKey !== expectedKey) return;
+        advance("auto");
+      }, delayMs);
     },
     /** The open thread changed (null when none is open). */
     openKeyChanged: (next: string | null) => {
       if (next === openKey) return;
+      cancelPendingAdvance();
       openKey = next;
       sessionKey = resolveNextNeedsYouSessionAfterRoute(sessionKey, openKey);
     },
     openKey: () => openKey,
+    dispose: cancelPendingAdvance,
   };
 }
 

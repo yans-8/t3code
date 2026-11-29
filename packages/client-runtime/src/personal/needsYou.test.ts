@@ -1,11 +1,12 @@
 import * as DateTime from "effect/DateTime";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   countOtherNeedsYou,
   createNextNeedsYouSession,
   formatNeedsYouBadge,
   listNeedsYouThreads,
+  nextNeedsYouSnoozeWakeMs,
   resolveNeedsYouReason,
   needsYouSinceMs,
   orderNeedsYouQueue,
@@ -302,6 +303,99 @@ describe("createNextNeedsYouSession", () => {
     session.openKeyChanged("env:a");
     session.goNext();
     expect(nothingCount()).toBe(1);
+  });
+
+  it("distinguishes manual empty Next from auto-advance clearing the last item and honors delay", () => {
+    vi.useFakeTimers();
+    try {
+      let current = [...queue].map((entry) => ({ ...entry, ref: {} as never, sinceMs: 0 }));
+      const opened: string[] = [];
+      const autoOpened: string[] = [];
+      const nothingReasons: Array<"manual" | "auto"> = [];
+      const session = createNextNeedsYouSession({
+        readQueue: () => current,
+        open: (entry) => opened.push(entry.key),
+        onAutoAdvance: (entry) => autoOpened.push(entry.key),
+        onNothingElse: (reason) => nothingReasons.push(reason),
+        autoAdvance: () => true,
+        autoAdvanceDelayMs: 350,
+      });
+
+      session.goNext();
+      session.openKeyChanged("env:a");
+      current = current.filter((entry) => entry.key === "env:b");
+      session.queueChanged(current);
+      // Should pause for 350ms before auto-advancing.
+      expect(opened).toEqual(["env:a"]);
+      vi.advanceTimersByTime(349);
+      expect(opened).toEqual(["env:a"]);
+      vi.advanceTimersByTime(1);
+      expect(opened).toEqual(["env:a", "env:b"]);
+      expect(autoOpened).toEqual(["env:b"]);
+
+      // Clearing the last item fires onNothingElse("auto") after delay.
+      session.openKeyChanged("env:b");
+      current = [];
+      session.queueChanged(current);
+      vi.advanceTimersByTime(350);
+      expect(nothingReasons).toEqual(["auto"]);
+
+      // Manual goNext on empty fires onNothingElse("manual").
+      session.goNext();
+      expect(nothingReasons).toEqual(["auto", "manual"]);
+
+      // Navigating away before delay cancels auto-advance.
+      current = [
+        { key: "env:a", ref: {} as never, sinceMs: 0 },
+        { key: "env:b", ref: {} as never, sinceMs: 0 },
+      ];
+      session.goNext();
+      session.openKeyChanged("env:a");
+      current = [{ key: "env:b", ref: {} as never, sinceMs: 0 }];
+      session.queueChanged(current);
+      session.openKeyChanged("env:other");
+      vi.advanceTimersByTime(400);
+      expect(opened).toEqual(["env:a", "env:b", "env:a"]);
+      session.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("nextNeedsYouSnoozeWakeMs", () => {
+  const nowMs = Date.parse("2026-01-03T00:00:00.000Z");
+  it("picks the earliest future snooze across active threads", () => {
+    expect(
+      nextNeedsYouSnoozeWakeMs(
+        [
+          { archivedAt: null, settledOverride: null, snoozedUntil: "2026-01-02T23:00:00.000Z" },
+          {
+            archivedAt: "2026-01-02T00:00:00.000Z",
+            settledOverride: null,
+            snoozedUntil: "2026-01-03T00:01:00.000Z",
+          },
+          {
+            archivedAt: null,
+            settledOverride: "settled",
+            snoozedUntil: "2026-01-03T00:02:00.000Z",
+          },
+          { archivedAt: null, settledOverride: null, snoozedUntil: "2026-01-03T01:00:00.000Z" },
+          { archivedAt: null, settledOverride: null, snoozedUntil: "2026-01-03T00:15:00.000Z" },
+          { archivedAt: null, settledOverride: null, snoozedUntil: null },
+        ],
+        nowMs,
+      ),
+    ).toBe(Date.parse("2026-01-03T00:15:00.000Z"));
+  });
+
+  it("returns null when no future snooze exists", () => {
+    expect(
+      nextNeedsYouSnoozeWakeMs(
+        [{ archivedAt: null, settledOverride: null, snoozedUntil: "2026-01-03T00:00:00.000Z" }],
+        nowMs,
+      ),
+    ).toBeNull();
   });
 });
 

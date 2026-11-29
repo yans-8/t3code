@@ -23,7 +23,7 @@ import {
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import { threadFolderIdOf } from "@t3tools/client-runtime/state/thread-folders";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, resolveSnoozePresets } from "@t3tools/client-runtime/state/thread-settled";
 import { useAtomValue } from "@effect/atom-react";
 import {
   use,
@@ -36,6 +36,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ActionSheetIOS,
   Platform,
   ScrollView,
   useWindowDimensions,
@@ -135,7 +136,8 @@ import {
   withThreadListFolders,
   type HomeThreadListItem,
 } from "../personal/folders/threadListFolders";
-import { resolveThreadListV2Status } from "../threads/threadListV2";
+import { resolveThreadListV2RowStatus } from "../threads/threadListV2";
+import { threadCanArchive } from "./threadArchive";
 import { ConversationSearchPanel } from "../personal/search/ConversationSearchPanel";
 import { StartMenuChip } from "../personal/playbooks/StartMenuChip";
 
@@ -320,7 +322,21 @@ export function HomeScreen(props: HomeScreenProps) {
       animated: false,
     });
   });
-  const swipeRowActivation = createSwipeRowActivation();
+  const [swipeRowActivation] = useState(() => createSwipeRowActivation());
+  const reselectRevision = workspace?.reselectRevision;
+  const lastReselectRevisionRef = useRef(reselectRevision);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the thread list back to top when the active Threads tab is tapped again
+  useEffect(() => {
+    if (reselectRevision === undefined || reselectRevision === lastReselectRevisionRef.current) {
+      return;
+    }
+    lastReselectRevisionRef.current = reselectRevision;
+    if (!props.visible) return;
+    void listRef.current?.scrollToOffset({
+      offset: Platform.OS === "ios" ? -contentTopInset : 0,
+      animated: true,
+    });
+  }, [contentTopInset, props.visible, reselectRevision]);
   const activateVisibleRows = (rows: ReadonlyArray<{ readonly key: string }>) => {
     const state = listRef.current?.getState();
     if (state === undefined || !(state.end >= 0)) return;
@@ -372,13 +388,13 @@ export function HomeScreen(props: HomeScreenProps) {
     [projects, selectedEnvironmentId, projectGroupingMode, m],
   );
   const hasSearchQuery = props.searchQuery.trim().length > 0;
-  const projectByKey = (() => {
+  const projectByKey = useMemo(() => {
     const map = new Map<string, EnvironmentProject>();
-    for (const project of props.projects) {
+    for (const project of projects) {
       map.set(scopedProjectKey(project.environmentId, project.id), project);
     }
     return map;
-  })();
+  }, [projects]);
 
   const v2ProjectScopeKey = props.selectedProjectKey;
   // An archived project's filter reads as all projects, matching the filter menu.
@@ -394,13 +410,20 @@ export function HomeScreen(props: HomeScreenProps) {
       : { projectIds: v2ScopedProjectGroup.projectRefs.map((ref) => ref.projectId) },
   );
   const threadSearchMatchByKey = useThreadListSearchMatches(props.threads, threadSearch);
-  const v2ProjectTitleByProjectKey = new Map(
-    projectScopes.flatMap((scope) =>
-      scope.projectRefs.map(
-        (projectRef) =>
-          [scopedProjectKey(projectRef.environmentId, projectRef.projectId), scope.title] as const,
+  const v2ProjectTitleByProjectKey = useMemo(
+    () =>
+      new Map(
+        projectScopes.flatMap((scope) =>
+          scope.projectRefs.map(
+            (projectRef) =>
+              [
+                scopedProjectKey(projectRef.environmentId, projectRef.projectId),
+                scope.title,
+              ] as const,
+          ),
+        ),
       ),
-    ),
+    [projectScopes],
   );
   const handleSettleThread = props.onSettleThread;
   const handleSnoozeThread = props.onSnoozeThread;
@@ -505,7 +528,8 @@ export function HomeScreen(props: HomeScreenProps) {
             folders: threadFolders,
             collapsedFolderIds,
             canFile: (item) =>
-              item.item.wokeAt === null && resolveThreadListV2Status(item.item.thread) === "ready",
+              item.item.wokeAt === null &&
+              resolveThreadListV2RowStatus(item.item.thread) === "ready",
             onlyNonEmpty: foldersFiltered,
             selectedThreadKey,
           }),
@@ -552,13 +576,15 @@ export function HomeScreen(props: HomeScreenProps) {
           (from !== "active" || threadFolderIdOf(thread.source.tags, folderIds) !== folder) &&
           (from === "active" || activeReorderEnvironmentIds.has(id)) &&
           source.item.wokeAt === null &&
-          resolveThreadListV2Status(thread) === "ready"
+          resolveThreadListV2RowStatus(thread) === "ready"
         );
       }
       case "snoozed":
         return from !== "snoozed" && snoozeEnvironmentIds.has(id) && canSnooze(thread, { now });
+      case "archive":
+        return PERSONAL_SHELL && threadCanArchive(thread.runtime);
       case "settled":
-        return from !== "settled" && settlementEnvironmentIds.has(id);
+        return !PERSONAL_SHELL && from !== "settled" && settlementEnvironmentIds.has(id);
       case "pinned":
         return pinReorderEnvironmentIds.has(id) && (from !== "pinned" || drop.row !== undefined);
       case "active":
@@ -569,12 +595,49 @@ export function HomeScreen(props: HomeScreenProps) {
         );
     }
   };
+  const promptSnoozeDrop = (thread: EnvironmentThreadShell) => {
+    if (Platform.OS !== "ios") {
+      setSnoozeDrop(thread);
+      return;
+    }
+    const configured = snoozePresetsByEnvironmentId.get(thread.environmentId);
+    const presets = resolveSnoozePresets(new Date(), configured ? { presets: configured } : {}, m);
+    if (presets.length === 0) {
+      setSnoozeDrop(thread);
+      return;
+    }
+    const customIndex = presets.length;
+    const cancelIndex = presets.length + 1;
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: gt("Snooze until"),
+        options: [
+          ...presets.map((preset) => `${preset.label} (${preset.whenLabel})`),
+          gt("Custom…", { $context: "custom snooze time" }),
+          gt("Cancel"),
+        ],
+        cancelButtonIndex: cancelIndex,
+      },
+      (buttonIndex) => {
+        if (buttonIndex === customIndex) {
+          setSnoozeDrop(thread);
+          return;
+        }
+        const picked = presets[buttonIndex];
+        if (picked) void handleSnoozeThread(thread, picked.snoozedUntil);
+      },
+    );
+  };
   const dropThread = async (source: ThreadListDragSource, drop: ThreadListDrop) => {
     const { thread } = source.item;
     const from = threadListDragSection(source);
     const { section } = drop;
+    if (section === "archive") {
+      props.onArchiveThread(thread);
+      return;
+    }
     if (section === "snoozed") {
-      setSnoozeDrop(thread);
+      promptSnoozeDrop(thread);
       return;
     }
     if (section === "folder") {
@@ -593,7 +656,17 @@ export function HomeScreen(props: HomeScreenProps) {
       return;
     }
     if (section === "active" && from === "active" && source.folderId) {
-      await moveThreadsToFolder([thread], null);
+      const unfiled = await moveThreadsToFolder([thread], null);
+      if (!unfiled) return;
+      const target = drop.row;
+      if (
+        !workingShelfEnabled &&
+        activeReorderEnvironmentIds.has(thread.environmentId) &&
+        target?.type === "v2-thread"
+      ) {
+        const targetId = scopedThreadKey(target.item.thread.environmentId, target.item.thread.id);
+        await handleMoveThread(thread, { section: "active", targetId, placement: drop.placement });
+      }
       return;
     }
     const target = drop.row;
@@ -611,6 +684,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const drag = useThreadListDrag({
     list: listRef,
     enabled: dragEnabled,
+    canReorderActive: !workingShelfEnabled,
     topInset: contentTopInset,
     bottomInset: iosBottomClearance,
     canDrop,
@@ -700,6 +774,8 @@ export function HomeScreen(props: HomeScreenProps) {
     const row = (
       <ThreadListV2Row
         directDrag={directDrag}
+        inFolder={item.folderId !== undefined}
+        isLastInFolder={item.isLastInFolder === true}
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey}
         fullSwipeWidth={fullSwipeWidth}
@@ -785,19 +861,34 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   const v2KeyExtractor = (item: HomeThreadListItem) => item.key;
 
+  const liftedKey = drag.lifted?.source.key;
   // extraData changes invalidate every visible row; put the minute clock on items to limit updates.
-  const v2ExtraData = {
-    liftedKey: drag.lifted?.source.key,
-    activeNewTask,
-    projectByKey,
-    projectTitleByProjectKey: v2ProjectTitleByProjectKey,
-    listEnvironments,
-    savedConnectionsById: props.savedConnectionsById,
-    searchQuery: props.searchQuery,
-    selectedThreadKey,
-    threadSearchMatchByKey,
-    workingShelfEnabled,
-  };
+  const v2ExtraData = useMemo(
+    () => ({
+      liftedKey,
+      activeNewTask,
+      projectByKey,
+      projectTitleByProjectKey: v2ProjectTitleByProjectKey,
+      listEnvironments,
+      savedConnectionsById: props.savedConnectionsById,
+      searchQuery: props.searchQuery,
+      selectedThreadKey,
+      threadSearchMatchByKey,
+      workingShelfEnabled,
+    }),
+    [
+      liftedKey,
+      activeNewTask,
+      projectByKey,
+      v2ProjectTitleByProjectKey,
+      listEnvironments,
+      props.savedConnectionsById,
+      props.searchQuery,
+      selectedThreadKey,
+      threadSearchMatchByKey,
+      workingShelfEnabled,
+    ],
+  );
 
   const hasAnyThreads =
     props.threads.some((thread) => thread.archivedAt === null) ||
@@ -866,7 +957,31 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
-  const { viewport, measureHeader } = drag;
+  const filteredStartProject = useMemo(() => {
+    const refs = v2ScopedProjectGroup?.projectRefs;
+    if (!refs || refs.length === 0) return null;
+    const connectedIds = new Set(
+      props.environments
+        .filter((environment) => environment.connectionState === "connected")
+        .map((environment) => environment.environmentId),
+    );
+    const isUnarchived = (ref: (typeof refs)[number]) =>
+      projectByKey.get(scopedProjectKey(ref.environmentId, ref.projectId))?.archivedAt == null;
+    if (props.selectedEnvironmentId !== null) {
+      const onSelectedEnv = refs.find(
+        (ref) => ref.environmentId === props.selectedEnvironmentId && isUnarchived(ref),
+      );
+      if (onSelectedEnv) return onSelectedEnv;
+    }
+    return (
+      refs.find((ref) => connectedIds.has(ref.environmentId) && isUnarchived(ref)) ??
+      refs.find(isUnarchived) ??
+      refs[0] ??
+      null
+    );
+  }, [projectByKey, props.environments, props.selectedEnvironmentId, v2ScopedProjectGroup]);
+
+  const { viewport, measureViewport, measureHeader } = drag;
   const v2ListHeader = (
     <View onLayout={measureHeader}>
       {listHeader}
@@ -891,7 +1006,7 @@ export function HomeScreen(props: HomeScreenProps) {
           onProjectChange={props.onProjectChange}
           leading={
             <StartMenuChip
-              filteredProject={v2ScopedProjectGroup?.projectRefs[0] ?? null}
+              filteredProject={filteredStartProject}
               onNewThread={props.onStartNewTask}
             />
           }
@@ -961,10 +1076,14 @@ export function HomeScreen(props: HomeScreenProps) {
       <ScreenContent surface="screen">
         <View
           ref={viewport}
+          onLayout={measureViewport}
           collapsable={false}
           className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
         >
-          <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
+          <SwipeableScrollGateProvider
+            enabled={swipeEnabled && drag.lifted === null}
+            activation={swipeRowActivation}
+          >
             <GestureDetector gesture={homeScrollGesture}>
               <AnimatedLegendList
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
@@ -1041,10 +1160,11 @@ export function HomeScreen(props: HomeScreenProps) {
             <ThreadListDragOverlay
               thread={drag.lifted.source.item.thread}
               sections={drag.lifted.sections}
+              fromFolder={drag.lifted.source.folderId !== undefined}
               bottomInset={iosBottomClearance}
-              targetKey={drag.targetKey}
+              targetKeyStore={drag.targetKeyStore}
               fingerY={drag.fingerY}
-              viewportY={drag.lifted.bounds?.y ?? 0}
+              viewportY={drag.viewportY}
               topInset={contentTopInset}
               outline={drag.outline}
             />

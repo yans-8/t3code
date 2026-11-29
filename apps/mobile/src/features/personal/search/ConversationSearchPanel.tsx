@@ -15,23 +15,36 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
+import { Sheet } from "../../../components/ui/Sheet";
 import { m } from "../../../i18n/messages";
+import { useNowMinuteMs } from "../../../lib/clock";
+import { cn } from "../../../lib/cn";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
-import { useNowMinuteMs } from "../../../lib/clock";
 import { relativeTime } from "../../../lib/time";
+import { useStableCallback } from "../../../lib/useStableCallback";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { environmentProjects } from "../../../state/projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/server";
 import { useEnvironmentsWithScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import {
+  createNewTaskDraft,
+  setComposerDraftText,
+  waitForComposerDraftsLoaded,
+} from "../../../state/use-composer-drafts";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
+import { runWhenHomeCovered } from "../../home/home-route-visibility";
+import { useAdaptiveWorkspaceLayout } from "../../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
+import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 
 interface SearchEntry {
   readonly environmentId: EnvironmentId;
@@ -47,6 +60,8 @@ interface SearchRun {
   readonly entries: ReadonlyArray<SearchEntry>;
   readonly failures: ReadonlyArray<string>;
 }
+
+const WEB_URL_RE = /^https?:\/\//i;
 
 /** Connected environments whose server runs a conversation search command. */
 function useSearchableEnvironments() {
@@ -68,50 +83,185 @@ function useSearchableEnvironments() {
   return configured.filter((environment) => permitted.has(environment.environmentId));
 }
 
+function formatPreviewDate(isoDate: string | null): string | null {
+  if (isoDate === null) return null;
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return parsed.toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function ConversationPreviewSheet(props: {
+  readonly entry: SearchEntry;
+  readonly onClose: () => void;
+  readonly onContinueInT3: (entry: SearchEntry) => Promise<void>;
+}) {
+  const gt = useGT();
+  const { entry } = props;
+  const { result } = entry;
+  const action = conversationSearchResultAction(result, entry.environmentId);
+  const formattedDate = formatPreviewDate(result.date);
+  const copyValue =
+    result.id ??
+    (action.kind === "copy-id" ? action.id : action.kind === "link" ? action.url : null);
+  const webUrl = action.kind === "link" && WEB_URL_RE.test(action.url) ? action.url : null;
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <Sheet title={result.source || gt("Conversation")} onClose={props.onClose}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ padding: 16, gap: 14 }}
+      >
+        <View className="gap-2">
+          <View className="flex-row flex-wrap items-center gap-2">
+            {result.source ? (
+              <View className="rounded-full bg-secondary px-2.5 py-0.5">
+                <Text className="text-xs font-t3-medium text-foreground-secondary">
+                  {result.source}
+                </Text>
+              </View>
+            ) : null}
+            {formattedDate ? (
+              <Text className="text-xs text-foreground-muted">{formattedDate}</Text>
+            ) : null}
+          </View>
+          <Text selectable className="text-lg font-t3-semibold text-foreground">
+            {result.title}
+          </Text>
+        </View>
+
+        {result.snippet ? (
+          <View className="rounded-xl bg-card p-3.5">
+            <Text selectable className="text-sm leading-5 text-foreground-secondary">
+              {result.snippet}
+            </Text>
+          </View>
+        ) : null}
+
+        <View className="gap-2.5 pt-1">
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void props.onContinueInT3(entry)}
+            className="min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-primary px-4"
+            style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+          >
+            <SymbolView
+              name="square.and.pencil"
+              size={15}
+              tintColorClassName="accent-primary-foreground"
+              type="monochrome"
+            />
+            <Text className="text-sm font-t3-semibold text-primary-foreground">
+              {gt("Continue in new T3 thread")}
+            </Text>
+          </Pressable>
+
+          {copyValue !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={async () => {
+                if (await tryCopyTextWithHaptic(copyValue, { target: "conversation-id" })) {
+                  setCopied(true);
+                }
+              }}
+              className="min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-secondary px-4"
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            >
+              <SymbolView
+                name={copied ? "checkmark" : "doc.on.doc"}
+                size={15}
+                tintColorClassName="accent-foreground"
+                type="monochrome"
+              />
+              <Text className="text-sm font-t3-medium text-foreground">
+                {copied ? gt("Copied") : result.id !== null ? gt("Copy ID") : gt("Copy link")}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {webUrl !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void tryOpenExternalUrl(webUrl)}
+              className="min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-secondary px-4"
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            >
+              <SymbolView
+                name="arrow.up.right"
+                size={15}
+                tintColorClassName="accent-foreground"
+                type="monochrome"
+              />
+              <Text className="text-sm font-t3-medium text-foreground">{gt("Open link")}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </ScrollView>
+    </Sheet>
+  );
+}
+
 /**
- * "Search all conversations" for the Threads search: runs each environment's conversation
- * search command only when asked, never per keystroke, since every run starts a program on
- * the host and may spend money there. T3 results open in the app, links open, and a result
- * without a link copies its id.
+ * "Search all conversations" for the Threads search: runs the primary searchable host's
+ * conversation search command only on explicit ask or keyboard submit, never per keystroke.
+ * T3 results open in-app; non-T3 results open a preview sheet to read or continue in T3.
  */
 export function ConversationSearchPanel(props: { readonly query: string }) {
   const gt = useGT();
   const messages = useMessages();
+  const allEnvironments = useWorkspaceEnvironments();
   const searchable = useSearchableEnvironments();
   const searchConversations = useAtomCommand(serverEnvironment.searchConversations, {
     reportFailure: false,
   });
   const selectDetail = useSelectWorkspaceDetail();
+  const workspace = useWorkspaceTabs();
+  const { layout } = useAdaptiveWorkspaceLayout();
   const [run, setRun] = useState<SearchRun | null>(null);
+  const [previewEntry, setPreviewEntry] = useState<SearchEntry | null>(null);
   const nowMs = useNowMinuteMs();
   const query = searchableConversationQuery(props.query);
-  if (searchable.length === 0 || !canSearchConversations(query)) return null;
+  const connectedEnvironmentIds = useMemo(
+    () =>
+      new Set(
+        allEnvironments
+          .filter((environment) => environment.connectionState === "connected")
+          .map((environment) => environment.environmentId),
+      ),
+    [allEnvironments],
+  );
+  const clearsSearchOnOpen = Platform.OS !== "android" && !layout.usesSplitView;
 
-  const search = async () => {
+  const search = useStableCallback(async () => {
+    if (searchable.length === 0 || !canSearchConversations(query)) return;
     const token = {};
     setRun({ token, query, pending: true, entries: [], failures: [] });
-    const responses = await Promise.all(
-      searchable.map(async (environment) => ({
-        environment,
-        response: await searchConversations({
-          environmentId: environment.environmentId,
-          input: { query },
-        }),
-      })),
-    );
     const entries: SearchEntry[] = [];
     const failures: string[] = [];
-    for (const { environment, response } of responses) {
+    const seen = new Set<string>();
+    // Query only the primary searchable host so multi-Mac setups don't double embedding/search calls.
+    for (const environment of searchable) {
+      const response = await searchConversations({
+        environmentId: environment.environmentId,
+        input: { query },
+      });
       if (isAtomCommandInterrupted(response)) continue;
       if (response._tag === "Success") {
+        failures.length = 0;
         for (const result of response.value.results) {
+          const dedupeKey = result.url ?? result.id ?? `${result.title}\u0000${result.date ?? ""}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
           entries.push({
             environmentId: environment.environmentId,
             environmentLabel: environment.label,
             result,
           });
         }
-        continue;
+        break;
       }
       const message =
         thrownErrorMessage(squashAtomCommandFailure(response), m) ??
@@ -125,38 +275,88 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
     setRun((previous) =>
       previous?.token === token ? { token, query, pending: false, entries, failures } : previous,
     );
-  };
+  });
 
-  const open = async (entry: SearchEntry) => {
-    const action = conversationSearchResultAction(entry.result, entry.environmentId);
-    if (action.kind === "none") return;
-    if (action.kind === "copy-id") {
-      if (await tryCopyTextWithHaptic(action.id, { target: "conversation-id" })) {
-        Dialog.alert(gt("Copied the conversation's ID"), action.id);
-      }
+  const searchSubmitRevision = workspace?.searchSubmitRevision;
+  const lastSubmitRevisionRef = useRef(searchSubmitRevision);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- triggers conversation search when the keyboard Search key submits the query
+  useEffect(() => {
+    if (
+      searchSubmitRevision === undefined ||
+      searchSubmitRevision === lastSubmitRevisionRef.current
+    ) {
       return;
     }
+    lastSubmitRevisionRef.current = searchSubmitRevision;
+    if (searchable.length > 0 && canSearchConversations(query)) {
+      void search();
+    }
+  }, [query, search, searchSubmitRevision, searchable.length]);
+
+  if (searchable.length === 0 || !canSearchConversations(query)) return null;
+
+  const dismissSearchForDetail = () => {
+    if (clearsSearchOnOpen && workspace) {
+      runWhenHomeCovered(() => workspace.cancelSearch("threads"));
+    }
+  };
+
+  const continueInNewThread = async (entry: SearchEntry) => {
+    const projects = appAtomRegistry.get(environmentProjects.projectsAtom);
+    const project =
+      projects.find(
+        (candidate) =>
+          candidate.environmentId === entry.environmentId && candidate.archivedAt == null,
+      ) ?? projects.find((candidate) => candidate.archivedAt == null);
+    if (project === undefined) {
+      Dialog.alert(gt("Add a project first"), gt("Add a project to start a new thread."));
+      return;
+    }
+    try {
+      await waitForComposerDraftsLoaded();
+    } catch {
+      Dialog.alert(gt("Could not start the thread"), gt("Drafts could not be loaded."));
+      return;
+    }
+    const { result } = entry;
+    const draftId = createNewTaskDraft({
+      environmentId: project.environmentId,
+      projectId: project.id,
+    });
+    const sourcePrefix = result.source ? `${result.source} ` : "";
+    const lines = [
+      `Continue from ${sourcePrefix}conversation: "${result.title}"`,
+      ...(result.id ? [`ID: ${result.id}`] : []),
+      ...(result.snippet ? ["", result.snippet] : []),
+    ];
+    setComposerDraftText(draftId, lines.join("\n"));
+    setPreviewEntry(null);
+    dismissSearchForDetail();
+    selectDetail({
+      name: "Thread",
+      params: { draft: { draftId, title: project.title } },
+    });
+  };
+
+  const open = (entry: SearchEntry) => {
+    const action = conversationSearchResultAction(entry.result, entry.environmentId);
     if (action.kind === "thread") {
-      if (!searchable.some((environment) => environment.environmentId === action.environmentId)) {
+      if (!connectedEnvironmentIds.has(action.environmentId)) {
         Dialog.alert(
           gt("Thread unavailable"),
           gt("That thread is on an environment this app is not connected to."),
         );
         return;
       }
+      dismissSearchForDetail();
       selectDetail({
         name: "Thread",
         params: { environmentId: String(action.environmentId), threadId: String(action.threadId) },
       });
       return;
     }
-    if (await tryOpenExternalUrl(action.url)) return;
-    if (await tryCopyTextWithHaptic(action.url, { target: "conversation-link" })) {
-      Dialog.alert(
-        gt("Copied the link"),
-        gt("This app cannot open this kind of link, so it is on your clipboard."),
-      );
-    }
+    if (action.kind === "none" && !entry.result.snippet) return;
+    setPreviewEntry(entry);
   };
 
   const shown = run !== null && run.query === query ? run : null;
@@ -207,48 +407,80 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
           {shown.entries.map((entry, index) => {
             const { result } = entry;
             const action = conversationSearchResultAction(result, entry.environmentId);
-            const context = [result.source, showEnvironment ? entry.environmentLabel : null]
-              .filter((part) => part !== null && part !== "")
-              .join(" · ");
+            const isWebLink = action.kind === "link" && WEB_URL_RE.test(action.url);
+            const iconName =
+              action.kind === "thread"
+                ? ("text.bubble" as const)
+                : isWebLink
+                  ? ("arrow.up.right" as const)
+                  : action.kind === "link" || action.kind === "copy-id"
+                    ? ("doc.text" as const)
+                    : null;
             const when = result.date === null ? null : relativeTime(result.date, nowMs, messages);
+            const rowDisabled = action.kind === "none" && !result.snippet;
             return (
               <Pressable
-                key={`${entry.environmentId}:${result.id ?? result.url ?? index}`}
+                key={`${entry.environmentId}:${result.url ?? result.id ?? index}`}
                 accessibilityRole="button"
-                disabled={action.kind === "none"}
-                onPress={() => void open(entry)}
-                className="min-h-11 gap-0.5 px-3 py-2.5"
+                disabled={rowDisabled}
+                onPress={() => open(entry)}
+                className={cn(
+                  "min-h-11 gap-1 px-3 py-2.5",
+                  index > 0 && "border-t border-border-subtle",
+                )}
                 style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
               >
                 <View className="flex-row items-center gap-2">
-                  <SymbolView
-                    name={
-                      action.kind === "thread"
-                        ? "text.bubble"
-                        : action.kind === "link"
-                          ? "arrow.up.right"
-                          : "doc.on.doc"
-                    }
-                    size={13}
-                    tintColorClassName="accent-foreground-muted"
-                    type="monochrome"
-                  />
+                  {iconName !== null ? (
+                    <SymbolView
+                      name={iconName}
+                      size={13}
+                      tintColorClassName="accent-foreground-muted"
+                      type="monochrome"
+                    />
+                  ) : null}
                   <Text className="flex-1 text-sm font-t3-medium text-foreground" numberOfLines={1}>
                     {result.title}
                   </Text>
                   {when === null ? null : (
-                    <Text className="text-xs text-foreground-muted">{when}</Text>
+                    <Text className="text-xs tabular-nums text-foreground-muted">{when}</Text>
                   )}
                 </View>
-                {context !== "" || result.snippet ? (
-                  <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-                    {[context, result.snippet].filter((part) => part).join(" · ")}
-                  </Text>
+                {result.source || showEnvironment || result.snippet ? (
+                  <View className="flex-row items-center gap-1.5">
+                    {result.source ? (
+                      <View className="rounded bg-secondary px-1.5 py-0.5">
+                        <Text className="text-2xs font-t3-medium text-foreground-secondary">
+                          {result.source}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {showEnvironment ? (
+                      <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
+                        {entry.environmentLabel}
+                      </Text>
+                    ) : null}
+                    {result.snippet ? (
+                      <Text
+                        className="min-w-0 flex-1 text-xs text-foreground-muted"
+                        numberOfLines={2}
+                      >
+                        {result.snippet}
+                      </Text>
+                    ) : null}
+                  </View>
                 ) : null}
               </Pressable>
             );
           })}
         </View>
+      ) : null}
+      {previewEntry !== null ? (
+        <ConversationPreviewSheet
+          entry={previewEntry}
+          onClose={() => setPreviewEntry(null)}
+          onContinueInT3={continueInNewThread}
+        />
       ) : null}
     </View>
   );

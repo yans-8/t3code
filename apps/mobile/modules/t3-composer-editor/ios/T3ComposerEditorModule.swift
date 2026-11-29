@@ -121,6 +121,7 @@ public class T3ComposerEditorModule: Module {
         "onComposerContextPress",
         "onComposerPasteContext",
         "onComposerPasteText",
+        "onComposerDidPasteText",
         "onComposerContentSizeChange"
       )
 

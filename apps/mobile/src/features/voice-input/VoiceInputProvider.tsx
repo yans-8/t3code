@@ -24,6 +24,12 @@ import {
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
+import {
+  readAvailableAppleInputs,
+  readLiveSpeechLevel,
+  setLiveSpeechAudioConfig,
+  subscribeLiveSpeechError,
+} from "./appleSpeechLiveState";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { VoiceInputSession } from "./voiceInputSession";
 import { createVoiceRecordingPermission } from "./voiceRecordingPermission";
@@ -142,9 +148,35 @@ export const voiceInputAtom = Atom.make((get) => {
         recordingMicrophoneOrder = preferences
           ? deviceMicrophoneOrder(preferences.microphones)
           : null;
-        const builtInMicFirst =
-          Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
-        await activateAudioSession(token, { allowBluetoothRecording: !builtInMicFirst });
+        const builtInIndex =
+          recordingMicrophoneOrder?.findIndex((entry) => entry.kind === "builtIn") ?? -1;
+        const bluetoothIndex =
+          recordingMicrophoneOrder?.findIndex((entry) => entry.kind === "bluetooth") ?? -1;
+        const builtInBeforeBluetooth =
+          Platform.OS === "ios" &&
+          builtInIndex !== -1 &&
+          (bluetoothIndex === -1 || builtInIndex < bluetoothIndex);
+        const allowBluetoothRecording = !builtInBeforeBluetooth;
+        await activateAudioSession(token, { allowBluetoothRecording });
+        if (Platform.OS === "ios") {
+          const inputs = readAvailableAppleInputs();
+          let preferredInputUid: string | null = null;
+          if (recordingMicrophoneOrder && inputs.length > 0) {
+            const order = rememberMicrophones(recordingMicrophoneOrder, inputs);
+            if (order !== recordingMicrophoneOrder) {
+              void runAtomCommand(registry, saveMobilePreferences, {
+                transform: (current) => ({
+                  microphones: rememberMicrophones(
+                    deviceMicrophoneOrder(current.microphones),
+                    inputs,
+                  ),
+                }),
+              });
+            }
+            preferredInputUid = preferredMicrophoneInput(inputs, order)?.uid ?? null;
+          }
+          setLiveSpeechAudioConfig({ allowBluetoothRecording, preferredInputUid });
+        }
       } catch (error) {
         await releaseAudioSession(token).catch(() => {});
         throw error;
@@ -157,15 +189,30 @@ export const voiceInputAtom = Atom.make((get) => {
     deleteRecording: (uri) => new File(uri).delete(),
     sampleRecording: () => {
       const status = recorder.getStatus();
-      return status?.isRecording
-        ? { durationMillis: status.durationMillis, metering: status.metering }
-        : null;
+      if (status?.isRecording) {
+        return { durationMillis: status.durationMillis, metering: status.metering };
+      }
+      if (Platform.OS === "ios") {
+        const level = readLiveSpeechLevel();
+        if (typeof level === "number" && Number.isFinite(level)) {
+          return { metering: level };
+        }
+      }
+      return null;
     },
     publishAudioLevels: (levels) => audioLevels.set(levels),
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
+  const unsubscribeLiveSpeechError = subscribeLiveSpeechError((event) => {
+    void session.controller.interruptRecording(
+      event.message,
+      null,
+      event.code === "route-changed" ? "microphone-disconnected" : "interrupted",
+    );
+  });
   get.subscribe(voiceRouteAtom, () => session.controller.cancel());
   get.addFinalizer(() => {
+    unsubscribeLiveSpeechError();
     permission.dispose();
     session.dispose();
     recorder.release();

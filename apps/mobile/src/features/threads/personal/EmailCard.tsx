@@ -11,35 +11,77 @@ import {
   type EmailCardAction,
   type EmailDraft,
 } from "@t3tools/client-runtime/personal/email-cards";
+import { useIsFocused } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { useState, type ReactNode } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text, AppTextInput as TextInput } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import * as Dialog from "../../../components/ui/Dialog";
+import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { updateEmailCardStates, useEmailCardStates } from "./deviceMarks";
 import { usePersonalThreadActions } from "./PersonalThreadContext";
+
+const QUIET_HOURS_REFRESH_MS = 60_000;
+
+// Shared per-thread send lock so Approve all disables every earlier card while in flight.
+const inFlightThreads = new Map<string, number>();
+const inFlightListeners = new Set<() => void>();
+
+function notifyInFlightListeners(): void {
+  for (const listener of inFlightListeners) listener();
+}
+
+function subscribeInFlight(listener: () => void): () => void {
+  inFlightListeners.add(listener);
+  return () => inFlightListeners.delete(listener);
+}
+
+function acquireThreadEmailLock(threadKey: string): boolean {
+  if (!threadKey) return true;
+  if ((inFlightThreads.get(threadKey) ?? 0) > 0) return false;
+  inFlightThreads.set(threadKey, 1);
+  notifyInFlightListeners();
+  return true;
+}
+
+function releaseThreadEmailLock(threadKey: string): void {
+  if (!threadKey) return;
+  inFlightThreads.delete(threadKey);
+  notifyInFlightListeners();
+}
+
+function useThreadEmailSending(threadKey: string): boolean {
+  return useSyncExternalStore(
+    subscribeInFlight,
+    () => threadKey.length > 0 && (inFlightThreads.get(threadKey) ?? 0) > 0,
+  );
+}
+
+type BusyAction = "approve" | "edit" | "skip" | "approve-all";
 
 /** A 44pt card button. Nothing on the card swipes; every action is an explicit tap. */
 function CardButton(props: {
   readonly label: string;
   readonly tone: "primary" | "secondary" | "quiet";
   readonly disabled?: boolean;
+  readonly loading?: boolean;
   readonly onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      accessibilityState={{ disabled: Boolean(props.disabled) }}
+      accessibilityState={{ disabled: Boolean(props.disabled), busy: Boolean(props.loading) }}
       disabled={props.disabled}
       onPress={props.onPress}
       className={cn(
-        "min-h-11 min-w-11 items-center justify-center rounded-full px-4 active:opacity-70",
+        "min-h-11 min-w-11 flex-row items-center justify-center gap-2 rounded-full px-4 active:opacity-70",
         props.disabled
           ? "bg-subtle-strong"
           : props.tone === "primary"
@@ -49,6 +91,7 @@ function CardButton(props: {
               : "bg-transparent",
       )}
     >
+      {props.loading ? <AppActivityIndicator size="small" /> : null}
       <Text
         numberOfLines={1}
         className={cn(
@@ -80,7 +123,7 @@ function Field(props: { readonly label: string; readonly children: ReactNode }) 
 /**
  * An ```email draft as a card. Approve, Edit, Skip and Approve all post the same user messages
  * the desktop app posts; the agent sends, the card never does. Answered cards remember their
- * state on this phone, as the desktop app does per browser.
+ * state on this phone and collapse to a compact one-line receipt.
  */
 export function EmailCard(props: {
   readonly draft: EmailDraft;
@@ -90,23 +133,36 @@ export function EmailCard(props: {
   readonly approveAllDrafts: ReadonlyArray<AtlasEmailDraft> | null;
 }) {
   const gt = useGT();
+  const isFocused = useIsFocused();
   const threadActions = usePersonalThreadActions();
   const actions = props.actionsHidden ? null : threadActions;
   const { draft } = props;
   const threadKey = threadActions?.threadKey ?? "";
   const states = useEmailCardStates(threadKey);
-  const [busy, setBusy] = useState(false);
+  const threadBusy = useThreadEmailSending(threadKey);
+  const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
   const [editing, setEditing] = useState<{ subject: string; body: string } | null>(null);
+  const [expandedReceipt, setExpandedReceipt] = useState(false);
   const [flash, setFlash] = useState(false);
   const key = emailCardKey(draft);
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
   const pendingAtlas = pendingAtlasDrafts(props.approveAllDrafts ?? [], states);
   const canSend = actions !== null && actions.canOperate;
+  const busy = busyAction !== null || threadBusy;
   const disabled = busy || state !== undefined || !canSend;
-  // Read when the card mounts and again as a finger lands on its buttons, so the label is
-  // current when it is tapped.
+
   const [now, setNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the quiet-hours badge accurate across 10pm/8am ET boundaries while visible
+  useEffect(() => {
+    if (!isFocused) return;
+    const immediate = setTimeout(() => setNow(Date.now()), 0);
+    const timer = setInterval(() => setNow(Date.now()), QUIET_HOURS_REFRESH_MS);
+    return () => {
+      clearTimeout(immediate);
+      clearInterval(timer);
+    };
+  }, [isFocused]);
   const quietHours = isEasternQuietHours(now);
 
   const stateLabel =
@@ -120,17 +176,23 @@ export function EmailCard(props: {
             ? gt("Sent to agent", { $context: "email draft state" })
             : null;
 
-  const send = (action: EmailCardAction) => {
+  const send = (action: EmailCardAction, kind: BusyAction) => {
     if (actions === null || busy) return;
-    setBusy(true);
+    if (!acquireThreadEmailLock(threadKey)) return;
+    setBusyAction(kind);
+    const finish = () => {
+      setBusyAction(null);
+      releaseThreadEmailLock(threadKey);
+    };
     void actions.send(action.prompt).then(
       (sent) => {
-        setBusy(false);
+        finish();
         if (!sent) {
           Dialog.alert(gt("Could not send to the agent"), gt("Please try again."));
           return;
         }
         setEditing(null);
+        setExpandedReceipt(false);
         if (action.state === "approved" || action.state === "sent") {
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setFlash(true);
@@ -142,18 +204,126 @@ export function EmailCard(props: {
         });
       },
       () => {
-        setBusy(false);
+        finish();
         Dialog.alert(gt("Could not send to the agent"), gt("Please try again."));
       },
     );
   };
 
-  const reopen = () =>
+  const reopen = () => {
+    void Haptics.selectionAsync();
+    setExpandedReceipt(false);
     updateEmailCardStates(threadKey, (current) => {
       const next = { ...current };
       delete next[key];
       return next;
     });
+  };
+
+  const confirmApproveAll = () => {
+    if (busy || !canSend || pendingAtlas.length < 2) return;
+    const currentMs = new Date().getTime();
+    setNow(currentMs);
+    void Haptics.selectionAsync();
+    Dialog.confirm({
+      title: gt("Approve {count} emails?", { count: pendingAtlas.length }),
+      message: isEasternQuietHours(currentMs)
+        ? gt("These drafts will be scheduled for 8:00 AM ET.")
+        : gt("These drafts will be sent through your approved email flow."),
+      confirmText: gt("Approve all ({count})", { count: pendingAtlas.length }),
+      onConfirm: () => send(approveAllAction(pendingAtlas), "approve-all"),
+    });
+  };
+
+  const receiptIcon =
+    state === "skipped"
+      ? "slash.circle"
+      : state === "edit-sent"
+        ? "pencil"
+        : "checkmark.circle.fill";
+  const receiptSubject = draft.subject || draft.title || gt("Email draft");
+  const receiptSummary =
+    draft.to.length > 0
+      ? `${stateLabel} · ${receiptSubject} · ${draft.to[0]}`
+      : `${stateLabel} · ${receiptSubject}`;
+
+  const approveAllBanner =
+    actions !== null && pendingAtlas.length >= 2 ? (
+      <View className="my-2 flex-row items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2">
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text className="text-xs text-foreground-muted">
+            {gt(
+              "{count, plural, one {{count} draft waiting for approval} other {{count} drafts waiting for approval}}",
+              { count: pendingAtlas.length },
+            )}
+          </Text>
+          {quietHours ? (
+            <Text className="text-2xs font-t3-medium text-warning-foreground">
+              {gt("Schedules 8:00 AM ET")}
+            </Text>
+          ) : null}
+        </View>
+        <CardButton
+          label={gt("Approve all ({count})", { count: pendingAtlas.length })}
+          tone="primary"
+          disabled={busy || !canSend}
+          loading={busyAction === "approve-all"}
+          onPress={confirmApproveAll}
+        />
+      </View>
+    ) : null;
+
+  if (state !== undefined && !expandedReceipt) {
+    return (
+      <>
+        <View
+          accessibilityLabel={receiptSummary}
+          className={cn(
+            "my-1.5 min-h-11 flex-row items-center gap-2 rounded-2xl border bg-card pl-3 pr-1",
+            flash ? "border-focus" : "border-border",
+          )}
+          style={{ direction: "ltr" }}
+        >
+          <SymbolView
+            name={receiptIcon}
+            size={14}
+            tintColorClassName={
+              state === "skipped" ? "accent-foreground-muted" : "accent-foreground-secondary"
+            }
+          />
+          <Text numberOfLines={1} className="min-w-0 flex-1 text-xs text-foreground-secondary">
+            {receiptSummary}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Show email draft")}
+            className="min-h-11 items-center justify-center px-2 active:opacity-70"
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setExpandedReceipt(true);
+            }}
+          >
+            <Text className="font-t3-medium text-xs text-foreground-muted">{gt("Show")}</Text>
+          </Pressable>
+          {actions !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Reopen", {
+                $context: "verb, re-enables an answered email draft",
+              })}
+              className="min-h-11 items-center justify-center px-2 active:opacity-70"
+              onPress={reopen}
+            >
+              <Text className="font-t3-medium text-xs text-foreground">
+                {gt("Reopen", { $context: "verb, re-enables an answered email draft" })}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {approveAllBanner}
+      </>
+    );
+  }
 
   return (
     <>
@@ -175,14 +345,29 @@ export function EmailCard(props: {
             {draft.title ?? gt("Email draft")}
           </Text>
           {stateLabel ? (
-            <Text
-              className={cn(
-                "font-t3-medium text-xs",
-                state === "skipped" ? "text-foreground-muted" : "text-foreground-secondary",
-              )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Hide email draft")}
+              className="min-h-11 flex-row items-center gap-1 px-2 active:opacity-70"
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setExpandedReceipt(false);
+              }}
             >
-              {stateLabel}
-            </Text>
+              <Text
+                className={cn(
+                  "font-t3-medium text-xs",
+                  state === "skipped" ? "text-foreground-muted" : "text-foreground-secondary",
+                )}
+              >
+                {stateLabel}
+              </Text>
+              <SymbolView
+                name="chevron.up"
+                size={11}
+                tintColorClassName="accent-foreground-muted"
+              />
+            </Pressable>
           ) : null}
           {draft.threadUrl ? (
             <Pressable
@@ -203,6 +388,14 @@ export function EmailCard(props: {
             <SymbolView name="doc.on.doc" size={14} tintColorClassName="accent-foreground" />
           </Pressable>
         </View>
+        {quietHours && atlas !== null && state === undefined ? (
+          <View className="flex-row items-center gap-1.5 border-b border-border-subtle bg-warning px-3 py-1.5">
+            <SymbolView name="clock" size={12} tintColorClassName="accent-warning-foreground" />
+            <Text className="font-t3-medium text-xs text-warning-foreground">
+              {gt("Schedules 8:00 AM ET")}
+            </Text>
+          </View>
+        ) : null}
         <View className="gap-0.5 px-3 pt-2">
           {draft.to.length > 0 ? (
             <Field label={gt("To", { $context: "email recipients field" })}>
@@ -219,33 +412,11 @@ export function EmailCard(props: {
               {draft.bcc.join(", ")}
             </Field>
           ) : null}
-          {editing === null ? (
-            <Field label={gt("Subject", { $context: "email subject field" })}>
-              {draft.subject}
-            </Field>
-          ) : null}
+          <Field label={gt("Subject", { $context: "email subject field" })}>{draft.subject}</Field>
         </View>
-        {editing === null ? (
-          <Text selectable className="px-3 pb-2.5 pt-2 text-sm text-foreground">
-            {draft.body}
-          </Text>
-        ) : (
-          <View className="gap-2 px-3 pb-2.5 pt-2">
-            <TextInput
-              accessibilityLabel={gt("Subject", { $context: "email subject field" })}
-              value={editing.subject}
-              onChangeText={(subject) => setEditing({ ...editing, subject })}
-            />
-            <TextInput
-              accessibilityLabel={gt("Email body")}
-              multiline
-              className="min-h-32"
-              textAlignVertical="top"
-              value={editing.body}
-              onChangeText={(body) => setEditing({ ...editing, body })}
-            />
-          </View>
-        )}
+        <Text selectable className="px-3 pb-2.5 pt-2 text-sm text-foreground">
+          {draft.body}
+        </Text>
         {draft.attachments.length > 0 ? (
           <View className="flex-row flex-wrap gap-2 px-3 pb-2.5">
             {draft.attachments.map((name) => (
@@ -263,78 +434,112 @@ export function EmailCard(props: {
             className="flex-row flex-wrap items-center gap-2 border-t border-border-subtle px-3 py-2"
             onTouchStart={() => setNow(Date.now())}
           >
-            {editing !== null ? (
-              <>
+            <CardButton
+              label={
+                atlas
+                  ? gt("Approve", { $context: "verb, approves an email draft" })
+                  : quietHours
+                    ? gt("Schedule for 8:00 AM ET")
+                    : gt("Send in Superhuman")
+              }
+              tone="primary"
+              disabled={disabled}
+              loading={busyAction === "approve"}
+              onPress={() => send(approveAction(draft), "approve")}
+            />
+            <CardButton
+              label={gt("Edit", { $context: "verb, edits an email draft" })}
+              tone="secondary"
+              disabled={disabled}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setEditing({ subject: draft.subject, body: draft.body });
+              }}
+            />
+            {atlas ? (
+              <CardButton
+                label={gt("Skip", { $context: "verb, skips an email draft for now" })}
+                tone="quiet"
+                disabled={disabled}
+                loading={busyAction === "skip"}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  send(skipAction(atlas), "skip");
+                }}
+              />
+            ) : null}
+            {state !== undefined ? (
+              <View className="ml-auto">
                 <CardButton
-                  label={gt("Save", { $context: "verb, sends an edited email draft" })}
-                  tone="primary"
-                  disabled={busy || !canSend}
-                  onPress={() => send(editAction(draft, editing))}
-                />
-                <CardButton
-                  label={gt("Cancel")}
+                  label={gt("Reopen", { $context: "verb, re-enables an answered email draft" })}
                   tone="quiet"
-                  disabled={busy}
-                  onPress={() => setEditing(null)}
+                  onPress={reopen}
                 />
-              </>
-            ) : (
-              <>
-                <CardButton
-                  label={
-                    atlas
-                      ? gt("Approve", { $context: "verb, approves an email draft" })
-                      : quietHours
-                        ? gt("Schedule for 8:00 AM ET")
-                        : gt("Send in Superhuman")
-                  }
-                  tone="primary"
-                  disabled={disabled}
-                  onPress={() => send(approveAction(draft))}
-                />
-                <CardButton
-                  label={gt("Edit", { $context: "verb, edits an email draft" })}
-                  tone="secondary"
-                  disabled={disabled}
-                  onPress={() => setEditing({ subject: draft.subject, body: draft.body })}
-                />
-                {atlas ? (
-                  <CardButton
-                    label={gt("Skip", { $context: "verb, skips an email draft for now" })}
-                    tone="quiet"
-                    disabled={disabled}
-                    onPress={() => send(skipAction(atlas))}
-                  />
-                ) : null}
-                {state !== undefined ? (
-                  <View className="ml-auto">
-                    <CardButton
-                      label={gt("Reopen", { $context: "verb, re-enables an answered email draft" })}
-                      tone="quiet"
-                      onPress={reopen}
-                    />
-                  </View>
-                ) : null}
-              </>
-            )}
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
-      {actions !== null && pendingAtlas.length >= 2 ? (
-        <View className="my-2 flex-row items-center gap-2 rounded-2xl border border-border bg-card px-3 py-2">
-          <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
-            {gt(
-              "{count, plural, one {{count} draft waiting for approval} other {{count} drafts waiting for approval}}",
-              { count: pendingAtlas.length },
-            )}
-          </Text>
-          <CardButton
-            label={gt("Approve all ({count})", { count: pendingAtlas.length })}
-            tone="primary"
-            disabled={busy || !canSend}
-            onPress={() => send(approveAllAction(pendingAtlas))}
-          />
-        </View>
+      {approveAllBanner}
+      {editing !== null ? (
+        <Sheet
+          title={gt("Edit email draft")}
+          dismissDisabled={busy}
+          onClose={() => {
+            if (!busy) setEditing(null);
+          }}
+        >
+          <ScrollView
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ padding: 20, gap: 16 }}
+          >
+            <View className="gap-1.5">
+              <Text className="font-t3-medium text-xs text-foreground-muted">
+                {gt("Subject", { $context: "email subject field" })}
+              </Text>
+              <TextInput
+                accessibilityLabel={gt("Subject", { $context: "email subject field" })}
+                editable={!busy}
+                className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground"
+                value={editing.subject}
+                onChangeText={(subject) => setEditing({ ...editing, subject })}
+              />
+            </View>
+            <View className="gap-1.5">
+              <Text className="font-t3-medium text-xs text-foreground-muted">
+                {gt("Body", { $context: "email body field" })}
+              </Text>
+              <TextInput
+                accessibilityLabel={gt("Email body")}
+                editable={!busy}
+                multiline
+                className="min-h-48 rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground"
+                textAlignVertical="top"
+                value={editing.body}
+                onChangeText={(body) => setEditing({ ...editing, body })}
+              />
+            </View>
+            <View className="flex-row items-center gap-2 pt-2">
+              <CardButton
+                label={gt("Save revision")}
+                tone="primary"
+                disabled={busy || !canSend}
+                loading={busyAction === "edit"}
+                onPress={() => send(editAction(draft, editing), "edit")}
+              />
+              <CardButton
+                label={gt("Cancel")}
+                tone="quiet"
+                disabled={busy}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setEditing(null);
+                }}
+              />
+            </View>
+          </ScrollView>
+        </Sheet>
       ) : null}
     </>
   );

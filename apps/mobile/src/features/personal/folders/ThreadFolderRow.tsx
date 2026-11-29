@@ -2,9 +2,16 @@ import type { ThreadFolder } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -57,8 +64,18 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
   readonly pane?: "screen" | "sidebar";
 }) {
   const gt = useGT();
-  const { folder } = props;
+  const { folder, expanded } = props;
   const sidebarPane = props.pane === "sidebar";
+  const chevronRotation = useSharedValue(expanded ? 90 : 0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the chevron rotation timing animation when folder expansion changes
+  useEffect(() => {
+    chevronRotation.set(
+      withTiming(expanded ? 90 : 0, { duration: 180, easing: Easing.out(Easing.cubic) }),
+    );
+  }, [chevronRotation, expanded]);
+  const chevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${chevronRotation.get()}deg` }],
+  }));
   const actions = useMemo<MenuAction[]>(
     () => [
       { id: "rename", title: gt("Rename folder"), image: "square.and.pencil" },
@@ -86,16 +103,19 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
           name: folder.name,
           count: props.count,
         })}
-        accessibilityHint={props.expanded ? gt("Closes the folder") : gt("Opens the folder")}
-        accessibilityState={{ expanded: props.expanded }}
-        onPress={() => toggleThreadFolder(folder.id)}
+        accessibilityHint={expanded ? gt("Closes the folder") : gt("Opens the folder")}
+        accessibilityState={{ expanded }}
+        onPress={() => {
+          void Haptics.selectionAsync();
+          toggleThreadFolder(folder.id);
+        }}
         className={cn("min-h-11 flex-row items-center gap-2.5", sidebarPane ? "px-3" : "px-5")}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
         <View
           pointerEvents="none"
           className={cn(
-            "absolute inset-y-0.5 rounded-lg border border-primary/25 bg-primary/15",
+            "absolute inset-y-0.5 rounded-lg border border-primary/15 bg-primary/8",
             sidebarPane ? "inset-x-1" : "inset-x-3",
           )}
         />
@@ -122,7 +142,7 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
         >
           {props.count}
         </Text>
-        <View style={{ transform: [{ rotate: props.expanded ? "90deg" : "0deg" }] }}>
+        <Animated.View style={chevronStyle}>
           <SymbolView
             name="chevron.right"
             size={11}
@@ -131,7 +151,7 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
             }
             type="monochrome"
           />
-        </View>
+        </Animated.View>
       </Pressable>
     </Menu>
   );

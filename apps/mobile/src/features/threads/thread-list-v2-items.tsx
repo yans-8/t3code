@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
+import { setSessionCoordinator } from "../personal/session/sessionState";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
@@ -37,6 +40,7 @@ import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
+import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";
 import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
@@ -251,7 +255,7 @@ function ThreadListV2Section(props: {
   const snoozed = props.tone === "snoozed";
   const sidebarPane = props.pane === "sidebar";
   const className = cn(
-    "mb-1.5 mt-4 flex-row items-center gap-2.5",
+    "mt-3 min-h-11 flex-row items-center gap-2.5 py-2.5",
     props.pane === "sidebar" ? "px-3" : "px-5",
   );
   const content = (
@@ -746,6 +750,8 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 
 export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly directDrag?: boolean;
+  readonly inFolder?: boolean;
+  readonly isLastInFolder?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly variant: "card" | "slim";
   readonly hasQueuedMessages?: boolean;
@@ -941,6 +947,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const threadFolders = useThreadRowFolders();
   const threadMenuLayout = useThreadRowMenuLayout();
   const navigation = useNavigation();
+  const selectWorkspaceTab = useSelectWorkspaceTab();
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
     [onRegenerateThreadTitle, thread],
@@ -1110,7 +1117,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     const nested = Platform.OS === "ios";
     const localized = (action: MenuAction): MenuAction => ({ ...action, title: m(action.title) });
     const direct: MenuAction[] = [
-      ...(thread.branch
+      ...(PERSONAL_SHELL
+        ? [
+            {
+              id: "open-session-mode",
+              title: gt("Open in Session"),
+              image: "rectangle.split.2x1",
+            },
+          ]
+        : []),
+      ...(thread.branch && !hidesEntryPoint("git")
         ? [
             {
               id: "new-thread-on-branch",
@@ -1242,6 +1258,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         void applyMoveToFolderChoice([thread], folderChoice);
         return;
       }
+      if (nativeEvent.event === "open-session-mode") {
+        setSessionCoordinator(scopeThreadRef(thread.environmentId, thread.id));
+        selectWorkspaceTab("session");
+        return;
+      }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
@@ -1324,6 +1345,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleUnsnooze,
       markThreadUnread,
       setCustomSnoozeOpen,
+      selectWorkspaceTab,
       snoozePresets,
       props.snoozePresets,
     ],
@@ -1339,11 +1361,87 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     }),
     [gt, handleArchive, thread.title],
   );
-  const leadingAction =
-    PERSONAL_SHELL && canOperateThread && threadCanArchive(thread.runtime)
-      ? archiveAction
-      : undefined;
-  const primaryAction = useMemo(() => {
+  const snoozeSwipeAction = useMemo(
+    () =>
+      swipeActions.secondary === "snooze"
+        ? {
+            accessibilityLabel: gt("Choose when to snooze {title}", { title: thread.title }),
+            icon: "clock" as const,
+            label: gt("Snooze", { $context: "verb, thread action" }),
+            swipeHint: gt("Opens the thread. Swipe left to snooze."),
+            swipeSnoozeHint: gt("Opens the thread. Swipe left to snooze."),
+            menu: {
+              actions: snoozePresetActions,
+              onPressAction: handleMenuAction,
+              title: gt("Snooze until"),
+            },
+            onPress: () => undefined,
+          }
+        : null,
+    [gt, handleMenuAction, snoozePresetActions, swipeActions.secondary, thread.title],
+  );
+  const moveSwipeAction = useMemo(
+    () =>
+      canOperateThread && !snoozedRow
+        ? {
+            accessibilityLabel: gt("Move {title} to a folder", { title: thread.title }),
+            icon: "folder.fill" as const,
+            label: gt("Move", { $context: "verb, move a thread to a folder" }),
+            swipeHint: gt("Opens the thread. Swipe left to move to a folder."),
+            swipeSnoozeHint: gt("Opens the thread. Swipe left for actions."),
+            menu: {
+              actions: moveToFolderActions,
+              onPressAction: handleMenuAction,
+              title: gt("Move to folder"),
+            },
+            onPress: () => undefined,
+          }
+        : null,
+    [canOperateThread, gt, handleMenuAction, moveToFolderActions, snoozedRow, thread.title],
+  );
+  const handleToggleUnread = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (isUnread) {
+      void visitThread({
+        environmentId: thread.environmentId,
+        input: {
+          threadId: thread.id,
+          visitedAt: new Date(
+            Math.max(new Date().getTime(), Date.parse(thread.updatedAt) || 0),
+          ).toISOString(),
+        },
+      });
+    } else {
+      void markThreadUnread({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id },
+      });
+    }
+  }, [isUnread, markThreadUnread, thread.environmentId, thread.id, thread.updatedAt, visitThread]);
+  const leadingAction = useMemo(
+    () =>
+      PERSONAL_SHELL && canOperateThread
+        ? isUnread
+          ? {
+              accessibilityLabel: gt("Mark {title} read", { title: thread.title }),
+              icon: "checkmark.circle" as const,
+              label: gt("Read", { $context: "verb, mark thread read" }),
+              swipeHint: gt("Opens the thread. Swipe right to mark read."),
+              swipeSnoozeHint: gt("Opens the thread. Swipe right to mark read."),
+              onPress: handleToggleUnread,
+            }
+          : {
+              accessibilityLabel: gt("Mark {title} unread", { title: thread.title }),
+              icon: "envelope.badge" as const,
+              label: gt("Unread", { $context: "verb, mark thread unread" }),
+              swipeHint: gt("Opens the thread. Swipe right to mark unread."),
+              swipeSnoozeHint: gt("Opens the thread. Swipe right to mark unread."),
+              onPress: handleToggleUnread,
+            }
+        : undefined,
+    [canOperateThread, gt, handleToggleUnread, isUnread, thread.title],
+  );
+  const legacyPrimaryAction = useMemo(() => {
     if (swipeActions.primary === "archive") return archiveAction;
     if (swipeActions.primary === "unsnooze") {
       return {
@@ -1381,52 +1479,63 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     swipeActions.primary,
     thread.title,
   ]);
-  const secondaryAction = useMemo(
-    () =>
-      swipeActions.secondary === "snooze"
-        ? {
-            accessibilityLabel: gt("Choose when to snooze {title}", { title: thread.title }),
-            icon: "clock" as const,
-            label: gt("Snooze", { $context: "verb, thread action" }),
-            menu: {
-              actions: snoozePresetActions,
-              onPressAction: handleMenuAction,
-              title: gt("Snooze until"),
-            },
-            onPress: () => undefined,
-          }
-        : null,
-    [gt, handleMenuAction, snoozePresetActions, swipeActions.secondary, thread.title],
-  );
-  const moveSwipeAction = useMemo(
-    () =>
-      canOperateThread && !snoozedRow
-        ? {
-            accessibilityLabel: gt("Move {title} to a folder", { title: thread.title }),
-            icon: "folder.fill" as const,
-            label: gt("Move", { $context: "verb, move a thread to a folder" }),
-            menu: {
-              actions: moveToFolderActions,
-              onPressAction: handleMenuAction,
-              title: gt("Move to folder"),
-            },
-            onPress: () => undefined,
-          }
-        : null,
-    [canOperateThread, gt, handleMenuAction, moveToFolderActions, snoozedRow, thread.title],
-  );
-  const canSwipe =
-    canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
+  // In PERSONAL_SHELL, swipe-right toggles Unread/Read (like Messages); swipe-left owns Archive + Snooze.
+  const personalRightActions = useMemo(() => {
+    if (!PERSONAL_SHELL) return null;
+    if (snoozedRow) {
+      return {
+        primary: legacyPrimaryAction,
+        secondary: null,
+        extra: null,
+      };
+    }
+    const canArchiveHere = canOperateThread && threadCanArchive(thread.runtime);
+    const ordered = [
+      canArchiveHere ? archiveAction : null,
+      snoozeSwipeAction,
+      moveSwipeAction,
+    ].filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null);
+    return {
+      primary: ordered[0] ?? null,
+      secondary: ordered[1] ?? null,
+      extra: ordered[2] ?? null,
+    };
+  }, [
+    archiveAction,
+    canOperateThread,
+    legacyPrimaryAction,
+    moveSwipeAction,
+    snoozeSwipeAction,
+    snoozedRow,
+    thread.runtime,
+  ]);
+  const primaryAction = PERSONAL_SHELL
+    ? (personalRightActions?.primary ?? null)
+    : legacyPrimaryAction;
+  const secondaryAction = PERSONAL_SHELL
+    ? (personalRightActions?.secondary ?? null)
+    : snoozeSwipeAction;
+  const extraSwipeAction = PERSONAL_SHELL ? (personalRightActions?.extra ?? null) : moveSwipeAction;
+  const canSwipe = PERSONAL_SHELL
+    ? (canOperateThread || triageOnly) && (leadingAction !== undefined || primaryAction !== null)
+    : canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
   const swipeAccessibilityHint = !canSwipe
     ? gt("Opens the thread")
     : leadingAction
       ? gt("Opens the thread. Swipe right to archive.")
-      : secondaryAction === null
-        ? primaryAction.swipeHint
-        : primaryAction.swipeSnoozeHint;
+      : primaryAction === null
+        ? gt("Opens the thread")
+        : secondaryAction === null
+          ? primaryAction.swipeHint
+          : primaryAction.swipeSnoozeHint;
 
   const iconProject = PERSONAL_SHELL ? null : props.project;
   const titleTextInset = iconProject ? projectIconSize + 8 : 0;
+  const showsError =
+    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
+  const hasMetaRow =
+    showsError || Boolean(props.environmentLabel) || pr !== null || Boolean(providerNameLabel);
+  const inFolder = props.inFolder === true;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -1466,6 +1575,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           {thread.title}
         </Text>
         <View className="flex-row items-center gap-1.5" style={{ minHeight: titleLineHeight }}>
+          {!hasMetaRow && providerInstance ? (
+            <ProviderInstanceIcon
+              iconUrl={providerIconUrl}
+              provider={providerInstance.driverKind}
+              size={14}
+              displayName={providerInstance.displayName}
+              accentColor={providerInstance.accentColor}
+              showBadge={providerInstance.showBadge}
+              surfaceColor={rowAppearance.providerIconSurfaceColor}
+            />
+          ) : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
           {pinnedRow ? (
             <SymbolView
@@ -1563,117 +1683,119 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           />
         </View>
       ) : null}
-      <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: titleTextInset }}>
-        {(rawStatus === "failed" || rawStatus === "limited") && thread.runtime?.lastError ? (
-          <Text
-            className={cn(
-              "flex-1 text-xs",
-              selected
-                ? selectedThreadRowColors.mutedForegroundClassName
-                : status === "limited"
-                  ? "text-warning-foreground"
-                  : "text-danger-foreground",
-            )}
-            numberOfLines={1}
-          >
-            {thread.runtime.lastError}
-          </Text>
-        ) : props.environmentLabel ? (
-          <View className="min-w-0 flex-1 flex-row items-center gap-1">
-            {props.environmentMachine ? (
-              <EnvironmentMachineSymbol
-                kind={props.environmentMachine}
-                size={machineIconSize}
-                tintColorClassName={
-                  selected
-                    ? selectedThreadRowColors.mutedIconTintClassName
-                    : rowAppearance.tertiaryIconTintClassName
-                }
-              />
-            ) : null}
+      {hasMetaRow ? (
+        <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: titleTextInset }}>
+          {showsError ? (
             <Text
               className={cn(
-                "shrink text-xs",
+                "flex-1 text-xs",
                 selected
                   ? selectedThreadRowColors.mutedForegroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
+                  : status === "limited"
+                    ? "text-warning-foreground"
+                    : "text-danger-foreground",
               )}
               numberOfLines={1}
             >
-              {props.environmentLabel}
+              {thread.runtime?.lastError}
             </Text>
-          </View>
-        ) : (
-          <View className="flex-1" />
-        )}
-        {pr ? (
-          <Pressable
-            // Padding cancelled by negative margin grows the touch target into
-            // the row padding without moving the badge.
-            className="-m-2.5 flex-row items-center gap-1 p-2.5"
-            accessibilityRole="button"
-            accessibilityLabel={prBadgeLabel ?? undefined}
-            onPress={handleOpenPullRequests}
-            // Handle long-press so opening the iOS row menu cannot also open the PR on release.
-            onLongPress={() => undefined}
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          >
-            <SymbolView
-              name={
-                pr.kind === "stack"
-                  ? PullRequestGlyph.stack
-                  : pr.state === null
-                    ? PullRequestGlyph.pullRequest
-                    : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
-              }
-              size={12}
-              tintColorClassName={
-                pr.state === null || pr.isDraft
-                  ? rowAppearance.mutedIconTintClassName
-                  : pr.state === "open"
-                    ? "accent-adaptive-emerald-600-400"
-                    : pr.state === "closed"
-                      ? "accent-adaptive-rose-600-400"
-                      : "accent-adaptive-violet-600-400"
-              }
-            />
-            <Text
-              accessibilityLabel={pr.accessibilityLabel}
-              className={cn("font-mono text-xs", pr.textClassName)}
-            >
-              {pr.label}
-            </Text>
-          </Pressable>
-        ) : null}
-        {providerInstance ? (
-          <View className="flex-row items-center">
-            <ProviderInstanceIcon
-              iconUrl={providerIconUrl}
-              provider={providerInstance.driverKind}
-              size={14}
-              displayName={providerInstance.displayName}
-              accentColor={providerInstance.accentColor}
-              showBadge={providerInstance.showBadge}
-              surfaceColor={rowAppearance.providerIconSurfaceColor}
-            />
-            {providerNameLabel ? (
+          ) : props.environmentLabel ? (
+            <View className="min-w-0 flex-1 flex-row items-center gap-1">
+              {props.environmentMachine ? (
+                <EnvironmentMachineSymbol
+                  kind={props.environmentMachine}
+                  size={machineIconSize}
+                  tintColorClassName={
+                    selected
+                      ? selectedThreadRowColors.mutedIconTintClassName
+                      : rowAppearance.tertiaryIconTintClassName
+                  }
+                />
+              ) : null}
               <Text
                 className={cn(
-                  "ml-1.5 text-xs",
+                  "shrink text-xs",
                   selected
                     ? selectedThreadRowColors.mutedForegroundClassName
                     : rowAppearance.tertiaryForegroundClassName,
                 )}
-                ellipsizeMode="middle"
                 numberOfLines={1}
-                style={{ maxWidth: 140 }}
               >
-                {providerNameLabel}
+                {props.environmentLabel}
               </Text>
-            ) : null}
-          </View>
-        ) : null}
-      </View>
+            </View>
+          ) : (
+            <View className="flex-1" />
+          )}
+          {pr ? (
+            <Pressable
+              // Padding cancelled by negative margin grows the touch target into
+              // the row padding without moving the badge.
+              className="-m-2.5 flex-row items-center gap-1 p-2.5"
+              accessibilityRole="button"
+              accessibilityLabel={prBadgeLabel ?? undefined}
+              onPress={handleOpenPullRequests}
+              // Handle long-press so opening the iOS row menu cannot also open the PR on release.
+              onLongPress={() => undefined}
+              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+            >
+              <SymbolView
+                name={
+                  pr.kind === "stack"
+                    ? PullRequestGlyph.stack
+                    : pr.state === null
+                      ? PullRequestGlyph.pullRequest
+                      : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
+                }
+                size={12}
+                tintColorClassName={
+                  pr.state === null || pr.isDraft
+                    ? rowAppearance.mutedIconTintClassName
+                    : pr.state === "open"
+                      ? "accent-adaptive-emerald-600-400"
+                      : pr.state === "closed"
+                        ? "accent-adaptive-rose-600-400"
+                        : "accent-adaptive-violet-600-400"
+                }
+              />
+              <Text
+                accessibilityLabel={pr.accessibilityLabel}
+                className={cn("font-mono text-xs", pr.textClassName)}
+              >
+                {pr.label}
+              </Text>
+            </Pressable>
+          ) : null}
+          {providerInstance ? (
+            <View className="flex-row items-center">
+              <ProviderInstanceIcon
+                iconUrl={providerIconUrl}
+                provider={providerInstance.driverKind}
+                size={14}
+                displayName={providerInstance.displayName}
+                accentColor={providerInstance.accentColor}
+                showBadge={providerInstance.showBadge}
+                surfaceColor={rowAppearance.providerIconSurfaceColor}
+              />
+              {providerNameLabel ? (
+                <Text
+                  className={cn(
+                    "ml-1.5 text-xs",
+                    selected
+                      ? selectedThreadRowColors.mutedForegroundClassName
+                      : rowAppearance.tertiaryForegroundClassName,
+                  )}
+                  ellipsizeMode="middle"
+                  numberOfLines={1}
+                  style={{ maxWidth: 140 }}
+                >
+                  {providerNameLabel}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </>
   );
 
@@ -1683,7 +1805,21 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     cardContent
   );
 
-  const rowContent = (close: () => void) =>
+  const showsCardDivider =
+    !sidebarPane &&
+    variant === "card" &&
+    THREAD_LIST_V2_ROW_DIVIDERS &&
+    props.showTrailingDivider !== false;
+  const folderAccentBar = inFolder ? (
+    <View
+      pointerEvents="none"
+      className={cn(
+        "absolute bottom-1.5 top-1.5 w-0.5 rounded-full bg-primary/25",
+        sidebarPane ? "left-1.5" : "left-4",
+      )}
+    />
+  ) : null;
+  const rowContent = (close: () => void, omitInlineDivider = false) =>
     variant === "card" ? (
       <RowPressable
         key={`${thread.environmentId}:${thread.id}`}
@@ -1703,15 +1839,31 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           close();
           selectThread();
         }}
-        style={rowAppearance.cardStyle}
+        style={
+          sidebarPane && inFolder
+            ? [rowAppearance.cardStyle, { paddingLeft: 24 }]
+            : rowAppearance.cardStyle
+        }
       >
         {sidebarPane ? (
-          fadedCardContent
+          <>
+            {folderAccentBar}
+            {fadedCardContent}
+          </>
         ) : (
           <View>
-            <View className={THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME}>{fadedCardContent}</View>
-            {THREAD_LIST_V2_ROW_DIVIDERS && props.showTrailingDivider !== false ? (
-              <View className="ml-5 h-px bg-border-subtle" />
+            {folderAccentBar}
+            <View
+              className={cn(
+                THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
+                inFolder && "pl-8",
+                props.directDrag && "pr-1",
+              )}
+            >
+              {fadedCardContent}
+            </View>
+            {!omitInlineDivider && showsCardDivider ? (
+              <View className={cn("h-px bg-border-subtle", inFolder ? "ml-8" : "ml-5")} />
             ) : null}
           </View>
         )}
@@ -1737,8 +1889,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
             "min-h-[44px] flex-row items-center gap-2 py-2",
             sidebarPane && "px-3",
+            inFolder && (sidebarPane ? "pl-6" : "pl-8"),
+            props.directDrag && !sidebarPane && "pr-1",
           )}
         >
+          {folderAccentBar}
           {iconProject ? (
             <View className="opacity-40">
               <ProjectFavicon
@@ -1806,11 +1961,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       </RowPressable>
     );
 
-  if (!canSwipe)
-    return <View style={rowAppearance.swipeContainerStyle}>{rowContent(() => {})}</View>;
+  if (!canSwipe) {
+    return (
+      <View
+        className={cn(props.isLastInFolder && "mb-2")}
+        style={rowAppearance.swipeContainerStyle}
+      >
+        {rowContent(() => {})}
+      </View>
+    );
+  }
 
   return (
-    <View collapsable={false}>
+    <View collapsable={false} className={cn(props.isLastInFolder && "mb-2")}>
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
       )}
@@ -1830,28 +1993,33 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         leadingAction={leadingAction}
         primaryAction={primaryAction}
         secondaryAction={secondaryAction}
-        extraAction={moveSwipeAction}
+        extraAction={extraSwipeAction}
         resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}`}
         simultaneousWith={props.simultaneousSwipeGesture}
         threadTitle={thread.title}
       >
         {(close) =>
           props.directDrag ? (
-            <View className="flex-row items-center">
-              <View className="min-w-0 flex-1">{rowContent(close)}</View>
-              <Menu actions={menuActions} onPressAction={handleMenuAction}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={gt("Actions for {title}", { title: thread.title })}
-                  className="size-11 items-center justify-center"
-                >
-                  <SymbolView
-                    name="ellipsis"
-                    size={17}
-                    tintColorClassName={rowAppearance.mutedIconTintClassName}
-                  />
-                </Pressable>
-              </Menu>
+            <View>
+              <View className="flex-row items-center">
+                <View className="min-w-0 flex-1">{rowContent(close, true)}</View>
+                <Menu actions={menuActions} onPressAction={handleMenuAction}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt("Actions for {title}", { title: thread.title })}
+                    className="min-h-11 w-10 self-stretch items-center justify-center pr-2"
+                  >
+                    <SymbolView
+                      name="ellipsis"
+                      size={17}
+                      tintColorClassName={rowAppearance.mutedIconTintClassName}
+                    />
+                  </Pressable>
+                </Menu>
+              </View>
+              {showsCardDivider ? (
+                <View className={cn("h-px bg-border-subtle", inFolder ? "ml-8" : "ml-5")} />
+              ) : null}
             </View>
           ) : (
             <Menu

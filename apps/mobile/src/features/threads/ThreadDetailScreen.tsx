@@ -222,7 +222,9 @@ import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
+import { threadHasUnseenCompletion } from "./threadListV2";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
+import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
 import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
@@ -540,6 +542,22 @@ function ThreadDetailBody(
     return () => cancelAnimationFrame(frame);
   }, [editingRunId, composerEditorRef]);
   const listRef = useRef<LegendListRef>(null);
+  const sendPersonalCommand = async (text: string) => {
+    const scope = threadScope.current.signal;
+    const messageId = await props.onSendCommand(text);
+    if (messageId === null || scope.aborted) return messageId;
+    clearUsageLimitsFor(selectedThreadKey);
+    requestAnimationFrame(() => {
+      if (scope.aborted || contentPresentationKind !== "ready") return;
+      void scrollMessageToEnd({ animated: !reduceMotion, closeKeyboard: false });
+    });
+    armAgentAwarenessLiveActivityForLocalWork({
+      environmentId: props.environmentId,
+      threadTitle: props.selectedThread.title,
+      projectTitle: props.environmentLabel ?? "T3 Code",
+    });
+    return messageId;
+  };
   const personal = usePersonalThread({
     environmentId: props.environmentId,
     shell: props.selectedThread,
@@ -554,7 +572,7 @@ function ThreadDetailBody(
     approvals: props.activePendingApprovals.length,
     questions: props.activePendingUserInput === null ? 0 : 1,
     editingQueuedRun: props.queuedRunEdit !== null,
-    sendCommand: props.onSendCommand,
+    sendCommand: sendPersonalCommand,
     setDraftText: props.onChangeDraftMessage,
     focusComposer: (cursor) =>
       requestAnimationFrame(() => {
@@ -1270,10 +1288,23 @@ function ThreadDetailBody(
     }
   };
   const showContent = props.showContent ?? true;
+  // Delay clearing an unread finished run by 1.5s so an accidental glance doesn't drop it from Needs you.
+  const [visitDelayReadyKey, setVisitDelayReadyKey] = useState<string | null>(null);
+  const needsVisitDelay =
+    showContent &&
+    !props.draftMode &&
+    threadHasUnseenCompletion(props.selectedThread) &&
+    visitDelayReadyKey !== selectedThreadKey;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brief grace timer before marking an unread completion as viewed
+  useEffect(() => {
+    if (!needsVisitDelay) return;
+    const timer = setTimeout(() => setVisitDelayReadyKey(selectedThreadKey), 1500);
+    return () => clearTimeout(timer);
+  }, [needsVisitDelay, selectedThreadKey]);
   // Showing the thread counts as viewing it, before its live shell arrives too.
   useAtomMount(
     threadVisitTracker(
-      showContent && !props.draftMode
+      showContent && !props.draftMode && !needsVisitDelay
         ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
         : null,
     ),
@@ -2051,7 +2082,12 @@ function ThreadDetailBody(
                         canSwitchProvider={props.canSwitchThreadProvider}
                         onHeightChange={handleComposerHeightChange}
                         onEditorFocusChange={handleOwnedInputFocusChange}
-                        topAccessory={personal.composerTop}
+                        topAccessory={
+                          <>
+                            {personal.readingPlayer}
+                            {personal.composerTop}
+                          </>
+                        }
                         sendAccessory={personal.sendAccessory}
                         onPastedText={personal.onPastedText}
                       />

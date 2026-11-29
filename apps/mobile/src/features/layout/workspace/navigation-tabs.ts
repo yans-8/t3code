@@ -40,10 +40,15 @@ export const NAVIGATION_TAB_ICONS = {
   issues: "git.issue",
   workflows: "point.3.connected.trianglepath.dotted",
   usage: "chart.bar.xaxis",
-  needsYou: "bell.badge",
+  needsYou: { ios: "tray", android: "bolt" },
   session: "square.split.2x1",
   today: "sun.max",
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
+
+export function iosNavigationTabSymbol(tab: NavigationTab): string {
+  const icon = NAVIGATION_TAB_ICONS[tab];
+  return typeof icon === "string" ? icon : icon.ios;
+}
 
 export function useNavigationTabOrder() {
   const preferences = useAtomValue(mobilePreferencesAtom);

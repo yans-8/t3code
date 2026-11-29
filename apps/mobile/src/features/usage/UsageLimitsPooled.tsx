@@ -27,10 +27,12 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RelativeTime } from "../../components/RelativeTime";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { environmentPresentations } from "../../state/presentation";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
@@ -204,7 +206,29 @@ function PoolWindowCard({
       windowKind: pool.kind,
       environmentIds,
     });
-  const summary = (
+  const compact = PERSONAL_SHELL && !wide;
+  const summary = compact ? (
+    <View className="flex-row items-baseline justify-between gap-2">
+      <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
+        <Text className="text-lg font-t3-bold tabular-nums text-foreground">
+          {pool.remainingPercent}%
+        </Text>
+        <Text className="text-xs text-foreground-muted">
+          {label !== null ? `${label ?? pool.label} · ${gt("left")}` : gt("left")}
+        </Text>
+      </View>
+      <View className="shrink-0 flex-row items-center gap-1.5">
+        {nextRefill ? (
+          <Text className="text-xs tabular-nums text-foreground-muted">
+            {refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)}
+          </Text>
+        ) : null}
+        {pool.pace ? (
+          <Text className="text-xs text-foreground-tertiary">{m(PACE_LABEL[pool.pace])}</Text>
+        ) : null}
+      </View>
+    </View>
+  ) : (
     <>
       <View className={wide ? "gap-1" : "flex-row items-start justify-between gap-3"}>
         <View className="gap-1">
@@ -397,7 +421,11 @@ function PoolWindowCard({
             }
             accessibilityHint={gt("Show account details")}
             onPress={() => openAccount(account)}
-            className="min-h-[44px] flex-row items-center gap-2 active:opacity-60"
+            className={
+              compact
+                ? "min-h-[32px] flex-row items-center gap-2 active:opacity-60"
+                : "min-h-[44px] flex-row items-center gap-2 active:opacity-60"
+            }
           >
             <View className="relative size-5 items-center justify-center overflow-hidden rounded-md bg-subtle-strong">
               <View
@@ -458,12 +486,33 @@ function PoolWindowCard({
     );
   }
   return (
-    <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
+    <View
+      className={
+        compact
+          ? "gap-2 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-2.5"
+          : "gap-3 rounded-[24px] border-continuous bg-grouped-card p-4"
+      }
+    >
       {summary}
       {bar}
       {legend}
     </View>
   );
+}
+
+function quotaSourceDriver(label: string): "antigravity" | "codex" | "claudeAgent" | null {
+  const lower = label.toLowerCase();
+  if (lower.includes("antigravity") || lower.includes("agy")) return "antigravity";
+  if (lower.includes("codex") || lower.includes("openai")) return "codex";
+  if (lower.includes("claude")) return "claudeAgent";
+  return null;
+}
+
+function quotaSourceTitle(label: string, driver: "antigravity" | "codex" | "claudeAgent" | null) {
+  if (driver === "antigravity") return "Antigravity";
+  if (driver === "codex") return "Codex";
+  if (driver === "claudeAgent") return "Claude";
+  return label;
 }
 
 export function UsageLimitsSection({
@@ -489,8 +538,9 @@ export function UsageLimitsSection({
   const externalLinks = collectExternalUsageLinks(selected, m);
   const colors = useProviderColors();
   const gt = useGT();
+  const compact = PERSONAL_SHELL && !wide;
   return (
-    <View className="gap-6">
+    <View className={compact ? "gap-3" : "gap-6"}>
       {pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
@@ -502,39 +552,92 @@ export function UsageLimitsSection({
             : gt("No provider on the selected environments reports subscription limits.")}
         </Text>
       ) : null}
-      {quotaSources.map((source) => (
-        <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
-          <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
-          <Text className="text-sm text-foreground-muted">
-            {gt("Checked {time}", { time: new Date(source.checkedAt).toLocaleString() })}
-          </Text>
-          {source.quotaAccounts?.map((account) => (
-            <View key={account.id} className="gap-1">
-              <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
-              {account.windows.map((window) => {
-                const reset = resetLabels(window, now, m);
-                return (
-                  <View key={window.id} className="flex-row justify-between gap-3">
-                    <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
-                    <Text className="text-sm text-foreground-muted">
-                      {gt("{remaining}% left", { remaining: remainingPercent(window) })}
-                      {reset ? ` · ${reset.compact}` : ""}
-                    </Text>
-                  </View>
-                );
-              })}
+      {quotaSources.map((source) => {
+        const driver = quotaSourceDriver(source.label);
+        const title = quotaSourceTitle(source.label, driver);
+        const barColor =
+          colors[driver ? (usageProviderKind(driver) ?? "antigravity") : "antigravity"];
+        return (
+          <View key={source.key} className={compact ? "gap-1.5" : "gap-3"}>
+            <View className="flex-row items-center justify-between gap-2 px-1">
+              <View className="flex-row items-center gap-2">
+                {driver ? <ProviderIcon provider={driver} size={compact ? 16 : 18} /> : null}
+                <Text
+                  className={
+                    compact
+                      ? "text-sm font-t3-semibold text-foreground"
+                      : "text-base font-t3-medium text-foreground"
+                  }
+                >
+                  {title}
+                </Text>
+              </View>
+              <Text className="text-xs text-foreground-tertiary">
+                <RelativeTime timestamp={new Date(source.checkedAt).toISOString()} />
+              </Text>
             </View>
-          ))}
-        </View>
-      ))}
+            <View
+              className={
+                compact
+                  ? "gap-2 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-2.5"
+                  : "gap-3 rounded-[24px] border-continuous bg-grouped-card p-4"
+              }
+            >
+              {source.quotaAccounts?.map((account) => (
+                <View key={account.id} className="gap-1.5">
+                  <Text className="text-xs font-t3-semibold text-foreground">{account.label}</Text>
+                  <View className="flex-row gap-2">
+                    {account.windows.map((window) => {
+                      const remaining = remainingPercent(window);
+                      const reset = resetLabels(window, now, m);
+                      return (
+                        <View key={window.id} className="min-w-0 flex-1 gap-1">
+                          <View className="flex-row items-baseline justify-between gap-1">
+                            <Text numberOfLines={1} className="text-xs text-foreground-muted">
+                              {window.label}
+                            </Text>
+                            <Text
+                              numberOfLines={1}
+                              className="text-xs font-t3-semibold tabular-nums text-foreground"
+                            >
+                              {remaining}%
+                              {reset ? (
+                                <Text className="font-sans text-xs text-foreground-tertiary">
+                                  {` · ${reset.compact}`}
+                                </Text>
+                              ) : null}
+                            </Text>
+                          </View>
+                          <View className="h-2 overflow-hidden rounded-full bg-subtle">
+                            <View
+                              className="h-full rounded-full"
+                              style={{ width: `${remaining}%`, backgroundColor: barColor }}
+                            />
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      })}
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool);
         return (
           <Fragment key={pool.driver}>
-            <View className="gap-3">
+            <View className={compact ? "gap-1.5" : "gap-3"}>
               <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={18} />
-                <Text className="text-base font-t3-medium text-foreground">
+                <ProviderIcon provider={pool.driver} size={compact ? 16 : 18} />
+                <Text
+                  className={
+                    compact
+                      ? "text-sm font-t3-semibold text-foreground"
+                      : "text-base font-t3-medium text-foreground"
+                  }
+                >
                   {providerClients.get(pool.driver)?.label ?? pool.driver}
                 </Text>
               </View>

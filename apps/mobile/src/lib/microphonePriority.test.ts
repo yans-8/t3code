@@ -45,9 +45,9 @@ describe("rememberMicrophones", () => {
     const order = microphoneOrder();
     expect(keys(rememberMicrophones(order, [iPhone, carPlay, airPods]))).toEqual([
       "kind:wired",
+      "kind:builtIn",
       "airpods",
       "kind:bluetooth",
-      "kind:builtIn",
       "kind:carPlay",
     ]);
   });
@@ -83,7 +83,8 @@ describe("preferredMicrophoneInput", () => {
     expect(preferredMicrophoneInput([airPods, iPhone], order)).toBe(iPhone);
     const headset = { uid: "android:7:headset", name: "Headset", type: "BluetoothSCO" };
     expect(preferredMicrophoneInput([headset, iPhone], microphoneOrder([], "android"))).toBe(
-      headset,
+      iPhone,
     );
+    expect(preferredMicrophoneInput([headset], microphoneOrder([], "android"))).toBe(headset);
   });
 });

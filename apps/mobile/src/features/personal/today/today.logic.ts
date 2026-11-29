@@ -1,4 +1,8 @@
-import type { EndOfDayReason, EndOfDayRow } from "@t3tools/client-runtime/personal/end-of-day";
+import {
+  dayStartAt,
+  type EndOfDayReason,
+  type EndOfDayRow,
+} from "@t3tools/client-runtime/personal/end-of-day";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { recordingIdOfThread } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
@@ -69,6 +73,13 @@ export function endOfDayRowDetail(
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
+/** True between midnight and `dayStartHour` when the current work day began yesterday. */
+export function isDayStartOnPreviousCalendarDay(nowMs: number, dayStartHour: number): boolean {
+  const start = new Date(dayStartAt(nowMs, dayStartHour));
+  const now = new Date(nowMs);
+  return start.toDateString() !== now.toDateString();
+}
+
 /** A time ahead of now: the clock time today, else the weekday or date with it. */
 export function formatUpcomingTime(at: string, nowMs: number, locale: string): string {
   const atMs = Date.parse(at);
@@ -108,17 +119,25 @@ export const RECORDINGS_IMPORT_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
  * Whether an import for `key` is due, and records it as started when it is. A changed command
- * or project is a new key, so it imports right away.
+ * or project is a new key, so it imports right away. Pass `force: true` on pull-to-refresh.
  */
 export function claimRecordingsImport(
   lastImportAt: Map<string, number>,
   key: string,
   nowMs: number,
+  force = false,
 ): boolean {
-  const last = lastImportAt.get(key);
-  if (last !== undefined && nowMs - last < RECORDINGS_IMPORT_INTERVAL_MS) return false;
+  if (!force) {
+    const last = lastImportAt.get(key);
+    if (last !== undefined && nowMs - last < RECORDINGS_IMPORT_INTERVAL_MS) return false;
+  }
   lastImportAt.set(key, nowMs);
   return true;
+}
+
+/** Clears the throttle slot after a failed import so the next focus or pull retries immediately. */
+export function releaseRecordingsImport(lastImportAt: Map<string, number>, key: string): void {
+  lastImportAt.delete(key);
 }
 
 /** Toggles `key` in a set without mutating it. */
@@ -126,4 +145,31 @@ export function toggledKey(set: ReadonlySet<string>, key: string): ReadonlySet<s
   const next = new Set(set);
   if (!next.delete(key)) next.add(key);
   return next;
+}
+
+export interface TodayToast {
+  readonly message: string;
+  readonly tone?: "default" | "success" | "danger";
+  readonly action?: { readonly label: string; readonly onPress: () => void };
+}
+
+/** Runs `worker` over `items` with at most `limit` promises in flight, preserving input order. */
+export async function runWithConcurrency<T, R>(
+  items: ReadonlyArray<T>,
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  let cursor = 0;
+  const runNext = async () => {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await worker(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => runNext()));
+  return results;
 }

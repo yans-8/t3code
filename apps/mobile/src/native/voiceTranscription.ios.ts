@@ -1,8 +1,15 @@
 import * as Schema from "effect/Schema";
 import { requireOptionalNativeModule } from "expo";
 import { msg } from "gt-react-native";
-import { Settings } from "react-native";
+import { AppState, Settings } from "react-native";
 import { m } from "../i18n/messages";
+import {
+  emitLiveSpeechError,
+  getLiveSpeechAudioConfig,
+  registerAvailableAppleInputsReader,
+  registerLiveSpeechLevelReader,
+  type AppleAudioInput,
+} from "../features/voice-input/appleSpeechLiveState";
 
 import {
   VoiceTranscriptionError,
@@ -15,11 +22,24 @@ import {
 interface AppleSpeechModule {
   isAppleSpeechAvailable?: () => boolean;
   prepareAppleSpeech: (locale: string) => Promise<string | null>;
-  addListener?: (
-    event: "appleSpeechPartial",
-    listener: (value: { id: number; text: string }) => void,
-  ) => { remove(): void };
-  startAppleLiveSpeech?: (id: number, locale: string) => Promise<void>;
+  addListener?: {
+    (
+      event: "appleSpeechPartial",
+      listener: (value: { id: number; text: string }) => void,
+    ): { remove(): void };
+    (
+      event: "appleSpeechError",
+      listener: (value: { id: number; code: string; message: string }) => void,
+    ): { remove(): void };
+  };
+  getLiveSpeechLevel?: () => number | null;
+  getAvailableAudioInputs?: () => ReadonlyArray<AppleAudioInput>;
+  startAppleLiveSpeech?: (
+    id: number,
+    locale: string,
+    allowBluetoothRecording?: boolean,
+    preferredInputUid?: string | null,
+  ) => Promise<void>;
   finishAppleLiveSpeech?: (id: number) => Promise<string>;
   cancelAppleLiveSpeech?: (id: number) => Promise<void>;
   transcribeWithAppleSpeech: (uri: string, locale: string) => Promise<string>;
@@ -28,6 +48,43 @@ interface AppleSpeechModule {
 const native = requireOptionalNativeModule<AppleSpeechModule>("T3VoiceTranscription");
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 let captureId = 0;
+let invalidateCachedLocale: (() => void) | null = null;
+let appStateSubscribed = false;
+
+if (native?.getLiveSpeechLevel) {
+  const readLevel = native.getLiveSpeechLevel.bind(native);
+  registerLiveSpeechLevelReader(() => {
+    try {
+      return readLevel();
+    } catch {
+      return null;
+    }
+  });
+}
+if (native?.getAvailableAudioInputs) {
+  const readInputs = native.getAvailableAudioInputs.bind(native);
+  registerAvailableAppleInputsReader(() => {
+    try {
+      return readInputs();
+    } catch {
+      return [];
+    }
+  });
+}
+
+function ensureAppStateInvalidation() {
+  if (appStateSubscribed) return;
+  try {
+    const appState = AppState;
+    if (typeof appState?.addEventListener !== "function") return;
+    appStateSubscribed = true;
+    appState.addEventListener("change", (state) => {
+      if (state === "active") invalidateCachedLocale?.();
+    });
+  } catch {
+    // Unit tests may mock only `Settings` on `react-native`.
+  }
+}
 
 /** The user's ordered Language & Region list, then the app locale; the app ships in English only. */
 function getPreferredLocales(): string[] {
@@ -52,16 +109,98 @@ function wrapError(
   return new VoiceTranscriptionError({ code, message, cause });
 }
 
+type LocaleResolver = {
+  readonly peek: (locales: readonly string[]) => string | null;
+  readonly resolve: (locales: readonly string[], signal?: AbortSignal) => Promise<string>;
+};
+
 export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | null> {
-  const locales = getPreferredLocales();
+  const initialLocales = getPreferredLocales();
   // Availability is a device and OS check; which languages have a model only `prepare` knows.
   if (!native?.isAppleSpeechAvailable?.()) return null;
-  return { prepare: (options) => prepareVoiceTranscription(native, locales, options) };
+  const module = native;
+
+  let cachedKey: string | null = null;
+  let cachedLocale: string | null = null;
+  let inFlight: {
+    readonly key: string;
+    readonly promise: Promise<string>;
+    readonly abort: AbortController;
+  } | null = null;
+
+  const invalidate = () => {
+    cachedKey = null;
+    cachedLocale = null;
+    inFlight = null;
+  };
+  invalidateCachedLocale = invalidate;
+  ensureAppStateInvalidation();
+
+  const resolver: LocaleResolver = {
+    peek: (locales) => (cachedKey === locales.join("\0") ? cachedLocale : null),
+    resolve: (locales, signal) => {
+      const key = locales.join("\0");
+      if (cachedLocale !== null && cachedKey === key) {
+        return Promise.resolve(cachedLocale);
+      }
+      if (inFlight !== null && inFlight.key === key) {
+        const current = inFlight;
+        if (signal) {
+          if (signal.aborted) {
+            current.abort.abort();
+          } else {
+            const onAbort = () => current.abort.abort();
+            const detachAbort = () => signal.removeEventListener("abort", onAbort);
+            signal.addEventListener("abort", onAbort, { once: true });
+            void current.promise.then(detachAbort, detachAbort);
+          }
+        }
+        return current.promise;
+      }
+      const abort = new AbortController();
+      if (signal) {
+        if (signal.aborted) {
+          abort.abort();
+        } else {
+          const onAbort = () => abort.abort();
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+      }
+      const promise = prepareLocales(module, locales, abort.signal).then(
+        (supported) => {
+          if (inFlight?.promise === promise) {
+            inFlight = null;
+            cachedKey = key;
+            cachedLocale = supported;
+          }
+          return supported;
+        },
+        (error: unknown) => {
+          if (inFlight?.promise === promise) {
+            inFlight = null;
+          }
+          throw error;
+        },
+      );
+      void promise.catch(() => {});
+      inFlight = { key, promise, abort };
+      return promise;
+    },
+  };
+
+  // Pre-warm on availability check so the first touch-down skips native prepareAppleSpeech latency.
+  void resolver.resolve(initialLocales).catch(() => {});
+
+  return {
+    prepare: (options) =>
+      prepareVoiceTranscription(module, getPreferredLocales(), resolver, options),
+  };
 }
 
 async function prepareVoiceTranscription(
   native: AppleSpeechModule,
   locales: readonly string[],
+  resolver: LocaleResolver,
   { signal }: VoiceTranscriptionOptions,
 ): Promise<PreparedVoiceTranscription> {
   throwIfVoiceTranscriptionAborted(signal);
@@ -76,8 +215,8 @@ async function prepareVoiceTranscription(
     });
   }
 
-  let locale = locales[0]!;
-  const model = prepareLocales(native, locales, signal).then((supported) => {
+  let locale = resolver.peek(locales) ?? locales[0]!;
+  const model = resolver.resolve(locales, signal).then((supported) => {
     locale = supported;
   });
   // Recorder setup can fail before either consumer observes the model.
@@ -85,6 +224,11 @@ async function prepareVoiceTranscription(
 
   async function ready(signal: AbortSignal) {
     throwIfVoiceTranscriptionAborted(signal);
+    const cached = resolver.peek(locales);
+    if (cached !== null) {
+      locale = cached;
+      return cached;
+    }
     const cancelled = Promise.withResolvers<void>();
     const cancel = () => cancelled.resolve();
     signal.addEventListener("abort", cancel, { once: true });
@@ -105,10 +249,23 @@ async function prepareVoiceTranscription(
   ) {
     const id = ++captureId;
     let subscription: { remove(): void } | undefined;
+    let errorSubscription: { remove(): void } | undefined;
     let removeAbortListener: (() => void) | undefined;
     let cancelled: Promise<void> | undefined;
+    let finished = false;
+    const cleanupListeners = () => {
+      subscription?.remove();
+      subscription = undefined;
+      errorSubscription?.remove();
+      errorSubscription = undefined;
+      removeAbortListener?.();
+      removeAbortListener = undefined;
+    };
     const abort = () => {
-      cancelled ??= native.cancelAppleLiveSpeech!(id).catch(() => {});
+      if (finished) return Promise.resolve();
+      if (cancelled === undefined) {
+        cancelled = native.cancelAppleLiveSpeech!(id).catch(() => {});
+      }
       return cancelled;
     };
     return {
@@ -121,15 +278,36 @@ async function prepareVoiceTranscription(
           subscription = native.addListener?.("appleSpeechPartial", (event) => {
             if (event.id === id && !signal.aborted) onPartial(event.text);
           });
+          errorSubscription = native.addListener?.("appleSpeechError", (event) => {
+            if (event.id === id && !signal.aborted) {
+              emitLiveSpeechError({ code: event.code, message: event.message });
+            }
+          });
           signal.addEventListener("abort", abort, { once: true });
           removeAbortListener = () => signal.removeEventListener("abort", abort);
-          await native.startAppleLiveSpeech!(id, locale);
+          const audioConfig = getLiveSpeechAudioConfig();
+          await native.startAppleLiveSpeech!(
+            id,
+            locale,
+            audioConfig.allowBluetoothRecording,
+            audioConfig.preferredInputUid,
+          );
           throwIfVoiceTranscriptionAborted(signal);
         },
-        finish: () => native.finishAppleLiveSpeech!(id),
+        finish: async () => {
+          try {
+            const text = await native.finishAppleLiveSpeech!(id);
+            finished = true;
+            cleanupListeners();
+            return text;
+          } catch (error) {
+            cleanupListeners();
+            throw error;
+          }
+        },
         cancelCapture: async () => {
-          subscription?.remove();
-          removeAbortListener?.();
+          cleanupListeners();
+          if (finished) return;
           await abort();
         },
       },

@@ -2,9 +2,13 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  HOST_SETTINGS_RESYNC_INTERVAL_MS,
+  mergePhoneThreadMenuOrder,
+  nextUntriedHostCandidate,
   PERSONAL_HOST_CLIENT_SETTING_KEYS,
   pickPersonalHostClientSettings,
   resolvePersonalClientSettings,
+  shouldResyncHostSettings,
 } from "./host-client-settings.logic";
 
 describe("pickPersonalHostClientSettings", () => {
@@ -44,5 +48,75 @@ describe("resolvePersonalClientSettings", () => {
     expect(resolved.nextNeedsYouAutoAdvance).toBe(false);
     expect(resolved.stuckThreadMinutes).toBe(DEFAULT_CLIENT_SETTINGS.stuckThreadMinutes);
     expect(resolved.threadMenuLayout).toEqual({ order: ["archive"], hidden: [] });
+  });
+
+  it("applies phone-local overrides over synced host values", () => {
+    const resolved = resolvePersonalClientSettings(
+      {
+        voiceReadingSpeed: 1.25,
+        quickRepliesEnabled: false,
+        autoContinueEnabled: false,
+        nextNeedsYouAutoAdvance: true,
+        readAloudButton: false,
+      },
+      {
+        voiceReadingSpeed: 1.75,
+        quickRepliesEnabled: true,
+        autoContinueEnabled: true,
+        nextNeedsYouAutoAdvance: false,
+        readAloudButton: true,
+      },
+    );
+    expect(resolved.voiceReadingSpeed).toBe(1.75);
+    expect(resolved.quickRepliesEnabled).toBe(true);
+    expect(resolved.autoContinueEnabled).toBe(true);
+    expect(resolved.nextNeedsYouAutoAdvance).toBe(false);
+    expect(resolved.readAloudButton).toBe(true);
+  });
+});
+
+describe("multi-Mac sync helpers", () => {
+  it("skips hosts already tried with no settings and picks the next connected host", () => {
+    const tried = new Set(["m5"]);
+    expect(nextUntriedHostCandidate(["m5", "m4", "m2"], tried)).toBe("m4");
+    tried.add("m4");
+    expect(nextUntriedHostCandidate(["m5", "m4"], tried)).toBeNull();
+  });
+
+  it("re-checks on foreground resume only after more than one hour", () => {
+    expect(shouldResyncHostSettings(null, 10_000)).toBe(false);
+    expect(shouldResyncHostSettings(1_000, 1_000 + HOST_SETTINGS_RESYNC_INTERVAL_MS)).toBe(false);
+    expect(shouldResyncHostSettings(1_000, 1_000 + HOST_SETTINGS_RESYNC_INTERVAL_MS + 1)).toBe(
+      true,
+    );
+  });
+});
+
+describe("mergePhoneThreadMenuOrder", () => {
+  it("preserves desktop-only slots in their exact positions while reordering phone slots", () => {
+    const phoneSlots = new Set(["open-session-mode", "archive", "move-to-folder", "snooze"]);
+    const current = [
+      "find",
+      "archive",
+      "move-to-folder",
+      "filter-by-project",
+      "snooze",
+      "project-settings",
+      "open-session-mode",
+    ] as const;
+    const merged = mergePhoneThreadMenuOrder(
+      current,
+      ["open-session-mode", "snooze", "archive", "move-to-folder"],
+      phoneSlots,
+    );
+    expect(merged).toEqual([
+      "find",
+      "open-session-mode",
+      "snooze",
+      "filter-by-project",
+      "archive",
+      "project-settings",
+      "move-to-folder",
+    ]);
   });
 });

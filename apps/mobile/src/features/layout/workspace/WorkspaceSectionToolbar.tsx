@@ -2,7 +2,11 @@ import { useGT, useMessages } from "gt-react-native";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useDeviceType } from "../../../native/native-layout-metrics";
-import { NAVIGATION_TAB_ICONS, WORKSPACE_TAB_LABELS, useWorkspaceTabBar } from "./navigation-tabs";
+import {
+  WORKSPACE_TAB_LABELS,
+  iosNavigationTabSymbol,
+  useWorkspaceTabBar,
+} from "./navigation-tabs";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useCompactWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 
@@ -28,7 +32,7 @@ export function WorkspaceTabToolbarButtons() {
               ? { type: "image", source: PULL_REQUEST_ICON, tinted: true }
               : tab === "issues"
                 ? { type: "image", source: ISSUE_ICON, tinted: true }
-                : NAVIGATION_TAB_ICONS[tab]
+                : iosNavigationTabSymbol(tab)
           }
           tintColor={selected === tab ? selectedTint : undefined}
           onPress={() => selectTab(tab)}

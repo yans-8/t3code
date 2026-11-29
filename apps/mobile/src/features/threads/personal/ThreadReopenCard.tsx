@@ -74,6 +74,14 @@ export function ThreadReopenCard(props: {
         ]
       : []),
   ];
+  if (
+    handoff.done === null &&
+    waiting.length === 0 &&
+    handoff.next === null &&
+    running.length === 0
+  ) {
+    return null;
+  }
   return (
     <View
       accessibilityLabel={gt("Where this thread stands")}
@@ -83,18 +91,22 @@ export function ThreadReopenCard(props: {
         {handoff.done !== null ? (
           <Row label={gt("Done", { $context: "work finished" })} value={handoff.done} />
         ) : null}
-        <Row
-          label={gt("Waiting", { $context: "work waiting on the user" })}
-          value={waiting.length > 0 ? waiting.join(" · ") : gt("Nothing waits on you")}
-        />
+        {waiting.length > 0 ? (
+          <Row
+            label={gt("Waiting", { $context: "work waiting on the user" })}
+            value={waiting.join(" · ")}
+          />
+        ) : null}
         {handoff.next !== null ? (
           <Row label={gt("Next", { $context: "next step" })} value={handoff.next} />
         ) : null}
-        <Row
-          label={gt("Running", { $context: "work still in progress" })}
-          value={running.length > 0 ? running.join(" · ") : gt("Nothing is running")}
-          muted
-        />
+        {running.length > 0 ? (
+          <Row
+            label={gt("Running", { $context: "work still in progress" })}
+            value={running.join(" · ")}
+            muted
+          />
+        ) : null}
       </View>
       <Pressable
         accessibilityRole="button"

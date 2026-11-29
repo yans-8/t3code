@@ -943,4 +943,53 @@ describe("VoiceInputController", () => {
     expect(harness.recorder.record).not.toHaveBeenCalled();
     expect(harness.controller.currentState.error).toContain("background");
   });
+
+  it("latches stop during preparing and finishes once recording begins", async () => {
+    const preparation = deferred<PreparedVoiceTranscription>();
+    const preparationEntered = deferred<void>();
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: () => {
+          preparationEntered.resolve(undefined);
+          return preparation.promise;
+        },
+      }),
+    });
+
+    const starting = harness.controller.start();
+    await preparationEntered.promise;
+    expect(harness.controller.currentState.phase).toBe("preparing");
+
+    const stopping = harness.controller.stop();
+    preparation.resolve(preparedTranscription(async () => "short hold speech"));
+    await Promise.all([starting, stopping]);
+
+    expect(harness.commits).toEqual([
+      { text: "hello short hold speech", selection: { start: 23, end: 23 } },
+    ]);
+    expect(harness.controller.currentState.phase).toBe("idle");
+  });
+
+  it("cancels cleanly without committing when cancel overrides a latched stop during preparing", async () => {
+    const preparation = deferred<PreparedVoiceTranscription>();
+    const preparationEntered = deferred<void>();
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: () => {
+          preparationEntered.resolve(undefined);
+          return preparation.promise;
+        },
+      }),
+    });
+
+    const starting = harness.controller.start();
+    await preparationEntered.promise;
+    const stopping = harness.controller.stop();
+    harness.controller.cancel();
+    preparation.resolve(preparedTranscription(async () => "ignored"));
+    await Promise.all([starting, stopping]);
+
+    expect(harness.commits).toEqual([]);
+    expect(harness.controller.currentState.phase).toBe("idle");
+  });
 });

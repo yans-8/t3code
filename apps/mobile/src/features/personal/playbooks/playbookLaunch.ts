@@ -182,21 +182,38 @@ export async function launchPlaybook(
   filteredProject: ScopedProjectRef | null,
 ): Promise<DraftDestination | null> {
   const configs = appAtomRegistry.get(environmentServerConfigsAtom);
+  const projects = appAtomRegistry.get(environmentProjects.projectsAtom);
+  const fallbackProject = projects.find((candidate) => candidate.archivedAt == null);
+  const currentRef = currentProjectRef(filteredProject);
+  const fallbackRef = fallbackProject
+    ? { environmentId: fallbackProject.environmentId, projectId: fallbackProject.id }
+    : null;
+  const presetsFor = (environmentId: EnvironmentId) =>
+    configs.get(environmentId)?.settings.modelPresets ?? [];
   const target = resolvePlaybookTarget({
     playbook,
-    projects: appAtomRegistry.get(environmentProjects.projectsAtom),
-    currentProjectRef: currentProjectRef(filteredProject),
-    presetsFor: (environmentId) => configs.get(environmentId)?.settings.modelPresets ?? [],
+    projects,
+    currentProjectRef:
+      currentRef !== null && findProject(currentRef) !== undefined ? currentRef : fallbackRef,
+    presetsFor,
   });
-  const project = target.projectRef === null ? undefined : findProject(target.projectRef);
+  const project =
+    (target.projectRef === null ? undefined : findProject(target.projectRef)) ?? fallbackProject;
   if (project === undefined) {
     Dialog.alert(m(msg("Add a project to run {name}", { name: playbook.name })));
     return null;
   }
+  const preset =
+    target.preset ??
+    (playbook.presetId !== undefined
+      ? (presetsFor(project.environmentId).find(
+          (candidate) => candidate.id === playbook.presetId,
+        ) ?? null)
+      : null);
   return openDraft({
     project,
     message: playbook.message,
-    preset: target.preset,
+    preset,
     presetOwner: playbook.name,
     launch: playbookLaunchMode(playbook),
   });

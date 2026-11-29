@@ -1,0 +1,64 @@
+export type AppleAudioInput = {
+  readonly uid: string;
+  readonly name: string;
+  readonly type: string;
+};
+
+export type LiveSpeechAudioConfig = {
+  readonly allowBluetoothRecording: boolean;
+  readonly preferredInputUid: string | null;
+};
+
+export type LiveSpeechErrorEvent = {
+  readonly code: string;
+  readonly message: string;
+};
+
+let audioConfig: LiveSpeechAudioConfig = {
+  allowBluetoothRecording: false,
+  preferredInputUid: null,
+};
+let levelReader: (() => number | null) | null = null;
+let inputsReader: (() => ReadonlyArray<AppleAudioInput>) | null = null;
+const errorListeners = new Set<(event: LiveSpeechErrorEvent) => void>();
+
+export function setLiveSpeechAudioConfig(config: LiveSpeechAudioConfig): void {
+  audioConfig = config;
+}
+
+export function getLiveSpeechAudioConfig(): LiveSpeechAudioConfig {
+  return audioConfig;
+}
+
+export function registerLiveSpeechLevelReader(reader: (() => number | null) | null): void {
+  levelReader = reader;
+}
+
+export function readLiveSpeechLevel(): number | null {
+  return levelReader ? levelReader() : null;
+}
+
+export function registerAvailableAppleInputsReader(
+  reader: (() => ReadonlyArray<AppleAudioInput>) | null,
+): void {
+  inputsReader = reader;
+}
+
+export function readAvailableAppleInputs(): ReadonlyArray<AppleAudioInput> {
+  return inputsReader ? inputsReader() : [];
+}
+
+export function subscribeLiveSpeechError(
+  listener: (event: LiveSpeechErrorEvent) => void,
+): () => void {
+  errorListeners.add(listener);
+  return () => {
+    errorListeners.delete(listener);
+  };
+}
+
+export function emitLiveSpeechError(event: LiveSpeechErrorEvent): void {
+  for (const listener of errorListeners) {
+    listener(event);
+  }
+}

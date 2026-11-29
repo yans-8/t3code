@@ -1,3 +1,4 @@
+import { shouldSuggestContinue } from "@t3tools/client-runtime/personal/context-meter";
 import {
   AUTO_CONTINUE_DELAY_SECONDS,
   asksBeforeOutwardAction,
@@ -23,13 +24,17 @@ import {
 import type { LinkPreviewEntry } from "@t3tools/client-runtime/personal/link-preview";
 import type { EnvironmentId, ServerConfig, ThreadId } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { useIsFocused } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
+import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { useAppActive } from "../../../lib/appState";
 import { cn } from "../../../lib/cn";
 import { useComposerDraft } from "../../../state/use-composer-drafts";
 import {
@@ -38,6 +43,7 @@ import {
 } from "../../../state/use-thread-detail";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { useEnvironmentQuery } from "../../../state/query";
+import { useContextWindowContinue } from "./ContextRing";
 import { dismissLinkPreview, useDraftLinkPreviews } from "./linkPreviewDrafts";
 import { usePersonalThreadSettings } from "./useHostClientSettings";
 
@@ -47,6 +53,7 @@ const NO_RUNS: never[] = [];
 function QuickReplyChip(props: {
   readonly label: string;
   readonly predicted: boolean;
+  readonly disabled?: boolean;
   readonly onSend: () => void;
   readonly onEdit: () => void;
 }) {
@@ -54,6 +61,8 @@ function QuickReplyChip(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
+      accessibilityState={{ disabled: Boolean(props.disabled) }}
+      disabled={props.disabled}
       delayLongPress={500}
       onPress={props.onSend}
       onLongPress={() => {
@@ -62,13 +71,14 @@ function QuickReplyChip(props: {
       }}
       className={cn(
         "min-h-11 justify-center border px-4 active:opacity-70",
+        props.disabled && "opacity-50",
         props.predicted
           ? "min-w-0 flex-1 rounded-xl border-focus bg-card py-2"
           : "rounded-full border-border bg-card",
       )}
     >
       <Text
-        numberOfLines={props.predicted ? undefined : 1}
+        numberOfLines={props.predicted ? 3 : 1}
         className="font-t3-medium text-sm text-foreground"
       >
         {props.label}
@@ -77,9 +87,11 @@ function QuickReplyChip(props: {
   );
 }
 
-/** The countdown before an automatic "go on". Mount it keyed by run so each run counts afresh. */
+/** The countdown before an automatic "go on". Cancels if the app backgrounds or screen blurs. */
 function AutoContinueCountdown(props: {
   readonly text: string;
+  readonly active: boolean;
+  readonly disabled?: boolean;
   readonly onElapsed: () => void;
   readonly onStop: () => void;
 }) {
@@ -87,8 +99,12 @@ function AutoContinueCountdown(props: {
   const [remaining, setRemaining] = useState(AUTO_CONTINUE_DELAY_SECONDS);
   const elapsed = useEffectEvent(props.onElapsed);
   const stop = useEffectEvent(props.onStop);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the auto-continue countdown is the one deliberate timer: once a second for 15 s, then it sends or is stopped
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the auto-continue countdown ticks once a second while active and cancels if the screen loses focus or backgrounds
   useEffect(() => {
+    if (!props.active) {
+      stop();
+      return;
+    }
     const startedAt = Date.now();
     let ticked = false;
     let done = false;
@@ -105,19 +121,32 @@ function AutoContinueCountdown(props: {
     }, 1000);
     return () => {
       clearInterval(timer);
-      // A countdown that ran and went away unsent (typing, a new run) settles this run's offer.
+      // A countdown that ran and went away unsent (typing, backgrounding, a new run) settles this offer.
       if (ticked && !done) stop();
     };
-  }, []);
+  }, [props.active]);
   return (
-    <View className="flex-row items-center gap-3 rounded-2xl border border-focus bg-card py-1 pl-4 pr-1">
-      <SymbolView name="timer" size={16} tintColorClassName="accent-foreground" />
-      <View className="min-w-0 flex-1">
-        <Text className="font-t3-medium text-sm text-foreground">
-          {gt("Continuing in {seconds} s", { seconds: remaining })}
-        </Text>
-        <Text className="text-xs text-foreground-muted">{props.text}</Text>
-      </View>
+    <View className="flex-row items-center gap-2 rounded-2xl border border-focus bg-card py-1 pl-3 pr-1">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt("Send now: {text}", { text: props.text })}
+        disabled={props.disabled}
+        onPress={() => {
+          void Haptics.selectionAsync();
+          props.onElapsed();
+        }}
+        className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2.5 pr-1 active:opacity-70"
+      >
+        <SymbolView name="timer" size={16} tintColorClassName="accent-foreground" />
+        <View className="min-w-0 flex-1">
+          <Text className="font-t3-medium text-sm text-foreground">
+            {gt("Continuing in {seconds} s", { seconds: remaining })}
+          </Text>
+          <Text numberOfLines={1} className="text-xs text-foreground-muted">
+            {props.text}
+          </Text>
+        </View>
+      </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt("Stop", {
@@ -182,9 +211,9 @@ function LinkPreviewCard(props: {
 
 /**
  * What sits above the native composer for Yan's thread features: link cards for pasted links,
- * then, after a completed run with an empty composer, the predicted next prompt and the
- * context-aware quick replies, or the auto-continue countdown with a large Stop. Quick replies
- * are rules only; the predicted prompt is the server's prompt suggestion for that run.
+ * a compact context-continue banner at the configured threshold, and after a completed run with
+ * an empty composer either the auto-continue countdown OR the predicted prompt + horizontal
+ * quick-reply strip (never both at once).
  */
 export function ComposerPersonalBar(props: {
   readonly environmentId: EnvironmentId;
@@ -198,15 +227,24 @@ export function ComposerPersonalBar(props: {
   readonly running: boolean;
   readonly queuedRuns: number;
   readonly pendingRequest: boolean;
-  readonly onSend: (text: string) => Promise<boolean>;
+  readonly onSend: (
+    text: string,
+    options?: { readonly isAutoContinue?: boolean },
+  ) => Promise<boolean>;
   readonly onEdit: (text: string) => void;
 }) {
   const gt = useGT();
+  const appIsActive = useAppActive();
+  const screenIsFocused = useIsFocused();
   const settings = usePersonalThreadSettings();
   const draft = useComposerDraft(props.draftKey);
   const projection = useSelectedThreadProjection();
   const items = useSelectedThreadVisibleTurnItems();
   const previews = useDraftLinkPreviews(props.draftKey, draft.text);
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [dismissedContextAt, setDismissedContextAt] = useState<number | null>(null);
+
   const runs =
     projection?.projection.thread.id === props.threadId ? projection.projection.runs : NO_RUNS;
   const latestRun = props.shell.latestRun;
@@ -234,6 +272,32 @@ export function ComposerPersonalBar(props: {
     latestRun?.status === "completed" &&
     !props.running &&
     !props.pendingRequest;
+  const atStoppingPoint =
+    props.ready &&
+    !props.running &&
+    !props.pendingRequest &&
+    props.queuedRuns === 0 &&
+    props.shell.pendingBackgroundTasks.length === 0 &&
+    latestRun?.status !== "running";
+
+  const contextContinue = useContextWindowContinue({
+    environmentId: props.environmentId,
+    shell: props.shell,
+    serverConfig: props.serverConfig,
+    canOperate: props.ready,
+    atStoppingPoint,
+  });
+  const showContextBanner =
+    contextContinue.supported &&
+    contextContinue.disabledReason === null &&
+    contextContinue.used !== null &&
+    shouldSuggestContinue({
+      usedPercent: contextContinue.used,
+      thresholdPercent: settings.contextContinueSuggestionPercent,
+      atStoppingPoint,
+      dismissedAtPercent: dismissedContextAt,
+    });
+
   const offered = offeredPromptSuggestion(suggestion, latestRun, runs);
   const predicted =
     ready &&
@@ -245,8 +309,10 @@ export function ComposerPersonalBar(props: {
 
   const chain = autoContinue.chains.get(props.threadKey) ?? 0;
   const runKey = predicted ? autoContinueRunKey(props.environmentId, predicted.runId) : null;
+  const countdownActive = appIsActive && screenIsFocused;
   const autoContinueOffer =
     settings.autoContinueEnabled &&
+    countdownActive &&
     predicted !== null &&
     runKey !== null &&
     !autoContinue.settledRuns.has(runKey) &&
@@ -272,9 +338,16 @@ export function ComposerPersonalBar(props: {
     if (predicted) settleAutoContinueRun(autoContinueRunKey(props.environmentId, predicted.runId));
   };
   const sendChip = (label: string) => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
     settleOffer();
     void Haptics.selectionAsync();
-    void props.onSend(quickReplySendText(label));
+    const finish = () => {
+      sendingRef.current = false;
+      setSending(false);
+    };
+    void props.onSend(quickReplySendText(label)).then(finish, finish);
   };
   const editChip = (label: string) => {
     settleOffer();
@@ -282,60 +355,144 @@ export function ComposerPersonalBar(props: {
     if (accepted !== null) props.onEdit(accepted);
   };
   const fireAutoContinue = (key: string, text: string) => {
-    if (autoContinueOffer?.key !== key) return;
+    if (sendingRef.current || autoContinueOffer?.key !== key || !countdownActive) return;
+    sendingRef.current = true;
+    setSending(true);
     settleAutoContinueRun(key);
-    void props.onSend(text).then((sent) => {
+    const finish = (sent: boolean) => {
+      sendingRef.current = false;
+      setSending(false);
       if (sent) setAutoContinueChain(props.threadKey, chain + 1);
-    });
+    };
+    void props.onSend(text, { isAutoContinue: true }).then(
+      (sent) => finish(sent),
+      () => finish(false),
+    );
   };
 
-  const showChips = settings.quickRepliesEnabled && ready && chips.length > 0;
+  // Never show the duplicate predicted chip / quick replies while the countdown is active.
+  const showChips =
+    autoContinueOffer === null && settings.quickRepliesEnabled && ready && chips.length > 0;
   const predictionLabel = predicted?.text.trim();
   const hasPredictionChip = predictionLabel !== undefined && chips[0] === predictionLabel;
   const quickReplyChips = hasPredictionChip ? chips.slice(1) : chips;
-  if (previews.length === 0 && autoContinueOffer === null && !showChips) return null;
+  if (previews.length === 0 && !showContextBanner && autoContinueOffer === null && !showChips) {
+    return null;
+  }
   return (
     <View className="gap-2 pb-2">
       {previews.length > 0 && props.draftKey !== null ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="flex-row gap-2">
-            {previews.map((entry) => (
-              <LinkPreviewCard
-                key={entry.url}
-                entry={entry}
-                onRemove={() => dismissLinkPreview(props.draftKey!, entry.url)}
+        <Animated.View entering={FadeInDown.duration(160)} exiting={FadeOut.duration(100)}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View className="flex-row gap-2">
+              {previews.map((entry) => (
+                <LinkPreviewCard
+                  key={entry.url}
+                  entry={entry}
+                  onRemove={() => dismissLinkPreview(props.draftKey!, entry.url)}
+                />
+              ))}
+            </View>
+          </ScrollView>
+        </Animated.View>
+      ) : null}
+      {showContextBanner && contextContinue.used !== null ? (
+        <Animated.View
+          entering={FadeInDown.duration(160)}
+          exiting={FadeOut.duration(100)}
+          className="min-h-11 flex-row items-center rounded-2xl border border-border bg-card pl-3 pr-1"
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("{used}% context · Continue in new thread", {
+              used: contextContinue.used,
+            })}
+            disabled={contextContinue.continuing}
+            onPress={() => void contextContinue.onContinue("archive")}
+            className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
+          >
+            {contextContinue.continuing ? (
+              <AppActivityIndicator size="small" />
+            ) : (
+              <SymbolView
+                name="plus.bubble"
+                size={14}
+                tintColorClassName="accent-foreground-secondary"
               />
-            ))}
-          </View>
-        </ScrollView>
+            )}
+            <Text
+              numberOfLines={1}
+              className="min-w-0 flex-1 font-t3-medium text-xs text-foreground"
+            >
+              {contextContinue.continuing
+                ? gt("Continuing in new thread…")
+                : gt("{used}% context · Continue in new thread", {
+                    used: contextContinue.used,
+                  })}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Dismiss")}
+            disabled={contextContinue.continuing}
+            className="size-11 items-center justify-center"
+            onPress={() => {
+              void Haptics.selectionAsync();
+              setDismissedContextAt(contextContinue.used);
+            }}
+          >
+            <SymbolView name="xmark" size={12} tintColorClassName="accent-foreground-muted" />
+          </Pressable>
+        </Animated.View>
       ) : null}
       {autoContinueOffer !== null ? (
-        <AutoContinueCountdown
-          key={autoContinueOffer.key}
-          text={autoContinueOffer.text}
-          onElapsed={() => fireAutoContinue(autoContinueOffer.key, autoContinueOffer.text)}
-          onStop={() => settleAutoContinueRun(autoContinueOffer.key)}
-        />
+        <Animated.View entering={FadeInDown.duration(160)} exiting={FadeOut.duration(100)}>
+          <AutoContinueCountdown
+            key={autoContinueOffer.key}
+            text={autoContinueOffer.text}
+            active={countdownActive}
+            disabled={sending}
+            onElapsed={() => fireAutoContinue(autoContinueOffer.key, autoContinueOffer.text)}
+            onStop={() => settleAutoContinueRun(autoContinueOffer.key)}
+          />
+        </Animated.View>
       ) : null}
       {showChips ? (
-        <View
+        <Animated.View
+          entering={FadeInDown.duration(160)}
+          exiting={FadeOut.duration(100)}
           accessibilityRole="toolbar"
           accessibilityLabel={gt("Quick replies")}
-          className="flex-row flex-wrap items-center gap-2"
+          className="gap-2"
         >
           {predicted !== null && hasPredictionChip ? (
-            <View className="w-full flex-row items-start gap-1">
+            <View className="w-full flex-row items-center gap-1">
               <QuickReplyChip
                 label={predictionLabel}
                 predicted
+                disabled={sending}
                 onSend={() => sendChip(predictionLabel)}
                 onEdit={() => editChip(predictionLabel)}
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Dismiss suggestion")}
-                className="size-11 items-center justify-center"
+                accessibilityLabel={gt("Edit suggestion")}
+                disabled={sending}
+                className="size-11 items-center justify-center active:opacity-70"
                 onPress={() => {
+                  void Haptics.selectionAsync();
+                  editChip(predictionLabel);
+                }}
+              >
+                <SymbolView name="pencil" size={14} tintColorClassName="accent-foreground-muted" />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Dismiss suggestion")}
+                disabled={sending}
+                className="size-11 items-center justify-center active:opacity-70"
+                onPress={() => {
+                  void Haptics.selectionAsync();
                   settleOffer();
                   dismissPromptSuggestion(props.environmentId, predicted.runId);
                 }}
@@ -344,16 +501,27 @@ export function ComposerPersonalBar(props: {
               </Pressable>
             </View>
           ) : null}
-          {quickReplyChips.map((chip) => (
-            <QuickReplyChip
-              key={chip}
-              label={chip}
-              predicted={false}
-              onSend={() => sendChip(chip)}
-              onEdit={() => editChip(chip)}
-            />
-          ))}
-        </View>
+          {quickReplyChips.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              style={{ height: 44 }}
+              contentContainerStyle={{ alignItems: "center", gap: 8 }}
+            >
+              {quickReplyChips.map((chip) => (
+                <QuickReplyChip
+                  key={chip}
+                  label={chip}
+                  predicted={false}
+                  disabled={sending}
+                  onSend={() => sendChip(chip)}
+                  onEdit={() => editChip(chip)}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
+        </Animated.View>
       ) : null}
     </View>
   );

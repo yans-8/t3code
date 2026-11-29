@@ -304,8 +304,8 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
-  /** Applies a model preset's whole pick: provider, model and options. */
-  readonly onApplyPreset?: (selection: ModelSelection) => void;
+  /** Applies a model preset's whole pick: provider, model and options. Return false to stay open. */
+  readonly onApplyPreset?: (selection: ModelSelection) => boolean | void;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -318,7 +318,7 @@ export type ExistingThreadSettingsRouteParams = {
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
-  readonly applyPreset: ((selection: ModelSelection) => void) | null;
+  readonly applyPreset: ((selection: ModelSelection) => boolean) | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
@@ -655,10 +655,20 @@ function ThreadSettingsSessionProvider(
   const workspaceScan =
     props.cwd && scannedInstanceId ? { instanceId: scannedInstanceId, cwd: props.cwd } : null;
 
+  const applyPreset = props.onApplyPreset
+    ? (selection: ModelSelection) => {
+        const applied = props.onApplyPreset?.(selection);
+        if (applied === false) return false;
+        setPendingModel(null);
+        setPendingPrompt(null);
+        return true;
+      }
+    : null;
+
   const value = {
     environmentId,
     projectId: props.projectId,
-    applyPreset: props.onApplyPreset ?? null,
+    applyPreset,
     providerInstanceId: props.providerInstanceId,
     providerGroups,
     manageHidden,
@@ -1079,6 +1089,7 @@ function ThreadSettingsOptionsItem(props: {
 
 function ThreadSettingsMainContent(props: {
   readonly bottomInset: number;
+  readonly onClose: () => void;
   readonly onOpenSubmenu: (submenu: ThreadSettingsSubmenuPage) => void;
 }) {
   const gt = useGT();
@@ -1224,7 +1235,9 @@ function ThreadSettingsMainContent(props: {
             environmentId={session.environmentId}
             projectId={session.projectId}
             currentSelection={session.displayedModelSelection}
-            onApply={session.applyPreset}
+            onApply={(selection) => {
+              if (session.applyPreset?.(selection) !== false) props.onClose();
+            }}
           />
         )
       }
@@ -1451,6 +1464,7 @@ function ThreadSettingsModelsScreen() {
       <ScreenContent>
         <ThreadSettingsMainContent
           bottomInset={searchToolbarInset}
+          onClose={presentation.onClose}
           onOpenSubmenu={(submenu) => {
             const title =
               submenu.kind === "runtime"
@@ -1608,9 +1622,10 @@ export function ExistingThreadSettingsRouteScreen({
             gt("This preset uses another provider"),
             gt("Start a new thread to switch providers."),
           );
-          return;
+          return false;
         }
         updateModelSelection(selection);
+        return true;
       }}
       onClose={() => navigation.goBack()}
     />
@@ -1650,7 +1665,9 @@ export function NewTaskThreadSettingsRouteScreen() {
               candidate.selection.instanceId === selection.instanceId &&
               candidate.selection.model === selection.model,
           );
-        if (option) flow.setSelectedModelKey(option.key, selection.options);
+        if (!option) return false;
+        flow.setSelectedModelKey(option.key, selection.options);
+        return true;
       }}
       onClose={() => navigation.goBack()}
     />

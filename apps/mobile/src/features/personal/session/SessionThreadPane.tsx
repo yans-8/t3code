@@ -1,5 +1,5 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { parseEmailBlock } from "@t3tools/client-runtime/personal/email-cards";
-import { useAtomValue } from "@effect/atom-react";
 import {
   type AssistantMessageItem,
   type LaneArtifactKind,
@@ -9,20 +9,44 @@ import {
   windowLastExchange,
 } from "@t3tools/client-runtime/personal/session-mode";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type OrchestrationV2ProjectedTurnItem,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { type ReactNode, useRef, useState } from "react";
-import { Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
+import { type ReactNode, useContext, useRef, useState } from "react";
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  type TextInputInstance,
+  View,
+} from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { scopedThreadKey } from "../../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../../state/entities";
-import { environmentThreadDetails } from "../../../state/threads";
+import { readEnvironmentScope } from "../../../state/session";
+import { serverEnvironment } from "../../../state/server";
+import { environmentThreadDetails, threadEnvironment } from "../../../state/threads";
+import { useAtomCommand } from "../../../state/use-atom-command";
+import { getComposerDraftSnapshot, setComposerDraftText } from "../../../state/use-composer-drafts";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
+import { MessageActionSheet } from "../../threads/personal/MessageActionSheet";
+import type {
+  MessageActionTarget,
+  PersonalThreadActions,
+} from "../../threads/personal/PersonalThreadContext";
+import { readingKeyFor } from "../../threads/personal/readingKey";
+import { toggleReadAloud, useReadingKey } from "../../threads/personal/readAloudPlayer";
+import { usePersonalThreadSettings } from "../../threads/personal/useHostClientSettings";
 import { LaneComposer } from "./LaneComposer";
-import { LaneMarkdown } from "./LaneMarkdown";
-import type { SessionPinnedCardComponent } from "./SessionPinnedCard";
+import { SessionPinnedCard, type SessionPinnedCardComponent } from "./SessionPinnedCard";
 import { useLaneSend } from "./useLaneSend";
 
 type TurnItem = OrchestrationV2ProjectedTurnItem;
@@ -64,6 +88,8 @@ function PinnedReply(props: {
   readonly artifact: AssistantMessageItem;
   readonly PinnedCard: SessionPinnedCardComponent;
   readonly send: ((text: string) => Promise<void>) | null;
+  readonly onQuoteIntoComposer: () => void;
+  readonly onOpenMessageActions: (target: MessageActionTarget) => void;
 }) {
   const text = useStreamedText(props.threadRef, props.artifact);
   const { PinnedCard } = props;
@@ -73,6 +99,8 @@ function PinnedReply(props: {
       text={text}
       streaming={props.artifact.streaming}
       send={props.send}
+      onQuoteIntoComposer={props.onQuoteIntoComposer}
+      onOpenMessageActions={props.onOpenMessageActions}
     />
   );
 }
@@ -80,19 +108,29 @@ function PinnedReply(props: {
 function AssistantReply(props: {
   readonly threadRef: ScopedThreadRef;
   readonly item: AssistantMessageItem;
+  readonly send: ((text: string) => Promise<void>) | null;
+  readonly onQuoteIntoComposer: () => void;
+  readonly onOpenMessageActions: (target: MessageActionTarget) => void;
 }) {
   const text = useStreamedText(props.threadRef, props.item);
   if (text.trim().length === 0) return null;
   return (
     <View className={props.item.phase === "commentary" ? "opacity-70" : undefined}>
-      <LaneMarkdown markdown={text} />
+      <SessionPinnedCard
+        threadRef={props.threadRef}
+        text={text}
+        streaming={props.item.streaming}
+        send={props.send}
+        onQuoteIntoComposer={props.onQuoteIntoComposer}
+        onOpenMessageActions={props.onOpenMessageActions}
+      />
     </View>
   );
 }
 
 /**
  * A lane's or the plate's content: the pinned reply over the last exchange ("Show earlier"
- * reveals the rest) and a composer. Messages follow the thread's own event stream.
+ * reveals the rest) and a voice-capable composer. Messages follow the thread's own event stream.
  */
 export function SessionThreadBody(props: {
   readonly threadRef: ScopedThreadRef;
@@ -105,13 +143,24 @@ export function SessionThreadBody(props: {
   readonly pinMaxHeight: `${number}%`;
   readonly emptyPin: string | null;
   readonly composerPlaceholder: string;
+  readonly onComposerFocusChange?: (focused: boolean) => void;
 }) {
   const gt = useGT();
+  const registry = useContext(RegistryContext);
+  const settings = usePersonalThreadSettings();
+  const readingKey = useReadingKey();
   const shell = useQuietThreadShell(props.threadRef);
+  const config = useAtomValue(serverEnvironment.configValueAtom(props.threadRef.environmentId));
   const send = useLaneSend(props.threadRef);
+  const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
   const openLaneThread = useOpenLaneThread();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const inputRef = useRef<TextInputInstance>(null);
+  const nearBottomRef = useRef(true);
   const [expanded, setExpanded] = useState(false);
+  const [actionTarget, setActionTarget] = useState<MessageActionTarget | null>(null);
+
+  const threadKey = scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId);
   const hiddenIds = new Set(props.artifact === null ? [] : [props.artifact.id]);
   const window = windowLastExchange(props.items.filter(isMessageItem), {
     id: (entry) => entry.item.id,
@@ -120,13 +169,56 @@ export function SessionThreadBody(props: {
     hiddenIds,
     expanded,
   });
+  const totalMessages = props.items.filter(
+    (entry) => isMessageItem(entry) && !hiddenIds.has(entry.item.id),
+  ).length;
   const working = shell !== null && threadRuntimeIsActive(shell.runtime);
   const waitingOnRequest =
     shell !== null &&
     (shell.hasPendingApprovals ||
       shell.hasPendingUserInput ||
+      shell.hasActionableProposedPlan ||
       (shell.pendingSubagentRequest ?? null) !== null);
   const openThread = () => openLaneThread(props.threadRef);
+  const focusComposer = () => inputRef.current?.focus();
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    nearBottomRef.current = distanceFromBottom <= 64;
+  };
+
+  const handleStop = () => {
+    void interrupt({
+      environmentId: props.threadRef.environmentId,
+      input: { threadId: props.threadRef.threadId },
+    });
+  };
+
+  const withCommand =
+    config?.environment.capabilities.voiceReading === true &&
+    config.settings.voiceReadingCommand !== "" &&
+    readEnvironmentScope(props.threadRef.environmentId, AuthOrchestrationOperateScope);
+
+  const sheetActions: PersonalThreadActions = {
+    environmentId: props.threadRef.environmentId,
+    threadId: props.threadRef.threadId,
+    threadKey,
+    canOperate: send !== null,
+    send: async (text) => {
+      if (send === null) return false;
+      return send(text).then(
+        () => true,
+        () => false,
+      );
+    },
+    quoteIntoComposer: (quote) => {
+      const current = getComposerDraftSnapshot(threadKey).text;
+      setComposerDraftText(threadKey, `${quote}${current}`);
+      focusComposer();
+    },
+    openMessageActions: setActionTarget,
+  };
 
   let pin: ReactNode = null;
   if (props.artifact !== null && !props.pinCollapsed) {
@@ -135,13 +227,15 @@ export function SessionThreadBody(props: {
         style={{ maxHeight: props.pinMaxHeight }}
         className="shrink-0 border-b border-border"
         contentContainerClassName="px-4 py-3"
+        keyboardShouldPersistTaps="handled"
       >
         <PinnedReply
-          key={props.artifact.id}
           threadRef={props.threadRef}
           artifact={props.artifact}
           PinnedCard={props.PinnedCard}
           send={send}
+          onQuoteIntoComposer={focusComposer}
+          onOpenMessageActions={setActionTarget}
         />
       </ScrollView>
     );
@@ -161,18 +255,33 @@ export function SessionThreadBody(props: {
         className="min-h-0 flex-1"
         contentContainerClassName="gap-3 px-4 py-3"
         keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={100}
+        onScroll={handleScroll}
         onContentSizeChange={() => {
-          if (!expanded) scrollRef.current?.scrollToEnd({ animated: false });
+          if (!expanded && nearBottomRef.current) {
+            scrollRef.current?.scrollToEnd({ animated: false });
+          }
         }}
       >
         {window.earlierCount > 0 ? (
           <Pressable
             accessibilityRole="button"
             onPress={() => setExpanded(true)}
-            className="min-h-11 items-center justify-center rounded-xl border border-border"
+            className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
           >
             <Text textRole="footnote" className="text-foreground-muted">
               {gt("Show earlier ({count})", { count: window.earlierCount })}
+            </Text>
+          </Pressable>
+        ) : expanded && totalMessages > 2 ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setExpanded(false)}
+            className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
+          >
+            <Text textRole="footnote" className="text-foreground-muted">
+              {gt("Hide earlier")}
             </Text>
           </Pressable>
         ) : null}
@@ -187,7 +296,14 @@ export function SessionThreadBody(props: {
               </Text>
             </View>
           ) : (
-            <AssistantReply key={entry.item.id} threadRef={props.threadRef} item={entry.item} />
+            <AssistantReply
+              key={entry.item.id}
+              threadRef={props.threadRef}
+              item={entry.item}
+              send={send}
+              onQuoteIntoComposer={focusComposer}
+              onOpenMessageActions={setActionTarget}
+            />
           ),
         )}
         {working ? (
@@ -201,13 +317,39 @@ export function SessionThreadBody(props: {
         {waitingOnRequest ? (
           <View className="gap-2 rounded-2xl border border-border bg-card p-3">
             <Text textRole="footnote" className="text-foreground">
-              {gt("This thread is waiting on an approval or an answer.")}
+              {gt("This thread is waiting on an approval, plan or answer.")}
             </Text>
             <Button tone="secondary" label={gt("Open thread")} onPress={openThread} />
           </View>
         ) : null}
       </ScrollView>
-      <LaneComposer send={send} placeholder={props.composerPlaceholder} />
+      <LaneComposer
+        threadRef={props.threadRef}
+        send={send}
+        placeholder={props.composerPlaceholder}
+        working={working}
+        onStop={handleStop}
+        onFocusChange={props.onComposerFocusChange}
+        inputRef={inputRef}
+      />
+      {actionTarget !== null ? (
+        <MessageActionSheet
+          target={actionTarget}
+          thread={sheetActions}
+          reading={readingKey === readingKeyFor(threadKey, actionTarget.messageId)}
+          onReadAloud={(target) =>
+            toggleReadAloud({
+              key: readingKeyFor(threadKey, target.messageId),
+              markdown: target.text,
+              environmentId: props.threadRef.environmentId,
+              registry,
+              withCommand,
+              speed: settings.voiceReadingSpeed,
+            })
+          }
+          onClose={() => setActionTarget(null)}
+        />
+      ) : null}
     </View>
   );
 }

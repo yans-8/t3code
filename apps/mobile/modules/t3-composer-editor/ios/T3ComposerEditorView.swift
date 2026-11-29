@@ -90,6 +90,7 @@ private final class ComposerTextView: UITextView {
   var onPasteImagesPending: ((Int) -> Void)?
   var onPasteContext: (([String: String]) -> Void)?
   var onPasteText: ((String, NSRange) -> Void)?
+  var onDidPasteText: ((String, String) -> Void)?
   var clipboardFragment = ""
   var onSubmit: ((Bool) -> Void)?
   var isReadOnly = false
@@ -253,8 +254,9 @@ private final class ComposerTextView: UITextView {
       }
     }
     // pasteboard.string is only the first item; super.paste inserts every text item.
+    let pastedString = pasteboard.strings?.joined() ?? pasteboard.url?.absoluteString
     if !bypassTextPasteInterception,
-       let text = pasteboard.strings?.joined(), shouldInterceptTextPaste(text) {
+       let text = pastedString, shouldInterceptTextPaste(text) {
       onPasteText?(text, selectedRange)
       return
     }
@@ -264,7 +266,11 @@ private final class ComposerTextView: UITextView {
       onPasteContext?(context)
       return
     }
+    let valueBeforePaste = serializedText()
     super.paste(sender)
+    if let pasted = pastedString, !pasted.isEmpty {
+      onDidPasteText?(pasted, valueBeforePaste)
+    }
   }
 
   private func shouldInterceptTextPaste(_ text: String) -> Bool {
@@ -537,6 +543,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   let onComposerContextPress = EventDispatcher()
   let onComposerPasteContext = EventDispatcher()
   let onComposerPasteText = EventDispatcher()
+  let onComposerDidPasteText = EventDispatcher()
   let onComposerContentSizeChange = EventDispatcher()
 
   public required init(appContext: AppContext? = nil) {
@@ -591,6 +598,9 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
         "text": text,
         "selection": ["start": selection.start, "end": selection.end],
       ])
+    }
+    textView.onDidPasteText = { [weak self] text, value in
+      self?.onComposerDidPasteText(["text": text, "value": value])
     }
     textView.onSubmit = { [weak self] alternate in
       self?.onComposerSubmit(["alternate": alternate])

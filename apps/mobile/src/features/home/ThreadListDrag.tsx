@@ -4,8 +4,10 @@ import * as Haptics from "expo-haptics";
 import { msg, useMessages } from "gt-react-native";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentRef,
   type ReactNode,
   type RefObject,
@@ -15,6 +17,7 @@ import { GestureDetector, usePanGesture, type NativeGesture } from "react-native
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
@@ -23,25 +26,35 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { useStableCallback } from "../../lib/useStableCallback";
 import type { HomeThreadListItem } from "../personal/folders/threadListFolders";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import type { ThreadDragSection } from "../threads/threadOrder";
 
 export type ThreadListDragSource = Extract<HomeThreadListItem, { type: "v2-thread" }>;
+export type ThreadListDockSection = ThreadDragSection | "archive";
 export type ThreadListDrop = {
-  section: ThreadDragSection | "folder";
+  section: ThreadListDockSection | "folder";
   row?: HomeThreadListItem;
   placement: "before" | "after";
 };
 
-const sectionLabels = {
+const DOCK_SECTIONS: readonly ThreadListDockSection[] = PERSONAL_SHELL
+  ? ["pinned", "active", "snoozed", "archive"]
+  : ["pinned", "active", "snoozed", "settled"];
+
+const sectionLabels: Record<ThreadListDockSection, string> = {
   pinned: msg("Pinned", { $context: "thread list section" }),
   active: msg("Active", { $context: "thread list section" }),
   snoozed: msg("Snoozed", { $context: "thread list section" }),
   settled: msg("Settled", { $context: "thread list section" }),
+  archive: msg("Archive", { $context: "verb, thread action" }),
 };
+
+const REMOVE_FROM_FOLDER_LABEL = msg("Remove from folder");
 
 const STRIP_HEIGHT = 44;
 const STRIP_MARGIN = 12;
-const EDGE = 44;
+const EDGE = 64;
+const LIFT_SPRING = { damping: 20, stiffness: 320, mass: 0.7 };
 
 type Point = { x: number; y: number };
 type Bounds = Point & { width: number; height: number };
@@ -51,8 +64,41 @@ type Drag = {
   origin: Point;
   point: Point;
   bounds?: Bounds;
-  sections: ThreadDragSection[];
+  sections: ThreadListDockSection[];
 };
+
+export interface TargetKeyStore {
+  readonly get: () => string | null;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+function createTargetKeyStore() {
+  let value: string | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    store: {
+      get: () => value,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    } satisfies TargetKeyStore,
+    publish: (next: string | null) => {
+      if (next === value) return;
+      value = next;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+export interface DragOutlineSharedValues {
+  readonly top: SharedValue<number>;
+  readonly height: SharedValue<number>;
+  readonly mode: SharedValue<0 | 1>;
+  readonly visible: SharedValue<boolean>;
+}
 
 export function threadListDragSection(row: ThreadListDragSource): ThreadDragSection {
   if (row.item.pinned) return "pinned";
@@ -78,6 +124,7 @@ function rowSection(row: HomeThreadListItem): ThreadListDrop["section"] | null {
 export function useThreadListDrag(input: {
   list: RefObject<LegendListRef | null>;
   enabled: boolean;
+  canReorderActive?: boolean;
   topInset: number;
   bottomInset: number;
   canDrop: (source: ThreadListDragSource, drop: ThreadListDrop) => boolean;
@@ -85,16 +132,32 @@ export function useThreadListDrag(input: {
   onLift: () => void;
 }) {
   const viewport = useRef<ComponentRef<typeof View>>(null);
+  const cachedBounds = useRef<Bounds | null>(null);
   const headerHeight = useRef(0);
   const drag = useRef<Drag | null>(null);
   const frame = useRef<number | null>(null);
   const saving = useRef(false);
   const [lifted, setLifted] = useState<Drag | null>(null);
-  const [targetKey, setTargetKey] = useState<string | null>(null);
   const fingerY = useSharedValue(0);
-  const [outline, setOutline] = useState<{ top: number; height: number } | null>(null);
+  const viewportY = useSharedValue(0);
+  const outlineTop = useSharedValue(0);
+  const outlineHeight = useSharedValue(0);
+  const outlineMode = useSharedValue<0 | 1>(0);
+  const outlineVisible = useSharedValue(false);
   const hitTestFrame = useRef<number | null>(null);
-  const lastTargetKey = useRef<string | null>(null);
+  const lastTargetSignature = useRef<string | null>(null);
+  const [targetChannel] = useState(createTargetKeyStore);
+  const outline = useMemo<DragOutlineSharedValues>(
+    () => ({
+      top: outlineTop,
+      height: outlineHeight,
+      mode: outlineMode,
+      visible: outlineVisible,
+    }),
+    [outlineHeight, outlineMode, outlineTop, outlineVisible],
+  );
+  const publishTargetKey = targetChannel.publish;
+  const targetKeyStore = targetChannel.store;
 
   const cancelFrame = useStableCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -104,6 +167,14 @@ export function useThreadListDrag(input: {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel native drag scrolling when the list unmounts
   useEffect(() => cancelFrame, [cancelFrame]);
+
+  const measureViewport = useStableCallback(() => {
+    viewport.current?.measureInWindow((x, y, width, height) => {
+      if (width <= 0 || height <= 0) return;
+      cachedBounds.current = { x, y, width, height };
+      viewportY.set(y);
+    });
+  });
 
   const resolveTarget = (current: Drag): Target | null => {
     const bounds = current.bounds;
@@ -125,17 +196,19 @@ export function useThreadListDrag(input: {
     )
       return null;
 
-    const stripTop = bounds.height - input.bottomInset - STRIP_HEIGHT;
-    if (y >= stripTop) {
-      if (y >= stripTop + STRIP_HEIGHT || x < STRIP_MARGIN || x >= bounds.width - STRIP_MARGIN)
-        return null;
-      const segmentWidth = (bounds.width - 2 * STRIP_MARGIN) / current.sections.length;
-      const section = current.sections[Math.floor((x - STRIP_MARGIN) / segmentWidth)];
-      if (!section) return null;
-      const drop: ThreadListDrop = { section, placement: "before" };
-      return input.canDrop(source, drop)
-        ? { drop, key: section, top: stripTop, height: STRIP_HEIGHT }
-        : null;
+    if (current.sections.length > 0) {
+      const stripTop = bounds.height - input.bottomInset - STRIP_HEIGHT;
+      if (y >= stripTop) {
+        if (y >= stripTop + STRIP_HEIGHT || x < STRIP_MARGIN || x >= bounds.width - STRIP_MARGIN)
+          return null;
+        const segmentWidth = (bounds.width - 2 * STRIP_MARGIN) / current.sections.length;
+        const section = current.sections[Math.floor((x - STRIP_MARGIN) / segmentWidth)];
+        if (!section) return null;
+        const drop: ThreadListDrop = { section, placement: "before" };
+        return input.canDrop(source, drop)
+          ? { drop, key: section, top: stripTop, height: STRIP_HEIGHT }
+          : null;
+      }
     }
 
     const contentY = y + list.scroll - headerHeight.current;
@@ -160,26 +233,36 @@ export function useThreadListDrag(input: {
     if (!current.bounds) return;
     const target = resolveTarget(current);
     const key = target?.key ?? null;
-    if (key !== lastTargetKey.current) {
-      lastTargetKey.current = key;
-      setTargetKey(key);
-    }
+    publishTargetKey(key);
+
+    let insertion = false;
     if (target?.drop.row) {
-      const { section, placement, row } = target.drop;
-      const insertion =
+      const { section, row } = target.drop;
+      insertion =
         row.type === "v2-thread" &&
         (section === "pinned" ||
-          (section === "active" &&
-            threadListDragSection(current.source) === "active" &&
-            current.source.folderId === undefined &&
-            target.height > 0));
-      const top = target.top + (insertion && placement === "after" ? target.height - 2 : 0);
-      const height = insertion ? 2 : target.height;
-      setOutline((previous) =>
-        previous?.top === top && previous.height === height ? previous : { top, height },
-      );
+          (section === "active" && input.canReorderActive !== false && target.height > 0));
+    }
+
+    const signature = target
+      ? insertion
+        ? `${target.key}:${target.drop.placement}`
+        : target.key
+      : null;
+    if (signature !== lastTargetSignature.current) {
+      lastTargetSignature.current = signature;
+      if (signature !== null) void Haptics.selectionAsync();
+    }
+
+    if (target?.drop.row) {
+      const top =
+        target.top + (insertion && target.drop.placement === "after" ? target.height - 2 : 0);
+      outlineTop.set(top);
+      outlineHeight.set(insertion ? 2 : target.height);
+      outlineMode.set(insertion ? 1 : 0);
+      outlineVisible.set(true);
     } else {
-      setOutline(null);
+      outlineVisible.set(false);
     }
   };
 
@@ -187,10 +270,17 @@ export function useThreadListDrag(input: {
     if (!current.bounds || !input.enabled) return 0;
     const { x, y, width, height } = current.bounds;
     if (current.point.x < x || current.point.x > x + width) return 0;
+    const stripOffset = current.sections.length > 0 ? STRIP_HEIGHT : 0;
     const top = current.point.y - y - input.topInset;
-    const bottom = y + height - input.bottomInset - STRIP_HEIGHT - current.point.y;
-    if (top >= 0 && top < EDGE) return -(EDGE - top) / EDGE;
-    if (bottom >= 0 && bottom < EDGE) return (EDGE - bottom) / EDGE;
+    const bottom = y + height - input.bottomInset - stripOffset - current.point.y;
+    if (top < EDGE) {
+      const n = top <= 0 ? 1 : (EDGE - top) / EDGE;
+      return -(n * n);
+    }
+    if (bottom < EDGE && (bottom >= 0 || current.sections.length === 0)) {
+      const n = bottom <= 0 ? 1 : (EDGE - bottom) / EDGE;
+      return n * n;
+    }
     return 0;
   };
 
@@ -220,21 +310,43 @@ export function useThreadListDrag(input: {
 
   const start = useStableCallback((source: ThreadListDragSource, point: Point) => {
     if (drag.current || saving.current || !input.enabled) return;
-    const sections = (Object.keys(sectionLabels) as ThreadDragSection[]).filter((section) =>
+    const sections = DOCK_SECTIONS.filter((section) =>
       input.canDrop(source, { section, placement: "before" }),
     );
-    const current: Drag = { source, origin: point, point, sections };
+    const cached = cachedBounds.current;
+    const current: Drag = {
+      source,
+      origin: point,
+      point,
+      ...(cached ? { bounds: cached } : {}),
+      sections,
+    };
     drag.current = current;
-    viewport.current?.measureInWindow((x, y, width, height) => {
-      if (drag.current !== current || width <= 0 || height <= 0) return;
-      current.bounds = { x, y, width, height };
-      input.onLift();
-      void Haptics.selectionAsync();
-      paint(current);
-      setLifted(current);
+    let didActivate = false;
+    const activate = (bounds: Bounds) => {
+      current.bounds = bounds;
+      viewportY.set(bounds.y);
+      if (!didActivate) {
+        didActivate = true;
+        input.onLift();
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        paint(current);
+        setLifted(current);
+      } else {
+        paint(current);
+      }
       if (current.point !== current.origin) scrollEdge(current);
+    };
+    if (cached) activate(cached);
+    viewport.current?.measureInWindow((x, y, width, height) => {
+      if (width <= 0 || height <= 0) return;
+      const measured = { x, y, width, height };
+      cachedBounds.current = measured;
+      if (drag.current !== current) return;
+      activate(measured);
     });
   });
+
   const refresh = useStableCallback(() => {
     if (!drag.current || hitTestFrame.current !== null) return;
     hitTestFrame.current = requestAnimationFrame(() => {
@@ -242,6 +354,7 @@ export function useThreadListDrag(input: {
       if (drag.current) paint(drag.current);
     });
   });
+
   const update = useStableCallback((key: string, point: Point) => {
     const current = drag.current;
     if (current?.source.key !== key) return;
@@ -249,6 +362,7 @@ export function useThreadListDrag(input: {
     refresh();
     scrollEdge(current);
   });
+
   const finish = useStableCallback((key: string, point: Point, canceled: boolean) => {
     const current = drag.current;
     if (current?.source.key !== key) return;
@@ -257,10 +371,11 @@ export function useThreadListDrag(input: {
     drag.current = null;
     cancelFrame();
     setLifted(null);
-    lastTargetKey.current = null;
-    setTargetKey(null);
-    setOutline(null);
+    lastTargetSignature.current = null;
+    publishTargetKey(null);
+    outlineVisible.set(false);
     if (target) {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       saving.current = true;
       void input.onDrop(current.source, target.drop).finally(() => {
         saving.current = false;
@@ -273,10 +388,12 @@ export function useThreadListDrag(input: {
   };
   return {
     viewport,
+    measureViewport,
     measureHeader,
     lifted,
-    targetKey,
+    targetKeyStore,
     fingerY,
+    viewportY,
     outline,
     start,
     update,
@@ -331,19 +448,40 @@ export function ThreadListDragRow(props: {
 
 export function ThreadListDragOverlay(props: {
   thread: EnvironmentThreadShell;
-  sections: readonly ThreadDragSection[];
+  sections: readonly ThreadListDockSection[];
+  fromFolder?: boolean;
   bottomInset: number;
-  targetKey: string | null;
+  targetKeyStore: TargetKeyStore;
   fingerY: SharedValue<number>;
-  viewportY: number;
+  viewportY: SharedValue<number>;
   topInset: number;
-  outline: { top: number; height: number } | null;
+  outline: DragOutlineSharedValues;
 }) {
   const m = useMessages();
-  const { fingerY, viewportY, topInset } = props;
+  const targetKey = useSyncExternalStore(props.targetKeyStore.subscribe, props.targetKeyStore.get);
+  const { fingerY, viewportY, topInset, outline } = props;
+  const liftScale = useSharedValue(1);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- springs the lifted preview card slightly up on mount for tactile drag feedback
+  useEffect(() => {
+    liftScale.set(withSpring(1.03, LIFT_SPRING));
+  }, [liftScale]);
+
   const previewStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: Math.max(topInset, fingerY.get() - viewportY - 54) }],
+    transform: [
+      { translateY: Math.max(topInset, fingerY.get() - viewportY.get() - 54) },
+      { scale: liftScale.get() },
+    ],
   }));
+  const insertionStyle = useAnimatedStyle(() => ({
+    opacity: outline.visible.get() && outline.mode.get() === 1 ? 1 : 0,
+    transform: [{ translateY: outline.top.get() }],
+  }));
+  const boxStyle = useAnimatedStyle(() => ({
+    opacity: outline.visible.get() && outline.mode.get() === 0 ? 1 : 0,
+    transform: [{ translateY: outline.top.get() }],
+    height: outline.height.get(),
+  }));
+
   return (
     <View
       pointerEvents="none"
@@ -351,15 +489,14 @@ export function ThreadListDragOverlay(props: {
       accessibilityElementsHidden
       className="absolute inset-0"
     >
-      {props.outline ? (
-        <View
-          className={cn(
-            "absolute left-3 right-3 rounded-lg",
-            props.outline.height === 2 ? "bg-primary" : "border border-primary/40 bg-primary/10",
-          )}
-          style={props.outline}
-        />
-      ) : null}
+      <Animated.View
+        className="absolute left-3 right-3 top-0 rounded-lg border border-primary/40 bg-primary/10"
+        style={boxStyle}
+      />
+      <Animated.View
+        className="absolute left-3 right-3 top-0 h-0.5 rounded-full bg-primary"
+        style={insertionStyle}
+      />
       {props.sections.length ? (
         <View
           className="absolute flex-row rounded-xl border border-border bg-screen"
@@ -375,7 +512,7 @@ export function ThreadListDragOverlay(props: {
               key={section}
               className={cn(
                 "flex-1 items-center justify-center rounded-xl px-1",
-                props.targetKey === section && "bg-primary",
+                targetKey === section && "bg-primary",
               )}
             >
               <Text
@@ -383,10 +520,12 @@ export function ThreadListDragOverlay(props: {
                 adjustsFontSizeToFit
                 className={cn(
                   "text-xs font-t3-semibold",
-                  props.targetKey === section ? "text-primary-foreground" : "text-foreground",
+                  targetKey === section ? "text-primary-foreground" : "text-foreground",
                 )}
               >
-                {m(sectionLabels[section])}
+                {section === "active" && props.fromFolder
+                  ? m(REMOVE_FROM_FOLDER_LABEL)
+                  : m(sectionLabels[section])}
               </Text>
             </View>
           ))}
@@ -394,7 +533,16 @@ export function ThreadListDragOverlay(props: {
       ) : null}
       <Animated.View
         className="absolute left-6 right-6 top-0 min-h-11 justify-center rounded-xl border border-border bg-screen px-3"
-        style={previewStyle}
+        style={[
+          previewStyle,
+          {
+            shadowColor: "#000",
+            shadowOpacity: 0.16,
+            shadowRadius: 14,
+            shadowOffset: { width: 0, height: 8 },
+            elevation: 8,
+          },
+        ]}
       >
         <Text numberOfLines={1} className="text-sm font-t3-medium">
           {props.thread.title}

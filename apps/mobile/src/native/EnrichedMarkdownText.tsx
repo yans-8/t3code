@@ -411,29 +411,68 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     () => ({ ...baseMarkdownStyle, linkVariants }),
     [baseMarkdownStyle, linkVariants],
   );
-  const renderers = {
-    image: renderImage
-      ? (block: MarkdownImageBlock) => {
-          const element = renderImage({
-            href: block.url,
-            alt: block.altText || null,
-            title: block.title || null,
-          });
-          return isValidElement(element) ? element : undefined;
-        }
-      : undefined,
-    code: (block: MarkdownCodeBlock) =>
-      props.renderCodeBlock?.(block) ??
-      codeBlockElement(
-        block,
-        props.textStyle,
-        baseMarkdownStyle,
-        mathRenderingEnabled,
-        themeAppearance,
-        accessibilityLabels,
-        selectionMenuConfig,
-      ),
-  };
+  const { renderCodeBlock, onCiteText, onReplyText } = props;
+  const renderers = useMemo(
+    () => ({
+      image: renderImage
+        ? (block: MarkdownImageBlock) => {
+            const element = renderImage({
+              href: block.url,
+              alt: block.altText || null,
+              title: block.title || null,
+            });
+            return isValidElement(element) ? element : undefined;
+          }
+        : undefined,
+      code: (block: MarkdownCodeBlock) =>
+        renderCodeBlock?.(block) ??
+        codeBlockElement(
+          block,
+          props.textStyle,
+          baseMarkdownStyle,
+          mathRenderingEnabled,
+          themeAppearance,
+          accessibilityLabels,
+          selectionMenuConfig,
+        ),
+    }),
+    [
+      renderImage,
+      renderCodeBlock,
+      props.textStyle,
+      baseMarkdownStyle,
+      mathRenderingEnabled,
+      themeAppearance,
+      accessibilityLabels,
+      selectionMenuConfig,
+    ],
+  );
+  const contextMenuItems = useMemo(
+    () =>
+      onCiteText || onReplyText
+        ? [
+            ...(onReplyText
+              ? [
+                  {
+                    text: gt("Reply", { $context: "verb, quote selected text in a reply" }),
+                    icon: "arrowshape.turn.up.left",
+                    onPress: ({ text }: { text: string }) => onReplyText(text),
+                  },
+                ]
+              : []),
+            ...(onCiteText
+              ? [
+                  {
+                    text: gt("Cite", { $context: "verb, quote selected text" }),
+                    icon: "quote.bubble",
+                    onPress: ({ text }: { text: string }) => onCiteText(text),
+                  },
+                ]
+              : []),
+          ]
+        : undefined,
+    [onCiteText, onReplyText, gt],
+  );
   const resolveNativeImageSource = useRetryingImageSource(resolveImageSource);
   const renderMarkdown = (openAndroidMenu?: () => void) => {
     const onLinkLongPress =
@@ -477,30 +516,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           containerStyle={{ flexShrink: 1, minWidth: 0 }}
           flavor="github"
           selectable
-          contextMenuItems={
-            props.onCiteText || props.onReplyText
-              ? [
-                  ...(props.onReplyText
-                    ? [
-                        {
-                          text: gt("Reply", { $context: "verb, quote selected text in a reply" }),
-                          icon: "arrowshape.turn.up.left",
-                          onPress: ({ text }: { text: string }) => props.onReplyText?.(text),
-                        },
-                      ]
-                    : []),
-                  ...(props.onCiteText
-                    ? [
-                        {
-                          text: gt("Cite", { $context: "verb, quote selected text" }),
-                          icon: "quote.bubble",
-                          onPress: ({ text }: { text: string }) => props.onCiteText?.(text),
-                        },
-                      ]
-                    : []),
-                ]
-              : undefined
-          }
+          contextMenuItems={contextMenuItems}
           selectionClipboard={selectionClipboard}
           selectionMenuConfig={selectionMenuConfig}
           selectionColor={props.textStyle.selectionColor}

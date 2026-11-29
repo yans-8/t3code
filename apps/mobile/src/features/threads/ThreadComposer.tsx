@@ -28,6 +28,7 @@ import {
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
+import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentRef, ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
@@ -40,7 +41,13 @@ import {
   composerAttachmentsStillUploading,
   composerAttachmentUploadsAtom,
 } from "../../state/composer-attachment-uploads";
-import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
+import Animated, {
+  FadeIn,
+  FadeOut,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
@@ -115,6 +122,7 @@ import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
+  CompactVoiceWaveform,
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,
   ComposerDictationError,
@@ -464,8 +472,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     offersSideChat: props.offersSideChat === true,
   });
+  const [touchingVoice, setTouchingVoice] = useState(false);
   const [heldVoice, setHeldVoice] = useState(false);
   const [holdCancelArmed, setHoldCancelArmed] = useState(false);
+  const holdTranslationX = useSharedValue(0);
+  const swipeCancelCueStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: Math.max(-130, Math.min(0, holdTranslationX.value)) }],
+  }));
   const dictationPreview = useRef<ComponentRef<typeof ScrollView>>(null);
   const [voiceSendRequest, setVoiceSendRequest] = useState<{ key: string; text: string } | null>(
     null,
@@ -474,11 +487,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     ownerKey: composerDraftKey,
     label: props.selectedThread.title || gt("Untitled thread"),
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
-    selection: composerMenu.selection,
+    selection: isFocused
+      ? composerMenu.selection
+      : { start: draftMessage.length, end: draftMessage.length },
     hidden: props.hidden,
     onChangeDraftMessage: (text) => setComposerDraftText(composerDraftKey, text),
     onChangeSelection: composerMenu.onSelectionChange,
   });
+  const voicePhase = voiceInput.state.phase;
+  const prevVoiceDraftKeyRef = useRef(composerDraftKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears held-voice HUD state when dictation ends, errors, or switches draft
+  useEffect(() => {
+    const draftChanged = prevVoiceDraftKeyRef.current !== composerDraftKey;
+    prevVoiceDraftKeyRef.current = composerDraftKey;
+    if (draftChanged || voicePhase === "idle" || voicePhase === "error") {
+      setTouchingVoice(false);
+      setHeldVoice(false);
+      setHoldCancelArmed(false);
+      holdTranslationX.set(0);
+    }
+  }, [composerDraftKey, voicePhase, holdTranslationX]);
   const isSubmissionLocked =
     props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(
@@ -497,8 +525,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     draftMessage,
     Platform.OS === "ios" && isFocused,
   );
-  const showsCompactDictation = isVoiceInputPresented && !heldVoice;
+  const showsCompactDictation = isVoiceInputPresented && !heldVoice && !touchingVoice;
   const isToolbarVisible = showsCompactDictation;
+  const showsDictationSendSlot = PERSONAL_SHELL && isVoiceInputPresented;
   const canFinishVoice = PERSONAL_SHELL && voiceInput.state.phase === "recording";
   const hasEditingAttachments =
     (queuedEdit !== null && queuedEdit.existingAttachments.length > 0) ||
@@ -639,6 +668,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const sendFinishedVoice = useEffectEvent((request: NonNullable<typeof voiceSendRequest>) => {
     if (handledVoiceSendRequest.current === request) return;
     handledVoiceSendRequest.current = request;
+    setVoiceSendRequest(null);
     const { key, text } = request;
     if (
       key === composerDraftKey &&
@@ -823,7 +853,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         {heldVoice ? (
           <View
             pointerEvents="none"
-            className="mb-2 min-h-10 flex-row items-center justify-between gap-2 rounded-xl bg-card px-3"
+            className="mb-2 min-h-10 flex-row items-center justify-between gap-2 overflow-hidden rounded-xl bg-card px-3"
           >
             {voiceInput.state.phase === "recording" && !holdCancelArmed ? (
               <View
@@ -836,13 +866,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   className="text-danger-foreground"
                   seconds={voiceInput.elapsedSeconds}
                 />
+                <CompactVoiceWaveform audioLevels={voiceInput.audioLevels} />
               </View>
             ) : voiceInput.state.phase === "preparing" && !holdCancelArmed ? (
               <Text className="min-w-0 shrink text-sm text-foreground-muted" numberOfLines={1}>
                 {gt("Preparing voice input")}
               </Text>
             ) : null}
-            <View className="ml-auto shrink flex-row items-center gap-2">
+            <Animated.View
+              className="ml-auto shrink flex-row items-center gap-2"
+              style={swipeCancelCueStyle}
+            >
               <SymbolView
                 name={holdCancelArmed ? "xmark" : "arrow.left"}
                 size={14}
@@ -859,7 +893,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               >
                 {holdCancelArmed ? gt("Release to cancel") : gt("Swipe left to cancel")}
               </Text>
-            </View>
+            </Animated.View>
           </View>
         ) : null}
         {!isSubmissionLocked &&
@@ -1026,10 +1060,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onPasteImagesPending={(delta) =>
                     setPendingNativeImageCount((count) => count + delta)
                   }
+                  onDidPasteText={(paste) => {
+                    if (!isSubmissionLocked) props.onPastedText?.(paste.text, paste.value);
+                  }}
                   onPasteText={(paste) => {
                     if (isSubmissionLocked) return;
-                    props.onPastedText?.(paste.text, paste.value);
                     const insertPaste = () => {
+                      props.onPastedText?.(paste.text, paste.value);
                       const insertion = replaceTextSelection({
                         value: paste.value,
                         selection: paste.selection,
@@ -1158,26 +1195,43 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}
                   isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked && !heldVoice}
+                  disabled={isSubmissionLocked && !heldVoice && !touchingVoice}
                   onStart={voiceInput.start}
                   onCancel={voiceInput.cancel}
+                  holdTranslationX={holdTranslationX}
                   onTouchRecordingStart={
                     PERSONAL_SHELL
                       ? () => {
+                          setTouchingVoice(true);
                           setHoldCancelArmed(false);
-                          setHeldVoice(true);
                           voiceInput.start();
                         }
                       : undefined
                   }
-                  onTapRelease={() => setHeldVoice(false)}
-                  onHoldCancelArmed={() => setHoldCancelArmed(true)}
-                  onHoldRelease={() => {
+                  onHoldActive={() => setHeldVoice(true)}
+                  onTapRelease={() => {
+                    setTouchingVoice(false);
                     setHeldVoice(false);
+                    setHoldCancelArmed(false);
+                  }}
+                  onHoldCancelArmed={() => setHoldCancelArmed(true)}
+                  onHoldCancelDisarmed={() => setHoldCancelArmed(false)}
+                  onHoldLock={() => {
+                    setTouchingVoice(false);
+                    setHeldVoice(false);
+                    setHoldCancelArmed(false);
+                  }}
+                  onHoldRelease={() => {
+                    setTouchingVoice(false);
+                    setHeldVoice(false);
+                    setHoldCancelArmed(false);
+                    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                     void finishAndSendVoice();
                   }}
                   onHoldCancel={() => {
+                    setTouchingVoice(false);
                     setHeldVoice(false);
+                    setHoldCancelArmed(false);
                     voiceInput.cancel();
                   }}
                 />
@@ -1230,7 +1284,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 <ComposerDictationCancelAction
                   size={usesLargeControls ? "large" : "regular"}
                   presentation={voicePresentation}
-                  onCancel={voiceInput.cancel}
+                  onCancel={() => {
+                    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                    voiceInput.cancel();
+                  }}
                 />
                 <ComposerDictationStatus
                   audioLevels={voiceInput.audioLevels}
@@ -1250,19 +1307,23 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     keepAsDraft={PERSONAL_SHELL}
                     onCancel={voiceInput.cancel}
                   />
-                  {canFinishVoice ? (
+                  {showsDictationSendSlot ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={gt("Send dictation")}
                       icon="arrow.up"
                       variant="primary"
                       disabled={
+                        !canFinishVoice ||
                         (!props.canOperateThread && props.connectionState === "connected") ||
                         modelUnavailable ||
                         sendBlockedReason !== null ||
                         props.interactionLocked
                       }
-                      onPress={() => void finishAndSendVoice()}
+                      onPress={() => {
+                        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                        void finishAndSendVoice();
+                      }}
                     />
                   ) : showStopAction ? (
                     <ComposerActionButton

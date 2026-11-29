@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT } from "gt-react-native";
@@ -42,6 +43,7 @@ export function SessionCoordinatorPane(props: {
   readonly threadRef: ScopedThreadRef;
   /** False until its environment has synchronized, so a missing thread may still arrive. */
   readonly settled: boolean;
+  readonly compact?: boolean;
   readonly className?: string;
 }) {
   const shell = useQuietThreadShell(props.threadRef);
@@ -55,18 +57,39 @@ export function SessionCoordinatorPane(props: {
       {shell === null ? (
         <MissingThread state={creating ? "starting" : props.settled ? "gone" : "loading"} />
       ) : (
-        <CoordinatorContent threadRef={props.threadRef} />
+        <CoordinatorContent threadRef={props.threadRef} compact={props.compact === true} />
       )}
     </View>
   );
 }
 
-function CoordinatorContent(props: { readonly threadRef: ScopedThreadRef }) {
+function CoordinatorContent(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly compact: boolean;
+}) {
   const gt = useGT();
   const { items, artifact } = useLaneArtifact(props.threadRef, "plate");
+  const [pinCollapsed, setPinCollapsed] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const collapsed = (props.compact && composerFocused) || pinCollapsed;
+  const canToggle = artifact !== null;
+
   return (
     <>
-      <View className="h-11 flex-row items-center gap-2 border-b border-border px-4">
+      <Pressable
+        accessibilityRole={canToggle ? "button" : undefined}
+        accessibilityState={canToggle ? { expanded: !collapsed } : undefined}
+        disabled={!canToggle}
+        onPress={() => setPinCollapsed((value) => !value)}
+        className="h-11 flex-row items-center gap-2 border-b border-border px-4"
+      >
+        {canToggle ? (
+          <SymbolView
+            name={collapsed ? "chevron.right" : "chevron.down"}
+            size={13}
+            tintColorClassName="accent-icon-subtle"
+          />
+        ) : null}
         <Text textRole="footnote" className="font-t3-bold text-foreground">
           {gt("Plate")}
         </Text>
@@ -77,16 +100,17 @@ function CoordinatorContent(props: { readonly threadRef: ScopedThreadRef }) {
             />
           </Text>
         )}
-      </View>
+      </Pressable>
       <SessionThreadBody
         threadRef={props.threadRef}
         items={items}
         artifact={artifact}
         PinnedCard={SessionPinnedCard}
-        pinCollapsed={false}
-        pinMaxHeight="55%"
+        pinCollapsed={collapsed}
+        pinMaxHeight={props.compact ? "48%" : "55%"}
         emptyPin={gt("The plate shows here when the coordinator posts a table.")}
         composerPlaceholder={gt("Ask the coordinator")}
+        onComposerFocusChange={setComposerFocused}
       />
     </>
   );
@@ -99,8 +123,11 @@ function CoordinatorContent(props: { readonly threadRef: ScopedThreadRef }) {
 export function SessionLanePane(props: {
   readonly threadRef: ScopedThreadRef;
   readonly onDone: () => void;
+  readonly closing?: boolean;
   /** On a phone the pinned card folds into the header to give the conversation room. */
   readonly compact: boolean;
+  /** When true, phone chrome renders the main actions in its merged top bar. */
+  readonly hideHeader?: boolean;
   readonly PinnedCard?: SessionPinnedCardComponent;
   readonly className?: string;
 }) {
@@ -110,7 +137,11 @@ export function SessionLanePane(props: {
       {shell === null ? (
         <MissingThread state="gone" />
       ) : (
-        <LaneContent {...props} title={shell.title} />
+        <LaneContent
+          {...props}
+          title={shell.title}
+          working={threadRuntimeIsActive(shell.runtime)}
+        />
       )}
     </View>
   );
@@ -119,64 +150,105 @@ export function SessionLanePane(props: {
 function LaneContent(props: {
   readonly threadRef: ScopedThreadRef;
   readonly title: string;
+  readonly working: boolean;
   readonly onDone: () => void;
+  readonly closing?: boolean;
   readonly compact: boolean;
+  readonly hideHeader?: boolean;
   readonly PinnedCard?: SessionPinnedCardComponent;
 }) {
   const gt = useGT();
   const openLaneThread = useOpenLaneThread();
   const { items, artifact } = useLaneArtifact(props.threadRef, "item");
   const [pinCollapsed, setPinCollapsed] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
   const collapsible = props.compact && artifact !== null;
-  const collapsed = collapsible && pinCollapsed;
+  const collapsed = collapsible && (pinCollapsed || composerFocused);
   const summary = collapsed && artifact !== null ? laneArtifactSummary(artifact) : null;
   const heading = (
-    <Text numberOfLines={1} textRole="footnote" className="min-w-0 flex-1 font-t3-bold">
-      {props.title}
-      {summary === null ? null : (
-        <Text textRole="footnote" className="font-sans text-foreground-muted">
-          {` · ${summary}`}
-        </Text>
-      )}
-    </Text>
+    <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+      {props.working ? <View className="size-2 shrink-0 rounded-full bg-primary" /> : null}
+      <Text numberOfLines={1} textRole="footnote" className="min-w-0 flex-1 font-t3-bold">
+        {props.title}
+        {summary === null ? null : (
+          <Text textRole="footnote" className="font-sans text-foreground-muted">
+            {` · ${summary}`}
+          </Text>
+        )}
+      </Text>
+    </View>
   );
   return (
     <>
-      <View className="min-h-12 flex-row items-center gap-1 border-b border-border pe-1">
-        {collapsible ? (
+      {props.hideHeader === true ? (
+        collapsible ? (
           <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: !collapsed }}
             accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")}
             onPress={() => setPinCollapsed((value) => !value)}
-            className="min-h-12 min-w-0 flex-1 flex-row items-center gap-1.5 ps-3"
+            className="min-h-10 flex-row items-center gap-1.5 border-b border-border-subtle px-4 active:opacity-70"
           >
             <SymbolView
               name={collapsed ? "chevron.right" : "chevron.down"}
-              size={14}
+              size={12}
               tintColorClassName="accent-icon-subtle"
             />
-            {heading}
+            <Text
+              numberOfLines={1}
+              textRole="caption"
+              className="min-w-0 flex-1 text-foreground-muted"
+            >
+              {collapsed ? (summary ?? gt("Show pinned card")) : gt("Pinned card")}
+            </Text>
           </Pressable>
-        ) : (
-          <View className="min-w-0 flex-1 ps-4">{heading}</View>
-        )}
-        <IconButton
-          icon="arrow.up.right"
-          accessibilityLabel={gt("Open thread")}
-          onPress={() => openLaneThread(props.threadRef)}
-        />
-        <Button tone="text" icon="checkmark" label={gt("Done")} onPress={props.onDone} />
-      </View>
+        ) : null
+      ) : (
+        <View className="min-h-12 flex-row items-center gap-1 border-b border-border pe-1">
+          {collapsible ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: !collapsed }}
+              accessibilityLabel={
+                collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")
+              }
+              onPress={() => setPinCollapsed((value) => !value)}
+              className="min-h-12 min-w-0 flex-1 flex-row items-center gap-1.5 ps-3"
+            >
+              <SymbolView
+                name={collapsed ? "chevron.right" : "chevron.down"}
+                size={14}
+                tintColorClassName="accent-icon-subtle"
+              />
+              {heading}
+            </Pressable>
+          ) : (
+            <View className="min-w-0 flex-1 ps-4">{heading}</View>
+          )}
+          <IconButton
+            icon="arrow.up.right"
+            accessibilityLabel={gt("Open thread")}
+            onPress={() => openLaneThread(props.threadRef)}
+          />
+          <Button
+            tone="text"
+            icon="checkmark"
+            label={gt("Done")}
+            disabled={props.closing === true}
+            onPress={props.onDone}
+          />
+        </View>
+      )}
       <SessionThreadBody
         threadRef={props.threadRef}
         items={items}
         artifact={artifact}
         PinnedCard={props.PinnedCard ?? SessionPinnedCard}
         pinCollapsed={collapsed}
-        pinMaxHeight={props.compact ? "45%" : "50%"}
+        pinMaxHeight={props.compact ? "42%" : "50%"}
         emptyPin={null}
         composerPlaceholder={gt("Reply in this lane")}
+        onComposerFocusChange={setComposerFocused}
       />
     </>
   );

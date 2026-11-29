@@ -171,6 +171,7 @@ function useThreadActionExecutor(
         return false;
       }
       if (action === "unsettle") ThreadUndo.invalidate("settle", key);
+      if (action === "unarchive") ThreadUndo.invalidate("archive", key);
       onStarted?.();
       const result = await withThreadDismissal(
         key,
@@ -208,6 +209,7 @@ function useThreadActionExecutor(
       if (action === "archive" || action === "delete") {
         for (const kind of ["settle", "snooze", "pin"]) ThreadUndo.invalidate(kind, key);
       }
+      if (action === "delete") ThreadUndo.invalidate("archive", key);
       if (action === "archive" || action === "unarchive" || action === "delete") {
         refreshArchivedThreadsForEnvironment(thread.environmentId);
       }
@@ -282,7 +284,27 @@ export function useThreadListActions(): {
   const snoozeInFlightThreadKeys = useRef(new Set<string>());
   const titleRegenerationInFlightThreadKeys = useRef(new Set<string>());
 
-  const archiveThread = (thread: EnvironmentThreadShell) => executeAction("archive", thread);
+  const archiveThread = async (thread: EnvironmentThreadShell) => {
+    const key = scopedThreadKey(thread.environmentId, thread.id);
+    let claim: ReturnType<typeof ThreadUndo.begin> | undefined;
+    const succeeded = await executeAction("archive", thread, () => {
+      claim = ThreadUndo.begin("archive", key);
+    });
+    if (claim) {
+      if (succeeded) {
+        showThreadUndoNotice({
+          action: "Archived",
+          claim,
+          undo: async () => {
+            await executeAction("unarchive", thread);
+          },
+        });
+      } else {
+        claim.finish();
+      }
+    }
+    return succeeded;
+  };
   const offerUndo = (
     thread: EnvironmentThreadShell,
     action: "Settled" | "Snoozed" | "Unpinned",

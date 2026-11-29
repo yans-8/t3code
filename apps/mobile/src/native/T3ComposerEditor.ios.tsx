@@ -18,6 +18,7 @@ import {
 import type { NativeSyntheticEvent, StyleProp, ViewProps, ViewStyle } from "react-native";
 import { StyleSheet } from "react-native";
 
+import { PERSONAL_SHELL } from "../features/personal/personal-shell";
 import {
   composerChipSizeSuffix,
   contextChipIcon,
@@ -74,6 +75,11 @@ type NativePasteTextEvent = NativeSyntheticEvent<{
   readonly selection: ComposerEditorSelection;
 }>;
 
+type NativeDidPasteTextEvent = NativeSyntheticEvent<{
+  readonly text: string;
+  readonly value: string;
+}>;
+
 interface NativeComposerEditorRef {
   focus: () => Promise<void>;
   blur: () => Promise<void>;
@@ -119,6 +125,7 @@ interface NativeComposerEditorProps extends ViewProps {
   readonly textPasteThresholdBytes: number;
   readonly maxInputChars: number;
   readonly onComposerPasteText?: (event: NativePasteTextEvent) => void;
+  readonly onComposerDidPasteText?: (event: NativeDidPasteTextEvent) => void;
   readonly onComposerFocus?: () => void;
   readonly onComposerBlur?: () => void;
   readonly onComposerSubmit?: (event: NativeSyntheticEvent<{ alternate: boolean }>) => void;
@@ -153,6 +160,7 @@ export function ComposerEditor({
   onPasteImages,
   onPasteImagesPending,
   onPasteText,
+  onDidPasteText,
   onFocus,
   onBlur,
   onSubmit,
@@ -228,7 +236,10 @@ export function ComposerEditor({
                   : token.type === "citation"
                     ? token.value
                     : basename(token.value).normalize("NFC"),
-          detail: token.type === "context" ? composerChipSizeSuffix(record, messages) : "",
+          detail:
+            !PERSONAL_SHELL && token.type === "context"
+              ? composerChipSizeSuffix(record, messages)
+              : "",
           iconUri: model ? modelChipIconUri(model) : contextChipIconUri(icon),
           tintsIcon: model ? modelChipIcon(model).tintsIcon : icon.kind === "chip",
         };
@@ -423,6 +434,9 @@ export function ComposerEditor({
         setMostRecentEventCount(acknowledgedEventCount);
         forceNativeEventRender((sequence) => sequence + 1);
       }}
+      onComposerDidPasteText={
+        onDidPasteText ? (event) => onDidPasteText(event.nativeEvent) : undefined
+      }
       onComposerFocus={onFocus}
       onComposerBlur={onBlur}
       onComposerContentSizeChange={

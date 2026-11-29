@@ -1,6 +1,7 @@
 import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
+import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   Linking,
   Pressable,
@@ -9,9 +10,11 @@ import {
   type LayoutChangeEvent,
   type PressableProps,
 } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   ReduceMotion,
+  runOnJS,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
@@ -41,7 +44,10 @@ const TOOLBAR_FLIP_TIMING = {
 const TOOLBAR_HALF_HEIGHT = 22;
 const TOOLBAR_PERSPECTIVE = 600;
 const HOLD_TO_SEND_MS = 170;
-const HOLD_CANCEL_DISTANCE = 64;
+const HOLD_CANCEL_ARM_X = -64;
+const HOLD_CANCEL_DISARM_X = -48;
+const HOLD_AUTO_CANCEL_X = -130;
+const HOLD_LOCK_Y = -48;
 
 function toolbarFlip(fromDegrees: number, toDegrees: number): EntryExitAnimationFunction {
   return () => {
@@ -267,10 +273,6 @@ function VoiceActionButton(props: {
   readonly icon: AppSymbolName;
   readonly loading?: boolean;
   readonly onPress: NonNullable<PressableProps["onPress"]>;
-  readonly onTouchStart?: PressableProps["onTouchStart"];
-  readonly onTouchMove?: PressableProps["onTouchMove"];
-  readonly onTouchEnd?: PressableProps["onTouchEnd"];
-  readonly onTouchCancel?: PressableProps["onTouchCancel"];
   readonly variant?: "plain" | "primary";
 }) {
   const { scale } = useAndroidControlSizing();
@@ -293,10 +295,6 @@ function VoiceActionButton(props: {
       className="size-[44px] shrink-0 items-center justify-center active:opacity-70"
       disabled={props.disabled}
       onPress={props.onPress}
-      onTouchStart={props.onTouchStart}
-      onTouchMove={props.onTouchMove}
-      onTouchEnd={props.onTouchEnd}
-      onTouchCancel={props.onTouchCancel}
       style={{
         opacity: props.disabled && !props.loading ? 0.4 : 1,
         // Matches ComposerActionButton so the circle stays concentric with the large composer corner.
@@ -450,12 +448,28 @@ export function ComposerDictationPrimaryAction(props: {
         icon={props.keepAsDraft ? "text.bubble" : "checkmark"}
         loading={!props.presentation.confirmationEnabled}
         onPress={props.onConfirm}
-        variant="primary"
+        variant={props.keepAsDraft ? "plain" : "primary"}
       />
     );
   }
 
   return <ComposerDictationStartAction {...props} />;
+}
+
+type HoldGestureSession = {
+  holdConfirmed: boolean;
+  cancelArmed: boolean;
+  settled: boolean;
+  fingerLifted: boolean;
+  lastTranslationY: number;
+  timer: ReturnType<typeof setTimeout> | null;
+};
+
+function clearHoldGestureTimer(session: HoldGestureSession): void {
+  if (session.timer !== null) {
+    clearTimeout(session.timer);
+    session.timer = null;
+  }
 }
 
 export function ComposerDictationStartAction(props: {
@@ -465,69 +479,183 @@ export function ComposerDictationStartAction(props: {
   readonly disabled?: boolean;
   readonly onStart: () => void;
   readonly onTouchRecordingStart?: () => void;
+  readonly onHoldActive?: () => void;
   readonly onTapRelease?: () => void;
   readonly onHoldRelease?: () => void;
   readonly onHoldCancel?: () => void;
   readonly onHoldCancelArmed?: () => void;
+  readonly onHoldCancelDisarmed?: () => void;
+  readonly onHoldLock?: () => void;
+  readonly holdTranslationX?: SharedValue<number>;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  const held = useRef<{
-    id: number;
-    startX: number;
-    startedAt: number;
-    cancelArmed: boolean;
-  } | null>(null);
-  if (!props.isAvailable) return null;
+  const gestureRef = useRef<HoldGestureSession | null>(null);
+  const gestureActiveRef = useRef(false);
+  const lastGestureEndedAtRef = useRef(0);
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
-  return (
+  const hasHoldGesture = props.onTouchRecordingStart !== undefined;
+  const panEnabled = hasHoldGesture && !openSettings && props.disabled !== true;
+  const holdTranslationX = props.holdTranslationX;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears any pending hold-to-send timer when the dictation button unmounts
+  useEffect(
+    () => () => {
+      if (gestureRef.current) {
+        clearHoldGestureTimer(gestureRef.current);
+        gestureRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const handleTouchDown = useEffectEvent(() => {
+    if (openSettings || props.disabled || !props.onTouchRecordingStart || gestureRef.current) {
+      return;
+    }
+    gestureActiveRef.current = true;
+    const session: HoldGestureSession = {
+      holdConfirmed: false,
+      cancelArmed: false,
+      settled: false,
+      fingerLifted: false,
+      lastTranslationY: 0,
+      timer: null,
+    };
+    gestureRef.current = session;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    props.onTouchRecordingStart();
+    session.timer = setTimeout(() => {
+      session.timer = null;
+      if (gestureRef.current !== session || session.settled) return;
+      session.holdConfirmed = true;
+      if (!session.cancelArmed && session.lastTranslationY <= HOLD_LOCK_Y) {
+        session.settled = true;
+        if (holdTranslationX) holdTranslationX.set(0);
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        props.onHoldLock?.();
+        return;
+      }
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      props.onHoldActive?.();
+    }, HOLD_TO_SEND_MS);
+  });
+
+  const handleTouchMove = useEffectEvent((translationX: number, translationY: number) => {
+    const session = gestureRef.current;
+    if (!session || session.settled) return;
+    session.lastTranslationY = translationY;
+
+    if (translationX <= HOLD_AUTO_CANCEL_X) {
+      clearHoldGestureTimer(session);
+      session.settled = true;
+      if (holdTranslationX) holdTranslationX.set(0);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      props.onHoldCancel?.();
+      return;
+    }
+
+    if (!session.cancelArmed && translationX <= HOLD_CANCEL_ARM_X) {
+      session.cancelArmed = true;
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
+      props.onHoldCancelArmed?.();
+      return;
+    }
+
+    if (session.cancelArmed && translationX > HOLD_CANCEL_DISARM_X) {
+      session.cancelArmed = false;
+      void Haptics.selectionAsync();
+      props.onHoldCancelDisarmed?.();
+      return;
+    }
+
+    if (session.holdConfirmed && !session.cancelArmed && translationY <= HOLD_LOCK_Y) {
+      clearHoldGestureTimer(session);
+      session.settled = true;
+      if (holdTranslationX) holdTranslationX.set(0);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      props.onHoldLock?.();
+    }
+  });
+
+  const handleTouchesUp = useEffectEvent(() => {
+    const session = gestureRef.current;
+    if (session) session.fingerLifted = true;
+  });
+
+  const handleTouchFinalize = useEffectEvent((wasCancelled: boolean) => {
+    const session = gestureRef.current;
+    gestureRef.current = null;
+    gestureActiveRef.current = false;
+    lastGestureEndedAtRef.current = Date.now();
+    if (!session) return;
+    clearHoldGestureTimer(session);
+    if (session.settled) return;
+    session.settled = true;
+
+    if (session.cancelArmed || (wasCancelled && !session.fingerLifted)) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      props.onHoldCancel?.();
+    } else if (session.holdConfirmed) {
+      props.onHoldRelease?.();
+    } else {
+      props.onTapRelease?.();
+    }
+  });
+
+  const panGesture = usePanGesture({
+    minDistance: 0,
+    shouldCancelWhenOutside: false,
+    enabled: panEnabled,
+    onBegin: () => {
+      "worklet";
+      runOnJS(handleTouchDown)();
+    },
+    onUpdate: (event) => {
+      "worklet";
+      if (holdTranslationX) {
+        holdTranslationX.set(Math.min(0, event.translationX));
+      }
+      runOnJS(handleTouchMove)(event.translationX, event.translationY);
+    },
+    onTouchesUp: () => {
+      "worklet";
+      runOnJS(handleTouchesUp)();
+    },
+    onDeactivate: (event) => {
+      "worklet";
+      if (holdTranslationX) {
+        holdTranslationX.set(withTiming(0, { duration: 140 }));
+      }
+      runOnJS(handleTouchFinalize)(event.canceled);
+    },
+  });
+
+  if (!props.isAvailable) return null;
+
+  const button = (
     <VoiceActionButton
       size={props.size}
       accessibilityLabel={openSettings ? gt("Open microphone settings") : gt("Start dictation")}
       disabled={props.disabled}
       icon="mic"
-      onTouchStart={(event) => {
-        if (openSettings || props.disabled || !props.onTouchRecordingStart || held.current) return;
-        const { identifier, pageX, timestamp } = event.nativeEvent;
-        held.current = { id: identifier, startX: pageX, startedAt: timestamp, cancelArmed: false };
-        props.onTouchRecordingStart();
-      }}
-      onTouchMove={(event) => {
-        const gesture = held.current;
-        if (!gesture || gesture.cancelArmed || gesture.id !== event.nativeEvent.identifier) return;
-        if (gesture.startX - event.nativeEvent.pageX < HOLD_CANCEL_DISTANCE) return;
-        gesture.cancelArmed = true;
-        props.onHoldCancelArmed?.();
-      }}
-      onTouchEnd={(event) => {
-        const gesture = held.current;
-        const { identifier, pageX, timestamp } = event.nativeEvent;
-        if (!gesture || gesture.id !== identifier) return;
-        held.current = null;
-        if (gesture.cancelArmed || gesture.startX - pageX >= HOLD_CANCEL_DISTANCE) {
-          props.onHoldCancel?.();
-        } else if (timestamp - gesture.startedAt >= HOLD_TO_SEND_MS) {
-          props.onHoldRelease?.();
-        } else {
-          props.onTapRelease?.();
-        }
-      }}
-      onTouchCancel={() => {
-        if (!held.current) return;
-        held.current = null;
-        props.onHoldCancel?.();
-      }}
-      onPress={(event) => {
+      onPress={() => {
         if (openSettings) {
           props.onCancel();
           void Linking.openSettings();
-        } else if (
-          !props.onTouchRecordingStart ||
-          typeof event.nativeEvent.identifier !== "number"
-        ) {
-          props.onStart();
+          return;
         }
+        if (hasHoldGesture) {
+          // Suppress Pressable's synthetic tap when Gesture.Pan already handled the touch.
+          if (gestureActiveRef.current || Date.now() - lastGestureEndedAtRef.current < 350) {
+            return;
+          }
+        }
+        props.onStart();
       }}
     />
   );
+
+  if (!hasHoldGesture) return button;
+  return <GestureDetector gesture={panGesture}>{button}</GestureDetector>;
 }

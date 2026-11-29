@@ -13,6 +13,7 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
+import { AppText as Text } from "../../../components/ui/AppText";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import {
@@ -28,6 +29,8 @@ import {
 } from "../../../native/native-layout-metrics";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
+import { workspaceConnectionStatusPresentation } from "../../home/workspace-connection-status";
+import { useWorkspaceState } from "../../../state/workspace";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { IssuesScreen } from "../../issues/IssuesScreen";
@@ -89,12 +92,34 @@ function WorkspaceRootTitle(props: {
   );
 }
 
+function WorkspaceSectionConnectionTitle(props: {
+  readonly columnWidth: number;
+  readonly title: string;
+  readonly onOpenEnvironments: () => void;
+}) {
+  const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
+  return (
+    <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
+      <WorkspaceConnectionTitle
+        brand={
+          <Text numberOfLines={1} className="font-t3-semibold text-base text-foreground">
+            {props.title}
+          </Text>
+        }
+        maxWidth={maxWidth}
+        onPress={props.onOpenEnvironments}
+      />
+    </View>
+  );
+}
+
 function WorkspaceRootContent() {
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
   const { layout, startNewTask } = useAdaptiveWorkspaceLayout();
+  const { state: workspaceState } = useWorkspaceState();
   const primaryColumn = use(NativePrimaryColumnContext);
   const columnMetrics = useNativeColumnLayoutMetrics();
   const nativeMetrics = useNativeLayoutMetrics();
@@ -120,6 +145,19 @@ function WorkspaceRootContent() {
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
+      onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
+    />
+  );
+  const showSectionConnectionTitle =
+    !settingsOpen &&
+    (state.selectedTab === "needsYou" ||
+      state.selectedTab === "session" ||
+      state.selectedTab === "today") &&
+    workspaceConnectionStatusPresentation(workspaceState, m) !== null;
+  const renderSectionConnectionTitle = () => (
+    <WorkspaceSectionConnectionTitle
+      columnWidth={width}
+      title={m(TAB_TITLES[state.selectedTab])}
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
     />
   );
@@ -150,6 +188,7 @@ function WorkspaceRootContent() {
             width,
             sidebarNavigation,
             enabled.length,
+            showSectionConnectionTitle,
           ]}
           options={{
             title: settingsOpen
@@ -170,11 +209,13 @@ function WorkspaceRootContent() {
               : {}),
             unstable_headerLeftItems: () => [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
-            // so the sidebar keeps the brand.
+            // so the sidebar keeps the brand. Single-page personal tabs surface connection issues.
             headerTitle:
               sidebarNavigation || (!settingsOpen && workspaceUsesColumns(state.selectedTab))
                 ? renderHeaderTitle
-                : undefined,
+                : showSectionConnectionTitle
+                  ? renderSectionConnectionTitle
+                  : undefined,
           }}
         />
         <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>

@@ -673,7 +673,7 @@ describe("thread action undo", () => {
 
     state.failedAction = null;
     expect(await actions.archiveThread(thread)).toBe(true);
-    expect(readThreadUndoNotice()).toBeNull();
+    expect(readThreadUndoNotice()?.action).toBe("Archived");
   });
 });
 

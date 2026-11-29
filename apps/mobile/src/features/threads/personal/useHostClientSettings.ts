@@ -5,9 +5,9 @@ import { personalClientSettingsAtom } from "../../personal/host-client-settings"
 import type { PersonalClientSettings } from "../../personal/host-client-settings.logic";
 
 /**
- * The thread features the Mac app's settings switch on: quick replies, auto-continue, the reading
- * speed and the new-thread suggestion. They come from the one host settings import
- * (`features/personal/host-client-settings.ts`), with the desktop defaults until it lands.
+ * The thread features driven by personal settings: quick replies, auto-continue, reading speed,
+ * read-aloud button, next-needs-you auto-advance, and the new-thread suggestion. Phone-local
+ * overrides layer on top of the synced desktop settings.
  */
 export type PersonalThreadSettings = Pick<
   PersonalClientSettings,
@@ -15,6 +15,8 @@ export type PersonalThreadSettings = Pick<
   | "quickRepliesFallback"
   | "autoContinueEnabled"
   | "voiceReadingSpeed"
+  | "readAloudButton"
+  | "nextNeedsYouAutoAdvance"
   | "contextContinueSuggestionPercent"
 >;
 
@@ -24,11 +26,13 @@ function pick(settings: PersonalClientSettings): PersonalThreadSettings {
     quickRepliesFallback: settings.quickRepliesFallback,
     autoContinueEnabled: settings.autoContinueEnabled,
     voiceReadingSpeed: settings.voiceReadingSpeed,
+    readAloudButton: settings.readAloudButton,
+    nextNeedsYouAutoAdvance: settings.nextNeedsYouAutoAdvance,
     contextContinueSuggestionPercent: settings.contextContinueSuggestionPercent,
   };
 }
 
-/** The settings as copied, for code outside React. */
+/** The effective settings (phone overrides over synced desktop values), for code outside React. */
 export function readPersonalThreadSettings(): PersonalThreadSettings {
   return pick(appAtomRegistry.get(personalClientSettingsAtom));
 }

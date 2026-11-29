@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { moveModelPreset } from "@t3tools/client-runtime/personal/model-presets";
+import {
+  modelPresetOptionLabels,
+  moveModelPreset,
+} from "@t3tools/client-runtime/personal/model-presets";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   MODEL_PRESET_NAME_MAX_LENGTH,
@@ -7,6 +10,7 @@ import {
   type ModelPreset,
   type ModelSelection,
   type ProjectId,
+  type ServerConfig,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import * as Haptics from "expo-haptics";
@@ -21,13 +25,33 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/server";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
 
+function normalizeOptions(options: ModelSelection["options"]) {
+  return [...(options ?? [])].sort((left, right) => left.id.localeCompare(right.id));
+}
+
 function sameSelection(left: ModelSelection, right: ModelSelection | null): boolean {
-  return (
-    right !== null &&
-    left.instanceId === right.instanceId &&
-    left.model === right.model &&
-    JSON.stringify(left.options ?? []) === JSON.stringify(right.options ?? [])
+  if (right === null || left.instanceId !== right.instanceId || left.model !== right.model) {
+    return false;
+  }
+  const leftOptions = normalizeOptions(left.options);
+  const rightOptions = normalizeOptions(right.options);
+  if (leftOptions.length !== rightOptions.length) return false;
+  return leftOptions.every(
+    (option, index) =>
+      option.id === rightOptions[index]!.id && option.value === rightOptions[index]!.value,
   );
+}
+
+function defaultPresetName(config: ServerConfig | undefined, selection: ModelSelection): string {
+  const provider = config?.providers.find(
+    (candidate) => candidate.instanceId === selection.instanceId,
+  );
+  const model = provider?.models.find((candidate) => candidate.slug === selection.model);
+  const descriptors = model?.capabilities?.optionDescriptors ?? [];
+  const label = [model?.name ?? selection.model, ...modelPresetOptionLabels(selection, descriptors)]
+    .filter((part) => part.length > 0)
+    .join(" · ");
+  return label.slice(0, MODEL_PRESET_NAME_MAX_LENGTH);
 }
 
 /** Model presets live in each environment's server settings. */
@@ -84,7 +108,7 @@ export function ModelPresetChips(props: {
     if (currentSelection === null) return;
     promptPresetName({
       title: gt("Save as preset"),
-      initialValue: "",
+      initialValue: defaultPresetName(config, currentSelection),
       confirmText: gt("Save", { $context: "verb, save a model preset" }),
       onName: (name) =>
         writePresets(environmentId, (current) => [
@@ -168,8 +192,15 @@ export function ModelPresetChips(props: {
                 summary: readiness.summary,
               })}
               accessibilityHint={readiness.reason ?? undefined}
-              disabled={!readiness.ready}
               onPress={() => {
+                if (!readiness.ready) {
+                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                  Dialog.alert(
+                    gt("{name} unavailable", { name: preset.name }),
+                    readiness.reason ?? gt("This preset is not available right now."),
+                  );
+                  return;
+                }
                 void Haptics.selectionAsync();
                 props.onApply(preset.modelSelection);
               }}

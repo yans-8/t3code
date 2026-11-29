@@ -5,9 +5,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   claimRecordingsImport,
   endOfDayRowDetail,
+  isDayStartOnPreviousCalendarDay,
   isUpcomingEndOfDayRow,
   RECORDINGS_IMPORT_INTERVAL_MS,
   recordingsAwaitingFollowUp,
+  releaseRecordingsImport,
+  runWithConcurrency,
   toggledKey,
 } from "./today.logic";
 
@@ -52,12 +55,15 @@ describe("recordingsAwaitingFollowUp", () => {
 });
 
 describe("claimRecordingsImport", () => {
-  it("imports at most once per interval per key", () => {
+  it("imports at most once per interval per key, supports force bypass and failure release", () => {
     const last = new Map<string, number>();
     expect(claimRecordingsImport(last, "a", 1_000)).toBe(true);
     expect(claimRecordingsImport(last, "a", 2_000)).toBe(false);
+    expect(claimRecordingsImport(last, "a", 2_000, true)).toBe(true);
     expect(claimRecordingsImport(last, "b", 2_000)).toBe(true);
-    expect(claimRecordingsImport(last, "a", 1_000 + RECORDINGS_IMPORT_INTERVAL_MS)).toBe(true);
+    releaseRecordingsImport(last, "b");
+    expect(claimRecordingsImport(last, "b", 2_500)).toBe(true);
+    expect(claimRecordingsImport(last, "a", 2_000 + RECORDINGS_IMPORT_INTERVAL_MS)).toBe(true);
   });
 });
 
@@ -71,6 +77,13 @@ describe("end-of-day rows", () => {
     expect(isUpcomingEndOfDayRow({ reason: { kind: "snoozed" } })).toBe(true);
     expect(isUpcomingEndOfDayRow({ reason: { kind: "running" } })).toBe(false);
   });
+
+  it("detects when dayStartAt falls on yesterday between midnight and dayStartHour", () => {
+    const twoAm = new Date(2026, 10, 29, 2, 0, 0, 0).getTime();
+    const eightAm = new Date(2026, 10, 29, 8, 0, 0, 0).getTime();
+    expect(isDayStartOnPreviousCalendarDay(twoAm, 6)).toBe(true);
+    expect(isDayStartOnPreviousCalendarDay(eightAm, 6)).toBe(false);
+  });
 });
 
 describe("toggledKey", () => {
@@ -79,5 +92,21 @@ describe("toggledKey", () => {
     expect([...toggledKey(start, "b")]).toEqual(["a", "b"]);
     expect([...toggledKey(start, "a")]).toEqual([]);
     expect([...start]).toEqual(["a"]);
+  });
+});
+
+describe("runWithConcurrency", () => {
+  it("caps active workers and preserves result order", async () => {
+    let active = 0;
+    let peak = 0;
+    const results = await runWithConcurrency([1, 2, 3, 4, 5, 6, 7], 3, async (value) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await Promise.resolve();
+      active -= 1;
+      return value * 10;
+    });
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(results).toEqual([10, 20, 30, 40, 50, 60, 70]);
   });
 });

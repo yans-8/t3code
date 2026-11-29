@@ -32,7 +32,7 @@ export type VoiceInputSnapshot = {
 };
 
 export type VoiceRecordingSample = {
-  readonly durationMillis: number;
+  readonly durationMillis?: number;
   readonly metering: number | undefined;
 };
 
@@ -210,7 +210,7 @@ export class VoiceInputSession {
     if (elapsedSeconds !== this.snapshot.elapsedSeconds) {
       this.publish({ ...this.snapshot, elapsedSeconds });
     }
-    if (sample === null && elapsedSeconds >= VOICE_RECORDING_LIMIT_SECONDS) {
+    if (sample?.durationMillis === undefined && elapsedSeconds >= VOICE_RECORDING_LIMIT_SECONDS) {
       void this.controller.stop();
     }
   }

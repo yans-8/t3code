@@ -15,7 +15,10 @@ import { useContext, useState, type ReactNode } from "react";
 import * as Dialog from "../../../components/ui/Dialog";
 import type { ThreadFeedEntry } from "../../../lib/threadActivity";
 import { readEnvironmentScope } from "../../../state/session";
-import { getComposerDraftSnapshot } from "../../../state/use-composer-drafts";
+import {
+  captureComposerDraftInsertion,
+  insertComposerDraftText,
+} from "../../../state/use-composer-drafts";
 import { threadHasUnseenCompletion } from "../threadListV2";
 import { ComposerPersonalBar } from "./ComposerPersonalBar";
 import { ContextRing } from "./ContextRing";
@@ -67,18 +70,28 @@ export function usePersonalThread(input: {
   const [reopenDismissed, setReopenDismissed] = useState(false);
   const canOperate = input.canOperate && !input.draft;
 
-  const send = async (text: string) => (await input.sendCommand(text)) !== null;
+  const send = async (text: string, options?: { readonly isAutoContinue?: boolean }) => {
+    const sent = (await input.sendCommand(text)) !== null;
+    if (sent) {
+      setReopenDismissed(true);
+      if (!options?.isAutoContinue) setAutoContinueChain(input.threadKey, 0);
+    }
+    return sent;
+  };
   const actions: PersonalThreadActions = {
     environmentId: input.environmentId,
     threadId: input.shell.id,
     threadKey: input.threadKey,
     canOperate,
-    send,
+    send: (text) => send(text),
     quoteIntoComposer: (quote) => {
       if (input.composerDraftKey === null) return;
-      const current = getComposerDraftSnapshot(input.composerDraftKey).text;
-      input.setDraftText(`${quote}${current}`);
-      input.focusComposer(quote.length + current.length);
+      const target = captureComposerDraftInsertion(input.composerDraftKey);
+      const needsLeadingBreak =
+        target.start > 0 && !target.text.slice(0, target.start).endsWith("\n");
+      const insertion = needsLeadingBreak ? `\n${quote}` : quote;
+      insertComposerDraftText(input.composerDraftKey, insertion, target);
+      input.focusComposer(target.start + insertion.length);
     },
     openMessageActions: setActionTarget,
   };
@@ -201,30 +214,32 @@ export function usePersonalThread(input: {
     });
   };
 
-  const overlay = (top: number): ReactNode => (
-    <>
-      <ReadingStopButton threadKey={input.threadKey} top={top + 8} />
-      {actionTarget !== null ? (
-        <MessageActionSheet
-          target={actionTarget}
-          thread={actions}
-          reading={readingKey === readingKeyFor(input.threadKey, actionTarget.messageId)}
-          onReadAloud={readAloud}
-          onClose={() => setActionTarget(null)}
-        />
-      ) : null}
-    </>
-  );
+  const readingPlayer: ReactNode = <ReadingStopButton />;
+
+  const overlay = (_top: number): ReactNode =>
+    actionTarget !== null ? (
+      <MessageActionSheet
+        target={actionTarget}
+        thread={actions}
+        reading={readingKey === readingKeyFor(input.threadKey, actionTarget.messageId)}
+        onReadAloud={readAloud}
+        onClose={() => setActionTarget(null)}
+      />
+    ) : null;
 
   return {
     actions,
     feedHeader,
     feedFooter,
     composerTop,
+    readingPlayer,
     sendAccessory,
     onPastedText,
     overlay,
-    /** A message the user sent themselves starts a new auto-continue chain. */
-    onUserSent: () => setAutoContinueChain(input.threadKey, 0),
+    /** A message the user sent themselves starts a new auto-continue chain and dismisses reopen. */
+    onUserSent: () => {
+      setReopenDismissed(true);
+      setAutoContinueChain(input.threadKey, 0);
+    },
   };
 }

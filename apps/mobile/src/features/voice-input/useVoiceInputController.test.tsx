@@ -78,3 +78,64 @@ it("unfocuses a hidden composer so the global dictation controls can show", () =
   voice.render(false);
   expect(voice.isFocused()).toBe(true);
 });
+
+it("finishForSend latches during preparing and returns the committed transcript", async () => {
+  const preparation = Promise.withResolvers<void>();
+  const preparationEntered = Promise.withResolvers<void>();
+  const committed: string[] = [];
+  const session = new VoiceInputSession({
+    recorder: {
+      uri: "file:///voice.m4a",
+      prepareToRecordAsync: async () => {},
+      record: () => {},
+      stop: async () => {},
+    },
+    getTranscriber: () => ({
+      prepare: async () => {
+        preparationEntered.resolve();
+        await preparation.promise;
+        return { locale: "en-US", transcribe: async () => "quick note" };
+      },
+    }),
+    requestPermission: async () => ({ granted: true, canAskAgain: true }),
+    configureRecording: async () => {},
+    releaseRecording: async () => {},
+    deleteRecording: () => {},
+    sampleRecording: () => null,
+    publishAudioLevels: () => {},
+    keepAwake: () => () => {},
+  });
+  harness.session = session;
+  const controllerRef: { current: ReturnType<typeof useVoiceInputController> | null } = {
+    current: null,
+  };
+  function Probe() {
+    const value = useVoiceInputController({
+      ownerKey: "thread-short-hold",
+      label: "Thread",
+      readDraftMessage: () => "",
+      selection: { start: 0, end: 0 },
+      onChangeDraftMessage: (text) => committed.push(text),
+      onChangeSelection: () => {},
+    });
+    useEffect(() => {
+      controllerRef.current = value;
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    act(() => root.render(<Probe />));
+    controllerRef.current!.start();
+    await preparationEntered.promise;
+    expect(session.getSnapshot().state.phase).toBe("preparing");
+
+    const finished = controllerRef.current!.finishForSend();
+    preparation.resolve();
+    expect(await finished).toBe("quick note");
+    expect(committed).toEqual(["quick note"]);
+  } finally {
+    act(() => root.unmount());
+    session.dispose();
+  }
+});

@@ -9,6 +9,8 @@ import {
   type Recording,
   type ThreadId,
 } from "@t3tools/contracts";
+import { useNavigation } from "@react-navigation/native";
+import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -46,6 +48,7 @@ export function RecordingThreadCard(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const navigation = useNavigation();
   const getRecording = useAtomCommand(serverEnvironment.getRecording, {
     label: "read recording",
     reportFailure: false,
@@ -57,6 +60,7 @@ export function RecordingThreadCard(props: {
   );
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
 
   // Resolves to the card's next load state, or null when the connection dropped mid-read.
   const fetchRecording = async (): Promise<RecordingLoad | null> => {
@@ -100,18 +104,53 @@ export function RecordingThreadCard(props: {
   };
 
   const draftFollowUp = async () => {
-    const recording = load.phase === "loaded" ? load.recording : null;
+    if (load.phase !== "loaded" || sending || dismissing) return;
+    const { recording } = load;
     const prompt = fillRecordingFollowUpPrompt(props.followUpPrompt, {
-      title: recording?.title ?? props.threadTitle,
-      recordedAt: recording?.recordedAt ?? gt("unknown"),
-      source: recording?.source ?? gt("recording"),
-      people: recording?.people ?? [],
-      transcriptPath: recording?.transcriptPath ?? null,
+      title: recording.title || props.threadTitle,
+      recordedAt: recording.recordedAt || gt("unknown"),
+      source: recording.source || gt("recording"),
+      people: recording.people,
+      transcriptPath: recording.transcriptPath,
     });
     setSending(true);
     const sent = await props.onDraftFollowUp(prompt);
     setSending(false);
     if (!sent) Dialog.alert(gt("Could not send to the agent"), gt("Please try again."));
+  };
+
+  const performDismiss = async () => {
+    if (dismissing || sending) return;
+    setDismissing(true);
+    const result = await archive({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId },
+    });
+    setDismissing(false);
+    if (result._tag !== "Success") {
+      if (!isAtomCommandInterrupted(result)) {
+        Dialog.alert(
+          gt("Could not dismiss recording"),
+          errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
+            gt("Please try again."),
+        );
+      }
+      return;
+    }
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    if (navigation.canGoBack()) navigation.goBack();
+  };
+
+  const confirmDismiss = () => {
+    if (dismissing || sending) return;
+    void Haptics.selectionAsync();
+    Dialog.confirm({
+      title: gt("Dismiss recording?"),
+      message: gt("This archives the recording thread."),
+      confirmText: gt("Dismiss"),
+      destructive: true,
+      onConfirm: () => void performDismiss(),
+    });
   };
 
   const transcript =
@@ -121,9 +160,20 @@ export function RecordingThreadCard(props: {
         <Text className="text-xs text-foreground-muted">{gt("Reading the recording…")}</Text>
       </View>
     ) : load.phase === "failed" ? (
-      <Text accessibilityRole="alert" className="text-xs text-danger-foreground">
-        {load.message}
-      </Text>
+      <View className="flex-row items-center justify-between gap-2">
+        <Text accessibilityRole="alert" className="min-w-0 flex-1 text-xs text-danger-foreground">
+          {load.message}
+        </Text>
+        <Button
+          label={gt("Retry")}
+          tone="secondary"
+          icon="arrow.clockwise"
+          onPress={() => {
+            void Haptics.selectionAsync();
+            readAgain();
+          }}
+        />
+      </View>
     ) : load.phase === "loaded" ? (
       <ScrollView className="max-h-72 rounded-xl bg-subtle p-3" nestedScrollEnabled>
         <Text selectable className="text-xs text-foreground">
@@ -193,7 +243,7 @@ export function RecordingThreadCard(props: {
           ) : null}
         </View>
       </View>
-      {load.phase === "failed" || transcriptOpen ? transcript : null}
+      {load.phase === "loading" || load.phase === "failed" || transcriptOpen ? transcript : null}
       <View className="flex-row flex-wrap items-center gap-2">
         {load.phase === "loaded"
           ? transcriptToggle(transcriptOpen ? gt("Hide transcript") : gt("Show transcript"))
@@ -203,19 +253,15 @@ export function RecordingThreadCard(props: {
             <Button
               label={gt("Dismiss")}
               tone="text"
-              disabled={sending}
-              onPress={() =>
-                void archive({
-                  environmentId: props.environmentId,
-                  input: { threadId: props.threadId },
-                })
-              }
+              loading={dismissing}
+              disabled={sending || dismissing}
+              onPress={confirmDismiss}
             />
             <Button
               label={gt("Draft follow-up")}
               tone="primary"
               loading={sending}
-              disabled={load.phase === "loading"}
+              disabled={load.phase !== "loaded" || sending || dismissing}
               onPress={() => void draftFollowUp()}
             />
           </View>

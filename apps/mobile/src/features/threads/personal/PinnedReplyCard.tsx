@@ -18,10 +18,11 @@ export function PinnedReplyCard(props: {
   readonly summary: string;
   /** Null when the pinned reply is no longer in the loaded thread. */
   readonly children: ReactNode | null;
+  readonly onJumpToMessage?: () => void;
 }) {
   const gt = useGT();
   const { height } = useWindowDimensions();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const unpin = () => {
     void Haptics.selectionAsync();
     setPinnedReply(props.threadKey, null);
@@ -49,10 +50,27 @@ export function PinnedReplyCard(props: {
             tintColorClassName="accent-foreground-muted"
           />
         </Pressable>
+        {props.onJumpToMessage ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Jump to pinned reply")}
+            className="size-11 items-center justify-center active:opacity-70"
+            onPress={() => {
+              void Haptics.selectionAsync();
+              props.onJumpToMessage?.();
+            }}
+          >
+            <SymbolView
+              name="arrow.down.circle"
+              size={14}
+              tintColorClassName="accent-foreground-muted"
+            />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Unpin")}
-          className="size-11 items-center justify-center"
+          className="size-11 items-center justify-center active:opacity-70"
           onPress={unpin}
         >
           <SymbolView name="pin.slash" size={14} tintColorClassName="accent-foreground-muted" />
@@ -61,7 +79,7 @@ export function PinnedReplyCard(props: {
       {expanded ? (
         <ScrollView
           className="border-t border-border-subtle"
-          style={{ maxHeight: Math.round(height * 0.38) }}
+          style={{ maxHeight: Math.round(height * 0.26) }}
           contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}
         >
           {props.children ?? (

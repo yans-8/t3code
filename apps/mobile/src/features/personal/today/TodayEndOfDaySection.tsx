@@ -13,18 +13,28 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
+import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { relativeTime } from "../../../lib/time";
 import { connectedEnvironmentIdsAtom } from "../../../state/presentation";
 import { serverEnvironment } from "../../../state/server";
-import { endOfDayRowDetail, formatUpcomingTime, isUpcomingEndOfDayRow } from "./today.logic";
+import {
+  endOfDayRowDetail,
+  formatUpcomingTime,
+  isDayStartOnPreviousCalendarDay,
+  isUpcomingEndOfDayRow,
+} from "./today.logic";
+
+const FINISHED_PREVIEW_LIMIT = 5;
+const COPIED_RESET_MS = 2_000;
 
 const NO_TASKS = Atom.make<ReadonlyArray<EndOfDayScheduledTask>>([]).pipe(
   Atom.withLabel("today:scheduled-tasks:none"),
@@ -52,8 +62,8 @@ function useScheduledTasks(): ReadonlyArray<EndOfDayScheduledTask> {
 }
 
 /**
- * What finished today, what waits on Yan or on something else, and what is queued for tomorrow,
- * from the thread shells the list already holds. No model calls.
+ * Today's activity ordered by mobile urgency: waiting on you, running/queued, then finished today
+ * (capped at 5 with a disclosure). Empty sub-cards hide; all-empty shows one compact line.
  */
 export function TodayEndOfDaySection(props: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
@@ -66,8 +76,17 @@ export function TodayEndOfDaySection(props: {
   const messages = useMessages();
   const locale = useLocale();
   const scheduledTasks = useScheduledTasks();
-  const [copiedAt, setCopiedAt] = useState<number | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [showAllFinished, setShowAllFinished] = useState(false);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { nowMs, dayStartHour } = props;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the copied feedback timer on unmount
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const summary = buildEndOfDaySummary({
     threads: props.threads.map(endOfDayThreadOf),
@@ -89,12 +108,6 @@ export function TodayEndOfDaySection(props: {
 
   const sections = [
     {
-      id: "finished",
-      title: gt("Finished today"),
-      empty: gt("Nothing finished today"),
-      rows: summary.finished,
-    },
-    {
       id: "waiting",
       title: gt("Waiting on you"),
       empty: gt("Nothing waits on you"),
@@ -112,15 +125,25 @@ export function TodayEndOfDaySection(props: {
       empty: gt("Nothing is queued for tomorrow"),
       rows: summary.queued,
     },
+    {
+      id: "finished",
+      title: gt("Finished today"),
+      empty: gt("Nothing finished today"),
+      rows: summary.finished,
+    },
   ];
+  const nonEmptySections = sections.filter((section) => section.rows.length > 0);
   const heading = gt("End-of-day summary");
   const since = new Date(dayStartAt(nowMs, dayStartHour)).toLocaleTimeString(locale, {
     hour: "numeric",
     minute: "2-digit",
   });
+  const sinceLabel = isDayStartOnPreviousCalendarDay(nowMs, dayStartHour)
+    ? gt("Since yesterday, {time}", { time: since })
+    : gt("Since {time}", { time: since });
 
   const copyMarkdown = async () => {
-    const copied = await tryCopyTextWithHaptic(
+    const ok = await tryCopyTextWithHaptic(
       endOfDayMarkdown(
         heading,
         sections.map((section) => ({
@@ -136,9 +159,14 @@ export function TodayEndOfDaySection(props: {
       ),
       { target: "end-of-day summary" },
     );
-    if (copied) setCopiedAt(nowMs);
+    if (!ok) return;
+    setCopied(true);
+    if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, COPIED_RESET_MS);
   };
-  const copied = copiedAt === nowMs;
 
   return (
     <View className="gap-5">
@@ -148,60 +176,90 @@ export function TodayEndOfDaySection(props: {
             {heading}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted">
-            {gt("Since {time}", { time: since })}
+            {sinceLabel}
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Copy as Markdown")}
           onPress={() => void copyMarkdown()}
-          className="min-h-11 flex-row items-center gap-1.5 rounded-full px-3 active:opacity-60"
+          className="min-h-10 flex-row items-center gap-1.5 rounded-full bg-secondary px-3 active:opacity-60"
         >
           <SymbolView
             name={copied ? "checkmark" : "doc.on.doc"}
-            size={15}
+            size={14}
             tintColorClassName="accent-primary-text"
             type="monochrome"
           />
           <Text textRole="footnote" className="font-t3-medium text-primary-text">
-            {copied ? gt("Copied") : gt("Copy as Markdown")}
+            {copied ? gt("Copied") : gt("Copy MD")}
           </Text>
         </Pressable>
       </View>
-      {sections.map((section) => (
-        <ListSection key={section.id} title={`${section.title} (${section.rows.length})`}>
-          {section.rows.length === 0 ? (
-            <View className="min-h-11 justify-center px-4 py-3">
-              <Text textRole="footnote" className="text-foreground-muted">
-                {section.empty}
-              </Text>
-            </View>
-          ) : (
-            section.rows.map((row, index) => {
-              const project = projectOf(row);
-              const detail = endOfDayRowDetail(row, messages);
-              const description = [project, detail].filter((part) => part !== null).join(" · ");
-              const threadId = row.threadId;
-              return (
-                <View
-                  key={row.key}
-                  className={index > 0 ? "border-t border-border-subtle" : undefined}
-                >
-                  <ListRow
-                    label={row.title}
-                    description={description === "" ? undefined : description}
-                    detail={whenOf(row) ?? undefined}
-                    disabled={threadId === null}
-                    onPress={() => {
-                      if (threadId !== null) props.onOpenThread(row.environmentId, threadId);
-                    }}
+      {nonEmptySections.length === 0 ? (
+        <ListSection>
+          <View className="min-h-11 justify-center px-4 py-3">
+            <Text textRole="footnote" className="text-foreground-muted">
+              {gt("Quiet day so far: nothing waiting, running, or finished.")}
+            </Text>
+          </View>
+        </ListSection>
+      ) : (
+        nonEmptySections.map((section) => {
+          const isFinished = section.id === "finished";
+          const hasOverflow = isFinished && section.rows.length > FINISHED_PREVIEW_LIMIT;
+          const visibleRows =
+            hasOverflow && !showAllFinished
+              ? section.rows.slice(0, FINISHED_PREVIEW_LIMIT)
+              : section.rows;
+          return (
+            <ListSection key={section.id} title={`${section.title} (${section.rows.length})`}>
+              {visibleRows.map((row, index) => {
+                const project = projectOf(row);
+                const detail = endOfDayRowDetail(row, messages);
+                const description = [project, detail].filter((part) => part !== null).join(" · ");
+                const threadId = row.threadId;
+                return (
+                  <View
+                    key={row.key}
+                    className={index > 0 ? "border-t border-border-subtle" : undefined}
+                  >
+                    {threadId !== null ? (
+                      <ListRow
+                        label={row.title}
+                        description={description === "" ? undefined : description}
+                        detail={whenOf(row) ?? undefined}
+                        onPress={() => props.onOpenThread(row.environmentId, threadId)}
+                      />
+                    ) : (
+                      <View className="bg-grouped-card">
+                        <ListRowLayout
+                          label={row.title}
+                          description={description === "" ? undefined : description}
+                          detail={whenOf(row) ?? undefined}
+                        />
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+              {hasOverflow ? (
+                <View className="border-t border-border-subtle">
+                  <ListActionRow
+                    icon={showAllFinished ? "chevron.up" : "chevron.down"}
+                    label={
+                      showAllFinished
+                        ? gt("Show fewer")
+                        : gt("Show all {count}", { count: section.rows.length })
+                    }
+                    onPress={() => setShowAllFinished((current) => !current)}
                   />
                 </View>
-              );
-            })
-          )}
-        </ListSection>
-      ))}
+              ) : null}
+            </ListSection>
+          );
+        })
+      )}
     </View>
   );
 }

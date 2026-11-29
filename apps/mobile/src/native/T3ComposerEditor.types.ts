@@ -77,6 +77,7 @@ export interface ComposerEditorProps {
     readonly end: number;
   }) => void;
   readonly onPasteText?: (paste: ComposerTextPaste) => void;
+  readonly onDidPasteText?: (paste: { readonly text: string; readonly value: string }) => void;
   readonly onFocus?: () => void;
   readonly onBlur?: () => void;
   /**

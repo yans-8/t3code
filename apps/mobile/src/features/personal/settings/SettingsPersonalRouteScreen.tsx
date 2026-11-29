@@ -20,20 +20,29 @@ import {
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { AsyncResult } from "effect/reactivity";
+import * as Haptics from "expo-haptics";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
-import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, ScrollView as RNScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RelativeTime } from "../../../components/RelativeTime";
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
-import { AppText as Text } from "../../../components/ui/AppText";
+import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
+import { ListSection } from "../../../components/ui/ListSection";
 import { Menu } from "../../../components/ui/Menu";
 import { ScreenScrollView as ScrollView } from "../../../components/ui/ScreenScrollView";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
+import { SelectionRow } from "../../../components/ui/SelectionRow";
+import { Sheet } from "../../../components/ui/Sheet";
+import { Toast } from "../../../components/ui/Toast";
+import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { environmentProjects } from "../../../state/projects";
@@ -41,18 +50,21 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/
 import { useWorkspaceEnvironments } from "../../../state/workspace";
 import { SettingsSection } from "../../settings/components/SettingsSection";
 import { SettingsScreen } from "../../settings/components/SettingsScreen";
+import { SettingsSwitchRow } from "../../settings/components/SettingsSwitchRow";
 import {
   createThreadFolder,
   deleteThreadFolder,
   renameThreadFolder,
   useThreadFolders,
 } from "../folders/threadFolderActions";
-import { uuidv4 } from "../../../lib/uuid";
+import { mergePhoneThreadMenuOrder } from "../host-client-settings.logic";
+import { PERSONAL_SHELL } from "../personal-shell";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
 import {
   copyDesktopClientSettings,
   savePersonalClientSettings,
   usePersonalClientSettings,
+  type PersonalClientSettings,
 } from "../personalSettings";
 
 const SLOT_LABELS = {
@@ -77,8 +89,9 @@ const SLOT_LABELS = {
   delete: msg("Delete", { $context: "verb, delete the thread" }),
 } satisfies Record<ThreadMenuSlot, string>;
 
-/** Slots the phone's menu has; the others are desktop-only and stay out of this list. */
+/** Slots the phone's menu has; desktop-only slots keep their positions when saving. */
 const PHONE_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
+  "open-session-mode",
   "new-thread-on-branch",
   "pin",
   "settle",
@@ -95,9 +108,30 @@ const PHONE_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
   "delete",
 ]);
 
+const MAIN_MENU_SLOT_COUNT = 6;
+const VOICE_SPEED_OPTIONS = [1, 1.25, 1.5, 1.75, 2] as const;
+const SYNC_TOAST_MS = 3_500;
+
+function nearestVoiceSpeed(speed: number): (typeof VOICE_SPEED_OPTIONS)[number] {
+  let best: (typeof VOICE_SPEED_OPTIONS)[number] = VOICE_SPEED_OPTIONS[0];
+  let bestDiff = Math.abs(speed - best);
+  for (const candidate of VOICE_SPEED_OPTIONS) {
+    const diff = Math.abs(speed - candidate);
+    if (diff < bestDiff) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
 function hourLabel(hour: number): string {
   const date = new Date(2000, 0, 1, hour, 0, 0, 0);
   return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function RowDivider() {
+  return <View className="border-t border-border-subtle" />;
 }
 
 /** A settings row that opens a native menu when tapped. */
@@ -132,8 +166,8 @@ function MenuRow(props: {
           {...(props.disabled ? { disabled: true } : {})}
           accessory={
             <SymbolView
-              name="chevron.right"
-              size={12}
+              name={{ ios: "chevron.up.chevron.down", android: "keyboard_arrow_down" }}
+              size={13}
               tintColorClassName="accent-icon-muted"
               type="monochrome"
             />
@@ -165,110 +199,224 @@ function writeServerSettings(environmentId: EnvironmentId, patch: ServerSettings
   );
 }
 
+function PhonePreferencesSection(props: { readonly settings: PersonalClientSettings }) {
+  const gt = useGT();
+  const { settings } = props;
+  return (
+    <SettingsSection
+      title={gt("Phone preferences")}
+      footer={gt(
+        "Overrides on this phone. Toggling here stays local; untouched settings follow your Mac.",
+      )}
+    >
+      <View className="gap-2 bg-grouped-card px-4 py-3">
+        <Text textRole="body" className="font-t3-medium text-foreground">
+          {gt("Read aloud speed")}
+        </Text>
+        <SegmentedControl
+          options={VOICE_SPEED_OPTIONS.map((speed) => ({
+            value: speed,
+            label: `${speed.toFixed(speed % 1 === 0 ? 1 : (speed * 100) % 10 === 0 ? 1 : 2)}×`,
+          }))}
+          selected={nearestVoiceSpeed(settings.voiceReadingSpeed)}
+          onSelect={(voiceReadingSpeed) => {
+            void savePersonalClientSettings({ voiceReadingSpeed });
+          }}
+        />
+      </View>
+      <RowDivider />
+      <SettingsSwitchRow
+        label={gt("Quick replies")}
+        subtitle={gt("Show suggested reply chips under assistant responses.")}
+        value={settings.quickRepliesEnabled}
+        onValueChange={(quickRepliesEnabled) => {
+          void savePersonalClientSettings({ quickRepliesEnabled });
+        }}
+      />
+      <RowDivider />
+      <SettingsSwitchRow
+        label={gt("Auto-continue")}
+        subtitle={gt("Offer a countdown to continue when the agent stops mid-task.")}
+        value={settings.autoContinueEnabled}
+        onValueChange={(autoContinueEnabled) => {
+          void savePersonalClientSettings({ autoContinueEnabled });
+        }}
+      />
+      <RowDivider />
+      <SettingsSwitchRow
+        label={gt("Auto-advance Needs you")}
+        subtitle={gt("Move to the next waiting thread after replying or approving.")}
+        value={settings.nextNeedsYouAutoAdvance}
+        onValueChange={(nextNeedsYouAutoAdvance) => {
+          void savePersonalClientSettings({ nextNeedsYouAutoAdvance });
+        }}
+      />
+      <RowDivider />
+      <SettingsSwitchRow
+        label={gt("Read aloud button")}
+        subtitle={gt("Show a quick speaker button on assistant replies.")}
+        value={settings.readAloudButton}
+        onValueChange={(readAloudButton) => {
+          void savePersonalClientSettings({ readAloudButton });
+        }}
+      />
+    </SettingsSection>
+  );
+}
+
 function ThreadMenuSection(props: { readonly layout: ThreadMenuLayout }) {
   const gt = useGT();
   const m = useMessages();
+  const [expanded, setExpanded] = useState(false);
   const effective = touchThreadMenuLayout(props.layout);
-  const slots = resolveThreadMenuSlotOrder(effective).filter((slot) => PHONE_SLOTS.has(slot));
+  const fullOrder = resolveThreadMenuSlotOrder(effective);
+  const slots = fullOrder.filter((slot) => PHONE_SLOTS.has(slot));
   const isDefault = props.layout.order.length === 0 && props.layout.hidden.length === 0;
+  const visibleSummary = slots
+    .filter((slot) => !isThreadMenuSlotHidden(effective, slot))
+    .slice(0, 3)
+    .map((slot) => m(SLOT_LABELS[slot]))
+    .join(", ");
   const save = (layout: ThreadMenuLayout) =>
     void savePersonalClientSettings({ threadMenuLayout: layout });
   const move = (index: number, to: number) => {
-    const next = [...slots];
-    const [slot] = next.splice(index, 1);
+    const nextPhone = [...slots];
+    const [slot] = nextPhone.splice(index, 1);
     if (slot === undefined) return;
-    next.splice(Math.max(0, Math.min(next.length, to)), 0, slot);
-    save({ order: next, hidden: props.layout.hidden });
+    nextPhone.splice(Math.max(0, Math.min(nextPhone.length, to)), 0, slot);
+    const mergedOrder = mergePhoneThreadMenuOrder(fullOrder, nextPhone, PHONE_SLOTS);
+    save({ order: mergedOrder, hidden: props.layout.hidden });
   };
   const setShown = (slot: ThreadMenuSlot, shown: boolean) => {
     const hidden = props.layout.hidden.filter((id) => id !== slot);
-    save({ order: [...slots], hidden: shown ? hidden : [...hidden, slot] });
+    const mergedOrder = mergePhoneThreadMenuOrder(fullOrder, slots, PHONE_SLOTS);
+    save({ order: mergedOrder, hidden: shown ? hidden : [...hidden, slot] });
   };
   return (
     <SettingsSection
       title={gt("Thread menu")}
       footer={gt(
-        "The long-press menu on a thread, top first. Items that do not apply to a thread stay out of its menu. Rename, Archive and Delete can move but not hide.",
+        "The thread actions menu, top first. Items that do not apply to a thread stay out of its menu. Rename, Archive and Delete can move but not hide.",
       )}
     >
-      {slots.map((slot, index) => {
-        const hidden = isThreadMenuSlotHidden(effective, slot);
-        return (
-          <MenuRow
-            key={slot}
-            label={m(SLOT_LABELS[slot])}
-            detail={hidden ? gt("Hidden") : undefined}
-            actions={[
-              ...(index > 0
-                ? [
-                    { id: "top", title: gt("Move to top"), image: "arrow.up.to.line" },
-                    { id: "up", title: gt("Move up"), image: "arrow.up" },
-                  ]
-                : []),
-              ...(index < slots.length - 1
-                ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
-                : []),
-              ...(THREAD_MENU_ESSENTIAL_SLOTS.has(slot)
-                ? []
-                : [
-                    hidden
-                      ? { id: "show", title: gt("Show"), image: "eye" }
-                      : { id: "hide", title: gt("Hide"), image: "eye.slash" },
-                  ]),
-            ]}
-            onAction={(id) => {
-              if (id === "top") move(index, 0);
-              if (id === "up") move(index, index - 1);
-              if (id === "down") move(index, index + 1);
-              if (id === "show" || id === "hide") setShown(slot, id === "show");
-            }}
-          />
-        );
-      })}
-      {isDefault ? null : (
-        <ListActionRow
-          icon="arrow.clockwise"
-          label={gt("Reset to Archive, Move to folder and Snooze first")}
-          onPress={() => save({ order: [], hidden: [] })}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((current) => !current)}
+        className="bg-grouped-card active:bg-subtle"
+      >
+        <ListRowLayout
+          icon="slider.horizontal.3"
+          label={gt("Customize thread menu")}
+          description={visibleSummary}
+          detail={expanded ? gt("Hide") : gt("Edit")}
+          accessory={
+            <SymbolView
+              name={expanded ? "chevron.up" : "chevron.down"}
+              size={13}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          }
         />
-      )}
+      </Pressable>
+      {expanded ? (
+        <>
+          {slots.map((slot, index) => {
+            const hidden = isThreadMenuSlotHidden(effective, slot);
+            return (
+              <View key={slot}>
+                {index === MAIN_MENU_SLOT_COUNT ? (
+                  <View className="border-t border-border bg-secondary/50 px-4 py-1.5">
+                    <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                      {gt("Shown in main menu above · Overflow below")}
+                    </Text>
+                  </View>
+                ) : (
+                  <RowDivider />
+                )}
+                <MenuRow
+                  label={m(SLOT_LABELS[slot])}
+                  detail={hidden ? gt("Hidden") : undefined}
+                  actions={[
+                    ...(index > 0
+                      ? [
+                          { id: "top", title: gt("Move to top"), image: "arrow.up.to.line" },
+                          { id: "up", title: gt("Move up"), image: "arrow.up" },
+                        ]
+                      : []),
+                    ...(index < slots.length - 1
+                      ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
+                      : []),
+                    ...(THREAD_MENU_ESSENTIAL_SLOTS.has(slot)
+                      ? []
+                      : [
+                          hidden
+                            ? { id: "show", title: gt("Show"), image: "eye" }
+                            : { id: "hide", title: gt("Hide"), image: "eye.slash" },
+                        ]),
+                  ]}
+                  onAction={(id) => {
+                    if (id === "top") move(index, 0);
+                    if (id === "up") move(index, index - 1);
+                    if (id === "down") move(index, index + 1);
+                    if (id === "show" || id === "hide") setShown(slot, id === "show");
+                  }}
+                />
+              </View>
+            );
+          })}
+          {isDefault ? null : (
+            <>
+              <RowDivider />
+              <ListActionRow
+                icon="arrow.clockwise"
+                label={gt("Reset to Archive, Move to folder and Snooze first")}
+                onPress={() => save({ order: [], hidden: [] })}
+              />
+            </>
+          )}
+        </>
+      ) : null}
     </SettingsSection>
   );
 }
 
-function FoldersSection() {
+function FoldersSection(props: { readonly connected: boolean }) {
   const gt = useGT();
   const folders = useThreadFolders();
   return (
     <SettingsSection
       title={gt("Folders")}
-      footer={gt(
-        "Folders list above your threads. Move a thread with a left swipe or a long press.",
-      )}
+      footer={gt("Folders list above your threads. Move a thread from its actions menu or swipe.")}
     >
-      {folders.map((folder) => (
-        <MenuRow
-          key={folder.id}
-          icon="folder.fill"
-          label={folder.name}
-          actions={[
-            { id: "rename", title: gt("Rename folder"), image: "square.and.pencil" },
-            {
-              id: "delete",
-              title: gt("Delete folder"),
-              image: "trash",
-              attributes: { destructive: true },
-            },
-          ]}
-          onAction={(id) => {
-            if (id === "rename") void renameThreadFolder(folder);
-            if (id === "delete") deleteThreadFolder(folder);
-          }}
-        />
+      {folders.map((folder, index) => (
+        <View key={folder.id}>
+          {index > 0 ? <RowDivider /> : null}
+          <MenuRow
+            icon="folder.fill"
+            label={folder.name}
+            actions={[
+              { id: "rename", title: gt("Rename folder"), image: "square.and.pencil" },
+              {
+                id: "delete",
+                title: gt("Delete folder"),
+                image: "trash",
+                attributes: { destructive: true },
+              },
+            ]}
+            onAction={(id) => {
+              if (id === "rename") void renameThreadFolder(folder);
+              if (id === "delete") deleteThreadFolder(folder);
+            }}
+          />
+        </View>
       ))}
+      {folders.length > 0 ? <RowDivider /> : null}
       <ListActionRow
         icon="folder.badge.plus"
         label={gt("New folder")}
+        disabled={!props.connected}
         onPress={() => void createThreadFolder()}
       />
     </SettingsSection>
@@ -289,10 +437,131 @@ function promptText(input: {
   });
 }
 
+function PlaybookEditorSheet(props: {
+  readonly editing: Playbook | null;
+  readonly defaultProject: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+  } | null;
+  readonly onSave: (playbook: Playbook) => void;
+  readonly onClose: () => void;
+}) {
+  const gt = useGT();
+  const projects = useAtomValue(environmentProjects.projectsAtom);
+  const [name, setName] = useState(props.editing?.name ?? "");
+  const [message, setMessage] = useState(props.editing?.message ?? "");
+  const [send, setSend] = useState(props.editing?.send ?? false);
+  const [projectKey, setProjectKey] = useState<string>(() => {
+    const initial = props.editing ? props.editing.project : props.defaultProject;
+    return initial ? `${initial.environmentId}:${initial.projectId}` : "";
+  });
+
+  const cleanName = name.replace(/\s+/gu, " ").trim().slice(0, PLAYBOOK_NAME_MAX_LENGTH);
+  const canSave = cleanName.length > 0;
+
+  const submit = () => {
+    if (!canSave) return;
+    const pickedProject = projects.find(
+      (project) => `${project.environmentId}:${project.id}` === projectKey,
+    );
+    const playbook: Playbook = {
+      ...(props.editing ?? { id: uuidv4() }),
+      name: cleanName,
+      message,
+      send,
+      project:
+        pickedProject === undefined
+          ? undefined
+          : { environmentId: pickedProject.environmentId, projectId: pickedProject.id },
+    };
+    props.onSave(playbook);
+    props.onClose();
+  };
+
+  return (
+    <Sheet
+      title={props.editing === null ? gt("New playbook") : gt("Edit playbook")}
+      onClose={props.onClose}
+    >
+      <RNScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-5 p-5"
+      >
+        <View className="gap-2">
+          <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">
+            {gt("Name")}
+          </Text>
+          <AppTextInput
+            value={name}
+            onChangeText={setName}
+            placeholder={gt("Playbook name")}
+            accessibilityLabel={gt("Playbook name")}
+            maxLength={PLAYBOOK_NAME_MAX_LENGTH}
+          />
+        </View>
+        <View className="gap-2">
+          <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">
+            {gt("First message")}
+          </Text>
+          <AppTextInput
+            value={message}
+            onChangeText={setMessage}
+            placeholder={gt("Message to fill or send when starting this playbook")}
+            accessibilityLabel={gt("First message")}
+            multiline
+            className="min-h-28"
+            textAlignVertical="top"
+          />
+        </View>
+        <ListSection>
+          <SettingsSwitchRow
+            label={gt("Send right away")}
+            subtitle={gt("Start the turn immediately instead of filling the composer.")}
+            value={send}
+            onValueChange={setSend}
+          />
+        </ListSection>
+        <ListSection title={gt("Project")}>
+          <SelectionRow
+            title={gt("Current project")}
+            selected={projectKey === ""}
+            isFirst
+            isLast={projects.length === 0}
+            onPress={() => setProjectKey("")}
+          />
+          {projects.map((project, index) => {
+            const key = `${project.environmentId}:${project.id}`;
+            return (
+              <SelectionRow
+                key={key}
+                title={project.title}
+                selected={projectKey === key}
+                isLast={index === projects.length - 1}
+                onPress={() => setProjectKey(key)}
+              />
+            );
+          })}
+        </ListSection>
+        <Button
+          tone="primary"
+          fullWidth
+          label={gt("Save", { $context: "verb, save a playbook" })}
+          disabled={!canSave}
+          onPress={submit}
+        />
+      </RNScrollView>
+    </Sheet>
+  );
+}
+
 function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnectedSettings> }) {
   const gt = useGT();
   const projects = useAtomValue(environmentProjects.projectsAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
+  const [editorState, setEditorState] = useState<
+    { readonly open: false } | { readonly open: true; readonly editing: Playbook | null }
+  >({ open: false });
   const seen = new Set<string>();
   const playbooks: Playbook[] = [];
   for (const target of props.targets) {
@@ -318,112 +587,107 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
             project.environmentId === playbook.project?.environmentId &&
             project.id === playbook.project.projectId,
         )?.title ?? gt("Missing project"));
-  const addPlaybook = () =>
-    promptText({
-      title: gt("New playbook"),
-      initialValue: "",
-      confirmText: gt("Next", { $context: "go on to the next step" }),
-      onText: (rawName) => {
-        const name = rawName.replace(/\s+/gu, " ").trim().slice(0, PLAYBOOK_NAME_MAX_LENGTH);
-        if (name.length === 0) return;
-        promptText({
-          title: gt("First message"),
-          initialValue: "",
-          confirmText: gt("Save", { $context: "verb, save a playbook" }),
-          onText: (message) => {
-            const last = AsyncResult.isSuccess(preferences)
-              ? preferences.value.lastThreadProject
-              : undefined;
-            const playbook: Playbook = {
-              id: uuidv4(),
-              name,
-              message,
-              send: false,
-              ...(last === undefined
-                ? {}
-                : {
-                    project: {
-                      environmentId: last.environmentId as EnvironmentId,
-                      projectId: last.projectId as ProjectId,
-                    },
-                  }),
-            };
-            write((current) => [...current, playbook]);
-          },
-        });
-      },
-    });
+  const lastProject = AsyncResult.isSuccess(preferences)
+    ? preferences.value.lastThreadProject
+    : undefined;
+  const defaultProject =
+    lastProject === undefined
+      ? null
+      : {
+          environmentId: lastProject.environmentId as EnvironmentId,
+          projectId: lastProject.projectId as ProjectId,
+        };
+
   return (
-    <SettingsSection
-      title={gt("Playbooks")}
-      footer={gt(
-        "One-tap starts from the Start menu above your threads: a new thread in a project, with a preset and a first message.",
-      )}
-    >
-      {playbooks.map((playbook, index) => (
-        <MenuRow
-          key={playbook.id}
-          icon="bolt.circle"
-          label={playbook.name}
-          description={[
-            projectTitle(playbook),
-            playbook.send ? gt("Sends right away") : gt("Fills the message"),
-          ].join(" · ")}
-          actions={[
-            { id: "rename", title: gt("Rename"), image: "square.and.pencil" },
-            { id: "message", title: gt("Edit first message"), image: "text.bubble" },
-            {
-              id: "send",
-              title: gt("Send right away"),
-              state: playbook.send ? "on" : "off",
-            },
-            ...(index > 0 ? [{ id: "up", title: gt("Move up"), image: "arrow.up" }] : []),
-            ...(index < playbooks.length - 1
-              ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
-              : []),
-            {
-              id: "delete",
-              title: gt("Delete playbook"),
-              image: "trash",
-              attributes: { destructive: true },
-            },
-          ]}
-          onAction={(id) => {
-            if (id === "rename") {
-              promptText({
-                title: gt("Rename playbook"),
-                initialValue: playbook.name,
-                confirmText: gt("Rename", { $context: "verb, rename a playbook" }),
-                onText: (raw) => {
-                  const name = raw.replace(/\s+/gu, " ").trim().slice(0, PLAYBOOK_NAME_MAX_LENGTH);
-                  if (name.length > 0)
-                    write((current) => replacePlaybook(current, { ...playbook, name }));
+    <>
+      <SettingsSection
+        title={gt("Playbooks")}
+        footer={gt(
+          "One-tap starts from the Start menu above your threads: a new thread in a project, with a preset and a first message.",
+        )}
+      >
+        {playbooks.map((playbook, index) => (
+          <View key={playbook.id}>
+            {index > 0 ? <RowDivider /> : null}
+            <MenuRow
+              icon="bolt.circle"
+              label={playbook.name}
+              description={[
+                projectTitle(playbook),
+                playbook.send ? gt("Sends right away") : gt("Fills the message"),
+              ].join(" · ")}
+              actions={[
+                { id: "edit", title: gt("Edit playbook"), image: "square.and.pencil" },
+                {
+                  id: "send",
+                  title: gt("Send right away"),
+                  state: playbook.send ? "on" : "off",
                 },
-              });
-            }
-            if (id === "message") {
-              promptText({
-                title: gt("First message"),
-                initialValue: playbook.message,
-                confirmText: gt("Save", { $context: "verb, save a playbook" }),
-                onText: (message) =>
-                  write((current) => replacePlaybook(current, { ...playbook, message })),
-              });
-            }
-            if (id === "send") {
-              write((current) => replacePlaybook(current, { ...playbook, send: !playbook.send }));
-            }
-            if (id === "up" || id === "down") {
-              write((current) => movePlaybook(current, playbook.id, id === "up" ? -1 : 1));
-            }
-            if (id === "delete") {
-              write((current) => current.filter((candidate) => candidate.id !== playbook.id));
+                ...(index > 0 ? [{ id: "up", title: gt("Move up"), image: "arrow.up" }] : []),
+                ...(index < playbooks.length - 1
+                  ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
+                  : []),
+                {
+                  id: "delete",
+                  title: gt("Delete playbook"),
+                  image: "trash",
+                  attributes: { destructive: true },
+                },
+              ]}
+              onAction={(id) => {
+                if (id === "edit") {
+                  setEditorState({ open: true, editing: playbook });
+                }
+                if (id === "send") {
+                  write((current) =>
+                    replacePlaybook(current, { ...playbook, send: !playbook.send }),
+                  );
+                }
+                if (id === "up" || id === "down") {
+                  write((current) => movePlaybook(current, playbook.id, id === "up" ? -1 : 1));
+                }
+                if (id === "delete") {
+                  Dialog.confirm({
+                    title: gt("Delete playbook?"),
+                    message: gt('"{name}" will be removed from your connected computers.', {
+                      name: playbook.name,
+                    }),
+                    confirmText: gt("Delete", { $context: "verb, delete the playbook" }),
+                    destructive: true,
+                    onConfirm: () => {
+                      write((current) =>
+                        current.filter((candidate) => candidate.id !== playbook.id),
+                      );
+                    },
+                  });
+                }
+              }}
+            />
+          </View>
+        ))}
+        {playbooks.length > 0 ? <RowDivider /> : null}
+        <ListActionRow
+          icon="plus"
+          label={gt("New playbook")}
+          disabled={props.targets.length === 0}
+          onPress={() => setEditorState({ open: true, editing: null })}
+        />
+      </SettingsSection>
+      {editorState.open ? (
+        <PlaybookEditorSheet
+          editing={editorState.editing}
+          defaultProject={defaultProject}
+          onSave={(saved) => {
+            if (editorState.editing === null) {
+              write((current) => [...current, saved]);
+            } else {
+              write((current) => replacePlaybook(current, saved));
             }
           }}
+          onClose={() => setEditorState({ open: false })}
         />
-      ))}
-      <ListActionRow icon="plus" label={gt("New playbook")} onPress={addPlaybook} />
-    </SettingsSection>
+      ) : null}
+    </>
   );
 }
 
@@ -452,67 +716,80 @@ function PresetsSection(props: { readonly targets: ReturnType<typeof useConnecte
           <Text className="text-sm text-foreground-muted">{gt("No presets yet")}</Text>
         </View>
       ) : null}
-      {entries.map(({ target, preset, index }) => {
+      {entries.map(({ target, preset, index }, flatIndex) => {
         const presets = target.config.settings.modelPresets;
         return (
-          <MenuRow
-            key={`${target.environmentId}:${preset.id}`}
-            icon="slider.horizontal.3"
-            label={preset.name}
-            description={[
-              modelPresetReadiness(target.config, preset, null).summary,
-              showEnvironment ? target.label : null,
-            ]
-              .filter((part) => part !== null)
-              .join(" · ")}
-            actions={[
-              { id: "rename", title: gt("Rename preset"), image: "square.and.pencil" },
-              ...(index > 0 ? [{ id: "up", title: gt("Move up"), image: "arrow.up" }] : []),
-              ...(index < presets.length - 1
-                ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
-                : []),
-              {
-                id: "delete",
-                title: gt("Delete preset"),
-                image: "trash",
-                attributes: { destructive: true },
-              },
-            ]}
-            onAction={(id) => {
-              if (id === "rename") {
-                promptText({
-                  title: gt("Rename preset"),
-                  initialValue: preset.name,
-                  confirmText: gt("Rename", { $context: "verb, rename a model preset" }),
-                  onText: (raw) => {
-                    const name = raw.replace(/\s+/gu, " ").trim().slice(0, 80);
-                    if (name.length === 0) return;
-                    write(
-                      target.environmentId,
-                      presets,
-                      presets.map((candidate) =>
-                        candidate.id === preset.id ? { ...candidate, name } : candidate,
-                      ),
-                    );
-                  },
-                });
-              }
-              if (id === "up" || id === "down") {
-                write(
-                  target.environmentId,
-                  presets,
-                  moveModelPreset(presets, preset.id, id === "up" ? -1 : 1),
-                );
-              }
-              if (id === "delete") {
-                write(
-                  target.environmentId,
-                  presets,
-                  presets.filter((candidate) => candidate.id !== preset.id),
-                );
-              }
-            }}
-          />
+          <View key={`${target.environmentId}:${preset.id}`}>
+            {flatIndex > 0 ? <RowDivider /> : null}
+            <MenuRow
+              icon="slider.horizontal.3"
+              label={preset.name}
+              description={[
+                modelPresetReadiness(target.config, preset, null).summary,
+                showEnvironment ? target.label : null,
+              ]
+                .filter((part) => part !== null)
+                .join(" · ")}
+              actions={[
+                { id: "rename", title: gt("Rename preset"), image: "square.and.pencil" },
+                ...(index > 0 ? [{ id: "up", title: gt("Move up"), image: "arrow.up" }] : []),
+                ...(index < presets.length - 1
+                  ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
+                  : []),
+                {
+                  id: "delete",
+                  title: gt("Delete preset"),
+                  image: "trash",
+                  attributes: { destructive: true },
+                },
+              ]}
+              onAction={(id) => {
+                if (id === "rename") {
+                  promptText({
+                    title: gt("Rename preset"),
+                    initialValue: preset.name,
+                    confirmText: gt("Rename", { $context: "verb, rename a model preset" }),
+                    onText: (raw) => {
+                      const name = raw.replace(/\s+/gu, " ").trim().slice(0, 80);
+                      if (name.length === 0) return;
+                      write(
+                        target.environmentId,
+                        presets,
+                        presets.map((candidate) =>
+                          candidate.id === preset.id ? { ...candidate, name } : candidate,
+                        ),
+                      );
+                    },
+                  });
+                }
+                if (id === "up" || id === "down") {
+                  write(
+                    target.environmentId,
+                    presets,
+                    moveModelPreset(presets, preset.id, id === "up" ? -1 : 1),
+                  );
+                }
+                if (id === "delete") {
+                  Dialog.confirm({
+                    title: gt("Delete model preset?"),
+                    message: gt('"{name}" will be removed from {host}.', {
+                      name: preset.name,
+                      host: target.label,
+                    }),
+                    confirmText: gt("Delete", { $context: "verb, delete the preset" }),
+                    destructive: true,
+                    onConfirm: () => {
+                      write(
+                        target.environmentId,
+                        presets,
+                        presets.filter((candidate) => candidate.id !== preset.id),
+                      );
+                    },
+                  });
+                }
+              }}
+            />
+          </View>
         );
       })}
     </SettingsSection>
@@ -530,7 +807,7 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
         "These run programs on the host, so they are set on the computer itself, in Settings → Threads.",
       )}
     >
-      {props.targets.map((target) => {
+      {props.targets.map((target, index) => {
         const settings = target.config.settings;
         const recordingsProject = projects.find(
           (project) =>
@@ -539,12 +816,14 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
         );
         return (
           <View key={target.environmentId} className="bg-grouped-card">
+            {index > 0 ? <RowDivider /> : null}
             <ListRowLayout
               icon="magnifyingglass"
               label={gt("Conversation search")}
               description={target.label}
               detail={settings.conversationSearchCommand === "" ? gt("Off") : gt("On")}
             />
+            <RowDivider />
             <ListRowLayout
               icon="mic"
               label={gt("Recordings")}
@@ -562,7 +841,7 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
   );
 }
 
-/** Settings for Yan's own additions: Today, the thread menu, folders, playbooks and presets. */
+/** Settings for Yan's own additions: Today, desktop sync, phone overrides, menu, folders, playbooks, presets. */
 export function SettingsPersonalRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
@@ -570,78 +849,144 @@ export function SettingsPersonalRouteScreen() {
   const targets = useConnectedSettings();
   const navigation = useNavigation();
   const [copying, setCopying] = useState(false);
+  const [toast, setToast] = useState<{ readonly id: number; readonly message: string } | null>(
+    null,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismisses the sync confirmation toast after 3.5 seconds
+  useEffect(() => {
+    if (toast === null) return;
+    const timer = setTimeout(
+      () => setToast((current) => (current?.id === toast.id ? null : current)),
+      SYNC_TOAST_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [toast]);
+
   const copy = async () => {
     setCopying(true);
     const outcome = await copyDesktopClientSettings().catch((error: unknown) => {
       Dialog.alert(
-        gt("Could not copy the desktop app's settings"),
+        gt("Could not sync desktop settings"),
         error instanceof Error ? error.message : undefined,
       );
       return null;
     });
     setCopying(false);
-    if (outcome === "unavailable") {
+    if (outcome === "copied") {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+      const fromLabel = AsyncResult.isSuccess(preferences)
+        ? preferences.value.hostClientSettingsCopiedFrom
+        : undefined;
+      setToast({
+        id: Date.now(),
+        message: fromLabel
+          ? gt("Synced settings from {host}", { host: fromLabel })
+          : gt("Synced desktop settings"),
+      });
+    } else if (outcome === "unavailable") {
       Dialog.alert(
         gt("No desktop app connected"),
-        gt("Connect to a computer running T3 Code to copy its settings."),
+        gt("Connect to a computer running T3 Code to sync its settings."),
       );
-    }
-    if (outcome === "none") {
-      Dialog.alert(gt("Nothing to copy"), gt("The desktop app there has no saved settings."));
+    } else if (outcome === "none") {
+      Dialog.alert(gt("Nothing to sync"), gt("None of your connected Macs have saved settings."));
     }
   };
+
   return (
     <SettingsScreen title={gt("Personal")}>
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
-        className="flex-1"
-        contentContainerClassName="gap-6 px-5 pt-4"
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-      >
-        <SettingsSection title={gt("Today")}>
-          <ListRow
-            icon="sun.max"
-            label={gt("Open Today")}
-            description={gt("End of day, recordings waiting for a follow-up, and Tidy threads.")}
-            onPress={() => navigation.navigate("SettingsToday")}
-          />
-          <MenuRow
-            icon="sun.max"
-            label={gt("Day starts at")}
-            detail={hourLabel(settings.dayStartHour)}
-            actions={Array.from({ length: 24 }, (_, hour) => ({
-              id: String(hour),
-              title: hourLabel(hour),
-              state: hour === settings.dayStartHour ? ("on" as const) : ("off" as const),
-            }))}
-            onAction={(id) => {
-              const hour = Number(id);
-              if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
-                void savePersonalClientSettings({ dayStartHour: hour });
-              }
-            }}
-          />
-          <ListActionRow
-            icon="arrow.down.circle"
-            label={gt("Copy from the desktop app")}
-            description={
-              settings.copiedFromDesktopAt === null
-                ? gt("The thread menu and day start, from the computer you connect to.")
-                : gt("Last copied {when}", {
-                    when: new Date(settings.copiedFromDesktopAt).toLocaleString(),
-                  })
-            }
-            loading={copying}
-            onPress={() => void copy()}
-          />
-        </SettingsSection>
-        <ThreadMenuSection layout={settings.threadMenuLayout} />
-        <FoldersSection />
-        <PlaybooksSection targets={targets} />
-        <PresetsSection targets={targets} />
-        <HostCommandsSection targets={targets} />
-      </ScrollView>
+      <View className="flex-1">
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}
+          className="flex-1"
+          contentContainerClassName="gap-6 px-5 pt-4"
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+        >
+          <SettingsSection title={gt("Today & Mac sync")}>
+            {!PERSONAL_SHELL ? (
+              <>
+                <ListRow
+                  icon="sun.max"
+                  label={gt("Open Today")}
+                  description={gt(
+                    "End of day, recordings waiting for a follow-up, and Tidy threads.",
+                  )}
+                  onPress={() => navigation.navigate("SettingsToday")}
+                />
+                <RowDivider />
+              </>
+            ) : null}
+            <MenuRow
+              icon="sun.max"
+              label={gt("Day starts at")}
+              detail={hourLabel(settings.dayStartHour)}
+              actions={Array.from({ length: 24 }, (_, hour) => ({
+                id: String(hour),
+                title: hourLabel(hour),
+                state: hour === settings.dayStartHour ? ("on" as const) : ("off" as const),
+              }))}
+              onAction={(id) => {
+                const hour = Number(id);
+                if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
+                  void savePersonalClientSettings({ dayStartHour: hour });
+                }
+              }}
+            />
+            <RowDivider />
+            <View className="flex-row items-center justify-between gap-3 bg-grouped-card px-4 py-3">
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text textRole="body" className="font-t3-medium text-foreground">
+                  {gt("Desktop settings")}
+                </Text>
+                {settings.copiedFromDesktopAt === null ? (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {gt("Not synced yet. Connect to a Mac to pull its settings.")}
+                  </Text>
+                ) : (
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {settings.copiedFromDesktopLabel
+                      ? gt("Synced from {host}", { host: settings.copiedFromDesktopLabel })
+                      : gt("Synced")}
+                    {" · "}
+                    <RelativeTime timestamp={settings.copiedFromDesktopAt} />
+                  </Text>
+                )}
+              </View>
+              <Button
+                tone="secondary"
+                size="compact"
+                label={gt("Sync now")}
+                loading={copying}
+                disabled={targets.length === 0}
+                onPress={() => void copy()}
+              />
+            </View>
+          </SettingsSection>
+          <PhonePreferencesSection settings={settings} />
+          <ThreadMenuSection layout={settings.threadMenuLayout} />
+          <FoldersSection connected={targets.length > 0} />
+          <PlaybooksSection targets={targets} />
+          <PresetsSection targets={targets} />
+          <HostCommandsSection targets={targets} />
+        </ScrollView>
+        {toast === null ? null : (
+          <View
+            className="absolute left-4 right-4 z-[100]"
+            style={{ bottom: Math.max(insets.bottom, 16) + 12 }}
+            pointerEvents="box-none"
+          >
+            <Toast
+              key={toast.id}
+              message={toast.message}
+              tone="success"
+              dismissMode="swipe"
+              onDismiss={() => setToast(null)}
+            />
+          </View>
+        )}
+      </View>
     </SettingsScreen>
   );
 }

@@ -67,10 +67,6 @@ export function useVoiceInputController(input: {
   const finishForSend = useCallback(async () => {
     const owner = latestInput.current.ownerKey;
     if (owner === null || session.ownerKey !== owner) return null;
-    if (session.getSnapshot().state.phase === "preparing") {
-      session.cancel(owner);
-      return null;
-    }
     const before = commit.current;
     await session.controller.stop();
     return mounted.current &&

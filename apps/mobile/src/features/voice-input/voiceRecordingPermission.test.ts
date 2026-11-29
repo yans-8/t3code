@@ -50,3 +50,19 @@ it("keeps dictation alive while Android's permission activity backgrounds the ap
   expect(interrupted).toHaveBeenCalledOnce();
   recording.dispose();
 });
+
+it("caches granted permission while active and re-checks after returning to active", async () => {
+  mocks.request.mockReset();
+  mocks.request.mockResolvedValue({ granted: true, canAskAgain: true });
+  mocks.state = "active";
+  const recording = createVoiceRecordingPermission(vi.fn());
+
+  expect(await recording.requestPermission()).toMatchObject({ granted: true });
+  expect(await recording.requestPermission()).toMatchObject({ granted: true });
+  expect(mocks.request).toHaveBeenCalledTimes(1);
+
+  changeAppState("active");
+  expect(await recording.requestPermission()).toMatchObject({ granted: true });
+  expect(mocks.request).toHaveBeenCalledTimes(2);
+  recording.dispose();
+});

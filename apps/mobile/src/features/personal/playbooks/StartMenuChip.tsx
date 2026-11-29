@@ -11,6 +11,8 @@ import { environmentServerConfigsAtom } from "../../../state/server";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
+import { createThreadFolder } from "../folders/threadFolderActions";
+import { PERSONAL_SHELL } from "../personal-shell";
 import { launchModelPreset, launchPlaybook, modelPresetReadiness } from "./playbookLaunch";
 
 interface EnvironmentPreset {
@@ -63,6 +65,9 @@ export function StartMenuChip(props: {
   const actions = useMemo<MenuAction[]>(
     () => [
       { id: "new-thread", title: gt("New thread"), image: "square.and.pencil" },
+      ...(PERSONAL_SHELL
+        ? [{ id: "new-folder", title: gt("New folder…"), image: "folder.badge.plus" }]
+        : []),
       ...(playbooks.length > 0
         ? [
             {
@@ -84,6 +89,7 @@ export function StartMenuChip(props: {
               id: "presets",
               title: gt("New thread with preset"),
               image: "slider.horizontal.3",
+              ...(presets.length <= 4 ? { displayInline: true } : {}),
               subactions: presets.map((entry, index): MenuAction => ({
                 id: `preset:${index}`,
                 title:
@@ -99,7 +105,7 @@ export function StartMenuChip(props: {
     ],
     [configs, environmentCount, gt, playbooks, presets],
   );
-  if (playbooks.length === 0 && presets.length === 0) return null;
+  if (!PERSONAL_SHELL && playbooks.length === 0 && presets.length === 0) return null;
 
   const open = (destination: Awaited<ReturnType<typeof launchPlaybook>>) => {
     if (destination === null) return;
@@ -108,6 +114,10 @@ export function StartMenuChip(props: {
   const select = (id: string) => {
     if (id === "new-thread") {
       props.onNewThread();
+      return;
+    }
+    if (id === "new-folder") {
+      void createThreadFolder();
       return;
     }
     if (id.startsWith("playbook:")) {

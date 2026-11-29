@@ -549,6 +549,7 @@ function AssistantForkButton(props: {
           })
           .finally(() => setBusy(false));
       }}
+      hitSlop={8}
       className="h-7 w-7 items-center justify-center disabled:opacity-40"
       style={
         Platform.OS === "android"
@@ -2750,7 +2751,7 @@ function renderFeedEntry(
           onPlaybackStart={props.onPlaybackStart}
         />
         {showAssistantMeta ? (
-          <View className="mt-1 flex-row items-center gap-1">
+          <View className="mt-1 flex-row items-center gap-2">
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
               text={renderedText}
@@ -2782,6 +2783,22 @@ function renderFeedEntry(
             <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
               {timestampLabel}
             </Text>
+          </View>
+        ) : !assistantTurnStillInProgress &&
+          !message.streaming &&
+          renderedText.trim().length > 0 ? (
+          <View className="mt-1 flex-row items-center gap-2">
+            <MessageMoreButton
+              target={{
+                messageId: message.id,
+                itemId: message.projectedItem?.item.id ?? message.id,
+                role: "assistant",
+                text: renderedText,
+                streaming: false,
+              }}
+              iconColor={iconSubtleColor}
+              iconSize={props.replyActionSize.icon}
+            />
           </View>
         ) : null}
       </Animated.View>
@@ -3298,7 +3315,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const usesNativeAutomaticInsets =
     props.usesAutomaticContentInsets === true && Platform.OS === "ios";
   // Without the native contentInset, a list-header spacer clears the bar the column lays content under.
-  const topContentInset = usesNativeAutomaticInsets ? 0 : columnTopInset;
+  const topContentInset = usesNativeAutomaticInsets ? 0 : Math.max(columnTopInset, barInset);
   const anchorTopInset = usesNativeAutomaticInsets ? barInset : topContentInset;
 
   const theme = useUniwindTheme();
@@ -4512,7 +4529,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             }}
           />
         </View>
-        {pinnedMessage !== null ? (
+        {pinnedItemId !== null ? (
           <View
             pointerEvents="box-none"
             style={{
@@ -4524,20 +4541,41 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           >
             <PinnedReplyCard
               threadKey={feedThreadKey}
-              summary={markdownSpeechText(pinnedMessage.text).slice(0, 120)}
+              summary={
+                pinnedMessage === null ? "" : markdownSpeechText(pinnedMessage.text).slice(0, 120)
+              }
+              onJumpToMessage={
+                pinnedMessage === null
+                  ? undefined
+                  : () => {
+                      const rowIndex = groupedFeed.findIndex(
+                        (entry) =>
+                          entry.type === "message" && entry.message.id === pinnedMessage.id,
+                      );
+                      if (rowIndex === -1) return;
+                      void listRef.current?.scrollToIndex({
+                        index: rowIndex,
+                        viewPosition: 0,
+                        viewOffset: anchorTopInset + 8,
+                        animated: true,
+                      });
+                    }
+              }
             >
-              <MarkdownImageAvailableWidthContext value={Math.max(0, markdownContentWidth - 48)}>
-                <AssistantMarkdownContent
-                  markdown={pinnedMessage.text}
-                  environmentId={props.environmentId}
-                  markdownStyles={markdownStyles.assistant}
-                  linkHandlers={markdownLinkHandlers}
-                  onUseArtifactTemplate={props.onUseArtifactTemplate}
-                  renderImage={renderMarkdownImage}
-                  skills={props.skills}
-                  streaming={pinnedMessage.streaming}
-                />
-              </MarkdownImageAvailableWidthContext>
+              {pinnedMessage === null ? null : (
+                <MarkdownImageAvailableWidthContext value={Math.max(0, markdownContentWidth - 48)}>
+                  <AssistantMarkdownContent
+                    markdown={pinnedMessage.text}
+                    environmentId={props.environmentId}
+                    markdownStyles={markdownStyles.assistant}
+                    linkHandlers={markdownLinkHandlers}
+                    onUseArtifactTemplate={props.onUseArtifactTemplate}
+                    renderImage={renderMarkdownImage}
+                    skills={props.skills}
+                    streaming={pinnedMessage.streaming}
+                  />
+                </MarkdownImageAvailableWidthContext>
+              )}
             </PinnedReplyCard>
           </View>
         ) : null}

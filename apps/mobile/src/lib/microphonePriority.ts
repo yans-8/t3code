@@ -1,4 +1,4 @@
-const MICROPHONE_KINDS = ["wired", "bluetooth", "builtIn", "carPlay"] as const;
+const MICROPHONE_KINDS = ["wired", "builtIn", "bluetooth", "carPlay"] as const;
 
 export type MicrophoneKind = (typeof MICROPHONE_KINDS)[number];
 
@@ -85,7 +85,7 @@ export function rememberMicrophones(
     const index = current.findIndex((entry) => microphoneEntryKey(entry) === input.uid);
     const existing = current[index];
     if (existing && isMicrophoneDevice(existing) && existing.name === input.name) continue;
-    next ??= [...order];
+    if (next === null) next = [...order];
     const device = { kind, uid: input.uid, name: input.name };
     if (index !== -1) {
       next[index] = device;

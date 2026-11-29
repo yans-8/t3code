@@ -1,7 +1,7 @@
 import { useGT, useMessages } from "gt-react-native";
 import {
   WORKSPACE_TAB_LABELS,
-  NAVIGATION_TAB_ICONS,
+  iosNavigationTabSymbol,
   useEnabledNavigationTabs,
 } from "./navigation-tabs";
 import {
@@ -13,7 +13,14 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import { View, type NativeSyntheticEvent } from "react-native";
+import { StyleSheet, View, type NativeSyntheticEvent } from "react-native";
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
@@ -38,6 +45,32 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
+
+const DOCK_TRANSITION = {
+  duration: 200,
+  easing: Easing.out(Easing.cubic),
+  reduceMotion: ReduceMotion.System,
+};
+
+function AnimatedWindowTabDock(props: { readonly visible: boolean }) {
+  const progress = useSharedValue(props.visible ? 1 : 0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- animates the floating tab dock visibility during route and sidebar transitions
+  useEffect(() => {
+    progress.set(withTiming(props.visible ? 1 : 0, DOCK_TRANSITION));
+  }, [progress, props.visible]);
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: (1 - progress.value) * 24 }],
+  }));
+  return (
+    <Animated.View
+      pointerEvents={props.visible ? "box-none" : "none"}
+      style={[StyleSheet.absoluteFill, animatedStyle]}
+    >
+      <WorkspaceTabDock placement="window" />
+    </Animated.View>
+  );
+}
 
 /** Retain each native controller tree; removing its root can leave RNS's stack empty. */
 function RetainedWorkspaceTab(props: {
@@ -249,11 +282,21 @@ export function WorkspaceNativeTabs(props: {
                             imageSource: ISSUE_ICON,
                             renderingMode: "template",
                           }
-                        : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },
-                  selectedIcon:
-                    !settings && tab === "threads"
+                        : {
+                            type: "sfSymbol",
+                            name: iosNavigationTabSymbol(tab) as never,
+                          },
+                  selectedIcon: settings
+                    ? { type: "sfSymbol", name: "gearshape.fill" }
+                    : tab === "threads"
                       ? { type: "sfSymbol", name: "text.bubble.fill" }
-                      : undefined,
+                      : tab === "needsYou"
+                        ? { type: "sfSymbol", name: "tray.fill" }
+                        : tab === "session"
+                          ? { type: "sfSymbol", name: "square.split.2x1.fill" }
+                          : tab === "today"
+                            ? { type: "sfSymbol", name: "sun.max.fill" }
+                            : undefined,
                   overrideScrollViewContentInsetAdjustmentBehavior: false,
                 }}
               >
@@ -276,10 +319,8 @@ export function WorkspaceNativeTabs(props: {
         compactTabs ||
         (layout.variant === "medium" &&
           !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&
-      !props.hidden &&
-      !props.tabsInSidebarColumn &&
-      !hiddenWithSidebar ? (
-        <WorkspaceTabDock placement="window" />
+      !props.tabsInSidebarColumn ? (
+        <AnimatedWindowTabDock visible={!props.hidden && !hiddenWithSidebar} />
       ) : null}
     </View>
   );

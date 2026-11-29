@@ -38,8 +38,10 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   let onCompose = EventDispatcher()
   private let tabBar = WorkspaceTabBar()
   private let composeButton = UIButton(type: .system)
+  private let composeFeedback = UIImpactFeedbackGenerator(style: .light)
   private lazy var tabBarTrailing = tabBar.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var itemsByTab: [String: UITabBarItem] = [:]
+  private var lastTabRowFrame: CGRect = .null
   var tabs = ["threads", "pullRequests", "issues", "usage", "settings"] {
     didSet { if tabs != oldValue { updateItems() } }
   }
@@ -49,14 +51,14 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   var selectedColor: UIColor = .systemBlue { didSet { tabBar.tintColor = selectedColor } }
   var compact = false {
     didSet {
-      tabBarTrailing.constant = showsCompose ? (compact ? -64 : -76) : 0
+      tabBarTrailing.constant = showsCompose ? (compact ? -72 : -76) : 0
       tabBar.setNeedsLayout()
     }
   }
   var showsCompose = false {
     didSet {
       composeButton.isHidden = !showsCompose
-      tabBarTrailing.constant = showsCompose ? (compact ? -64 : -76) : 0
+      tabBarTrailing.constant = showsCompose ? (compact ? -72 : -76) : 0
       setNeedsLayout()
       // JS moves this view's edge by the same amount, so the bar keeps its frame and won't lay
       // itself out; compose is placed only from that layout.
@@ -85,9 +87,15 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     ])
     // UIKit's floating row changes with window geometry. Follow its laid-out items
     // instead of estimating their position from a second set of safe-area updates.
-    tabBar.onContentLayout = { [weak self] frame in self?.layoutCompose(alongside: frame) }
+    tabBar.onContentLayout = { [weak self] frame in
+      self?.lastTabRowFrame = frame
+      self?.layoutCompose(alongside: frame)
+    }
     composeButton.accessibilityLabel = "New chat"
-    composeButton.addAction(UIAction { [weak self] _ in self?.onCompose() }, for: .touchUpInside)
+    composeButton.addAction(UIAction { [weak self] _ in
+      self?.composeFeedback.impactOccurred()
+      self?.onCompose()
+    }, for: .touchUpInside)
     composeButton.isHidden = true
     addSubview(composeButton)
     configureCompose()
@@ -112,7 +120,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     let iconBundle = Bundle(for: Self.self).url(forResource: "T3NativeControlIcons", withExtension: "bundle").flatMap(Bundle.init(url:))
     let pullRequestIcon = UIImage(named: "pull-request", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let labels = [
-      "threads": "Chats", "pullRequests": "PRs", "issues": "Issues", "workflows": "Workflows",
+      "threads": "Threads", "pullRequests": "PRs", "issues": "Issues", "workflows": "Workflows",
       "usage": "Usage", "settings": "Settings",
       "needsYou": "Needs you", "session": "Session", "today": "Today",
     ]
@@ -120,15 +128,23 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     let symbols = [
       "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
       "usage": "chart.bar.xaxis", "settings": "gearshape",
-      "needsYou": "bell.badge", "session": "square.split.2x1", "today": "sun.max",
+      "needsYou": "tray", "session": "square.split.2x1", "today": "sun.max",
+    ]
+    let selectedSymbols = [
+      "threads": "text.bubble.fill",
+      "needsYou": "tray.fill",
+      "session": "square.split.2x1.fill",
+      "today": "sun.max.fill",
+      "settings": "gearshape.fill",
     ]
     for (tab, label) in labels {
       let icon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle")
       let item = UITabBarItem(title: nil, image: tabIcon(icon), tag: 0)
       item.accessibilityLabel = label
       item.accessibilityIdentifier = "workspace-tab-\(tab)"
-      if tab == "threads" { item.selectedImage = tabIcon(UIImage(systemName: "text.bubble.fill")) }
-      if tab == "needsYou" { item.selectedImage = tabIcon(UIImage(systemName: "bell.badge.fill")) }
+      if let selectedSymbol = selectedSymbols[tab] {
+        item.selectedImage = tabIcon(UIImage(systemName: selectedSymbol))
+      }
       itemsByTab[tab] = item
     }
   }
@@ -150,11 +166,22 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     }
   }
 
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if !lastTabRowFrame.isNull {
+      layoutCompose(alongside: lastTabRowFrame)
+    }
+  }
+
   private func layoutCompose(alongside frame: CGRect) {
-    guard showsCompose, frame.height > 0 else { return }
+    guard showsCompose, frame.height > 0, bounds.width > 0 else { return }
     let row = convert(frame, from: tabBar)
-    let size = row.height + 8
-    composeButton.frame = CGRect(x: row.maxX + 16, y: row.midY - size / 2, width: size, height: size)
+    let gap: CGFloat = compact ? 10 : 12
+    let idealSize = row.height + 8
+    let availableWidth = max(0, bounds.width - row.maxX - gap)
+    let size = min(idealSize, max(44, availableWidth))
+    let x = min(row.maxX + gap, max(0, bounds.width - size))
+    composeButton.frame = CGRect(x: x, y: row.midY - size / 2, width: size, height: size)
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

@@ -17,6 +17,7 @@ import {
   type ProviderInstanceId,
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
+  VoiceReadingSpeed,
 } from "@t3tools/contracts";
 import { DayStartHour, ThreadMenuLayout, ToolCallVisibility } from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
@@ -133,6 +134,12 @@ const ThreadProject = Schema.Struct({
   projectId: Schema.NonEmptyString,
 });
 const isThreadProject = Schema.is(ThreadProject);
+const ActiveSessionCoordinator = Schema.Struct({
+  environmentId: Schema.NonEmptyString,
+  threadId: Schema.NonEmptyString,
+});
+const isActiveSessionCoordinator = Schema.is(ActiveSessionCoordinator);
+const isVoiceReadingSpeed = Schema.is(VoiceReadingSpeed);
 
 export interface Preferences {
   readonly navigationTabOrder?: readonly string[];
@@ -180,6 +187,10 @@ export interface Preferences {
   readonly workflowQuestionKind?: string;
   /** Session mode: the first message of a new coordinator thread. */
   readonly sessionModeStartPrompt?: string;
+  /** Session mode: the project remembered for starting a new session. */
+  readonly sessionModeStartProject?: typeof ThreadProject.Type;
+  /** Session mode: the open coordinator thread, restored on cold launch. */
+  readonly activeSessionCoordinator?: typeof ActiveSessionCoordinator.Type | null;
   /** Session mode lanes: this session's tagged threads, or every thread that needs the user. */
   readonly sessionLaneSource?: "session" | "needs-you";
   readonly useLastProjectForNewThreads?: boolean;
@@ -204,8 +215,16 @@ export interface Preferences {
   readonly threadMenuLayout?: ThreadMenuLayout;
   /** Local hour the Today summary's day begins, as the desktop client setting. */
   readonly dayStartHour?: number;
-  /** Set once the desktop app's client settings were copied here, so it happens only once. */
+  /** Set once the desktop app's client settings were copied here. */
   readonly hostClientSettingsCopiedAt?: string;
+  /** Label of the host Mac whose desktop client settings were last copied. */
+  readonly hostClientSettingsCopiedFrom?: string;
+  /** Phone-local overrides over the synced desktop client settings. */
+  readonly voiceReadingSpeed?: number;
+  readonly quickRepliesEnabled?: boolean;
+  readonly autoContinueEnabled?: boolean;
+  readonly nextNeedsYouAutoAdvance?: boolean;
+  readonly readAloudButton?: boolean;
   /** Personal folders shown open in the thread list; the rest stay closed. */
   readonly collapsedThreadFolders?: readonly string[];
 }
@@ -292,6 +311,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workingShelfEnabled?: boolean;
     workflowQuestionKind?: string;
     sessionModeStartPrompt?: string;
+    sessionModeStartProject?: typeof ThreadProject.Type;
+    activeSessionCoordinator?: typeof ActiveSessionCoordinator.Type | null;
     sessionLaneSource?: "session" | "needs-you";
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
@@ -309,6 +330,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadMenuLayout?: ThreadMenuLayout;
     dayStartHour?: number;
     hostClientSettingsCopiedAt?: string;
+    hostClientSettingsCopiedFrom?: string;
+    voiceReadingSpeed?: number;
+    quickRepliesEnabled?: boolean;
+    autoContinueEnabled?: boolean;
+    nextNeedsYouAutoAdvance?: boolean;
+    readAloudButton?: boolean;
     collapsedThreadFolders?: readonly string[];
   } = {};
 
@@ -457,6 +484,14 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.sessionModeStartPrompt === "string") {
     preferences.sessionModeStartPrompt = parsed.sessionModeStartPrompt.slice(0, 4000);
   }
+  if (isThreadProject(parsed.sessionModeStartProject)) {
+    preferences.sessionModeStartProject = parsed.sessionModeStartProject;
+  }
+  if (parsed.activeSessionCoordinator === null) {
+    preferences.activeSessionCoordinator = null;
+  } else if (isActiveSessionCoordinator(parsed.activeSessionCoordinator)) {
+    preferences.activeSessionCoordinator = parsed.activeSessionCoordinator;
+  }
   if (parsed.sessionLaneSource === "session" || parsed.sessionLaneSource === "needs-you") {
     preferences.sessionLaneSource = parsed.sessionLaneSource;
   }
@@ -504,6 +539,27 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isDayStartHour(parsed.dayStartHour)) preferences.dayStartHour = parsed.dayStartHour;
   if (typeof parsed.hostClientSettingsCopiedAt === "string") {
     preferences.hostClientSettingsCopiedAt = parsed.hostClientSettingsCopiedAt;
+  }
+  if (
+    typeof parsed.hostClientSettingsCopiedFrom === "string" &&
+    parsed.hostClientSettingsCopiedFrom.trim().length > 0
+  ) {
+    preferences.hostClientSettingsCopiedFrom = parsed.hostClientSettingsCopiedFrom.trim();
+  }
+  if (isVoiceReadingSpeed(parsed.voiceReadingSpeed)) {
+    preferences.voiceReadingSpeed = parsed.voiceReadingSpeed;
+  }
+  if (typeof parsed.quickRepliesEnabled === "boolean") {
+    preferences.quickRepliesEnabled = parsed.quickRepliesEnabled;
+  }
+  if (typeof parsed.autoContinueEnabled === "boolean") {
+    preferences.autoContinueEnabled = parsed.autoContinueEnabled;
+  }
+  if (typeof parsed.nextNeedsYouAutoAdvance === "boolean") {
+    preferences.nextNeedsYouAutoAdvance = parsed.nextNeedsYouAutoAdvance;
+  }
+  if (typeof parsed.readAloudButton === "boolean") {
+    preferences.readAloudButton = parsed.readAloudButton;
   }
   if (Array.isArray(parsed.collapsedThreadFolders)) {
     preferences.collapsedThreadFolders = parsed.collapsedThreadFolders.filter(

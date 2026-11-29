@@ -13,7 +13,10 @@ export interface ThreadListFolderListItem {
 
 export type HomeThreadListItem =
   | Exclude<ThreadListV2ListItem, ThreadListV2ThreadListItem>
-  | (ThreadListV2ThreadListItem & { readonly folderId?: string })
+  | (ThreadListV2ThreadListItem & {
+      readonly folderId?: string;
+      readonly isLastInFolder?: boolean;
+    })
   | ThreadListFolderListItem;
 
 export function threadListFolderKey(folderId: string): string {
@@ -86,7 +89,26 @@ export function withThreadListFolders(
     ];
   });
   const at = insertAt ?? rest.length;
-  return [...rest.slice(0, at), ...folderRows, ...rest.slice(at)];
+  const combined: HomeThreadListItem[] = [...rest.slice(0, at), ...folderRows, ...rest.slice(at)];
+  return combined.map((entry, index): HomeThreadListItem => {
+    if (entry.type !== "v2-thread" && entry.type !== "v2-pending") return entry;
+    const next = combined[index + 1];
+    const isFolderRow = entry.type === "v2-thread" && entry.folderId !== undefined;
+    const isLastInFolder =
+      isFolderRow && (next?.type !== "v2-thread" || next.folderId !== entry.folderId);
+    const showTrailingDivider =
+      !isLastInFolder &&
+      (next?.type === "v2-thread" || (next?.type === "v2-pending" && !next.showPendingDivider));
+    if (entry.type === "v2-thread") {
+      return showTrailingDivider === entry.showTrailingDivider &&
+        isLastInFolder === (entry.isLastInFolder === true)
+        ? entry
+        : { ...entry, showTrailingDivider, ...(isLastInFolder ? { isLastInFolder: true } : {}) };
+    }
+    return showTrailingDivider === entry.showTrailingDivider
+      ? entry
+      : { ...entry, showTrailingDivider };
+  });
 }
 
 export function homeThreadListItemsAreEqual(
@@ -107,7 +129,7 @@ export function homeThreadListItemsAreEqual(
   if (
     previous.type === "v2-thread" &&
     item.type === "v2-thread" &&
-    previous.folderId !== item.folderId
+    (previous.folderId !== item.folderId || previous.isLastInFolder !== item.isLastInFolder)
   )
     return false;
   return threadItemsAreEqual(previous, item);

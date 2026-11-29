@@ -13,29 +13,34 @@ import {
   type SessionLaneSource,
   splitLanes,
 } from "@t3tools/client-runtime/personal/session-mode";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
 import { AsyncResult } from "effect/reactivity";
+import * as Haptics from "expo-haptics";
+import { useGT } from "gt-react-native";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
-import { usePanGesture, GestureDetector } from "react-native-gesture-handler";
+import { Keyboard, Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import Animated, {
   ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { IconButton } from "../../../components/ui/IconButton";
+import { Sheet } from "../../../components/ui/Sheet";
 import { Toast } from "../../../components/ui/Toast";
 import { cn } from "../../../lib/cn";
 import { MOBILE_MOTION } from "../../../lib/designTokens";
+import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useQuietThreadShell, useThreadShells } from "../../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
@@ -46,12 +51,14 @@ import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 import { useNeedsYouQueue } from "../needs-you-state";
 import { listNeedsYouLaneShells } from "./needsYouLanes";
 import { SessionCoordinatorPane, SessionLanePane } from "./SessionPanes";
+import { useOpenLaneThread } from "./SessionThreadPane";
 import { setSessionCoordinator } from "./sessionState";
 
 interface Lane {
   readonly key: string;
   readonly ref: ScopedThreadRef;
   readonly title: string;
+  readonly status: "working" | "waiting" | "ready";
 }
 
 interface ClosedNotice {
@@ -65,6 +72,7 @@ const SIDE_BY_SIDE_MIN_WIDTH = 640;
 /** The plate column beside an iPad's lanes: two 300pt lanes still fit beside it in landscape. */
 const PLATE_COLUMN_WIDTH = 340;
 const CLOSED_NOTICE_MS = 5_000;
+const SHEET_SPRING = { damping: 24, stiffness: 260, mass: 0.9, reduceMotion: ReduceMotion.System };
 const SHEET_TIMING = { duration: MOBILE_MOTION.enter, reduceMotion: ReduceMotion.System };
 
 function useSessionLanes(coordinator: ScopedThreadRef, source: SessionLaneSource) {
@@ -72,7 +80,17 @@ function useSessionLanes(coordinator: ScopedThreadRef, source: SessionLaneSource
   const needsYouQueue = useNeedsYouQueue();
   const toLane = (thread: (typeof shells)[number]): Lane => {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
-    return { key: scopedThreadKey(ref), ref, title: thread.title };
+    const waiting =
+      thread.hasPendingApprovals ||
+      thread.hasPendingUserInput ||
+      thread.hasActionableProposedPlan ||
+      (thread.pendingSubagentRequest ?? null) !== null;
+    const status = waiting
+      ? "waiting"
+      : threadRuntimeIsActive(thread.runtime)
+        ? "working"
+        : "ready";
+    return { key: scopedThreadKey(ref), ref, title: thread.title, status };
   };
   const sessionLanes = listSessionLaneThreads(shells, coordinator).map(toLane);
   const lanes =
@@ -111,18 +129,38 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const settle = useAtomCommand(threadEnvironment.settle, { reportFailure: false });
   const unsettle = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
   const unarchive = useAtomCommand(threadEnvironment.unarchive, { reportFailure: false });
-  const closeLane = async (ref: ScopedThreadRef) => {
-    const result = await settle({
-      environmentId: ref.environmentId,
-      input: { threadId: ref.threadId },
-    });
-    if (result._tag === "Failure") {
-      Dialog.alert(gt("Could not close the lane"), gt("The thread could not be settled."));
-    }
-  };
+  const [closingKeys, setClosingKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const recentlyAnnouncedRef = useRef<string | null>(null);
 
   const [notice, setNotice] = useState<ClosedNotice | null>(null);
   const nextNoticeId = useRef(0);
+
+  const showClosedNotice = (lane: Lane, undo: "unarchive" | "unsettle" | null) => {
+    nextNoticeId.current += 1;
+    recentlyAnnouncedRef.current = lane.key;
+    setNotice({ id: nextNoticeId.current, lane, undo });
+  };
+
+  const closeLane = async (lane: Lane) => {
+    if (closingKeys.has(lane.key)) return;
+    setClosingKeys((current) => new Set([...current, lane.key]));
+    const result = await settle({
+      environmentId: lane.ref.environmentId,
+      input: { threadId: lane.ref.threadId },
+    });
+    setClosingKeys((current) => {
+      const next = new Set(current);
+      next.delete(lane.key);
+      return next;
+    });
+    if (result._tag === "Failure") {
+      Dialog.alert(gt("Could not close the lane"), gt("The thread could not be settled."));
+      return;
+    }
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    showClosedNotice(lane, "unsettle");
+  };
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Closed notice offers Undo for five seconds, then goes
   useEffect(() => {
     if (notice === null) return;
@@ -132,6 +170,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
     );
     return () => clearTimeout(timer);
   }, [notice]);
+
   const undoClose = async (closed: ClosedNotice) => {
     setNotice(null);
     const input = { environmentId: closed.lane.ref.environmentId };
@@ -147,8 +186,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
     }
   };
 
-  // Every way a lane closes shows the notice: Done, the lane agent settling itself, or the
-  // coordinator's refresh. Only this session's lanes; the needs-you list changes too often.
+  // Also notice lanes closed externally (agent settling itself or coordinator refresh).
   const previousLanes = useRef<ReadonlyArray<Lane> | null>(null);
   const announceLanesThatLeft = useEffectEvent((next: ReadonlyArray<Lane> | null) => {
     const previous = previousLanes.current;
@@ -156,19 +194,24 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
     if (previous === null || next === null) return;
     const left = lanesThatLeft(previous, next).at(-1);
     if (left === undefined) return;
-    nextNoticeId.current += 1;
-    setNotice({
-      id: nextNoticeId.current,
-      lane: left,
-      undo: closedLaneUndo(appAtomRegistry.get(environmentThreadShells.threadShellAtom(left.ref))),
-    });
+    if (recentlyAnnouncedRef.current === left.key) {
+      recentlyAnnouncedRef.current = null;
+      return;
+    }
+    showClosedNotice(
+      left,
+      closedLaneUndo(appAtomRegistry.get(environmentThreadShells.threadShellAtom(left.ref))),
+    );
   });
   const trackedLanes = source === "session" && shellsLive ? sessionLanes : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notices a lane that left this session, whatever closed it
   useEffect(() => announceLanesThatLeft(trackedLanes), [trackedLanes]);
 
   const setSource = (next: SessionLaneSource) => {
-    if (next !== source) void savePreferences({ sessionLaneSource: next });
+    if (next !== source) {
+      void Haptics.selectionAsync();
+      void savePreferences({ sessionLaneSource: next });
+    }
   };
   const sourceToggle = <SourceToggle source={source} onSelect={setSource} />;
   const exit = () => setSessionCoordinator(null);
@@ -179,16 +222,14 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
       </Text>
       {source === "session" ? (
         <Text textRole="footnote" className="text-center text-foreground-muted">
-          {sideBySide
-            ? gt('Ask the coordinator to open items, for example "do 3, 5".')
-            : gt(
-                'Pull down the plate and ask the coordinator to open items, for example "do 3, 5".',
-              )}
+          {gt('Ask the coordinator to open items, for example "do 3, 5".')}
         </Text>
       ) : null}
     </View>
   );
-  const coordinatorPane = <SessionCoordinatorPane threadRef={coordinator} settled={shellsLive} />;
+  const coordinatorPane = (
+    <SessionCoordinatorPane threadRef={coordinator} settled={shellsLive} compact={!sideBySide} />
+  );
 
   return (
     <KeyboardAvoidingView
@@ -196,6 +237,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
       className="flex-1 bg-screen"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
+      <NativeStackScreenOptions options={{ headerShown: false }} />
       <View
         className="min-h-0 flex-1"
         style={{ paddingTop: insets.top, paddingBottom: bottomInset }}
@@ -204,21 +246,24 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
           <WideSession
             title={coordinatorShell?.title ?? null}
             lanes={lanes}
+            closingKeys={closingKeys}
             sourceToggle={sourceToggle}
             coordinatorPane={coordinatorPane}
             emptyLanes={emptyLanes}
-            onDone={(ref) => void closeLane(ref)}
+            onDone={(lane) => void closeLane(lane)}
             onExit={exit}
           />
         ) : (
           <PhoneSession
             key={source}
             width={width}
+            source={source}
             lanes={lanes}
+            closingKeys={closingKeys}
             sourceToggle={sourceToggle}
             coordinatorPane={coordinatorPane}
             emptyLanes={emptyLanes}
-            onDone={(ref) => void closeLane(ref)}
+            onDone={(lane) => void closeLane(lane)}
             onExit={exit}
           />
         )}
@@ -226,7 +271,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
       {notice === null ? null : (
         <View
           className="absolute z-[100] left-4 right-4"
-          style={{ bottom: bottomInset + 12 }}
+          style={{ bottom: bottomInset + 72 }}
           pointerEvents="box-none"
         >
           <Toast
@@ -257,8 +302,8 @@ function SourceToggle(props: {
 }) {
   const gt = useGT();
   const options: ReadonlyArray<{ readonly value: SessionLaneSource; readonly label: string }> = [
-    { value: "session", label: gt("This session") },
-    { value: "needs-you", label: gt("Everything that needs me") },
+    { value: "session", label: gt("Session") },
+    { value: "needs-you", label: gt("Needs me") },
   ];
   return (
     <View accessibilityRole="tablist" className="flex-row rounded-full bg-secondary p-0.5">
@@ -271,7 +316,7 @@ function SourceToggle(props: {
             accessibilityState={{ selected }}
             onPress={() => props.onSelect(option.value)}
             className={cn(
-              "min-h-11 items-center justify-center rounded-full px-3.5",
+              "min-h-10 items-center justify-center rounded-full px-3.5",
               selected && "bg-card",
             )}
           >
@@ -293,10 +338,11 @@ function SourceToggle(props: {
 function WideSession(props: {
   readonly title: string | null;
   readonly lanes: ReadonlyArray<Lane>;
+  readonly closingKeys: ReadonlySet<string>;
   readonly sourceToggle: ReactNode;
   readonly coordinatorPane: ReactNode;
   readonly emptyLanes: ReactNode;
-  readonly onDone: (ref: ScopedThreadRef) => void;
+  readonly onDone: (lane: Lane) => void;
   readonly onExit: () => void;
 }) {
   const gt = useGT();
@@ -347,7 +393,8 @@ function WideSession(props: {
                   key={lane.key}
                   threadRef={lane.ref}
                   compact={false}
-                  onDone={() => props.onDone(lane.ref)}
+                  closing={props.closingKeys.has(lane.key)}
+                  onDone={() => props.onDone(lane)}
                   className="border-e border-border"
                 />
               ))}
@@ -383,45 +430,65 @@ function WideSession(props: {
   );
 }
 
-/** A phone: one lane per screen, paged sideways, and the plate as a sheet from the top. */
+/** A phone: one lane per screen, merged 52pt bar, tappable lane switcher, and spring plate sheet. */
 function PhoneSession(props: {
   readonly width: number;
+  readonly source: SessionLaneSource;
   readonly lanes: ReadonlyArray<Lane>;
+  readonly closingKeys: ReadonlySet<string>;
   readonly sourceToggle: ReactNode;
   readonly coordinatorPane: ReactNode;
   readonly emptyLanes: ReactNode;
-  readonly onDone: (ref: ScopedThreadRef) => void;
+  readonly onDone: (lane: Lane) => void;
   readonly onExit: () => void;
 }) {
   const gt = useGT();
+  const openLaneThread = useOpenLaneThread();
   const [plateOpen, setPlateOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [sheetHeight, setSheetHeight] = useState(0);
+  const hasMeasuredSheet = useRef(false);
   const sheetTop = useSharedValue(-10_000);
   const keys = props.lanes.map((lane) => lane.key);
   const [position, setPosition] = useState<LanePagerPosition>({ key: null, index: 0 });
   const index = resolvePagerIndex(keys, position);
-  // The pager follows its lane as others open and close; a closed lane's neighbor slides in.
+  const activeLane = props.lanes[index] ?? null;
   const shownKey = keys[index] ?? null;
   if (shownKey !== position.key && shownKey !== null) setPosition({ key: shownKey, index });
   const pagerRef = useRef<ScrollViewInstance>(null);
+
+  const togglePlate = (next: boolean) => {
+    Keyboard.dismiss();
+    setPlateOpen(next);
+  };
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native pager to the lane it should show after lanes change
   useEffect(() => {
     pagerRef.current?.scrollTo({ x: index * props.width, animated: true });
   }, [index, props.width]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the plate sheet to open or closed on the UI thread
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the plate sheet to open or closed on the UI thread without a first-mount fly-in
   useEffect(() => {
     if (sheetHeight === 0) return;
-    sheetTop.set(withTiming(plateOpen ? 0 : -sheetHeight, SHEET_TIMING));
+    if (!hasMeasuredSheet.current) {
+      hasMeasuredSheet.current = true;
+      sheetTop.set(plateOpen ? 0 : -sheetHeight);
+      return;
+    }
+    sheetTop.set(withSpring(plateOpen ? 0 : -sheetHeight, SHEET_SPRING));
   }, [plateOpen, sheetHeight, sheetTop]);
+
   const finishPull = (deltaY: number, direction: "down" | "up", canceled: boolean) => {
     const commits = !canceled && pullCommits(deltaY, direction);
     const open = direction === "down" ? commits : !commits;
-    if (open === plateOpen) sheetTop.set(withTiming(open ? 0 : -sheetHeight, SHEET_TIMING));
-    else setPlateOpen(open);
+    if (open === plateOpen) {
+      sheetTop.set(withTiming(open ? 0 : -sheetHeight, SHEET_TIMING));
+    } else {
+      togglePlate(open);
+    }
   };
   const pullDown = usePanGesture({
-    activeOffsetY: [-10, 10],
+    activeOffsetY: 10,
     failOffsetX: [-20, 20],
     onUpdate: (event) => {
       sheetTop.set(Math.min(0, -sheetHeight + Math.max(0, event.translationY)));
@@ -440,47 +507,125 @@ function PhoneSession(props: {
     },
   });
   const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: sheetTop.value }] }));
+  const showInlineCoordinator = props.source === "session" && props.lanes.length === 0;
 
   return (
     <View
       className="min-h-0 flex-1"
       onLayout={(event) => setSheetHeight(Math.round(event.nativeEvent.layout.height * 0.88))}
     >
-      {/* Pulling the top bar down brings the plate down. */}
+      {/* Pulling the merged 52pt top bar down brings the plate down when lanes are active. */}
       <GestureDetector gesture={pullDown}>
-        <View className="min-h-14 flex-row items-center gap-1 border-b border-border ps-4 pe-1">
-          <View className="min-w-0 flex-1">
-            <Text textRole="headline" className="font-t3-bold">
-              {gt("Session")}
-            </Text>
-            {props.lanes.length > 0 ? (
-              <Text textRole="caption" className="text-foreground-muted">
-                {gt("Lane {current} of {count}", {
-                  current: index + 1,
-                  count: props.lanes.length,
-                })}
-              </Text>
-            ) : null}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: plateOpen }}
-            onPress={() => setPlateOpen(true)}
-            className="min-h-11 flex-row items-center gap-1 rounded-full border border-border px-3.5"
-          >
-            <Text textRole="footnote" className="font-t3-bold">
-              {gt("Plate")}
-            </Text>
-            <SymbolView name="chevron.down" size={14} tintColorClassName="accent-icon-subtle" />
-          </Pressable>
-          <IconButton
-            icon="xmark"
-            accessibilityLabel={gt("Exit session mode")}
-            onPress={props.onExit}
-          />
+        <View className="min-h-[52px] flex-row items-center gap-1 border-b border-border px-2">
+          {showInlineCoordinator ? (
+            <>
+              <View className="min-w-0 flex-1 flex-row items-center gap-2 pl-2">
+                {props.sourceToggle}
+              </View>
+              <IconButton
+                icon="xmark"
+                accessibilityLabel={gt("Exit session mode")}
+                onPress={props.onExit}
+              />
+            </>
+          ) : (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: plateOpen }}
+                onPress={() => togglePlate(true)}
+                className="min-h-11 flex-row items-center gap-1 rounded-full border border-border px-3 active:opacity-70"
+              >
+                <Text textRole="caption" className="font-t3-semibold text-foreground">
+                  {props.source === "needs-you" ? gt("Needs me") : gt("Plate")}
+                </Text>
+                <SymbolView name="chevron.down" size={12} tintColorClassName="accent-icon-subtle" />
+              </Pressable>
+              {activeLane !== null ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={gt("Switch lane ({current} of {count})", {
+                    current: index + 1,
+                    count: props.lanes.length,
+                  })}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setSwitcherOpen(true);
+                  }}
+                  className="min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 px-1 active:opacity-70"
+                >
+                  {activeLane.status === "working" ? (
+                    <View className="size-1.5 shrink-0 rounded-full bg-primary" />
+                  ) : activeLane.status === "waiting" ? (
+                    <View className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
+                  ) : null}
+                  <Text
+                    numberOfLines={1}
+                    textRole="footnote"
+                    className="min-w-0 shrink font-t3-bold text-foreground"
+                  >
+                    {activeLane.title}
+                  </Text>
+                  <Text textRole="caption" className="shrink-0 text-foreground-muted">
+                    {`${index + 1}/${props.lanes.length}`}
+                  </Text>
+                  <SymbolView
+                    name="chevron.down"
+                    size={11}
+                    tintColorClassName="accent-icon-subtle"
+                  />
+                </Pressable>
+              ) : (
+                <View className="min-w-0 flex-1 px-2">
+                  <Text textRole="headline" className="font-t3-bold">
+                    {gt("Session")}
+                  </Text>
+                </View>
+              )}
+              {activeLane !== null ? (
+                <>
+                  <IconButton
+                    icon="checkmark"
+                    accessibilityLabel={gt("Mark lane done")}
+                    disabled={props.closingKeys.has(activeLane.key)}
+                    onPress={() => props.onDone(activeLane)}
+                  />
+                  <IconButton
+                    icon="arrow.up.right"
+                    accessibilityLabel={gt("Open thread")}
+                    onPress={() => openLaneThread(activeLane.ref)}
+                  />
+                </>
+              ) : null}
+              <IconButton
+                icon="xmark"
+                accessibilityLabel={gt("Exit session mode")}
+                onPress={props.onExit}
+              />
+            </>
+          )}
         </View>
       </GestureDetector>
-      {props.lanes.length === 0 ? (
+      {props.lanes.length >= 2 ? (
+        <View className="flex-row items-center justify-center gap-1.5 border-b border-border-subtle py-1.5">
+          {props.lanes.map((lane, laneIndex) => (
+            <View
+              key={lane.key}
+              className={cn(
+                "h-1.5 rounded-full",
+                laneIndex === index
+                  ? "w-4 bg-foreground"
+                  : lane.status === "waiting"
+                    ? "w-1.5 bg-warning-foreground/70"
+                    : "w-1.5 bg-border",
+              )}
+            />
+          ))}
+        </View>
+      ) : null}
+      {showInlineCoordinator ? (
+        <View className="min-h-0 flex-1">{props.coordinatorPane}</View>
+      ) : props.lanes.length === 0 ? (
         props.emptyLanes
       ) : (
         <ScrollView
@@ -490,6 +635,7 @@ function PhoneSession(props: {
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           className="min-h-0 flex-1"
+          onScrollBeginDrag={() => Keyboard.dismiss()}
           onMomentumScrollEnd={(event) => {
             const next = pageIndexFromScroll(
               event.nativeEvent.contentOffset.x,
@@ -505,45 +651,105 @@ function PhoneSession(props: {
                 <SessionLanePane
                   threadRef={lane.ref}
                   compact
-                  onDone={() => props.onDone(lane.ref)}
+                  hideHeader
+                  closing={props.closingKeys.has(lane.key)}
+                  onDone={() => props.onDone(lane)}
                 />
               ) : null}
             </View>
           ))}
         </ScrollView>
       )}
-      {plateOpen ? (
+      {!showInlineCoordinator && plateOpen ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Close the plate")}
-          onPress={() => setPlateOpen(false)}
+          onPress={() => togglePlate(false)}
           className="absolute inset-0 bg-black/30"
         />
       ) : null}
-      <Animated.View
-        pointerEvents={plateOpen ? "auto" : "none"}
-        className="absolute left-0 right-0 top-0 overflow-hidden rounded-b-3xl border-b border-border bg-screen"
-        style={[{ height: sheetHeight }, sheetStyle]}
-        accessibilityViewIsModal={plateOpen}
-      >
-        <View className="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      {!showInlineCoordinator ? (
+        <Animated.View
+          pointerEvents={plateOpen ? "auto" : "none"}
+          className="absolute left-0 right-0 top-0 overflow-hidden rounded-b-3xl border-b border-border bg-screen"
+          style={[{ height: sheetHeight }, sheetStyle]}
+          accessibilityViewIsModal={plateOpen}
+        >
+          <View className="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
             {props.sourceToggle}
-          </ScrollView>
-        </View>
-        <View className="min-h-0 flex-1">{props.coordinatorPane}</View>
-        {/* Pushing the grabber up puts the plate away. */}
-        <GestureDetector gesture={pullUp}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt("Close the plate")}
-            onPress={() => setPlateOpen(false)}
-            className="min-h-11 items-center justify-center"
+          </View>
+          <View className="min-h-0 flex-1">{props.coordinatorPane}</View>
+          {/* Pushing the grabber up puts the plate away. */}
+          <GestureDetector gesture={pullUp}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Close the plate")}
+              onPress={() => togglePlate(false)}
+              className="min-h-11 items-center justify-center"
+            >
+              <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
+            </Pressable>
+          </GestureDetector>
+        </Animated.View>
+      ) : null}
+      {switcherOpen ? (
+        <Sheet
+          title={gt("Open lanes ({count})", { count: props.lanes.length })}
+          onClose={() => setSwitcherOpen(false)}
+        >
+          <ScrollView
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerClassName="px-4 pb-8 pt-2"
           >
-            <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
-          </Pressable>
-        </GestureDetector>
-      </Animated.View>
+            {props.lanes.map((lane, laneIndex) => {
+              const selected = laneIndex === index;
+              return (
+                <Pressable
+                  key={lane.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    setPosition({ key: lane.key, index: laneIndex });
+                    setSwitcherOpen(false);
+                  }}
+                  className={cn(
+                    "min-h-12 flex-row items-center gap-3 rounded-xl px-3 active:opacity-70",
+                    selected && "bg-subtle-strong",
+                  )}
+                >
+                  <View
+                    className={cn(
+                      "size-2 shrink-0 rounded-full",
+                      lane.status === "waiting"
+                        ? "bg-warning-foreground"
+                        : lane.status === "working"
+                          ? "bg-primary"
+                          : "bg-success-foreground",
+                    )}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    className={cn(
+                      "min-w-0 flex-1 text-sm",
+                      selected ? "font-t3-semibold text-foreground" : "text-foreground",
+                    )}
+                  >
+                    {lane.title}
+                  </Text>
+                  <Text className="text-xs text-foreground-muted">
+                    {lane.status === "waiting"
+                      ? gt("Waiting")
+                      : lane.status === "working"
+                        ? gt("Working")
+                        : gt("Ready")}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </Sheet>
+      ) : null}
     </View>
   );
 }

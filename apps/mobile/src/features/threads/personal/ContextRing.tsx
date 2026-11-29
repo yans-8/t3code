@@ -20,12 +20,14 @@ import {
   type ServerConfig,
 } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useResolveClassNames } from "uniwind";
 import Svg, { Circle } from "react-native-svg";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { Menu } from "../../../components/ui/Menu";
@@ -39,20 +41,20 @@ import {
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { waitForThreadShell } from "../threadForkNavigation";
 
-const RADIUS = 8;
+const RADIUS = 7;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 function Ring(props: { readonly percent: number; readonly color: string; readonly track: string }) {
   return (
-    <Svg width={20} height={20} viewBox="0 0 20 20" style={{ transform: [{ rotate: "-90deg" }] }}>
-      <Circle cx={10} cy={10} r={RADIUS} fill="none" strokeWidth={2.5} stroke={props.track} />
+    <Svg width={18} height={18} viewBox="0 0 18 18" style={{ transform: [{ rotate: "-90deg" }] }}>
+      <Circle cx={9} cy={9} r={RADIUS} fill="none" strokeWidth={2.25} stroke={props.track} />
       {props.percent > 0 ? (
         <Circle
-          cx={10}
-          cy={10}
+          cx={9}
+          cy={9}
           r={RADIUS}
           fill="none"
-          strokeWidth={2.5}
+          strokeWidth={2.25}
           strokeLinecap="round"
           stroke={props.color}
           strokeDasharray={`${(Math.max(props.percent, 4) / 100) * CIRCUMFERENCE} ${CIRCUMFERENCE}`}
@@ -62,38 +64,28 @@ function Ring(props: { readonly percent: number; readonly color: string; readonl
   );
 }
 
-/**
- * How full the thread's context window is, beside the send button: amber from 80%, red from
- * 90%. Tapping it opens a menu whose Continue in new thread forks the work into a fresh session
- * that starts from a summary, opens it, then settles this thread. Hidden when the provider
- * reports no context limit.
- */
-export function ContextRing(props: {
+/** Shared context-window usage + safe continue-in-new-thread action (archives old thread only after the fork opens). */
+export function useContextWindowContinue(input: {
   readonly environmentId: EnvironmentId;
   readonly shell: EnvironmentThreadShell;
   readonly serverConfig: ServerConfig | null;
   readonly canOperate: boolean;
-  /** Nothing runs, waits or queues, so continuing elsewhere interrupts nothing. */
   readonly atStoppingPoint: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const dangerColor = useResolveClassNames("bg-danger").backgroundColor;
-  const warningColor = useResolveClassNames("bg-warning").backgroundColor;
-  const mutedColor = useResolveClassNames("bg-foreground-muted").backgroundColor;
-  const trackColor = useResolveClassNames("bg-border").backgroundColor;
   const projection = useSelectedThreadProjection();
   const items = useSelectedThreadVisibleTurnItems();
   const continueInNewThread = useAtomCommand(threadEnvironment.continueInNewThread, {
     label: "continue in new thread",
     reportFailure: false,
   });
-  const settle = useAtomCommand(threadEnvironment.settle, { reportFailure: false });
+  const archive = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
   const selectDetail = useSelectWorkspaceDetail();
   const [continuing, setContinuing] = useState(false);
 
   const serverProjection =
-    projection?.projection.thread.id === props.shell.id ? projection.projection : null;
+    projection?.projection.thread.id === input.shell.id ? projection.projection : null;
   const providerThread = serverProjection?.providerThreads.find(
     (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
   );
@@ -111,32 +103,28 @@ export function ContextRing(props: {
     maxTokens === null || window === null
       ? null
       : contextUsedPercent({ usedTokens: window.usedTokens ?? 0, maxTokens });
-  if (used === null || maxTokens === null) return null;
-  const tone = contextMeterTone(used);
-  const color = String(
-    (tone === "error" ? dangerColor : tone === "warning" ? warningColor : mutedColor) ?? "gray",
-  );
 
   const supported =
-    isListedThreadLineage(props.shell.lineage) &&
-    props.serverConfig?.environment.capabilities.threadFreshSessionFork === true;
+    isListedThreadLineage(input.shell.lineage) &&
+    input.serverConfig?.environment.capabilities.threadFreshSessionFork === true;
   const sourceRun = serverProjection === null ? null : latestForkableRun(serverProjection.runs);
-  const disabledReason = !props.canOperate
+  const disabledReason = !input.canOperate
     ? gt("This connection cannot change threads.")
-    : !props.atStoppingPoint
+    : !input.atStoppingPoint
       ? gt("Available once the thread finishes its current work.")
       : sourceRun === null
         ? gt("Available after the first run finishes.")
         : null;
 
-  const onContinue = async () => {
+  const onContinue = async (mode: "archive" | "keep" = "archive") => {
     if (sourceRun === null || disabledReason !== null || continuing) return;
+    void Haptics.selectionAsync();
     setContinuing(true);
     const targetThreadId = ThreadId.make(uuidv4());
     const result = await continueInNewThread({
-      environmentId: props.environmentId,
+      environmentId: input.environmentId,
       input: {
-        sourceThreadId: props.shell.id,
+        sourceThreadId: input.shell.id,
         targetThreadId,
         runId: sourceRun.id,
         creationSource: "mobile",
@@ -153,27 +141,71 @@ export function ContextRing(props: {
       }
       return;
     }
-    const opened = await waitForThreadShell(scopeThreadRef(props.environmentId, targetThreadId));
+    const opened = await waitForThreadShell(scopeThreadRef(input.environmentId, targetThreadId));
     if (opened) {
       selectDetail({
         name: "Thread",
-        params: { environmentId: props.environmentId, threadId: targetThreadId },
+        params: { environmentId: input.environmentId, threadId: targetThreadId },
       });
+      if (mode === "archive") {
+        const archived = await archive({
+          environmentId: input.environmentId,
+          input: { threadId: input.shell.id },
+        });
+        if (archived._tag !== "Success" && !isAtomCommandInterrupted(archived)) {
+          Dialog.alert(
+            gt("The previous thread stayed active"),
+            gt("Archive it when its work is done."),
+          );
+        }
+      }
     } else {
       Dialog.alert(
         gt("The new thread did not reach this client"),
         gt("Reconnect and open it from the thread list."),
       );
     }
-    const settled = await settle({
-      environmentId: props.environmentId,
-      input: { threadId: props.shell.id },
-    });
     setContinuing(false);
-    if (settled._tag !== "Success" && !isAtomCommandInterrupted(settled)) {
-      Dialog.alert(gt("The previous thread stayed active"), gt("Settle it when its work is done."));
-    }
   };
+
+  return {
+    used,
+    usedTokens: window?.usedTokens ?? 0,
+    maxTokens,
+    supported,
+    disabledReason,
+    continuing,
+    onContinue,
+  };
+}
+
+/**
+ * How full the thread's context window is, beside the send button: amber from 80%, red from
+ * 90%. Tapping it opens a menu whose Continue in new thread forks the work into a fresh session
+ * that starts from a summary, opens it, then archives this thread. Hidden when the provider
+ * reports no context limit.
+ */
+export function ContextRing(props: {
+  readonly environmentId: EnvironmentId;
+  readonly shell: EnvironmentThreadShell;
+  readonly serverConfig: ServerConfig | null;
+  readonly canOperate: boolean;
+  /** Nothing runs, waits or queues, so continuing elsewhere interrupts nothing. */
+  readonly atStoppingPoint: boolean;
+}) {
+  const gt = useGT();
+  const dangerColor = useResolveClassNames("bg-danger-foreground").backgroundColor;
+  const warningColor = useResolveClassNames("bg-warning-foreground").backgroundColor;
+  const mutedColor = useResolveClassNames("bg-foreground-muted").backgroundColor;
+  const trackColor = useResolveClassNames("bg-border").backgroundColor;
+  const { used, usedTokens, maxTokens, supported, disabledReason, continuing, onContinue } =
+    useContextWindowContinue(props);
+
+  if (used === null || maxTokens === null) return null;
+  const tone = contextMeterTone(used);
+  const color = String(
+    (tone === "error" ? dangerColor : tone === "warning" ? warningColor : mutedColor) ?? "gray",
+  );
 
   const label = gt("Context: {used}% used", { used });
   const ring = (
@@ -181,15 +213,19 @@ export function ContextRing(props: {
       accessible
       accessibilityRole={supported ? "button" : "text"}
       accessibilityLabel={label}
-      className="h-11 min-w-11 flex-row items-center justify-center gap-1 px-1"
+      className="h-7 min-w-7 flex-row items-center justify-center gap-0.5 px-1"
     >
-      <Ring percent={used} color={color} track={String(trackColor ?? "lightgray")} />
-      {tone !== null ? (
+      {continuing ? (
+        <AppActivityIndicator size="small" />
+      ) : (
+        <Ring percent={used} color={color} track={String(trackColor ?? "lightgray")} />
+      )}
+      {tone !== null && !continuing ? (
         <Text
           className={
             tone === "error"
-              ? "font-t3-medium text-xs tabular-nums text-danger-foreground"
-              : "font-t3-medium text-xs tabular-nums text-warning-foreground"
+              ? "font-t3-medium text-2xs tabular-nums text-danger-foreground"
+              : "font-t3-medium text-2xs tabular-nums text-warning-foreground"
           }
         >
           {gt("{used}%", { used, $context: "context window percent used, compact" })}
@@ -202,20 +238,28 @@ export function ContextRing(props: {
     <Menu
       accessibilityLabel={label}
       title={gt("{used} of {max} tokens", {
-        used: (window?.usedTokens ?? 0).toLocaleString(),
+        used: usedTokens.toLocaleString(),
         max: maxTokens.toLocaleString(),
       })}
       actions={[
         {
           id: "continue-in-new-thread",
           title: continuing ? gt("Continuing…") : gt("Continue in new thread"),
-          ...(disabledReason === null ? {} : { subtitle: disabledReason }),
+          subtitle: disabledReason ?? gt("Opens a fresh thread and archives this one"),
           image: "plus.bubble",
+          attributes: { disabled: disabledReason !== null || continuing },
+        },
+        {
+          id: "continue-keep-open",
+          title: gt("Continue & keep open"),
+          ...(disabledReason === null ? {} : { subtitle: disabledReason }),
+          image: "arrow.triangle.branch",
           attributes: { disabled: disabledReason !== null || continuing },
         },
       ]}
       onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "continue-in-new-thread") void onContinue();
+        if (nativeEvent.event === "continue-in-new-thread") void onContinue("archive");
+        else if (nativeEvent.event === "continue-keep-open") void onContinue("keep");
       }}
     >
       {ring}

@@ -97,4 +97,44 @@ describe("withThreadListFolders", () => {
     const items = [row("a", { tags: [threadFolderTag("gone")] })];
     expect(withThreadListFolders(items, { ...base, folders: [] })).toBe(items);
   });
+
+  it("recomputes trailing dividers around folder headers and marks last folder rows", () => {
+    const items = [
+      { ...row("pinned", { pinned: true }), showTrailingDivider: true },
+      { ...row("c1", { tags: [threadFolderTag("clients")] }), showTrailingDivider: true },
+      { ...row("c2", { tags: [threadFolderTag("clients")] }), showTrailingDivider: true },
+      { ...row("o1", { tags: [threadFolderTag("ops")] }), showTrailingDivider: true },
+      { ...row("inbox1"), showTrailingDivider: true },
+      { ...row("inbox2"), showTrailingDivider: false },
+    ] as ThreadListV2ListItem[];
+    const result = withThreadListFolders(items, base);
+    expect(keys(result)).toEqual([
+      "v2-thread:env:pinned",
+      "personal-folder:clients",
+      "v2-thread:env:c1",
+      "v2-thread:env:c2",
+      "personal-folder:ops",
+      "v2-thread:env:o1",
+      "v2-thread:env:inbox1",
+      "v2-thread:env:inbox2",
+    ]);
+    // Pinned row before a folder header hides its divider.
+    expect(result[0]).toMatchObject({ showTrailingDivider: false });
+    // First row inside clients has a divider; last row inside clients hides it and is marked last.
+    expect(result[2]).toMatchObject({ folderId: "clients", showTrailingDivider: true });
+    expect(result[3]).toMatchObject({
+      folderId: "clients",
+      showTrailingDivider: false,
+      isLastInFolder: true,
+    });
+    // Single row inside ops before unfiled inbox row hides its divider and is marked last.
+    expect(result[5]).toMatchObject({
+      folderId: "ops",
+      showTrailingDivider: false,
+      isLastInFolder: true,
+    });
+    // Inbox rows keep normal dividers.
+    expect(result[6]).toMatchObject({ showTrailingDivider: true });
+    expect(result[7]).toMatchObject({ showTrailingDivider: false });
+  });
 });

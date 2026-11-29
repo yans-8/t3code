@@ -22,7 +22,13 @@ export function NeedsYouSidebarSection() {
         </Text>
         <Text className="text-sm text-foreground-muted">{String(queue.length)}</Text>
       </View>
-      <NeedsYouList compact queue={queue} selectedKey={openKey} onOpen={openNeedsYouEntry} />
+      <NeedsYouList
+        compact
+        surface="drawer"
+        queue={queue}
+        selectedKey={openKey}
+        onOpen={openNeedsYouEntry}
+      />
       <View className="mx-5 mt-1 h-px bg-border-subtle" />
     </View>
   );

@@ -11,27 +11,70 @@ import {
 } from "@t3tools/client-runtime/state/thread-folders";
 import type { ThreadFolder, ThreadMenuLayout } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
-import { useMemo } from "react";
 
 import { m, type MessageResolver } from "../../../i18n/messages";
-import { usePersonalClientSettings } from "../personalSettings";
+import { mobilePreferencesAtom } from "../../../state/preferences";
+import { personalClientSettingsAtom } from "../host-client-settings";
 import { threadFoldersAtom } from "./threadFolderActions";
 
 const EMPTY_LAYOUT: ThreadMenuLayout = { order: [], hidden: [] };
 
-/**
- * Rows read these through string keys: the preference store and server configs hand out new
- * objects on unrelated writes, and every row would re-render for each one.
- */
+function sameStringArray(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+function sameMenuLayout(left: ThreadMenuLayout, right: ThreadMenuLayout): boolean {
+  return (
+    left === right ||
+    (sameStringArray(left.order, right.order) && sameStringArray(left.hidden, right.hidden))
+  );
+}
+
+function sameFolders(
+  left: ReadonlyArray<ThreadFolder>,
+  right: ReadonlyArray<ThreadFolder>,
+): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i]!.id !== right[i]!.id || left[i]!.name !== right[i]!.name) return false;
+  }
+  return true;
+}
+
+let cachedMenuLayout: ThreadMenuLayout = EMPTY_LAYOUT;
+const stableThreadMenuLayoutAtom = Atom.make((get): ThreadMenuLayout => {
+  const preferences = get(mobilePreferencesAtom);
+  const host = get(personalClientSettingsAtom);
+  const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+  const next = saved?.threadMenuLayout ?? host.threadMenuLayout ?? EMPTY_LAYOUT;
+  if (sameMenuLayout(cachedMenuLayout, next)) return cachedMenuLayout;
+  cachedMenuLayout = next;
+  return next;
+}).pipe(Atom.withLabel("mobile:personal:stable-thread-menu-layout"));
+
+let cachedFolders: ReadonlyArray<ThreadFolder> = [];
+const stableThreadFoldersAtom = Atom.make((get): ReadonlyArray<ThreadFolder> => {
+  const next = get(threadFoldersAtom);
+  if (sameFolders(cachedFolders, next)) return cachedFolders;
+  cachedFolders = next;
+  return next;
+}).pipe(Atom.withLabel("mobile:personal:stable-thread-folders"));
+
+/** Stable references across unrelated preference or server config writes without per-row serialization. */
 export function useThreadRowMenuLayout(): ThreadMenuLayout {
-  const key = JSON.stringify(usePersonalClientSettings().threadMenuLayout ?? EMPTY_LAYOUT);
-  return useMemo(() => JSON.parse(key) as ThreadMenuLayout, [key]);
+  return useAtomValue(stableThreadMenuLayoutAtom);
 }
 
 export function useThreadRowFolders(): ReadonlyArray<ThreadFolder> {
-  const key = useAtomValue(threadFoldersAtom, (folders) => JSON.stringify(folders));
-  return useMemo(() => JSON.parse(key) as ReadonlyArray<ThreadFolder>, [key]);
+  return useAtomValue(stableThreadFoldersAtom);
 }
 
 /** The Move to folder choices for one thread: its folders, New folder, Remove from folder. */
