@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   type ModelPreset,
   type ModelSelection,
   ProviderDriverKind,
@@ -44,6 +45,7 @@ vi.mock(import("~/hooks/useSettings"), async (original) => {
 });
 
 import { render } from "../../../test/render";
+import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ComposerModelPicker } from "./ComposerFooterControls";
 import { ProviderModelPicker } from "./ProviderModelPicker";
@@ -264,4 +266,105 @@ it("persists quick preset order and applies the saved first slot from the compos
   await userEvent.keyboard("{Escape}");
   await trigger.click();
   await expect.element(page.getByText("My presets")).toBeVisible();
+});
+
+it("remembers accounts by provider and applies the same named slot to the chosen account", async () => {
+  const environmentId = EnvironmentId.make("preset-switches-test");
+  const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
+  removeLocalStorageItem(preferenceKey);
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => removeLocalStorageItem(preferenceKey));
+  const original = entries[0]!.snapshot;
+  const ams = ProviderInstanceId.make("codex_ams");
+  const claude = ProviderInstanceId.make("claude_primary");
+  const claudeOther = ProviderInstanceId.make("claude_other");
+  const withAccounts = deriveProviderInstanceEntries([
+    original,
+    {
+      ...original,
+      instanceId: ams,
+      displayName: "AMS",
+      models: original.models.filter(({ slug }) => slug !== "sol"),
+    },
+    {
+      ...original,
+      instanceId: claude,
+      displayName: "Claude Primary",
+      driver: ProviderDriverKind.make("claudeAgent"),
+      models: [{ ...original.models[0]!, name: "Sonnet", slug: "sonnet" }],
+    },
+    {
+      ...original,
+      instanceId: claudeOther,
+      displayName: "Claude Other",
+      driver: ProviderDriverKind.make("claudeAgent"),
+      models: [{ ...original.models[0]!, name: "Sonnet", slug: "sonnet" }],
+    },
+  ]);
+  const build: ModelPreset = {
+    id: "switch-build",
+    name: "Build",
+    modelSelection: { instanceId, model: "sol" },
+  };
+  const fast = { ...quick, name: "Quick" };
+  const sonnet: ModelPreset = {
+    id: "switch-claude",
+    name: "quick",
+    modelSelection: { instanceId: claude, model: "sonnet" },
+  };
+  presetStore.set([fast, build, sonnet]);
+  const apply = vi.fn();
+
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={environmentId}
+      quickPresets
+      activeInstanceId={instanceId}
+      model="terra"
+      lockedProvider={null}
+      instanceEntries={withAccounts}
+      modelOptionsByInstance={
+        new Map(withAccounts.map((entry) => [entry.instanceId, entry.models]))
+      }
+      triggerAriaLabel="Choose model"
+      keybindings={compileResolvedKeybindingsConfig([
+        { key: "alt+1", command: "modelPicker.jump.1", when: "modelPickerOpen" },
+      ])}
+      onInstanceModelChange={() => {}}
+      modelPresets={{ current: fast.modelSelection, onApply: apply }}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: /Choose model/ });
+  const provider = page.getByRole("combobox", { name: "Preset provider" });
+  const account = page.getByRole("combobox", { name: "Preset account" });
+  const choose = async (control: typeof provider, name: string) => {
+    await control.click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await trigger.click();
+  await choose(account, "AMS");
+  await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
+  await choose(provider, "Claude");
+  await choose(account, "Claude Other");
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).toMatchTextContent(/Sonnet/);
+  await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
+  await choose(provider, "Codex");
+  await expect.element(account).toHaveTextContent("AMS");
+  expect(apply).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Alt>}1{/Alt}");
+  expect(apply).toHaveBeenCalledExactlyOnceWith({
+    ...fast,
+    modelSelection: { ...fast.modelSelection, instanceId: ams },
+  });
+
+  await trigger.click();
+  await expect.element(provider).toHaveTextContent("Codex");
+  await expect.element(account).toHaveTextContent("AMS");
+  await choose(provider, "Claude");
+  await expect.element(account).toHaveTextContent("Claude Other");
+  await userEvent.keyboard("{Alt>}1{/Alt}");
+  expect(apply).toHaveBeenLastCalledWith({
+    ...sonnet,
+    modelSelection: { ...sonnet.modelSelection, instanceId: claudeOther },
+  });
 });

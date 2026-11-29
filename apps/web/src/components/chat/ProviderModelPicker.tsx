@@ -158,8 +158,28 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           modelSelectionsEqual(currentPresetSelection, modelSelection),
         )
       : [];
-  const currentPreset =
-    matchingPresets.find(({ id }) => id === pickedPresetId) ?? matchingPresets[0];
+  const currentDriver = props.instanceEntries.find(
+    (entry) => entry.instanceId === currentPresetSelection?.instanceId,
+  )?.driverKind;
+  const sameProviderPreset = (modelSelection: ModelSelection) =>
+    currentPresetSelection !== null &&
+    currentPresetSelection !== undefined &&
+    currentDriver !== undefined &&
+    props.instanceEntries.some(
+      ({ instanceId, driverKind }) =>
+        instanceId === modelSelection.instanceId && driverKind === currentDriver,
+    ) &&
+    modelSelectionsEqual(currentPresetSelection, {
+      ...modelSelection,
+      instanceId: currentPresetSelection.instanceId,
+    });
+  const currentPreset = hasQuickPresets
+    ? (presets.find(
+        ({ id, modelSelection }) => id === pickedPresetId && sameProviderPreset(modelSelection),
+      ) ??
+      matchingPresets[0] ??
+      presets.find(({ modelSelection }) => sameProviderPreset(modelSelection)))
+    : undefined;
   const registry = useContext(RegistryContext);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -557,6 +577,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <QuickPresetPicker
             environmentId={props.environmentId}
             presets={presets}
+            activeInstanceId={props.activeInstanceId}
             selectedPresetId={currentPreset?.id}
             entries={props.instanceEntries}
             keybindings={props.keybindings}

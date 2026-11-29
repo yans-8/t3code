@@ -277,6 +277,45 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
   });
 }
 
+it("keeps pinned cards to one line without the project label", async () => {
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => style.remove());
+  const activeProject = project("Pinned project");
+  const pinned = { ...threadShell(activeProject.id, 20), pinnedAt: "2026-01-01T00:00:00Z" };
+  const active = threadShell(activeProject.id, 21);
+  const threadRef = scopeThreadRef(activeProject.environmentId, pinned.id);
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([pinned, active]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn().mockResolvedValue(null),
+    routeDraftId: null,
+    routeThreadRef: threadRef,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const pinnedRow = screen.getByRole("button", { name: /^Thread 20/ });
+  const activeRow = screen.getByRole("button", { name: /^Thread 21/ });
+  await expect.element(pinnedRow.getByText("Thread 20", { exact: true })).toBeVisible();
+  await expect
+    .element(pinnedRow.getByText(activeProject.title, { exact: true }))
+    .not.toBeInTheDocument();
+  expect(pinnedRow.element().querySelector("svg.lucide-pin")).not.toBeNull();
+  expect(pinnedRow.element().getBoundingClientRect().height).toBeLessThan(
+    activeRow.element().getBoundingClientRect().height,
+  );
+});
+
 it("distinguishes ordinary forks from continuations", async () => {
   const activeProject = project("lineage");
   const source = threadShell(activeProject.id, 0);

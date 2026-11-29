@@ -1,33 +1,45 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  ProviderInstanceId,
   type EnvironmentId,
   type ModelPreset,
-  type ProviderInstanceId,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useUpdateEnvironmentModelPresets } from "../../hooks/useSettings";
 import { modelPickerJumpIndexFromCommand, resolveShortcutCommand } from "../../keybindings";
 import { announce } from "../../lib/announce";
 import { cn } from "../../lib/utils";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
-import { moveModelPreset, resolveModelPresetState } from "../../modelPresets";
+import { modelPresetSlots, moveModelPreset, resolveModelPresetState } from "../../modelPresets";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { providerClients } from "../settings/providerDriverMeta";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PopoverTitle } from "../ui/popover";
+import { composerFloatingLayerProps } from "./composerEventScope";
 import { modelJumpLabelsByKey, WindowKeyDownListener } from "./ModelPickerContent";
+
+const PresetPickerPreferences = Schema.Struct({
+  provider: Schema.NullOr(Schema.String),
+  accounts: Schema.Record(Schema.String, ProviderInstanceId),
+});
+const DEFAULT_PREFERENCES = { provider: null, accounts: {} };
 
 type PresetMove = { id: string; direction: -1 | 1 };
 
 export function QuickPresetPicker(props: {
   readonly environmentId: EnvironmentId | null;
   readonly presets: readonly ModelPreset[];
+  readonly activeInstanceId: ProviderInstanceId;
   readonly selectedPresetId?: string | undefined;
   readonly entries: readonly ProviderInstanceEntry[];
   readonly keybindings?: ResolvedKeybindingsConfig | undefined;
@@ -43,28 +55,79 @@ export function QuickPresetPicker(props: {
   const serverKeybindings = useAtomValue(primaryServerKeybindingsAtom);
   const keybindings = props.keybindings ?? serverKeybindings;
   const updatePresets = useUpdateEnvironmentModelPresets(props.environmentId);
+  const [preferences, setPreferences] = useLocalStorage(
+    `t3code.quickPresetPicker.${props.environmentId ?? "local"}`,
+    DEFAULT_PREFERENCES,
+    PresetPickerPreferences,
+  );
   const [edit, setEdit] = useState<{
     readonly base: readonly ModelPreset[];
     readonly moves: readonly PresetMove[];
   } | null>(null);
   const [saving, setSaving] = useState(false);
-  const applyMoves = (presets: readonly ModelPreset[], pending: readonly PresetMove[]) =>
-    pending.reduce((ordered, move) => moveModelPreset(ordered, move.id, move.direction), presets);
-  const presets = edit ? applyMoves(edit.base, edit.moves) : props.presets;
+  const slots = modelPresetSlots(edit?.base ?? props.presets, props.entries);
+  const mappedDrivers = new Set(slots.flatMap((slot) => [...slot.variants.keys()]));
+  const activeInstance = props.entries.find(
+    ({ instanceId }) => instanceId === props.activeInstanceId,
+  );
+  const providers = [
+    ...new Set(
+      props.entries
+        .filter(
+          ({ driverKind, enabled }) =>
+            enabled &&
+            (mappedDrivers.has(driverKind) ||
+              driverKind === "codex" ||
+              driverKind === "claudeAgent"),
+        )
+        .map(({ driverKind }) => driverKind),
+    ),
+  ];
+  const provider =
+    providers.find((driver) => driver === preferences.provider) ??
+    providers.find((driver) => driver === activeInstance?.driverKind) ??
+    providers.find((driver) => mappedDrivers.has(driver)) ??
+    providers[0];
+  const rememberedAccount = provider === undefined ? undefined : preferences.accounts[provider];
+  const accounts = props.entries.filter(
+    ({ driverKind, enabled, instanceId }) =>
+      driverKind === provider && (enabled || instanceId === rememberedAccount),
+  );
+  const account =
+    accounts.find(({ instanceId }) => instanceId === rememberedAccount) ??
+    accounts.find(({ instanceId }) => instanceId === props.activeInstanceId) ??
+    accounts[0];
+  const providerLabel = provider ? (providerClients.get(provider)?.label ?? provider) : "";
+  const applyMoves = (base: Readonly<typeof slots>, moves: readonly PresetMove[]) =>
+    moves.reduce((ordered, move) => moveModelPreset(ordered, move.id, move.direction), base);
+  const ordered = edit ? applyMoves(slots, edit.moves) : slots;
   const move = (id: string, direction: -1 | 1) => {
     setEdit((current) => current && { ...current, moves: [...current.moves, { id, direction }] });
   };
-  const rows = presets.map((preset) => ({
-    preset,
-    state: resolveModelPresetState({
+  const rows = ordered.map((slot) => {
+    const original = slot.variants.get(provider) ?? slot.variants.get(undefined);
+    const preset =
+      original && account && slot.variants.get(provider) === original
+        ? {
+            ...original,
+            modelSelection: { ...original.modelSelection, instanceId: account.instanceId },
+          }
+        : original;
+    return {
+      slot,
       preset,
-      entries: props.entries,
-      getModelDisabledReason: props.getModelDisabledReason,
-      resolve: messages,
-    }),
-  }));
+      state: preset
+        ? resolveModelPresetState({
+            preset,
+            entries: props.entries,
+            getModelDisabledReason: props.getModelDisabledReason,
+            resolve: messages,
+          })
+        : null,
+    };
+  });
   const labels = modelJumpLabelsByKey(
-    presets.map((preset) => preset.id),
+    ordered.map((slot) => slot.id),
     keybindings,
     props.terminalOpen,
   );
@@ -72,7 +135,7 @@ export function QuickPresetPicker(props: {
   useLayoutEffect(() => registerModelPickerContent(), []);
 
   const apply = (row: (typeof rows)[number] | undefined) => {
-    if (edit || row?.state.kind !== "ready") return;
+    if (edit || !row?.preset || row.state?.kind !== "ready") return;
     props.onApply(row.preset);
     announce(gt("Preset: {name}", { name: row.preset.name }), "model-picker");
   };
@@ -82,7 +145,11 @@ export function QuickPresetPicker(props: {
       return;
     }
     setSaving(true);
-    const result = await updatePresets((latest) => applyMoves(latest, edit.moves));
+    const result = await updatePresets((latest) =>
+      applyMoves(modelPresetSlots(latest, props.entries), edit.moves).flatMap((slot) => [
+        ...slot.variants.values(),
+      ]),
+    );
     setSaving(false);
     if (result?._tag === "Success") setEdit(null);
   };
@@ -92,7 +159,15 @@ export function QuickPresetPicker(props: {
       className="flex w-80 max-w-[calc(100vw-2rem)] flex-col"
       data-model-picker-content="true"
       onKeyDown={(event) => {
-        if (edit || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (
+          edit ||
+          (event.target instanceof Element && event.target.closest("[role=combobox]")) ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        )
+          return;
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         const buttons = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>("[data-quick-preset]:not(:disabled)"),
@@ -112,7 +187,8 @@ export function QuickPresetPicker(props: {
             event.repeat ||
             event.isComposing ||
             event.keyCode === 229 ||
-            isCommandPaletteOpen()
+            isCommandPaletteOpen() ||
+            (event.target instanceof Element && event.target.closest('[data-slot="select-popup"]'))
           )
             return;
           const command = resolveShortcutCommand(event, keybindings, {
@@ -157,7 +233,7 @@ export function QuickPresetPicker(props: {
               <T>Done</T>
             </Button>
           </div>
-        ) : presets.length > 1 ? (
+        ) : ordered.length > 1 ? (
           <Button
             size="xs"
             variant="ghost"
@@ -167,21 +243,78 @@ export function QuickPresetPicker(props: {
           </Button>
         ) : null}
       </div>
+      {!edit && (providers.length > 1 || accounts.length > 1) ? (
+        <div className="flex min-w-0 gap-1.5 px-2 pb-1.5">
+          {providers.length > 1 ? (
+            <div className="min-w-0 flex-1">
+              <Select
+                value={provider}
+                onValueChange={(value) => {
+                  if (!value || value === provider) return;
+                  setPreferences((previous) => ({ ...previous, provider: value }));
+                }}
+              >
+                <SelectTrigger size="compact" aria-label={gt("Preset provider")}>
+                  <SelectValue>{providerLabel}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
+                  {providers.map((driver) => (
+                    <SelectItem key={driver} value={driver}>
+                      {providerClients.get(driver)?.label ?? driver}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          ) : null}
+          {accounts.length > 1 ? (
+            <div className="min-w-0 flex-1">
+              <Select
+                key={provider}
+                value={account?.instanceId}
+                onValueChange={(value, details) => {
+                  if (!provider || !value || details.reason === "none") return;
+                  setPreferences((previous) => ({
+                    ...previous,
+                    accounts: { ...previous.accounts, [provider]: value },
+                  }));
+                }}
+              >
+                <SelectTrigger size="compact" aria-label={gt("Preset account")}>
+                  <SelectValue>{account?.displayName}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
+                  {accounts.map((entry) => (
+                    <SelectItem key={entry.instanceId} value={entry.instanceId}>
+                      {entry.displayName}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex min-w-0 flex-col gap-0.5 px-1 pb-1">
         {rows.map((row, index) => {
-          const { preset, state } = row;
-          const selected = preset.id === props.selectedPresetId;
-          const detail = state.kind === "ready" ? state.summary : state.reason;
-          const jumpLabel = labels.get(preset.id);
+          const { slot, preset, state } = row;
+          const selected =
+            preset !== undefined &&
+            preset.id === props.selectedPresetId &&
+            preset.modelSelection.instanceId === props.activeInstanceId;
+          const detail =
+            state?.kind === "ready"
+              ? state.summary
+              : (state?.reason ??
+                gt("No preset saved for {provider}", { provider: providerLabel }));
+          const jumpLabel = labels.get(slot.id);
           const contents = (
             <>
               <span className="flex w-4 shrink-0 justify-center">
                 {selected ? <CheckIcon aria-hidden="true" className="size-3.5" /> : null}
               </span>
               <span className="min-w-0 flex-1 text-start">
-                <span className="block truncate text-sm leading-snug font-medium">
-                  {preset.name}
-                </span>
+                <span className="block truncate text-sm leading-snug font-medium">{slot.name}</span>
                 <span className="block truncate text-xs leading-snug text-muted-foreground">
                   {detail}
                 </span>
@@ -190,24 +323,24 @@ export function QuickPresetPicker(props: {
             </>
           );
           return edit ? (
-            <div key={preset.id} className="flex min-h-10 items-center gap-2 px-2">
+            <div key={slot.id} className="flex min-h-10 items-center gap-2 px-2">
               {contents}
               <div className="flex shrink-0 gap-0.5">
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={gt("Move {name} up", { name: preset.name })}
+                  aria-label={gt("Move {name} up", { name: slot.name })}
                   disabled={saving || index === 0}
-                  onClick={() => move(preset.id, -1)}
+                  onClick={() => move(slot.id, -1)}
                 >
                   <ArrowUpIcon />
                 </Button>
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={gt("Move {name} down", { name: preset.name })}
+                  aria-label={gt("Move {name} down", { name: slot.name })}
                   disabled={saving || index === rows.length - 1}
-                  onClick={() => move(preset.id, 1)}
+                  onClick={() => move(slot.id, 1)}
                 >
                   <ArrowDownIcon />
                 </Button>
@@ -215,10 +348,10 @@ export function QuickPresetPicker(props: {
             </div>
           ) : (
             <button
-              key={preset.id}
+              key={slot.id}
               type="button"
               aria-pressed={selected}
-              disabled={state.kind !== "ready"}
+              disabled={state?.kind !== "ready"}
               data-quick-preset
               onClick={() => apply(row)}
               className={cn(

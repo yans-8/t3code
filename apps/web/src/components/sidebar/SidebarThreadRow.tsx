@@ -1445,9 +1445,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   ) : null;
 
   const diff = latestRunDiff(thread);
+  const compactPinned = props.isPinned && variant === "card";
   // Only the trailing icons would remain, so the row moves them to the title line instead.
   const rowEnvironmentLabel =
-    props.environmentLabel === null || props.rowEnvironment === "hidden"
+    compactPinned || props.environmentLabel === null || props.rowEnvironment === "hidden"
       ? null
       : props.rowEnvironment === "unreachable"
         ? gt("{environment} · Not connected", { environment: props.environmentLabel })
@@ -1459,7 +1460,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     diff === null &&
     runningTerminalIds.length === 0;
   const metaLine = metaLineEmpty ? null : (
-    <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
+    <div
+      className={cn(
+        "flex min-w-0 items-center gap-1.5 text-secondary-label text-xs",
+        compactPinned ? "shrink-0" : "mt-0.5",
+      )}
+    >
       {rowEnvironmentLabel !== null ? (
         <>
           <EnvironmentMachineIcon
@@ -1469,7 +1475,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           />
           <span className="min-w-0 flex-1 truncate">{rowEnvironmentLabel}</span>
         </>
-      ) : (
+      ) : compactPinned ? null : (
         <span className="flex-1" />
       )}
       {terminalStatusIcon}
@@ -1764,7 +1770,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto] [contain-intrinsic-size:auto_78px]",
-        metaLineEmpty && "[contain-intrinsic-size:auto_60px]",
+        compactPinned
+          ? "[contain-intrinsic-size:auto_40px]"
+          : metaLineEmpty && "[contain-intrinsic-size:auto_60px]",
         sortable?.isDragging && "relative z-20",
       )}
     >
@@ -1796,33 +1804,40 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         >
           <div
             className={cn(
-              "relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-              metaLineEmpty && "h-auto",
+              "relative z-10 px-(--sidebar-row-content-inset)",
+              compactPinned
+                ? "flex h-9 min-w-0 items-center gap-1.5"
+                : cn("h-[4.875rem] py-(--sidebar-content-inset)", metaLineEmpty && "h-auto"),
             )}
           >
-            <div className="flex h-5 min-w-0 items-center gap-1.5">
+            <div className={compactPinned ? "contents" : "flex h-5 min-w-0 items-center gap-1.5"}>
               {draftIndicator}
-              {props.project ? (
+              {!compactPinned && props.project ? (
                 <ProjectFavicon project={props.project} className="size-4 shrink-0" />
               ) : null}
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
               {pinIndicator}
-              {props.projectDisplayName ? (
+              {!compactPinned && props.projectDisplayName ? (
                 <span
                   className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
                 >
                   {props.projectDisplayName}
                 </span>
-              ) : (
+              ) : compactPinned ? null : (
                 <span className="flex-1" />
               )}
               {sortable?.isDragging ? (
-                dragDestination
+                compactPinned ? (
+                  <span className="order-last">{dragDestination}</span>
+                ) : (
+                  dragDestination
+                )
               ) : (
                 <span
                   className={cn(
                     "group/sidebar-status-slot relative ml-auto flex h-5 min-w-8 shrink-0 items-stretch justify-end text-xs",
+                    compactPinned && "order-last",
                     props.settlementSupported && "min-w-12",
                     props.settlementSupported && (showSnoozeButton || hasUnsentDraft) && "min-w-18",
                     props.settlementSupported && showSnoozeButton && hasUnsentDraft && "min-w-24",
@@ -1938,9 +1953,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
                 </span>
               )}
-              {props.sweepAction !== null ? dragDestination : null}
+              {props.sweepAction !== null ? (
+                compactPinned ? (
+                  <span className="order-last">{dragDestination}</span>
+                ) : (
+                  dragDestination
+                )
+              ) : null}
             </div>
-            <div className="mt-1 flex min-w-0 items-center gap-1.5">
+            <div
+              className={cn("flex min-w-0 items-center gap-1.5", compactPinned ? "flex-1" : "mt-1")}
+            >
               {lineageMarker}
               {title}
               {titleDriftDot}

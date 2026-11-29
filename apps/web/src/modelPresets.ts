@@ -123,15 +123,43 @@ export function resolveModelPresetState(input: {
   return { kind: "ready", entry, summary };
 }
 
-export function moveModelPreset(
-  presets: ReadonlyArray<ModelPreset>,
+export function moveModelPreset<T extends { readonly id: string }>(
+  presets: readonly T[],
   id: string,
   direction: -1 | 1,
-): ReadonlyArray<ModelPreset> {
+): readonly T[] {
   const index = presets.findIndex((preset) => preset.id === id);
   const target = index + direction;
   if (index < 0 || target < 0 || target >= presets.length) return presets;
   const next = [...presets];
   [next[index], next[target]] = [next[target]!, next[index]!];
   return next;
+}
+
+export function modelPresetSlots(
+  presets: readonly ModelPreset[],
+  entries: readonly ProviderInstanceEntry[],
+) {
+  const drivers = new Map(entries.map(({ instanceId, driverKind }) => [instanceId, driverKind]));
+  const slots = new Map<
+    string,
+    { id: string; name: string; variants: Map<string | undefined, ModelPreset> }
+  >();
+  const counts = new Map<string, number>();
+
+  for (const preset of presets) {
+    const name = preset.name.trim().toLowerCase();
+    const driver = drivers.get(preset.modelSelection.instanceId);
+    const familyKey = JSON.stringify([name, driver]);
+    const occurrence = counts.get(familyKey) ?? 0;
+    counts.set(familyKey, occurrence + 1);
+    const key = JSON.stringify([name, occurrence]);
+    const existing = slots.get(key);
+    if (existing) {
+      existing.variants.set(driver, preset);
+    } else {
+      slots.set(key, { id: preset.id, name: preset.name, variants: new Map([[driver, preset]]) });
+    }
+  }
+  return [...slots.values()];
 }
