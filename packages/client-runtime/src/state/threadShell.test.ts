@@ -13,6 +13,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
+import { createNeedsYouQueueAtom } from "../personal/needsYou.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
 import { isThreadWorking } from "./threadInbox.ts";
@@ -676,6 +677,59 @@ describe("v2 thread shell lists", () => {
     } finally {
       dispose();
       harness.registry.dispose();
+    }
+  });
+
+  it("updates the mobile Needs you queue when an open thread gains or resolves a request", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const approval = {
+      ...v2ThreadShell,
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("approval"),
+        kind: "command" as const,
+        createdAt: v2Now,
+      },
+    };
+    const question = {
+      ...v2ThreadShell,
+      id: ThreadId.make("question-thread"),
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("question"),
+        kind: "user_input" as const,
+        createdAt: DateTime.add(v2Now, { seconds: 1 }),
+      },
+    };
+    const queueAtom = createNeedsYouQueueAtom({
+      threadShellsAtom: threads.quietThreadShellsAtom,
+      delegatedUnderParentAtom: threads.delegatedUnderParentAtom,
+      stuckThreadsAtom: Atom.make(new Map()),
+    });
+    const queueIds = () => registry.get(queueAtom).map((entry) => entry.ref.threadId);
+    let snapshot: OrchestrationV2ShellSnapshot = { ...v2ShellSnapshot, threads: [v2ThreadShell] };
+    registry.set(snapshotAtom(environmentId), snapshot);
+    const dispose = registry.mount(queueAtom);
+    const update = (thread: OrchestrationV2ThreadShell, sequence: number) => {
+      snapshot = applyShellStreamEvent(snapshot, {
+        kind: "thread.updated",
+        location: "active",
+        sequence,
+        thread,
+      });
+      registry.set(snapshotAtom(environmentId), snapshot);
+    };
+
+    try {
+      expect(queueIds()).toEqual([]);
+      update(question, snapshot.snapshotSequence + 1);
+      update(approval, snapshot.snapshotSequence + 1);
+      expect(queueIds()).toEqual([approval.id, question.id]);
+      update({ ...approval, pendingRuntimeRequest: null }, snapshot.snapshotSequence + 1);
+      expect(queueIds()).toEqual([question.id]);
+      update({ ...question, pendingRuntimeRequest: null }, snapshot.snapshotSequence + 1);
+      expect(queueIds()).toEqual([]);
+    } finally {
+      dispose();
+      registry.dispose();
     }
   });
 
