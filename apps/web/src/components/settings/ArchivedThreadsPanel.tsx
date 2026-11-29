@@ -275,7 +275,12 @@ export function ArchivedThreadsPanel() {
             contextMenuSourceOf(event),
           );
         }}
-        title={thread.title}
+        title={
+          <span className="flex min-w-0 items-center gap-2">
+            <ArchiveIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{thread.title}</span>
+          </span>
+        }
         description={
           <span className={hasMultipleEnvironments ? "block truncate" : undefined}>
             {hasMultipleEnvironments ? `${thread.environmentLabel} · ` : null}

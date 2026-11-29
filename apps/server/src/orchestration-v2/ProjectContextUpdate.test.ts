@@ -6,6 +6,23 @@ import { describe, expect, it } from "@effect/vitest";
 import { updateProjectContext } from "./ProjectContextUpdate.ts";
 
 describe("project context update", () => {
+  it("reviews without a destination and only requests one for a durable edit", async () => {
+    await expect(
+      updateProjectContext({
+        path: null,
+        conversation: "Thanks.",
+        generate: async () => ({ edits: [] }),
+      }),
+    ).resolves.toMatchObject({ status: "unchanged", path: null });
+    await expect(
+      updateProjectContext({
+        path: null,
+        conversation: "Keep Apple as the default.",
+        generate: async () => ({ edits: [{ before: "", after: "Apple is the default." }] }),
+      }),
+    ).resolves.toMatchObject({ status: "not_configured", path: null });
+  });
+
   it("writes a proposed update and reports the file timestamp", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
     try {

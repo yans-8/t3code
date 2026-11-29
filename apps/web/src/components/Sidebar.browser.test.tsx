@@ -277,7 +277,7 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
   });
 }
 
-it("shows the bent arrow for existing forks and marked continuations", async () => {
+it("distinguishes ordinary forks from continuations", async () => {
   const activeProject = project("lineage");
   const source = threadShell(activeProject.id, 0);
   const fork = threadShell(activeProject.id, 1);
@@ -310,13 +310,13 @@ it("shows the bent arrow for existing forks and marked continuations", async () 
     </SidebarProvider>,
   );
 
-  for (const [title, accessibleTitle] of [
-    [fork.title, "Forked thread: Thread 1"],
-    [continuation.title, "Continued thread: Thread 2"],
+  for (const [title, accessibleTitle, icon] of [
+    [fork.title, "Forked thread: Thread 1", "git-fork"],
+    [continuation.title, "Continued thread: Thread 2", "forward"],
   ] as const) {
     const row = screen.getByRole("button", { name: new RegExp(accessibleTitle) });
     await expect.element(row.getByText(title, { exact: true })).toBeVisible();
-    const marker = row.element().querySelector<SVGElement>("svg.lucide-forward");
+    const marker = row.element().querySelector<SVGElement>(`svg.lucide-${icon}`);
     await expect.element(marker).toBeVisible();
   }
   const sourceRow = screen.getByRole("button", { name: /^Thread 0/ });

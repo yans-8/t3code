@@ -55,6 +55,7 @@ import {
   ForwardIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  GitForkIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -88,7 +89,7 @@ import { useNowSecond } from "../../hooks/useNowSecond";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
-import { threadEnvironment } from "../../state/threads";
+import { continuedRunAtom, threadEnvironment } from "../../state/threads";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
@@ -1215,25 +1216,37 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </span>
     ) : null;
 
+  const hasContinuation = useAtomValue(
+    continuedRunAtom(JSON.stringify([scopedThreadKey(threadRef), thread.latestRun?.runId])),
+  );
   const isContinuation = thread.lineage.continuation === true;
   const isFork = thread.lineage.relationshipToParent === "fork" && !thread.lineage.sideChat;
-  const accessibility = resolveSidebarRowAccessibility({
-    title: isContinuation
-      ? gt("Continued thread: {title}", { title: thread.title })
+  const marker = hasContinuation
+    ? { Icon: CircleAlertIcon, label: gt("Original thread still open") }
+    : isContinuation
+      ? { Icon: ForwardIcon, label: gt("Continued thread") }
       : isFork
-        ? gt("Forked thread: {title}", { title: thread.title })
-        : thread.title,
+        ? { Icon: GitForkIcon, label: gt("Forked thread") }
+        : null;
+  const accessibility = resolveSidebarRowAccessibility({
+    title: hasContinuation
+      ? gt("Original thread still open: {title}", { title: thread.title })
+      : isContinuation
+        ? gt("Continued thread: {title}", { title: thread.title })
+        : isFork
+          ? gt("Forked thread: {title}", { title: thread.title })
+          : thread.title,
     statusLabel: pendingSync ? gt("Pending") : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
 
-  const lineageMarker = isFork ? (
+  const lineageMarker = marker ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0 text-muted-foreground" />}
-      label={isContinuation ? gt("Continued thread") : gt("Forked thread")}
+      label={marker.label}
     >
-      <ForwardIcon aria-hidden className="size-3.5" />
+      <marker.Icon aria-hidden className="size-3.5" />
     </SharedTooltipTrigger>
   ) : null;
 

@@ -1461,16 +1461,9 @@ const make = Effect.gen(function* () {
     }
     const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
     const configuredPath =
-      settings.projectSettingsOverrides[records.thread.projectId]?.projectContextPath;
+      settings.projectSettingsOverrides[records.thread.projectId]?.projectContextPath ?? null;
     let contextUpdate: ProjectContextOutcome;
-    if (!configuredPath) {
-      contextUpdate = {
-        status: "not_configured",
-        path: null,
-        updatedAt: null,
-        error: "Choose a project context file in project settings.",
-      };
-    } else if (
+    if (
       input.byOwnAgent ||
       !sourceRun ||
       sourceRun.id !== latest?.id ||
@@ -1490,10 +1483,11 @@ const make = Effect.gen(function* () {
       const project = yield* projects.value.get(records.thread.projectId).pipe(Effect.orDie);
       if (Option.isNone(project)) {
         contextUpdate = {
-          status: "failed",
+          status: configuredPath === null ? "not_configured" : "failed",
           path: configuredPath,
           updatedAt: null,
-          error: "Project no longer exists.",
+          error:
+            "The original project is unavailable. Choose a project context file to save the review.",
         };
       } else {
         // Include inherited conversations, bounded by each fork's source run.

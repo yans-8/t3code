@@ -932,7 +932,7 @@ export function useThreadActions() {
 
   /**
    * Forks the thread into a new one that starts a fresh session from a summary, opens it, then
-   * settles the source with an Undo. The source run defaults to the thread's latest ended run.
+   * archives the source after reviewing its context. Defaults to the latest ended run.
    */
   const continueInNewThread = async (source: ScopedThreadRef, runId?: RunId) => {
     const permissionFailure = threadOperationFailure(source);
@@ -1060,7 +1060,9 @@ export function useThreadActions() {
             : [
                 contextUpdate.status === "updated"
                   ? m(msg("Project context saved"))
-                  : m(msg("Project context unchanged")),
+                  : contextUpdate.path
+                    ? m(msg("Project context unchanged"))
+                    : m(msg("No project context to save")),
                 contextUpdate.path,
                 date,
               ]
