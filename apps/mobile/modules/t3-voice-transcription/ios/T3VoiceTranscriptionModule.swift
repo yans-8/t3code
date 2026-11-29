@@ -135,7 +135,6 @@ private final class LiveAppleSpeechCapture {
       let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: source),
       let converter = AVAudioConverter(from: source, to: format)
     else { throw CocoaError(.featureUnsupported) }
-    try await analyzer.prepareToAnalyze(in: format)
     guard !cancelled else { throw CancellationError() }
 
     let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
@@ -151,6 +150,9 @@ private final class LiveAppleSpeechCapture {
       return final.joined(separator: " ")
     }
     analysis = Task { [analyzer] in
+      // The audio tap can buffer speech while the analyzer warms up.
+      try await analyzer.prepareToAnalyze(in: format)
+      try Task.checkCancellation()
       if let lastSample = try await analyzer.analyzeSequence(stream) {
         try await analyzer.finalizeAndFinish(through: lastSample)
       } else {

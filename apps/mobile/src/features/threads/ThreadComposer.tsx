@@ -837,6 +837,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   seconds={voiceInput.elapsedSeconds}
                 />
               </View>
+            ) : voiceInput.state.phase === "preparing" && !holdCancelArmed ? (
+              <Text className="min-w-0 shrink text-sm text-foreground-muted" numberOfLines={1}>
+                {gt("Preparing voice input")}
+              </Text>
             ) : null}
             <View className="ml-auto shrink flex-row items-center gap-2">
               <SymbolView
