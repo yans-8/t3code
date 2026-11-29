@@ -165,7 +165,7 @@ export function SessionCoordinator(props: {
       aria-label={gt("Coordinator")}
       className={cn("flex min-h-0 flex-col", props.className)}
     >
-      <div className="flex max-h-[55%] shrink-0 flex-col border-b">
+      <div className="flex min-h-0 max-h-[55%] shrink-0 flex-col border-b">
         <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-muted-foreground text-xs">
           <span className="font-medium text-foreground">
             <T>Plate</T>

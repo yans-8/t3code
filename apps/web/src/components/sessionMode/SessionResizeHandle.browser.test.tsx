@@ -52,4 +52,42 @@ describe("session panel resizing", () => {
     expect(before.offsetHeight).toBe(270);
     expect(handle.getAttribute("aria-orientation")).toBe("horizontal");
   });
+  it("keeps the coordinator chat visible when a long plate is dragged", async () => {
+    await using screen = await render(
+      <div style={{ display: "flex", flexDirection: "column", height: 600 }}>
+        <div
+          style={{
+            display: "flex",
+            minHeight: 0,
+            maxHeight: "55%",
+            flexShrink: 0,
+            flexDirection: "column",
+          }}
+        >
+          <div style={{ flexShrink: 0, height: 32 }}>Plate</div>
+          <div style={{ minHeight: 0, flex: "1 1 0%", overflowY: "auto" }}>
+            <div style={{ height: 1800 }}>Long plate</div>
+          </div>
+        </div>
+        <SessionResizeHandle horizontal label="Resize plate" minBefore={80} minAfter={160} />
+        <div style={{ flex: "1 1 0", minHeight: 0 }}>Chat composer</div>
+      </div>,
+      { router: false },
+    );
+    const handle = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
+    const plate = handle.previousElementSibling as HTMLElement;
+    const chat = handle.nextElementSibling as HTMLElement;
+    using _capture = vi.spyOn(handle, "setPointerCapture").mockImplementation(() => {});
+    const pointer = { bubbles: true, pointerId: 1, button: 0 };
+    await act(() => {
+      handle.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, clientY: 330 }));
+      handle.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientY: 430 }));
+      handle.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientY: 430 }));
+    });
+    expect(plate.offsetHeight).toBeLessThanOrEqual(436);
+    expect(chat.offsetHeight).toBeGreaterThanOrEqual(160);
+    expect(chat.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      screen.container.firstElementChild!.getBoundingClientRect().bottom + 1,
+    );
+  });
 });
