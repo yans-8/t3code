@@ -3669,6 +3669,53 @@ it.effect("fails the run when a released session's interrupt exits interrupted",
   }),
 );
 
+it.effect("interrupts a recorded command when write-failure recovery stops its provider turn", () =>
+  Effect.gen(function* () {
+    const key = "disk-full-stops-provider-turn";
+    const ids = backgroundScenarioIds(key);
+    const failedWriteItemId = TurnItemId.make(`${ids.itemId}:next`);
+    const { written, finalEvents } = yield* captureRootRunTermination({
+      key,
+      shouldFinalizeRun: () => Effect.succeed(true),
+      events: () =>
+        Stream.make(
+          {
+            type: "provider_turn.updated" as const,
+            driver,
+            providerTurn: {
+              id: ids.rootProviderTurnId,
+              providerThreadId: ids.providerThreadId,
+              nodeId: ids.rootNodeId,
+              runAttemptId: ids.attemptId,
+              nativeTurnRef: null,
+              ordinal: 1,
+              status: "running" as const,
+              startedAt: DateTime.makeUnsafe("2026-11-29T22:56:42.944Z"),
+              completedAt: null,
+            },
+          },
+          backgroundTurnItemEvent(ids, "command_execution", "running", 1),
+          backgroundTurnItemEvent(ids, "command_execution", "running", 2, failedWriteItemId),
+        ),
+      ingestNormalized: ({ event }) =>
+        event.type === "turn_item.updated" && event.turnItem.id === failedWriteItemId
+          ? Effect.fail(
+              new ProviderEventIngestor.ProviderEventPublishError({
+                providerSessionId: ProviderSessionId.make(`session:${key}`),
+                eventCount: 1,
+                cause: new Error("SQLITE_FULL: database or disk is full"),
+              }),
+            )
+          : Effect.succeed([]),
+    });
+    const turn = finalEvents.find((event) => event.type === "provider-turn.updated");
+    assert.equal(turn?.payload.status, "interrupted");
+    const command = written.find((item) => item.id === ids.itemId);
+    assert.equal(command?.status, "interrupted");
+    assert.deepEqual(command?.completedAt, turn?.payload.completedAt);
+  }),
+);
+
 it.effect("keeps a running root command open when a write fails under a live provider", () =>
   Effect.gen(function* () {
     const key = "write-error-running-command";

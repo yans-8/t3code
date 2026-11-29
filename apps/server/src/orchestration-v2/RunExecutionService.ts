@@ -2187,18 +2187,22 @@ export const layer: Layer.Layer<
                     droppedPrompt && input.loadDroppedInlineHandoffs !== undefined
                       ? yield* input.loadDroppedInlineHandoffs()
                       : undefined;
-                  const lostToolCalls = runtimeLost
-                    ? yield* loadLostRootToolCalls.pipe(
-                        Effect.catchCauseIf(
-                          (loadCause) => !Cause.hasInterruptsOnly(loadCause),
-                          (loadCause) =>
-                            Effect.logWarning(
-                              "orchestration V2 failed to read tool calls lost with the provider runtime",
-                              { runId: input.run.id, cause: loadCause },
-                            ).pipe(Effect.as([])),
-                        ),
-                      )
-                    : [];
+                  // Recovery consumed the interrupt itself. Its adapter completion events
+                  // cannot reach this failed consumer, so finalize the stored calls with the run.
+                  const interruptedProviderTurn = abandonedProviderTurn?.status === "interrupted";
+                  const lostToolCalls =
+                    runtimeLost || interruptedProviderTurn
+                      ? yield* loadLostRootToolCalls.pipe(
+                          Effect.catchCauseIf(
+                            (loadCause) => !Cause.hasInterruptsOnly(loadCause),
+                            (loadCause) =>
+                              Effect.logWarning(
+                                "orchestration V2 failed to read tool calls lost with the provider runtime",
+                                { runId: input.run.id, cause: loadCause },
+                              ).pipe(Effect.as([])),
+                          ),
+                        )
+                      : [];
                   let nextRetryWarningAt = completedAt;
                   yield* writeFinalRunEvents({
                     run: input.run,
