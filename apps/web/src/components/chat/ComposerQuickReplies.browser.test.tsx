@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { fakeTimers, render } from "../../../test/render";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { AutoContinueCountdown, ComposerQuickReplies } from "./ComposerQuickReplies";
 
 it("sends on click and edits on Shift-click", async () => {
@@ -28,21 +29,30 @@ it("sends on click and edits on Shift-click", async () => {
   expect(onSend).toHaveBeenCalledTimes(1);
 });
 
-it("keeps the keyboard hint readable beside or below a long suggested reply", async () => {
+it("shows a long proposed reply in full and reveals the keyboard hint on demand", async () => {
   const reply =
     "Fix the response recovery so a short follow-up delivers the waiting answer for the current request without rerunning completed work.";
   const onEdit = vi.fn();
   await using screen = await render(
     <div className="w-[760px] [--chat-composer-drawer-inset:0px]">
-      <ComposerQuickReplies replies={[reply]} predicted={reply} onSend={vi.fn()} onEdit={onEdit} />
+      <SharedTooltipProvider>
+        <ComposerQuickReplies
+          replies={[reply]}
+          predicted={reply}
+          onSend={vi.fn()}
+          onEdit={onEdit}
+        />
+      </SharedTooltipProvider>
     </div>,
   );
 
   const suggestion = screen.getByRole("button", { name: `Insert suggested reply: ${reply}` });
-  const hint = screen.getByText("Tab to insert · Esc to dismiss");
-  await expect.element(hint).toBeVisible();
+  const help = screen.getByRole("button", { name: "Suggested reply shortcuts" });
+  const hint = page.getByText("Tab to insert · Esc to dismiss", { exact: true });
+  await expect.element(help).toBeVisible();
+  await expect.element(hint).not.toBeInTheDocument();
   const button = suggestion.element();
-  const hintElement = hint.element();
+  const helpElement = help.element();
   const text = screen.getByText(reply).element();
   const fullReplyFits = () => {
     const range = document.createRange();
@@ -56,19 +66,18 @@ it("keeps the keyboard hint readable beside or below a long suggested reply", as
     }
   };
   fullReplyFits();
-  expect(hintElement.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+  expect(helpElement.getBoundingClientRect().left).toBeGreaterThanOrEqual(
     button.getBoundingClientRect().right,
   );
 
   const wrapper = screen.container.firstElementChild as HTMLElement;
   wrapper.style.width = "320px";
   fullReplyFits();
-  const compactHint = hintElement.getBoundingClientRect();
-  expect(compactHint.top).toBeGreaterThanOrEqual(button.getBoundingClientRect().bottom);
-  expect(compactHint.right).toBeLessThanOrEqual(wrapper.getBoundingClientRect().right);
-  expect(compactHint.height).toBeLessThanOrEqual(
-    Number.parseFloat(getComputedStyle(hintElement).lineHeight),
+  expect(helpElement.getBoundingClientRect().right).toBeLessThanOrEqual(
+    wrapper.getBoundingClientRect().right,
   );
+  await userEvent.hover(help);
+  await expect.element(hint).toBeVisible();
   await suggestion.click();
   expect(onEdit).toHaveBeenCalledExactlyOnceWith(reply);
 });

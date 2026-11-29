@@ -1,9 +1,10 @@
 import { useGT } from "gt-react";
-import { ReplyIcon } from "lucide-react";
+import { KeyboardIcon, ReplyIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ComposerBanner } from "./ComposerBanner";
 import { AUTO_CONTINUE_DELAY_SECONDS, QUICK_REPLY_LONG_PRESS_MS } from "./quickReplies.logic";
 
@@ -108,8 +109,19 @@ export function ComposerQuickReplies({
             ))}
           </ComposerBanner.Content>
           {predicted === null ? null : (
-            <ComposerBanner.Actions className="pe-1 text-muted-foreground pointer-coarse:hidden @max-[560px]:col-start-2 @max-[560px]:col-end-4 @max-[560px]:row-start-2 @max-[560px]:justify-start">
-              {gt("Tab to insert · Esc to dismiss")}
+            <ComposerBanner.Actions className="self-start pe-1 pointer-coarse:hidden">
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt("Suggested reply shortcuts")}
+                  />
+                }
+                label={gt("Tab to insert · Esc to dismiss")}
+              >
+                <KeyboardIcon aria-hidden />
+              </SharedTooltipTrigger>
             </ComposerBanner.Actions>
           )}
         </ComposerBanner.Row>

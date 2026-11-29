@@ -133,7 +133,6 @@ export function ThreadMenuLayoutRow() {
   return (
     <SettingsRow
       {...searchableSetting("thread-menu-layout")}
-      description={gt("Drag to reorder. Hide actions you don't use.")}
       resetAction={
         isDefault ? null : (
           <SettingResetButton

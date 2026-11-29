@@ -3,6 +3,7 @@ import { msg, useGT } from "gt-react";
 import { composerTargetKey, type ComposerThreadTarget } from "../../composerDraftStore";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { usePreparingComposerImages } from "./preparingComposerImages";
@@ -35,16 +36,20 @@ export function heldComposerSendBannerItem(
     variant: "info",
     icon: <Spinner size="xs" aria-hidden="true" />,
     title: <HeldComposerSendStatus draftTarget={input.draftTarget} />,
-    description: resolve(msg("Edit or press Esc to cancel")),
     actions: (
-      <Button
-        size="xs"
-        variant="ghost"
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={input.onCancel}
-      >
-        {resolve(msg("Cancel"))}
-      </Button>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            size="xs"
+            variant="ghost"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={input.onCancel}
+          >
+            {resolve(msg("Cancel"))}
+          </Button>
+        }
+        label={resolve(msg("Edit or press Esc to cancel"))}
+      />
     ),
   };
 }
