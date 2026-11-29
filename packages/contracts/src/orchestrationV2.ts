@@ -588,6 +588,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
     ),
   ),
   lastTitleRegeneration: Schema.optional(Schema.NullOr(OrchestrationV2LastTitleRegeneration)),
+  titleDrift: Schema.optional(Schema.Boolean),
   /** Set by a rename or a naming launch until a generated title replaces it; absent reads false. */
   titleRenamed: Schema.optional(Schema.Boolean),
   rollbackRequestId: Schema.optional(CommandId),
@@ -2522,6 +2523,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
     ),
   ),
   lastTitleRegeneration: Schema.optional(Schema.NullOr(OrchestrationV2LastTitleRegeneration)),
+  titleDrift: Schema.optional(Schema.Boolean),
   /** Sent only when true: someone chose the title. Older servers never send it. */
   titleRenamed: Schema.optional(Schema.Boolean),
   deletedAt: Schema.NullOr(Schema.DateTimeUtc),

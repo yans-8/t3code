@@ -2066,6 +2066,7 @@ export function threadShellFromProjection(
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     ...(projection.thread.titleRenamed === true ? { titleRenamed: true } : {}),
+    ...(projection.thread.titleDrift === true ? { titleDrift: true } : {}),
     limitRecovery: projection.thread.limitRecovery ?? null,
     deletedAt: projection.thread.deletedAt,
   };
@@ -2372,6 +2373,7 @@ function shellFromState(input: {
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     ...(input.state.thread.titleRenamed === true ? { titleRenamed: true } : {}),
+    ...(input.state.thread.titleDrift === true ? { titleDrift: true } : {}),
     limitRecovery: input.state.thread.limitRecovery ?? null,
     deletedAt: input.state.thread.deletedAt,
   };

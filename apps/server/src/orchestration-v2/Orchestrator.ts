@@ -226,8 +226,14 @@ import {
   isForkableSourceRunStatus,
   ThreadForkServiceV2,
 } from "./ThreadForkService.ts";
+import {
+  checkThreadTitleDrift,
+  loadJevTitleDriftKey,
+  titleDriftPrompt,
+} from "./ThreadTitleDrift.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ServerConfig } from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -5343,6 +5349,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       : []),
                   ],
                 }),
+            ...(command.regenerateTitle === true || command.title !== undefined
+              ? { titleDrift: false }
+              : {}),
             ...(command.regenerateTitle === true
               ? { titleRegeneration: { requestId: command.commandId, startedAt: now } }
               : command.regenerateTitle === false || command.title !== undefined
@@ -17100,6 +17109,84 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
   });
+  const serverConfig = yield* Effect.serviceOption(ServerConfig);
+  const jevTitleDriftKey = Option.isSome(serverConfig)
+    ? yield* loadJevTitleDriftKey(path.join(serverConfig.value.baseDir, "jev-title-drift.key"))
+    : undefined;
+  const titleDriftChecks = yield* FiberSet.make();
+  const checkedTitleDriftRuns = new Set<RunId>();
+  const checkTitleDrift = Effect.fn("Orchestrator.checkTitleDrift")(function* (
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    if (!jevTitleDriftKey || checkedTitleDriftRuns.has(run.id)) return;
+    checkedTitleDriftRuns.add(run.id);
+    if (checkedTitleDriftRuns.size > 512)
+      checkedTitleDriftRuns.delete(checkedTitleDriftRuns.values().next().value!);
+
+    const { thread, runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+      latestRunLimit: 8,
+    });
+    if (thread.archivedAt || thread.deletedAt || thread.titleRegeneration) return;
+    const completed = runs.filter((candidate) => candidate.status === "completed");
+    if (completed.at(-1)?.id !== run.id || completed.length < 2) return;
+
+    const messageIds = [...new Set(completed.map((candidate) => candidate.userMessageId))];
+    const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+      messageIds,
+      messageRoles: ["user"],
+    });
+    const byId = new Map(messages.map((message) => [message.id, message]));
+    const latest = titleDriftPrompt(byId.get(run.userMessageId));
+    if (!latest) return;
+    const previous = completed
+      .slice(0, -1)
+      .reverse()
+      .map((candidate) => titleDriftPrompt(byId.get(candidate.userMessageId)))
+      .find((prompt) => prompt !== undefined);
+    if (!previous || previous.toLowerCase() === latest.toLowerCase()) return;
+    const drift = yield* checkThreadTitleDrift({
+      apiKey: jevTitleDriftKey,
+      title: thread.title,
+      previous,
+      latest,
+    });
+
+    yield* threadDispatch.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const { thread: current, runs: currentRuns } = yield* projectionStore.getThreadRecords(
+          threadId,
+          ["runs"],
+          { latestRunLimit: 8 },
+        );
+        if (
+          current.archivedAt ||
+          current.deletedAt ||
+          current.title !== thread.title ||
+          current.titleRegeneration ||
+          current.lastTitleRegeneration?.requestId !== thread.lastTitleRegeneration?.requestId ||
+          currentRuns.findLast((candidate) => candidate.status === "completed")?.id !== run.id ||
+          (current.titleDrift === true) === drift
+        )
+          return;
+        const commandId = CommandId.make(`command:title-drift:${run.id}`);
+        yield* eventSink.write({
+          commandId,
+          events: [
+            {
+              type: "thread.metadata-updated",
+              id: yield* idAllocator.allocate.event({ threadId, commandId }),
+              threadId,
+              occurredAt: current.updatedAt,
+              payload: { ...current, titleDrift: drift },
+            },
+          ],
+        });
+      }),
+    );
+  });
+
   const handleRunUpdate = Effect.fn("Orchestrator.handleRunUpdate")(
     function* (stored: OrchestrationV2StoredEvent) {
       if (stored.event.type !== "run.updated") return;
@@ -17162,6 +17249,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               Effect.logWarning("Failed to start the next queued V2 run", { threadId, cause }),
             ),
           );
+      }
+      if (jevTitleDriftKey && run.status === "completed" && run.delegatedTaskId === undefined) {
+        yield* checkTitleDrift(threadId, run).pipe(
+          Effect.catch(() =>
+            Effect.logWarning("Could not check conversation title drift", { threadId }),
+          ),
+          FiberSet.run(titleDriftChecks),
+        );
       }
       yield* updateDelegatedParentTask(threadId, run.id);
     },

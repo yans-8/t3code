@@ -177,6 +177,31 @@ describe("sidebar personal folders", () => {
     }
   });
 
+  it("shows the title-drift hint on a flagged folder row", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    const workspace = ProjectId.make("workspace");
+    const flagged = thread("Contract review", workspace, [threadFolderTag(hiring.id)]);
+    const { screen } = await renderSidebar([
+      { ...flagged, source: { ...flagged.source, titleDrift: true } },
+      thread("Invoice cleanup", workspace, [threadFolderTag(hiring.id)]),
+    ]);
+    await using _screen = screen;
+
+    await expect
+      .element(screen.getByRole("img", { name: "Title may be out of date" }))
+      .toBeVisible();
+    expect(
+      screen
+        .getByRole("button", { name: "Regenerate title" })
+        .elements()
+        .filter((button) => button.getAttribute("aria-description") === "Title may be out of date"),
+    ).toHaveLength(1);
+  });
+
   it("moves a thread from its menu, with its current folder checked", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();

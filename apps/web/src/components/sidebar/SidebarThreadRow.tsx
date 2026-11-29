@@ -995,6 +995,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         addFolders: () => {},
       })
     : null;
+  const titleDriftLabel =
+    thread.source.titleDrift === true && canOperateThread && !isRegeneratingTitle && !isRenaming
+      ? gt("Title may be out of date")
+      : null;
+  const titleDriftDot = titleDriftLabel ? (
+    <span
+      role="img"
+      aria-label={titleDriftLabel}
+      className="size-1.5 shrink-0 rounded-full bg-warning group-has-[:focus-visible]/sidebar-row:opacity-0 group-any-hover/sidebar-row:opacity-0"
+    />
+  ) : null;
   const hoverActions = (
     <>
       <SharedTooltipTrigger
@@ -1003,6 +1014,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <button
             type="button"
             aria-label={gt("Regenerate title")}
+            aria-description={titleDriftLabel ?? undefined}
             disabled={!canOperateThread || isRegeneratingTitle}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -1010,12 +1022,15 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               event.stopPropagation();
               onRegenerateTitle(threadRef);
             }}
-            className="inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
+            className="relative inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
           />
         }
-        label={gt("Regenerate title")}
+        label={titleDriftLabel ?? gt("Regenerate title")}
       >
         <RefreshCwIcon className="size-3.5" />
+        {titleDriftLabel ? (
+          <span aria-hidden className="absolute top-1 right-0.5 size-1.5 rounded-full bg-warning" />
+        ) : null}
       </SharedTooltipTrigger>
       <SharedTooltipTrigger
         side="right"
@@ -1601,6 +1616,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {draftIndicator}
               {lineageMarker}
               {title}
+              {titleDriftDot}
               {multiline && !needsYou ? titleLineIcons : null}
               {pinIndicator}
               {multiline ? null : terminalStatusIcon}
@@ -1927,6 +1943,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
               {lineageMarker}
               {title}
+              {titleDriftDot}
               {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
               {titleLineIcons}
             </div>
