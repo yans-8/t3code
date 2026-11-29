@@ -174,6 +174,7 @@ export function ProviderInstanceIcon(props: {
   readonly displayName: string;
   readonly accentColor?: string;
   readonly showBadge?: boolean;
+  readonly badgeText?: string | undefined;
   readonly surfaceColor?: string;
 }) {
   const accentColor = normalizeProviderAccentColor(props.accentColor);
@@ -212,7 +213,7 @@ export function ProviderInstanceIcon(props: {
                 ...(accentColor ? { color: providerAccentForegroundColor(accentColor) } : {}),
               }}
             >
-              {providerInstanceBadgeInitial(props.displayName)}
+              {props.badgeText ?? providerInstanceBadgeInitial(props.displayName)}
             </Text>
           </View>
         </View>

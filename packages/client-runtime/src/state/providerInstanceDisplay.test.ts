@@ -6,6 +6,7 @@ import {
   providerAccentForegroundColor,
   providerInstanceBadgeInitial,
   providerInstanceInitials,
+  providerInstancePickerBadge,
   shouldShowInstanceBadge,
 } from "./providerInstanceDisplay.ts";
 
@@ -41,6 +42,19 @@ describe("providerInstanceBadgeInitial", () => {
     ["😀 Work", "😀"],
   ])("shows one character for %s", (name, initial) => {
     expect(providerInstanceBadgeInitial(name)).toBe(initial);
+  });
+});
+
+describe("providerInstancePickerBadge", () => {
+  it("expands only when another account on the same platform shares its initial", () => {
+    const sonam = { instanceId: "codex", driverKind: codex, displayName: "Sonam" };
+    const sam = { instanceId: "codex_work", driverKind: codex, displayName: "Sam" };
+    const yan = { instanceId: "codex_home", driverKind: codex, displayName: "Yan Sim" };
+    const unrelated = { ...sam, driverKind: acpRegistry };
+    expect(providerInstancePickerBadge(sonam, [sonam, yan, unrelated])).toBe("S");
+    expect(providerInstancePickerBadge(sonam, [sonam, sam, yan])).toBe("SO");
+    expect(providerInstancePickerBadge(sam, [sonam, sam, yan])).toBe("SA");
+    expect(providerInstancePickerBadge(yan, [sonam, sam, yan])).toBe("Y");
   });
 });
 

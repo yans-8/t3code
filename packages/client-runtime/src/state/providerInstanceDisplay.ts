@@ -50,6 +50,32 @@ export function providerInstanceBadgeInitial(label: string): string {
   return Array.from(providerInstanceInitials(label))[0] ?? "";
 }
 
+type ProviderBadgeAccount = {
+  readonly instanceId: string;
+  readonly driverKind: ProviderDriverKind;
+  readonly displayName: string;
+  readonly acpRegistryAgentId?: string | undefined;
+};
+
+export function providerInstancePickerBadge(
+  account: ProviderBadgeAccount,
+  accounts: readonly ProviderBadgeAccount[],
+): string {
+  const initial = providerInstanceBadgeInitial(account.displayName);
+  if (!initial) return initial;
+  const sharedInitial = accounts.some(
+    (peer) =>
+      peer.instanceId !== account.instanceId &&
+      peer.driverKind === account.driverKind &&
+      (account.driverKind !== "acpRegistry" ||
+        peer.acpRegistryAgentId === account.acpRegistryAgentId) &&
+      providerInstanceBadgeInitial(peer.displayName) === initial,
+  );
+  return sharedInitial
+    ? Array.from(providerInstanceInitials(account.displayName)).slice(0, 2).join("")
+    : initial;
+}
+
 export function normalizeProviderAccentColor(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;

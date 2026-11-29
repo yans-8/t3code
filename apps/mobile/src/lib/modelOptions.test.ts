@@ -296,13 +296,30 @@ describe("mobile model options", () => {
     } as unknown as ServerConfig;
     const selection = { instanceId: ProviderInstanceId.make("codex_work"), model: "saved" };
     const options = buildModelOptions(config, selection, undefined, null);
-    expect(options[0]?.providerBadge).toEqual({ displayName: "Personal", showBadge: true });
+    expect(options[0]?.providerBadge).toEqual({
+      displayName: "Personal",
+      badgeText: "P",
+      showBadge: true,
+    });
     expect(options[1]?.providerBadge).toEqual({
       displayName: "Work",
+      badgeText: "W",
       accentColor: "#123456",
       showBadge: true,
     });
     expect(options[2]?.providerBadge).toEqual(options[1]?.providerBadge);
+    const sameInitial = {
+      ...config,
+      providers: config.providers.map((provider, index) => ({
+        ...provider,
+        displayName: index === 0 ? "Sonam" : "Sam",
+      })),
+    };
+    expect(
+      buildModelOptions(sameInitial, selection, undefined, null).map(
+        (option) => option.providerBadge?.badgeText,
+      ),
+    ).toEqual(["SO", "SA", "SA"]);
     expect(
       buildModelOptions(
         { ...config, providers: config.providers.slice(0, 1) },

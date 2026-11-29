@@ -94,6 +94,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
   showBadge?: boolean;
+  badgeText?: string | undefined;
   badgeContent?: "initials" | "none";
   size?: "default" | "compact";
   className?: string;
@@ -187,7 +188,9 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           style={{ borderColor: indicatorBackground }}
           aria-hidden
         >
-          {badgeContent === "initials" ? providerInstanceBadgeInitial(props.displayName) : null}
+          {badgeContent === "initials"
+            ? (props.badgeText ?? providerInstanceBadgeInitial(props.displayName))
+            : null}
         </span>
       ) : null}
     </span>

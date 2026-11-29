@@ -1,5 +1,6 @@
 import {
   normalizeProviderAccentColor,
+  providerInstancePickerBadge,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -50,6 +51,7 @@ export type ModelOption = {
     readonly displayName: string;
     readonly accentColor?: string;
     readonly showBadge: boolean;
+    readonly badgeText: string;
   };
   readonly isDefault: boolean;
   readonly isLegacy: boolean;
@@ -354,6 +356,13 @@ export function buildModelOptions(
         : undefined;
   };
   const badgeEntries = (config?.providers ?? []).map((provider) => ({
+    instanceId: provider.instanceId,
+    displayName: resolveProviderInstanceDisplayName({
+      ...provider,
+      displayName:
+        provider.displayName ??
+        config?.settings?.providerInstances[provider.instanceId]?.displayName,
+    }),
     driverKind: provider.driver,
     enabled: provider.enabled,
     acpRegistryAgentId: registryAgentId(provider.instanceId),
@@ -366,22 +375,22 @@ export function buildModelOptions(
     const accentColor = normalizeProviderAccentColor(
       snapshot?.accentColor ?? instance?.accentColor,
     );
-    return {
+    const badgeAccount = {
+      instanceId,
+      driverKind: driver,
       displayName: resolveProviderInstanceDisplayName({
         instanceId,
         driver,
         displayName: snapshot?.displayName ?? instance?.displayName,
       }),
+      acpRegistryAgentId: registryAgentId(instanceId),
+      enabled: snapshot?.enabled ?? instance?.enabled ?? false,
+    };
+    return {
+      displayName: badgeAccount.displayName,
+      badgeText: providerInstancePickerBadge(badgeAccount, badgeEntries),
       ...(accentColor ? { accentColor } : {}),
-      showBadge: shouldShowInstanceBadge(
-        {
-          driverKind: driver,
-          accentColor,
-          acpRegistryAgentId: registryAgentId(instanceId),
-          enabled: snapshot?.enabled ?? instance?.enabled ?? false,
-        },
-        badgeEntries,
-      ),
+      showBadge: shouldShowInstanceBadge({ ...badgeAccount, accentColor }, badgeEntries),
     };
   };
 
