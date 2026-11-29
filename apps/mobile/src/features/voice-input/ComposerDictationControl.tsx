@@ -40,7 +40,7 @@ const TOOLBAR_FLIP_TIMING = {
 } as const;
 const TOOLBAR_HALF_HEIGHT = 22;
 const TOOLBAR_PERSPECTIVE = 600;
-const HOLD_START_DELAY_MS = 170;
+const HOLD_TO_SEND_MS = 170;
 const HOLD_CANCEL_DISTANCE = 64;
 
 function toolbarFlip(fromDegrees: number, toDegrees: number): EntryExitAnimationFunction {
@@ -266,8 +266,8 @@ function VoiceActionButton(props: {
   readonly disabled?: boolean;
   readonly icon: AppSymbolName;
   readonly loading?: boolean;
-  readonly onPress: () => void;
-  readonly onLongPress?: PressableProps["onLongPress"];
+  readonly onPress: NonNullable<PressableProps["onPress"]>;
+  readonly onTouchStart?: PressableProps["onTouchStart"];
   readonly onTouchMove?: PressableProps["onTouchMove"];
   readonly onTouchEnd?: PressableProps["onTouchEnd"];
   readonly onTouchCancel?: PressableProps["onTouchCancel"];
@@ -292,9 +292,8 @@ function VoiceActionButton(props: {
       accessibilityState={{ busy: props.loading, disabled: props.disabled }}
       className="size-[44px] shrink-0 items-center justify-center active:opacity-70"
       disabled={props.disabled}
-      delayLongPress={HOLD_START_DELAY_MS}
       onPress={props.onPress}
-      onLongPress={props.onLongPress}
+      onTouchStart={props.onTouchStart}
       onTouchMove={props.onTouchMove}
       onTouchEnd={props.onTouchEnd}
       onTouchCancel={props.onTouchCancel}
@@ -465,14 +464,20 @@ export function ComposerDictationStartAction(props: {
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
   readonly onStart: () => void;
-  readonly onHoldStart?: () => void;
+  readonly onTouchRecordingStart?: () => void;
+  readonly onTapRelease?: () => void;
   readonly onHoldRelease?: () => void;
   readonly onHoldCancel?: () => void;
   readonly onHoldCancelArmed?: () => void;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  const held = useRef<{ startX: number; cancelArmed: boolean } | null>(null);
+  const held = useRef<{
+    id: number;
+    startX: number;
+    startedAt: number;
+    cancelArmed: boolean;
+  } | null>(null);
   if (!props.isAvailable) return null;
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
   return (
@@ -481,32 +486,30 @@ export function ComposerDictationStartAction(props: {
       accessibilityLabel={openSettings ? gt("Open microphone settings") : gt("Start dictation")}
       disabled={props.disabled}
       icon="mic"
-      onLongPress={
-        openSettings || !props.onHoldStart
-          ? undefined
-          : (event) => {
-              held.current = { startX: event.nativeEvent.pageX, cancelArmed: false };
-              props.onHoldStart?.();
-            }
-      }
+      onTouchStart={(event) => {
+        if (openSettings || props.disabled || !props.onTouchRecordingStart || held.current) return;
+        const { identifier, pageX, timestamp } = event.nativeEvent;
+        held.current = { id: identifier, startX: pageX, startedAt: timestamp, cancelArmed: false };
+        props.onTouchRecordingStart();
+      }}
       onTouchMove={(event) => {
         const gesture = held.current;
-        if (!gesture || gesture.cancelArmed) return;
+        if (!gesture || gesture.cancelArmed || gesture.id !== event.nativeEvent.identifier) return;
         if (gesture.startX - event.nativeEvent.pageX < HOLD_CANCEL_DISTANCE) return;
         gesture.cancelArmed = true;
         props.onHoldCancelArmed?.();
       }}
       onTouchEnd={(event) => {
         const gesture = held.current;
-        if (!gesture) return;
+        const { identifier, pageX, timestamp } = event.nativeEvent;
+        if (!gesture || gesture.id !== identifier) return;
         held.current = null;
-        if (
-          gesture.cancelArmed ||
-          gesture.startX - event.nativeEvent.pageX >= HOLD_CANCEL_DISTANCE
-        ) {
+        if (gesture.cancelArmed || gesture.startX - pageX >= HOLD_CANCEL_DISTANCE) {
           props.onHoldCancel?.();
-        } else {
+        } else if (timestamp - gesture.startedAt >= HOLD_TO_SEND_MS) {
           props.onHoldRelease?.();
+        } else {
+          props.onTapRelease?.();
         }
       }}
       onTouchCancel={() => {
@@ -514,14 +517,17 @@ export function ComposerDictationStartAction(props: {
         held.current = null;
         props.onHoldCancel?.();
       }}
-      onPress={
-        openSettings
-          ? () => {
-              props.onCancel();
-              void Linking.openSettings();
-            }
-          : props.onStart
-      }
+      onPress={(event) => {
+        if (openSettings) {
+          props.onCancel();
+          void Linking.openSettings();
+        } else if (
+          !props.onTouchRecordingStart ||
+          typeof event.nativeEvent.identifier !== "number"
+        ) {
+          props.onStart();
+        }
+      }}
     />
   );
 }

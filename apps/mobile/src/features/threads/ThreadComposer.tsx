@@ -1161,7 +1161,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   disabled={isSubmissionLocked && !heldVoice}
                   onStart={voiceInput.start}
                   onCancel={voiceInput.cancel}
-                  onHoldStart={
+                  onTouchRecordingStart={
                     PERSONAL_SHELL
                       ? () => {
                           setHoldCancelArmed(false);
@@ -1170,6 +1170,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         }
                       : undefined
                   }
+                  onTapRelease={() => setHeldVoice(false)}
                   onHoldCancelArmed={() => setHoldCancelArmed(true)}
                   onHoldRelease={() => {
                     setHeldVoice(false);
