@@ -1173,6 +1173,39 @@ describe("MessagesTimeline messages", () => {
     }
   });
 
+  it("moves several messages per held-key jump and clamps at the ends", async () => {
+    const props = baseProps();
+    const navigationRef = createRef<TimelineNavigationHandle>();
+    const reply = (id: string) => message("Reply.\n\n".repeat(120), { role: "assistant" }, id);
+    const userIds = ["turn-0", "turn-1", "turn-2", "turn-3", "turn-4"];
+    const entries = userIds.flatMap((id) => [message(id, {}, id), reply(`${id}-r`)]);
+    await using screen = await renderTimeline(entries, { ...props, navigationRef });
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const rowAtTop = () =>
+      userIds.find((id) => {
+        const row = screen.container.querySelector(`[data-message-id="${id}"]`);
+        if (!row) return false;
+        const offset = row.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+        return offset >= 0 && offset < 100;
+      });
+    await act(() => {
+      void props.listRef.current!.scrollToIndex({ index: 0, animated: false });
+    });
+    await vi.waitFor(() => expect(rowAtTop()).toBe("turn-0"));
+
+    await act(() => navigationRef.current!.jump("message", "next"));
+    await vi.waitFor(() => expect(rowAtTop()).toBe("turn-1"));
+    const hold = { steps: 2, instant: true, continueHold: true };
+    await act(() => navigationRef.current!.jump("message", "next", hold));
+    await vi.waitFor(() => expect(rowAtTop()).toBe("turn-3"));
+    await act(() => navigationRef.current!.jump("message", "next", { ...hold, steps: 8 }));
+    await vi.waitFor(() => expect(rowAtTop()).toBe("turn-4"));
+    expect(navigationRef.current!.jump("message", "next", hold)).toBe(false);
+    await act(() => navigationRef.current!.jump("message", "previous", { ...hold, steps: 8 }));
+    await vi.waitFor(() => expect(rowAtTop()).toBe("turn-0"));
+    expect(navigationRef.current!.jump("message", "previous", hold)).toBe(false);
+  });
+
   it("preserves XML-like tags and comparisons in user messages as text", async () => {
     const source = [
       'Without reading a file, do you have <global-agent-instructions scope="workspace">',

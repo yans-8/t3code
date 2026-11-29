@@ -87,7 +87,7 @@ import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
 import {
   resolveReplyStartAnchoredEndSpace,
   resolveTimelineIsAtEnd,
-  resolveTimelineJumpRowIndex,
+  resolveTimelineJumpRowIndexBySteps,
   resolveTimelineMinimapHasPersistentGutter,
   resolveTimelineMinimapCurrentIndex,
   isTimelineMinimapTurnVisible,
@@ -98,6 +98,7 @@ import {
   liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineJumpDirection,
+  type TimelineJumpOptions,
   type TimelineJumpTarget,
   type TimelineLatestRun,
   type TimelineNavigationHandle,
@@ -1406,36 +1407,47 @@ const ConversationTimeline = memo(function ConversationTimeline({
     contentInsetEndAdjustment,
   });
 
-  const jumpToRow = (rowIndex: number) => {
+  const lastJumpRef = useRef<{ target: TimelineJumpTarget; rowIndex: number } | null>(null);
+  const jumpToRow = (rowIndex: number, instant = false) => {
     navigateTimeline();
     void listRef.current?.scrollToIndex({
       index: rowIndex,
-      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      animated: !instant && !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
     });
   };
   const jumpTimeline = useStableCallback(
-    (target: TimelineJumpTarget, direction: TimelineJumpDirection) => {
+    (
+      target: TimelineJumpTarget,
+      direction: TimelineJumpDirection,
+      options?: TimelineJumpOptions,
+    ) => {
       const list = listRef.current;
       const state = list?.getState();
       if (!list || !state || restoringThreadPosition || state.data !== rows) return false;
       const viewport = list.getScrollableNode() ?? undefined;
       // Past the last row a jump can lift, the next target is already in view.
+      const lastJump = options?.continueHold === true ? lastJumpRef.current : null;
+      const fromRowIndex = lastJump?.target === target ? lastJump.rowIndex : null;
       if (
+        fromRowIndex === null &&
         direction === "next" &&
         viewport &&
         viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1
       ) {
         return false;
       }
-      const rowIndex = resolveTimelineJumpRowIndex({
+      const rowIndex = resolveTimelineJumpRowIndexBySteps({
         rowIndices: target === "message" ? minimapRowIndices : favoriteRowIndices,
         positionAtIndex: state.positionAtIndex,
         readingLine: measuredListScroll(state, viewport) + TIMELINE_MINIMAP_TARGET_OFFSET,
         direction,
+        steps: options?.steps ?? 1,
+        fromRowIndex,
       });
       if (rowIndex === null) return false;
-      jumpToRow(rowIndex);
+      lastJumpRef.current = { target, rowIndex };
+      jumpToRow(rowIndex, options?.instant === true);
       return true;
     },
   );

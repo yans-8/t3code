@@ -35,6 +35,7 @@ import {
   isTimelineMinimapTurnVisible,
   resolveAssistantMessageCopyState,
   resolveTimelineJumpRowIndex,
+  resolveTimelineJumpRowIndexBySteps,
   resolveTimelineMinimapHitStrip,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
@@ -89,6 +90,57 @@ describe("resolveTimelineJumpRowIndex", () => {
         direction: "next",
       }),
     ).toBe(5);
+  });
+});
+
+describe("resolveTimelineJumpRowIndexBySteps", () => {
+  const rowIndices = [2, 5, 9, 12, 20];
+  const jump = (
+    direction: "previous" | "next",
+    steps: number,
+    fromRowIndex: number | null,
+    readingLine = 0,
+    indices: ReadonlyArray<number> = rowIndices,
+  ) =>
+    resolveTimelineJumpRowIndexBySteps({
+      rowIndices: indices,
+      positionAtIndex: (index) => index * 100,
+      readingLine,
+      direction,
+      steps,
+      fromRowIndex,
+    });
+
+  it("moves one target on a first press, as a single jump does", () => {
+    expect(jump("next", 1, null, 0)).toBe(2);
+    expect(jump("previous", 1, null, 1000)).toBe(9);
+  });
+
+  it("continues from the last landing by the step count", () => {
+    expect(jump("next", 2, 2)).toBe(9);
+    expect(jump("previous", 4, 20)).toBe(2);
+    expect(jump("previous", 2, 12)).toBe(5);
+  });
+
+  it("clamps at the ends without wrapping and reports nothing left", () => {
+    expect(jump("next", 8, 9)).toBe(20);
+    expect(jump("next", 8, 20)).toBeNull();
+    expect(jump("previous", 8, 5)).toBe(2);
+    expect(jump("previous", 8, 2)).toBeNull();
+  });
+
+  it("falls back to the reading line when the last landing is gone", () => {
+    expect(jump("next", 2, 7, 500)).toBe(12);
+  });
+
+  it("applies the extra steps after the first target when starting from the reading line", () => {
+    expect(jump("next", 3, null, 0)).toBe(9);
+    expect(jump("next", 8, null, 0)).toBe(20);
+  });
+
+  it("returns null with no targets", () => {
+    expect(jump("next", 4, null, 0, [])).toBeNull();
+    expect(jump("previous", 4, null, 0, [])).toBeNull();
   });
 });
 

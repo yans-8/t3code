@@ -598,6 +598,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "chat-jump-acceleration",
+    title: msg("Accelerate message jumps"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg("hold key repeat faster jump previous next message starred favorite shortcut speed"),
+    ],
+  },
+  {
     id: "screen-reader-announcements",
     title: msg("Screen reader announcements"),
     to: "/settings/chat",

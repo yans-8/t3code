@@ -1,4 +1,8 @@
-import type { TimelineJumpDirection, TimelineJumpTarget } from "./MessagesTimeline.logic";
+import type {
+  TimelineJumpDirection,
+  TimelineJumpOptions,
+  TimelineJumpTarget,
+} from "./MessagesTimeline.logic";
 
 export type ChatNavigationAction =
   | { readonly type: "toggleScrollLock" }
@@ -6,6 +10,7 @@ export type ChatNavigationAction =
       readonly type: "jump";
       readonly target: TimelineJumpTarget;
       readonly direction: TimelineJumpDirection;
+      readonly options?: TimelineJumpOptions;
     };
 
 let activeRunner: ((action: ChatNavigationAction) => void) | null = null;
