@@ -14,6 +14,7 @@ function plainLine(line: string): string {
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/(\*\*|__|`)/g, "")
     .replace(/(^|\s)[*_](\S[^*_]*\S|\S)[*_](?=\s|$|[.,;:!?])/g, "$1$2")
+    .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -50,7 +51,7 @@ export function leadOfMessage(text: string): string | null {
 export function nextStepOfMessage(text: string): string | null {
   const lines = contentLines(text);
   for (let index = 0; index < lines.length; index++) {
-    const match = NEXT_HEADING.exec(lines[index]!);
+    const match = NEXT_HEADING.exec(plainLine(lines[index]!));
     if (!match) continue;
     const inline = plainLine(match[1] ?? "");
     if (/[\p{L}\p{N}]/u.test(inline)) return cap(inline);

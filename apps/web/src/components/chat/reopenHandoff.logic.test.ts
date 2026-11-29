@@ -59,6 +59,15 @@ describe("nextStepOfMessage", () => {
     expect(leadOfMessage("Yes.\n\nBuilt and staged.")).toBe("Built and staged.");
   });
 
+  it("extracts the real restart instruction with emoji and bold formatting", () => {
+    const message =
+      "✅ **A faster voice update is queued.** It sets reading speed to **1.5×**.\n\n👆 **Quit T3 with Cmd-Q** to install the combined update. The live voice-mode startup still needs a check.";
+    expect(nextStepOfMessage(message)).toBe("Quit T3 with Cmd-Q to install the combined update.");
+    expect(nextStepOfMessage("Done.\n\n👆 **Next:** Quit T3 with Cmd-Q.")).toBe(
+      "Quit T3 with Cmd-Q.",
+    );
+  });
+
   it("is null when the message names no next step", () => {
     expect(nextStepOfMessage("All tests pass.")).toBeNull();
     expect(nextStepOfMessage("Should I continue?")).toBeNull();

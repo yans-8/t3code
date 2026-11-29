@@ -30,6 +30,8 @@ export function ThreadReopenHandoff(props: {
           }),
         ]
       : []),
+  ];
+  const running = [
     ...(handoff.queued > 0
       ? [
           gt("{count, plural, one {{count} queued message} other {{count} queued messages}}", {
@@ -37,8 +39,6 @@ export function ThreadReopenHandoff(props: {
           }),
         ]
       : []),
-  ];
-  const running = [
     ...(handoff.running.run ? [gt("a run", { $context: "something still running" })] : []),
     ...(handoff.running.subagents > 0
       ? [
@@ -63,9 +63,6 @@ export function ThreadReopenHandoff(props: {
         className="mx-auto mb-2 flex w-full max-w-(--chat-content-max-width) min-w-0 items-start gap-2 rounded-xl border border-border/70 bg-card p-4"
       >
         <div className="min-w-0 flex-1 space-y-2 text-sm leading-relaxed">
-          {handoff.done !== null && (
-            <p className="font-semibold text-foreground break-words">{handoff.done}</p>
-          )}
           {waiting.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
@@ -81,6 +78,9 @@ export function ThreadReopenHandoff(props: {
               </span>
               <span className="min-w-0 break-words">{handoff.next}</span>
             </div>
+          )}
+          {handoff.done !== null && (
+            <p className="font-semibold text-foreground break-words">{handoff.done}</p>
           )}
           {running.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
