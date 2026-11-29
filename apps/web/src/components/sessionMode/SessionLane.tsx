@@ -29,6 +29,7 @@ import { resolveNeedsYouReason } from "../Sidebar.logic";
 import { useOpenThreadPage } from "../workflows/WorkflowThreadPane";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SessionResizeHandle } from "./SessionResizeHandle";
 import { type LaneArtifactKind, pickLaneArtifact, pinnedCardSummary } from "./sessionMode.logic";
 
 const NO_HIDDEN_ITEMS: ReadonlySet<string> = new Set();
@@ -183,6 +184,12 @@ export function SessionCoordinator(props: {
           />
         )}
       </div>
+      <SessionResizeHandle
+        horizontal
+        label={gt("Resize plate and conversation")}
+        minBefore={80}
+        minAfter={160}
+      />
       <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
     </aside>
   );
@@ -290,6 +297,14 @@ export function SessionLane(props: {
           )}
         />
       )}
+      {artifact !== null && !collapsed ? (
+        <SessionResizeHandle
+          horizontal
+          label={gt("Resize pinned item and conversation")}
+          minBefore={80}
+          minAfter={160}
+        />
+      ) : null}
       <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
     </section>
   );

@@ -8,7 +8,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, InfoIcon, LogOutIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { observeResize } from "~/lib/observeResize";
@@ -35,6 +35,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SessionCoordinator, SessionLane } from "./SessionLane";
+import { SessionResizeHandle } from "./SessionResizeHandle";
 import { SessionLanePager, SessionPlateSheet, useVerticalPull } from "./SessionLanePager";
 import {
   closedLaneUndo,
@@ -78,19 +79,19 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
   );
   const lanes = source === "session" ? sessionLanes : needsYouLanes;
 
-  // An iPad needs the app sidebar's width for two lanes; it comes back when session mode closes.
+  // Give session lanes the available width, restoring the sidebar on exit.
   const { open: sidebarOpen, setOpen } = useSidebar();
   const setSidebarOpen = useEffectEvent((open: boolean) => setOpen(open));
   const sidebarWasOpen = useEffectEvent(() => sidebarOpen);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the app sidebar for the lanes on an iPad and restores it on exit
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the app sidebar for session lanes and restores it on exit
   useEffect(() => {
-    if (!tablet) return;
+    if (phone) return;
     const wasOpen = sidebarWasOpen();
     if (wasOpen) setSidebarOpen(false);
     return () => {
       if (wasOpen) setSidebarOpen(true);
     };
-  }, [tablet]);
+  }, [phone]);
   const [areaNode, setAreaNode] = useState<HTMLDivElement | null>(null);
   const [areaWidth, setAreaWidth] = useState<number | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the lane area, whose width decides how many lanes fit side by side
@@ -316,17 +317,32 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
       </WorkspacePageHeader>
       <div className="flex min-h-0 min-w-0 flex-1">
         {/* An iPad gives the plate a little less, so two lanes fit beside it in portrait. */}
-        {coordinatorPane(tablet ? "w-[340px] shrink-0 border-e" : "w-[360px] shrink-0 border-e")}
+        <div className={cn("flex min-h-0 min-w-0 shrink-0", tablet ? "w-[340px]" : "w-[360px]")}>
+          {coordinatorPane("min-w-0 flex-1")}
+        </div>
+        <SessionResizeHandle
+          label={gt("Resize coordinator panel")}
+          minBefore={260}
+          minAfter={300}
+        />
         <div ref={setAreaNode} className="flex min-h-0 min-w-0 flex-1">
           {visible.length === 0
             ? noLanes
-            : visible.map((lane) => (
-                <SessionLane
-                  key={lane.key}
-                  threadRef={lane.ref}
-                  onDone={() => void closeLane(lane.ref)}
-                  className="flex-1 basis-0 border-e last:border-e-0"
-                />
+            : visible.map((lane, index) => (
+                <Fragment key={lane.key}>
+                  {index > 0 ? (
+                    <SessionResizeHandle
+                      label={gt("Resize lanes")}
+                      minBefore={260}
+                      minAfter={260}
+                    />
+                  ) : null}
+                  <SessionLane
+                    threadRef={lane.ref}
+                    onDone={() => void closeLane(lane.ref)}
+                    className="min-w-0 flex-1 basis-0"
+                  />
+                </Fragment>
               ))}
           {waiting.length > 0 ? (
             <nav
