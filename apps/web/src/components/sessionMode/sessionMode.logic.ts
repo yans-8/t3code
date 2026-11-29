@@ -16,8 +16,9 @@ const LANE_FIT: Record<
 > = {
   // Narrower than 340px, a lane's composer and email card stop fitting a mouse layout.
   desktop: { maxVisible: 3, minWidthPx: 340, tabStripWidthPx: 32 },
-  // Two lanes beside the plate on an iPad, even in portrait; tabs are 44pt finger targets.
-  tablet: { maxVisible: 2, minWidthPx: 230, tabStripWidthPx: 44 },
+  // Two lanes beside the plate on an iPad in landscape, one in portrait; tabs are 44pt finger
+  // targets. Below 300px a lane's composer footer overflows its controls.
+  tablet: { maxVisible: 2, minWidthPx: 300, tabStripWidthPx: 44 },
 };
 
 type LaneThread = Pick<

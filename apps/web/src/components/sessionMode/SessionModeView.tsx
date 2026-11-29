@@ -28,6 +28,7 @@ import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason } from "../Sidebar.logic";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
+import { useSidebar } from "../ui/sidebar";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
@@ -77,6 +78,19 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
   );
   const lanes = source === "session" ? sessionLanes : needsYouLanes;
 
+  // An iPad needs the app sidebar's width for two lanes; it comes back when session mode closes.
+  const { open: sidebarOpen, setOpen } = useSidebar();
+  const setSidebarOpen = useEffectEvent((open: boolean) => setOpen(open));
+  const sidebarWasOpen = useEffectEvent(() => sidebarOpen);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the app sidebar for the lanes on an iPad and restores it on exit
+  useEffect(() => {
+    if (!tablet) return;
+    const wasOpen = sidebarWasOpen();
+    if (wasOpen) setSidebarOpen(false);
+    return () => {
+      if (wasOpen) setSidebarOpen(true);
+    };
+  }, [tablet]);
   const [areaNode, setAreaNode] = useState<HTMLDivElement | null>(null);
   const [areaWidth, setAreaWidth] = useState<number | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the lane area, whose width decides how many lanes fit side by side
@@ -302,7 +316,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
       </WorkspacePageHeader>
       <div className="flex min-h-0 min-w-0 flex-1">
         {/* An iPad gives the plate a little less, so two lanes fit beside it in portrait. */}
-        {coordinatorPane(tablet ? "w-[300px] shrink-0 border-e" : "w-[360px] shrink-0 border-e")}
+        {coordinatorPane(tablet ? "w-[340px] shrink-0 border-e" : "w-[360px] shrink-0 border-e")}
         <div ref={setAreaNode} className="flex min-h-0 min-w-0 flex-1">
           {visible.length === 0
             ? noLanes

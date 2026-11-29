@@ -84,8 +84,9 @@ describe("visibleLaneCount", () => {
   it("fits at most two narrower lanes on an iPad", () => {
     expect(visibleLaneCount(null, "tablet")).toBe(2);
     expect(visibleLaneCount(200, "tablet")).toBe(1);
-    // An 820pt iPad in portrait, less the 300pt plate column.
-    expect(visibleLaneCount(520, "tablet")).toBe(2);
+    // An 820pt iPad in portrait, less the 300pt plate column: one lane; landscape fits two.
+    expect(visibleLaneCount(520, "tablet")).toBe(1);
+    expect(visibleLaneCount(880, "tablet")).toBe(2);
     expect(visibleLaneCount(5000, "tablet")).toBe(2);
   });
 });
@@ -98,10 +99,10 @@ describe("laneSlotCount", () => {
     expect(laneSlotCount(4, null, "desktop")).toBe(3);
   });
 
-  it("keeps two lanes beside the iPad tabs in portrait", () => {
-    expect(laneSlotCount(2, 520, "tablet")).toBe(2);
-    expect(laneSlotCount(5, 520, "tablet")).toBe(2);
-    expect(laneSlotCount(5, 480, "tablet")).toBe(1);
+  it("fits two iPad lanes in landscape and one in portrait", () => {
+    expect(laneSlotCount(2, 836, "tablet")).toBe(2);
+    expect(laneSlotCount(5, 836, "tablet")).toBe(2);
+    expect(laneSlotCount(5, 476, "tablet")).toBe(1);
   });
 });
 
