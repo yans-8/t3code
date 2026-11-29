@@ -214,7 +214,7 @@ import {
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, readThreadVisibleTurnItems } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
@@ -334,8 +334,8 @@ import {
   autoContinueRunKey,
   canChainAutoContinue,
   isPlainContinuation,
-  lastAssistantMessageText,
   contextualQuickReplies,
+  latestAssistantReplyText,
   quickReplySendText,
   readAutoContinueState,
   setAutoContinueChain,
@@ -2692,10 +2692,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const autoContinueKey = quickReplySuggestion
     ? autoContinueRunKey(environmentId, quickReplySuggestion.runId)
     : null;
-  const autoContinueReplyText =
-    quickReplySuggestion !== null
-      ? lastAssistantMessageText(promptHistoryEntries, quickReplySuggestion.runId)
-      : null;
+  // Prompt history has no assistant text; the run just completed, so a one-off read is current.
+  const latestReplyText = quickRepliesReady
+    ? latestAssistantReplyText(readThreadVisibleTurnItems(routeThreadRef))
+    : null;
+  const autoContinueReplyText = quickReplySuggestion !== null ? latestReplyText : null;
   const autoContinueOffer =
     settings.autoContinueEnabled &&
     quickReplySuggestion !== null &&
@@ -2708,10 +2709,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? { key: autoContinueKey, text: quickReplySuggestion.text }
       : null;
   const quickReplyChips = contextualQuickReplies({
-    lastAssistantText:
-      activeThread?.latestRun?.runId !== undefined
-        ? lastAssistantMessageText(promptHistoryEntries, activeThread.latestRun.runId)
-        : null,
+    lastAssistantText: latestReplyText,
     threadState: {
       running: phase === "running" || phase === "connecting",
       queuedRuns: queuedRunCount,

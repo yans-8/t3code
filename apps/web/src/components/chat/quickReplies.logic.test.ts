@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { TimelineEntry } from "../../session-logic";
 import {
   asksBeforeOutwardAction,
+  latestAssistantReplyText,
   autoContinueRunKey,
   canChainAutoContinue,
   contextualQuickReplies,
@@ -355,5 +356,23 @@ describe("contextualQuickReplies", () => {
     expect(quickReplySendText("Next")).toBe("What's next?");
     expect(quickReplySendText("Summarize")).toBe("Summarize");
     expect(quickReplySendText("Yes")).toBe("Yes");
+  });
+});
+
+describe("latestAssistantReplyText", () => {
+  const message = (text: string, extra: Record<string, unknown> = {}) =>
+    ({ item: { type: "assistant_message", text, ...extra } }) as never;
+  it("returns the newest final assistant reply, skipping commentary and other items", () => {
+    expect(
+      latestAssistantReplyText([
+        message("first"),
+        message("Want me to push?"),
+        message("thinking aloud", { phase: "commentary" }),
+        { item: { type: "tool_call" } } as never,
+      ]),
+    ).toBe("Want me to push?");
+  });
+  it("is null when the thread has no reply yet", () => {
+    expect(latestAssistantReplyText([])).toBeNull();
   });
 });

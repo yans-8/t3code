@@ -1,4 +1,4 @@
-import type { RunId } from "@t3tools/contracts";
+import type { OrchestrationV2ProjectedTurnItem, RunId } from "@t3tools/contracts";
 
 import type { TimelineEntry } from "../../session-logic";
 
@@ -284,4 +284,17 @@ export function setAutoContinueChain(threadKey: string, chain: number) {
   if (chain === 0) chains.delete(threadKey);
   else chains.set(threadKey, chain);
   publish({ ...state, chains });
+}
+
+/** The newest final assistant reply in a thread's loaded timeline, or null before one exists. */
+export function latestAssistantReplyText(
+  items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "item">>,
+): string | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]?.item;
+    if (item?.type !== "assistant_message" || item.phase === "commentary" || item.delivery)
+      continue;
+    return item.text;
+  }
+  return null;
 }
