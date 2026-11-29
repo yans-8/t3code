@@ -89,6 +89,7 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useReducer,
   useRef,
@@ -1728,6 +1729,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     void router.navigate({ to: "/draft/$draftId", params: { draftId } });
   };
+
+  const cycleSidebarThread = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      !event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.key !== "Tab" ||
+      orderedThreadKeys.length === 0
+    )
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    const index = orderedThreadKeys.indexOf(routeRowThreadKey ?? "");
+    const next =
+      index < 0
+        ? event.shiftKey
+          ? orderedThreadKeys.length - 1
+          : 0
+        : (index + (event.shiftKey ? -1 : 1) + orderedThreadKeys.length) % orderedThreadKeys.length;
+    const ref = parseScopedThreadKey(orderedThreadKeys[next] ?? "");
+    if (ref) void navigateToThread(ref);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- handles sidebar navigation from anywhere in the app
+  useEffect(() => {
+    document.addEventListener("keydown", cycleSidebarThread, true);
+    return () => document.removeEventListener("keydown", cycleSidebarThread, true);
+  }, []);
 
   const clearThreadSearch = () => {
     setThreadSearchQuery("");
