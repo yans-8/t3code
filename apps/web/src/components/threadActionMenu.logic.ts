@@ -1,4 +1,4 @@
-import type { ContextMenuItem, ThreadFolder } from "@t3tools/contracts";
+import type { ContextMenuItem, ThreadFolder, ThreadMenuLayout } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
@@ -33,7 +33,8 @@ export type ThreadActionMenuId =
   | "copy-thread"
   | "copy-thread-id"
   | "archive"
-  | "delete";
+  | "delete"
+  | "customize-menu";
 
 export type MoveToFolderMenuId = "move-to-folder" | `move-to-folder:${string}`;
 
@@ -207,6 +208,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "copy-branch",
     "copy-thread",
     "copy-thread-id",
+    "customize-menu",
   ].includes(action);
 }
 
@@ -435,4 +437,97 @@ export function buildThreadActionMenuItems(
             }
           : item,
       );
+}
+
+/** One customizable entry of the thread menu; toggled pairs such as pin and unpin share a slot. */
+const THREAD_MENU_SLOTS = [
+  "find",
+  "open-session-mode",
+  "new-thread-on-branch",
+  "continue-in-new-thread",
+  "pin",
+  "settle",
+  "snooze",
+  "move-to-folder",
+  "rename",
+  "regenerate-title",
+  "mark-unread",
+  "share-guest",
+  "filter-by-project",
+  "turn-into-project",
+  "auto-settle",
+  "copy",
+  "project-settings",
+  "archive",
+  "delete",
+] as const;
+
+export type ThreadMenuSlot = (typeof THREAD_MENU_SLOTS)[number];
+
+/** Rename, archive and delete can be moved but never hidden. */
+export const THREAD_MENU_ESSENTIAL_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
+  "rename",
+  "archive",
+  "delete",
+]);
+
+const SLOT_BY_ITEM_ID: Readonly<Record<string, string>> = {
+  unpin: "pin",
+  unsettle: "settle",
+  unsnooze: "snooze",
+};
+
+function threadMenuSlot(id: string): string {
+  return SLOT_BY_ITEM_ID[id] ?? id;
+}
+
+/** The slots in menu order: the saved order first, then the rest in default order. */
+export function resolveThreadMenuSlotOrder(
+  layout: Pick<ThreadMenuLayout, "order">,
+): ReadonlyArray<ThreadMenuSlot> {
+  const known = new Set<string>(THREAD_MENU_SLOTS);
+  const ordered = new Set<string>();
+  for (const id of layout.order) if (known.has(id)) ordered.add(id);
+  return [
+    ...(ordered as Set<ThreadMenuSlot>),
+    ...THREAD_MENU_SLOTS.filter((slot) => !ordered.has(slot)),
+  ];
+}
+
+export function isThreadMenuSlotHidden(
+  layout: Pick<ThreadMenuLayout, "hidden">,
+  slot: string,
+): boolean {
+  return !THREAD_MENU_ESSENTIAL_SLOTS.has(slot) && layout.hidden.includes(slot);
+}
+
+/**
+ * Reorders and filters the default menu. A separator sits between neighbors that came from
+ * different default groups, so moving an item into another group's run follows that run.
+ */
+export function applyThreadMenuLayout<Id extends string>(
+  items: ReadonlyArray<ContextMenuItem<Id>>,
+  layout: ThreadMenuLayout | undefined,
+): ReadonlyArray<ContextMenuItem<Id>> {
+  if (layout === undefined || (layout.order.length === 0 && layout.hidden.length === 0)) {
+    return items;
+  }
+  let group = 0;
+  const entries = items.map((item, index) => {
+    if (index > 0 && item.separatorBefore) group += 1;
+    return { item, group, slot: threadMenuSlot(item.id) };
+  });
+  const rank = new Map(resolveThreadMenuSlotOrder(layout).map((slot, index) => [slot, index]));
+  const rankOf = (slot: string) => rank.get(slot as ThreadMenuSlot) ?? Number.MAX_SAFE_INTEGER;
+  const placed = entries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => !isThreadMenuSlotHidden(layout, entry.slot))
+    .toSorted((a, b) => rankOf(a.entry.slot) - rankOf(b.entry.slot) || a.index - b.index)
+    .map(({ entry }) => entry);
+  return placed.map(({ item, group: itemGroup }, index) => {
+    const { separatorBefore: _separatorBefore, ...rest } = item;
+    return index > 0 && placed[index - 1]!.group !== itemGroup
+      ? { ...rest, separatorBefore: true }
+      : rest;
+  });
 }

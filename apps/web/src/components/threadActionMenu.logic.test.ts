@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  applyThreadMenuLayout,
   buildMoveToFolderMenuItem,
   buildThreadActionMenuItems,
   parseMoveToFolderChoice,
@@ -153,5 +154,86 @@ describe("Move to folder", () => {
     expect(parseMoveToFolderChoice("move-to-folder")).toBeNull();
     expect(parseMoveToFolderChoice("move-to-folder:")).toBeNull();
     expect(parseMoveToFolderChoice("snooze:hour")).toBeNull();
+  });
+});
+
+describe("applyThreadMenuLayout", () => {
+  const state: ThreadActionMenuState = { ...baseState, branch: "main", canFind: true };
+  const items = buildThreadActionMenuItems(state);
+  const ids = (list: ReadonlyArray<{ readonly id: string }>) => list.map((item) => item.id);
+  const separators = (list: ReadonlyArray<{ readonly id: string; separatorBefore?: boolean }>) =>
+    list.filter((item) => item.separatorBefore).map((item) => item.id);
+
+  it("returns the default menu for an empty layout", () => {
+    expect(applyThreadMenuLayout(items, { order: [], hidden: [] })).toBe(items);
+  });
+
+  it("matches the default menu when the order lists every slot in default order", () => {
+    const laidOut = applyThreadMenuLayout(items, {
+      order: ["find", "new-thread-on-branch", "pin"],
+      hidden: [],
+    });
+    expect(laidOut).toEqual(items);
+  });
+
+  it("moves ordered slots first and keeps the rest in default order", () => {
+    const laidOut = applyThreadMenuLayout(items, { order: ["archive", "pin"], hidden: [] });
+    expect(ids(laidOut).slice(0, 2)).toEqual(["archive", "pin"]);
+    expect(ids(laidOut).slice(2)).toEqual(
+      ids(items).filter((id) => id !== "archive" && id !== "pin"),
+    );
+  });
+
+  it("follows a toggled item through its slot", () => {
+    const pinned = buildThreadActionMenuItems({ ...state, isPinned: true });
+    expect(ids(applyThreadMenuLayout(pinned, { order: ["pin"], hidden: [] }))[0]).toBe("unpin");
+  });
+
+  it("removes hidden slots, including both directions of a toggle", () => {
+    const laidOut = applyThreadMenuLayout(items, { order: [], hidden: ["pin", "snooze"] });
+    expect(ids(laidOut)).not.toContain("pin");
+    expect(ids(laidOut)).not.toContain("snooze");
+    expect(ids(laidOut)).toContain("settle");
+  });
+
+  it("ignores unknown ids and slots the thread does not offer", () => {
+    const laidOut = applyThreadMenuLayout(items, {
+      order: ["nope", "share-guest", "pin"],
+      hidden: ["nope", "unsettle"],
+    });
+    expect(ids(laidOut)[0]).toBe("pin");
+    expect(ids(laidOut)).toHaveLength(ids(items).length);
+  });
+
+  it("never hides rename, archive or delete", () => {
+    const laidOut = applyThreadMenuLayout(items, {
+      order: [],
+      hidden: ["rename", "archive", "delete", "copy"],
+    });
+    expect(ids(laidOut)).toEqual(expect.arrayContaining(["rename", "archive", "delete"]));
+    expect(ids(laidOut)).not.toContain("copy");
+  });
+
+  it("separates runs from different default groups", () => {
+    expect(separators(items)).toEqual(["rename", "copy", "archive"]);
+    const laidOut = applyThreadMenuLayout(items, {
+      order: [],
+      hidden: ["copy", "project-settings"],
+    });
+    expect(separators(laidOut)).toEqual(["rename", "archive"]);
+  });
+
+  it("recomputes separators when an item moves to another group", () => {
+    const laidOut = applyThreadMenuLayout(items, { order: ["delete", "pin"], hidden: [] });
+    expect(ids(laidOut).slice(0, 3)).toEqual(["delete", "pin", "find"]);
+    expect(laidOut[0]?.separatorBefore).toBeUndefined();
+    expect(laidOut[1]?.separatorBefore).toBe(true);
+    expect(laidOut[2]?.separatorBefore).toBeUndefined();
+  });
+
+  it("drops a separator that would lead the menu", () => {
+    const laidOut = applyThreadMenuLayout(items, { order: ["rename"], hidden: [] });
+    expect(laidOut[0]?.id).toBe("rename");
+    expect(laidOut[0]?.separatorBefore).toBeUndefined();
   });
 });

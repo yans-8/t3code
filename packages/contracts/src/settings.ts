@@ -529,6 +529,12 @@ export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination
 export const SessionLaneSource = Schema.Literals(["session", "needs-you"]);
 export type SessionLaneSource = typeof SessionLaneSource.Type;
 
+export const ThreadMenuLayout = Schema.Struct({
+  order: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  hidden: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+});
+export type ThreadMenuLayout = typeof ThreadMenuLayout.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -708,6 +714,10 @@ export const ClientSettingsSchema = Schema.Struct({
   // default, so new items appear for everyone and unknown ids survive a downgrade.
   threadDetailsItems: Schema.Record(Schema.String, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  // Order and visibility of the thread right-click menu. Empty keeps the built-in menu.
+  threadMenuLayout: ThreadMenuLayout.pipe(
+    Schema.withDecodingDefault(Effect.succeed({ order: [], hidden: [] })),
   ),
   // Hide controls a user never reaches for. Hiding Cyber Access leaves the chosen program as is.
   hideThreadDetails: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2419,6 +2429,7 @@ export const ClientSettingsPatch = Schema.Struct({
   screenReaderWindowTitle: Schema.optionalKey(Schema.Boolean),
   threadDetailsUsageEnabled: Schema.optionalKey(Schema.Boolean),
   threadDetailsItems: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
+  threadMenuLayout: Schema.optionalKey(ThreadMenuLayout),
   hideThreadDetails: Schema.optionalKey(Schema.Boolean),
   hideTerminalToggle: Schema.optionalKey(Schema.Boolean),
   hideCyberAccess: Schema.optionalKey(Schema.Boolean),
