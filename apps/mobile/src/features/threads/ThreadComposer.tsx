@@ -825,7 +825,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             pointerEvents="none"
             className="mb-2 min-h-10 flex-row items-center justify-between gap-2 rounded-xl bg-card px-3"
           >
-            <View className="shrink flex-row items-center gap-2">
+            {voiceInput.state.phase === "recording" && !holdCancelArmed ? (
+              <View
+                accessible
+                accessibilityLabel={voicePresentation.statusLabel ?? undefined}
+                className="shrink-0 flex-row items-center gap-1.5"
+              >
+                <View className="size-2 rounded-full bg-danger-foreground" />
+                <DictationElapsedTime
+                  className="text-danger-foreground"
+                  seconds={voiceInput.elapsedSeconds}
+                />
+              </View>
+            ) : null}
+            <View className="ml-auto shrink flex-row items-center gap-2">
               <SymbolView
                 name={holdCancelArmed ? "xmark" : "arrow.left"}
                 size={14}
@@ -843,19 +856,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 {holdCancelArmed ? gt("Release to cancel") : gt("Swipe left to cancel")}
               </Text>
             </View>
-            {voiceInput.state.phase === "recording" && !holdCancelArmed ? (
-              <View
-                accessible
-                accessibilityLabel={voicePresentation.statusLabel ?? undefined}
-                className="shrink-0 flex-row items-center gap-1.5"
-              >
-                <View className="size-2 rounded-full bg-danger-foreground" />
-                <DictationElapsedTime
-                  className="text-danger-foreground"
-                  seconds={voiceInput.elapsedSeconds}
-                />
-              </View>
-            ) : null}
           </View>
         ) : null}
         {!isSubmissionLocked &&
