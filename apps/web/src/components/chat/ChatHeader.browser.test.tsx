@@ -24,13 +24,14 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render, stubGlobal } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
-function header(title: string) {
+function header(title: string, isRegeneratingTitle = false) {
   return (
     <>
       <ChatHeader
         activeThreadEnvironmentId={EnvironmentId.make("environment")}
         activeThreadId={ThreadId.make("thread")}
         activeThreadTitle={title}
+        isRegeneratingTitle={isRegeneratingTitle}
         isServerThread
         activeProject={null}
         parentThreadLink={null}
@@ -102,4 +103,14 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
+});
+
+it("shows a spinner beside the title only while the title regenerates", async () => {
+  await using screen = await render(header("New thread", true));
+  const spinner = screen.getByRole("status", { name: "Regenerating title" });
+  await expect.element(spinner).toBeInTheDocument();
+  await expect.element(screen.getByText("New thread")).toBeInTheDocument();
+
+  await screen.rerender(header("Fix login redirect"));
+  await expect.element(spinner).not.toBeInTheDocument();
 });

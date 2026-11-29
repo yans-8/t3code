@@ -45,12 +45,14 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { NextNeedsYouButton } from "./NextNeedsYouButton";
+import { ThreadTitleRegeneratingSpinner } from "../ThreadTitleRegeneratingSpinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
+  isRegeneratingTitle?: boolean;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -76,6 +78,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
+  isRegeneratingTitle = false,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -372,6 +375,7 @@ export const ChatHeader = memo(function ChatHeader({
               <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
+              {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
               <ChevronDownIcon
                 aria-hidden
                 data-thread-title-chevron
