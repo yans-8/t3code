@@ -67,6 +67,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { ThreadTitleRegeneratingSpinner } from "../ThreadTitleRegeneratingSpinner";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -1422,11 +1423,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             {pinIndicator}
             {multiline ? null : terminalStatusIcon}
             {multiline ? null : issueBadge}
-            {isRegeneratingTitle ? (
-              <span role="status" className="sr-only">
-                <T>Regenerating title</T>
-              </span>
-            ) : null}
+            {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -1776,11 +1773,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           </div>
           <div className="mt-1 flex min-w-0 items-center gap-1.5">
             {title}
-            {isRegeneratingTitle ? (
-              <span role="status" className="sr-only">
-                <T>Regenerating title</T>
-              </span>
-            ) : null}
+            {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
             {titleLineIcons}
           </div>
           {metaLine}
