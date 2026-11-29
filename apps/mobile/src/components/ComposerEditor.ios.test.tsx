@@ -147,6 +147,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({
 import { appAtomRegistry } from "../state/atom-registry";
 import {
   clearComposerDraftContent,
+  commitComposerDictation,
   getComposerDraftSnapshot,
   setComposerDraftText,
   useComposerDraft,
@@ -251,6 +252,23 @@ async function renderFlushableComposer() {
     [Symbol.asyncDispose]: async () => act(() => root.unmount()),
   };
 }
+
+it("shows dictation in the mounted editor despite an unacknowledged native caret event", async () => {
+  await using screen = await renderFlushableComposer();
+  await act(async () => emit("Before"));
+  const oldCaret = pend("Before");
+  const mounts = native.mounts;
+  await act(async () => commitComposerDictation(DRAFT_KEY, "Before dictated text"));
+
+  expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("Before dictated text");
+  expect(native.text).toBe("Before dictated text");
+  await act(async () => native.deliver!(oldCaret));
+  expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("Before dictated text");
+  expect(native.mounts).toBe(mounts);
+  expect(screen.editor.current).not.toBeNull();
+  await act(async () => emit("Before dictated text!"));
+  expect(getComposerDraftSnapshot(DRAFT_KEY).text).toBe("Before dictated text!");
+});
 
 it("sends the autocorrection the Send tap accepted, and its late event cannot refill the draft", async () => {
   await using screen = await renderFlushableComposer();

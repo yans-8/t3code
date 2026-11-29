@@ -1399,6 +1399,12 @@ export function setComposerDraftText(draftKey: string, value: string): void {
   scheduleUnusedComposerAttachmentCleanup(removed);
 }
 
+export function commitComposerDictation(draftKey: string, text: string): void {
+  // The voice controller has accepted this draft. Old native caret events cannot veto it.
+  markComposerDraftReset(draftKey);
+  setComposerDraftText(draftKey, text);
+}
+
 export function insertComposerDraftText(
   draftKey: string,
   value: string,
