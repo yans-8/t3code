@@ -16,6 +16,10 @@ import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { PinToSideButton } from "./PinToSideButton";
+import { ReadAloudButton } from "./ReadAloudButton";
+import { useClientSettings } from "../../hooks/useSettings";
+import { readingKeyForReply, useIsReading } from "../../speech/readAloud";
+import { canSpeakReplies } from "../../speech/voiceConversation";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
@@ -217,12 +221,27 @@ function AssistantMessageMeta({
   const m = useMessages();
   const favoritesKey = messageFavoritesKey(ctx.threadRef);
   const starred = useIsMessageFavorite(favoritesKey, message.id);
+  const readAloudButton = useClientSettings((settings) => settings.readAloudButton);
+  const readAloudItemId =
+    readAloudButton &&
+    ctx.threadRef &&
+    projectedItem?.item.type === "assistant_message" &&
+    !message.streaming &&
+    message.text.trim() &&
+    canSpeakReplies()
+      ? projectedItem.item.id
+      : null;
+  const reading = useIsReading(
+    ctx.threadRef && readAloudItemId !== null
+      ? readingKeyForReply(ctx.threadRef, readAloudItemId)
+      : null,
+  );
 
   return (
     <div
       className={cn(
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
-        alwaysVisible || starred
+        alwaysVisible || starred || reading
           ? "opacity-100"
           : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
         className,
@@ -246,6 +265,14 @@ function AssistantMessageMeta({
       ) : null}
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+      ) : null}
+      {ctx.threadRef && readAloudItemId !== null ? (
+        <ReadAloudButton
+          threadRef={ctx.threadRef}
+          itemId={readAloudItemId}
+          text={message.text}
+          reading={reading}
+        />
       ) : null}
       {!message.streaming && favoritesKey !== null ? (
         <MessageFavoriteButton

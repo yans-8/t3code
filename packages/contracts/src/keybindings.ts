@@ -127,6 +127,8 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.period.month",
   "usage.period.quarter",
   "chat.replyToSelection",
+  "speech.readLastReply",
+  "speech.stop",
   ...MODEL_PICKER_KEYBINDING_COMMANDS,
   ...THREAD_KEYBINDING_COMMANDS,
 ] as const;

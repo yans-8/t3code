@@ -8,7 +8,7 @@ Voice mode reads the agent's replies aloud with your system voice. To use a diff
 2. Open **Settings → Voice** and enter the program's path under **Reading voice command**, such as `~/bin/read-aloud`. The path must be absolute (`~/` is allowed). Leave it empty to use the system voice.
 3. Press **Preview** next to **Reading voice** to hear a sample through the program.
 
-Choosing the program and reading through it both need a connection that can run tasks on that machine. Voice mode uses the command set on the thread's environment; Preview uses the environment whose settings are open.
+Choosing the program and reading through it both need a connection that can run tasks on that machine. Voice mode and Read aloud use the command set on the thread's environment; Preview uses the environment whose settings are open.
 
 ## Use it
 

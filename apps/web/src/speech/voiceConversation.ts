@@ -16,12 +16,17 @@ const MAX_SPOKEN_CHARACTERS = 1_200;
 const MAX_UTTERANCE_CHARACTERS = 220;
 const MAX_READING_CHUNK_CHARACTERS = 300;
 
+/** A Markdown reply's prose, without code blocks or markup. */
+export function replyProse(markdown: string): string {
+  return markdownPlainText(markdown.replace(/(```|~~~)[\s\S]*?(\1|$)/g, " "));
+}
+
 /**
- * What voice mode reads aloud from a Markdown reply: prose only, without code blocks, cut at a
- * sentence boundary when long so the rest stays on screen.
+ * What voice mode reads aloud from a Markdown reply: its prose, cut at a sentence boundary when
+ * long so the rest stays on screen.
  */
 export function spokenReplyText(markdown: string, truncatedNotice: string): string {
-  const prose = markdownPlainText(markdown.replace(/(```|~~~)[\s\S]*?(\1|$)/g, " "));
+  const prose = replyProse(markdown);
   if (prose.length <= MAX_SPOKEN_CHARACTERS) return prose;
   const head = prose.slice(0, MAX_SPOKEN_CHARACTERS);
   const sentenceEnd = Math.max(

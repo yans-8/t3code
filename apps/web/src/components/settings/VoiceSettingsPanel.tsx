@@ -150,12 +150,8 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import {
-  canSpeakReplies,
-  pickReplyVoice,
-  speakText,
-  voiceRank,
-} from "../../speech/voiceConversation";
+import { readAloud } from "../../speech/readAloud";
+import { canSpeakReplies, pickReplyVoice, voiceRank } from "../../speech/voiceConversation";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import {
@@ -1434,11 +1430,11 @@ function ReplyVoiceSetting() {
             size="sm"
             disabled={current === null && !commandSet}
             onClick={() => {
-              speakText(
+              readAloud(
+                "voice-settings-preview",
                 gt("This is how replies will sound in voice mode."),
-                () => {},
-                chosen,
                 scope?.environment?.environmentId,
+                chosen,
               );
             }}
           >
@@ -1513,7 +1509,7 @@ function ReadingSpeedSetting() {
     <SettingsRow
       {...setting("voice-reading-speed")}
       title={gt("Reading speed")}
-      description={gt("How fast replies are read aloud in voice mode.")}
+      description={gt("How fast replies are read aloud.")}
       resetAction={
         speed !== DEFAULT_CLIENT_SETTINGS.voiceReadingSpeed ? (
           <SettingResetButton
@@ -1744,6 +1740,30 @@ export function VoiceSettingsPanel() {
         <ReplyVoiceSetting />
         {settingsScope !== null ? <ReadingCommandRow /> : null}
         <ReadingSpeedSetting />
+        <SettingsRow
+          {...setting("read-aloud-button")}
+          title={gt("Read aloud button")}
+          description={gt("Adds a button to each reply that reads it aloud.")}
+          resetAction={
+            settings.readAloudButton !== DEFAULT_CLIENT_SETTINGS.readAloudButton ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset read aloud button to default")}
+                onClick={() =>
+                  void updateClientSettings({
+                    readAloudButton: DEFAULT_CLIENT_SETTINGS.readAloudButton,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.readAloudButton}
+              onCheckedChange={(checked) => void updateClientSettings({ readAloudButton: checked })}
+              aria-label={gt("Read aloud button")}
+            />
+          }
+        />
       </SettingsSection>
 
       <SettingsSection id="voice-transcription" title={gt("Transcription")}>

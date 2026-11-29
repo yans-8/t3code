@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { m } from "../i18n/messages";
 import { readLatestAssistantReply } from "../state/entities";
+import { claimReading, readingKeyForReply } from "./readAloud";
 import {
   canSpeakReplies,
   speakText,
@@ -50,6 +51,7 @@ export function useVoiceConversation(input: {
 
   // Refs, not state: the effects below act on them within the same commit.
   const stopSpeechRef = useRef<(() => void) | null>(null);
+  const releaseReadingRef = useRef<(() => void) | null>(null);
   const speakingRef = useRef(false);
   const listenArmedRef = useRef(false);
   const listeningRef = useRef(false);
@@ -61,8 +63,16 @@ export function useVoiceConversation(input: {
   const stopSpeaking = useStableCallback(() => {
     stopSpeechRef.current?.();
     stopSpeechRef.current = null;
+    releaseReadingRef.current?.();
+    releaseReadingRef.current = null;
     speakingRef.current = false;
     setSpeaking(false);
+  });
+
+  /** Skips the rest of the spoken reply and listens for the next turn. */
+  const skipSpeaking = useStableCallback(() => {
+    listenArmedRef.current = true;
+    stopSpeaking();
   });
 
   const listenIfWaiting = useStableCallback(() => {
@@ -73,11 +83,12 @@ export function useVoiceConversation(input: {
   });
 
   const speakLatestReply = useStableCallback(() => {
-    const reply = input.threadRef ? readLatestAssistantReply(input.threadRef) : null;
+    const threadRef = input.threadRef;
+    const reply = threadRef ? readLatestAssistantReply(threadRef) : null;
     const text = reply
       ? spokenReplyText(reply.text, m(msg("The full reply is in the thread.")))
       : "";
-    if (!text) {
+    if (!threadRef || !reply || !text) {
       listenArmedRef.current = true;
       return;
     }
@@ -85,16 +96,22 @@ export function useVoiceConversation(input: {
     draftAtSpeechRef.current = input.draftText;
     speakingRef.current = true;
     setSpeaking(true);
+    // Stopped from elsewhere (the stop shortcut, the reply's button), it is the person interrupting.
+    releaseReadingRef.current = claimReading(readingKeyForReply(threadRef, reply.id), (reason) =>
+      reason === "stopped" ? skipSpeaking() : stopSpeaking(),
+    );
     stopSpeechRef.current = speakText(
       text,
       () => {
         stopSpeechRef.current = null;
+        releaseReadingRef.current?.();
+        releaseReadingRef.current = null;
         speakingRef.current = false;
         listenArmedRef.current = true;
         setSpeaking(false);
       },
       undefined,
-      input.threadRef?.environmentId,
+      threadRef.environmentId,
     );
   });
 
@@ -151,6 +168,8 @@ export function useVoiceConversation(input: {
     return () => {
       stopSpeechRef.current?.();
       stopSpeechRef.current = null;
+      releaseReadingRef.current?.();
+      releaseReadingRef.current = null;
       speakingRef.current = false;
       listenArmedRef.current = false;
       if (silenceTimerRef.current !== null) clearTimeout(silenceTimerRef.current);
@@ -169,12 +188,6 @@ export function useVoiceConversation(input: {
     listenArmedRef.current = false;
     if (listeningRef.current && input.speech.state.phase === "recording") input.speech.cancel();
     listeningRef.current = false;
-  });
-
-  /** Skips the rest of the spoken reply and listens for the next turn. */
-  const skipSpeaking = useStableCallback(() => {
-    listenArmedRef.current = true;
-    stopSpeaking();
   });
 
   const status: VoiceConversationStatus = !enabled

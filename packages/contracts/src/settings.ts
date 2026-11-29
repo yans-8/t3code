@@ -756,6 +756,8 @@ export const ClientSettingsSchema = Schema.Struct({
   voiceReplyVoice: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** How fast replies are read aloud, by the system voice or the reading voice command. */
   voiceReadingSpeed: VoiceReadingSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
+  /** A Read aloud button on assistant replies. */
+  readAloudButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -2453,6 +2455,7 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceShortcutMode: Schema.optionalKey(VoiceShortcutMode),
   voiceReplyVoice: Schema.optionalKey(Schema.String),
   voiceReadingSpeed: Schema.optionalKey(VoiceReadingSpeed),
+  readAloudButton: Schema.optionalKey(Schema.Boolean),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),
   speechCustomWords: Schema.optionalKey(SpeechCustomWords),
