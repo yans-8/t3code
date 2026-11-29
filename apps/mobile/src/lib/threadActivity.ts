@@ -1625,7 +1625,13 @@ function isSteerMessage(message: ThreadFeedMessage): boolean {
 
 function startsResponse(entry: ThreadFeedEntry): boolean {
   return (
-    (entry.type === "message" && entry.message.role === "user" && !isSteerMessage(entry.message)) ||
+    (entry.type === "message" &&
+      entry.message.role === "user" &&
+      !isSteerMessage(entry.message) &&
+      !(
+        entry.message.projectedItem?.item.type === "user_message" &&
+        entry.message.projectedItem.item.liveStatusCheck === true
+      )) ||
     (entry.type === "activity-group" &&
       entry.activities.some((activity) => activity.projectedItem.item.type === "notification"))
   );
@@ -2645,9 +2651,11 @@ export function buildThreadFeed(
       continue;
     }
     const sentMessage =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? sentMessageFromToolItem(item)
-        : undefined;
+      item.type === "system_notice" && item.liveStatusReply === true
+        ? item.message
+        : item.type === "dynamic_tool" && item.status === "completed"
+          ? sentMessageFromToolItem(item)
+          : undefined;
     if (sentMessage !== undefined) {
       const entry: RawThreadFeedEntry = {
         type: "sent-message",

@@ -139,6 +139,7 @@ import {
   resolveMessageDispatch,
   resolveMessageDispatchIntent,
 } from "./CommandPolicy.ts";
+import { isLiveRunStatusQuestion, liveRunStatusReply } from "./LiveRunStatus.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
 import {
   ContextHandoffServiceV2,
@@ -7731,6 +7732,111 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       goalCommand === null
         ? resolveMessageDispatch(projection, command)
         : resolveMessageDispatchIntent(projection, command.dispatchMode, command.deliveryIntent);
+    const statusRun =
+      command.createdBy === "user" &&
+      command.attachments.length === 0 &&
+      command.context === undefined &&
+      command.guestMessageId === undefined &&
+      command.scheduledTaskId === undefined &&
+      command.notification === undefined &&
+      command.manualContinuationOfRunId === undefined &&
+      command.restartContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      command.sourcePlanRef === undefined &&
+      command.freshContext !== true &&
+      command.outputSchema === undefined &&
+      command.explicitQueue !== true &&
+      dispatchMode.type !== "restart_active" &&
+      dispatchMode.type !== "defer_start" &&
+      projection.thread.archivedAt === null &&
+      projection.thread.deletedAt === null &&
+      isLiveRunStatusQuestion(command.text)
+        ? projection.runs.find(isActiveRun)
+        : undefined;
+    if (statusRun) {
+      const now = yield* DateTime.now;
+      const ordinal = yield* nextTurnItemOrdinal(projection);
+      const pending = projection.runtimeRequests.find(
+        (request) => request.status === "pending" && request.kind !== "dynamic_tool_call",
+      );
+      const stopping = yield* stopReachedRun(command, command.threadId, statusRun.id);
+      const metadata = {
+        threadId: command.threadId,
+        runId: statusRun.id,
+        nodeId: statusRun.rootNodeId,
+      };
+      const itemFields = {
+        ...metadata,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        status: "completed" as const,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      };
+      const userFields = {
+        createdBy: command.createdBy,
+        creationSource: command.creationSource,
+        text: command.text,
+        attachments: [],
+      };
+      const emitEvent = emit(events, command);
+      const eventFields = {
+        threadId: command.threadId,
+        runId: statusRun.id,
+        ...(statusRun.rootNodeId === null ? {} : { nodeId: statusRun.rootNodeId }),
+        providerInstanceId: statusRun.providerInstanceId,
+        occurredAt: now,
+      };
+      yield* emitEvent({
+        ...eventFields,
+        type: "message.updated",
+        payload: {
+          ...metadata,
+          ...userFields,
+          id: command.messageId,
+          role: "user",
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      yield* emitEvent({
+        ...eventFields,
+        type: "turn-item.updated",
+        payload: {
+          ...itemFields,
+          ...userFields,
+          id: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
+          ordinal,
+          type: "user_message",
+          inputIntent: "turn_start",
+          liveStatusCheck: true,
+          messageId: command.messageId,
+          title: null,
+        },
+      });
+      yield* emitEvent({
+        ...eventFields,
+        type: "turn-item.updated",
+        payload: {
+          ...itemFields,
+          id: idAllocator.derive.runSignalTurnItem({
+            runId: statusRun.id,
+            signal: `live-status:${command.messageId}`,
+          }),
+          ordinal: ordinal + 1,
+          type: "system_notice",
+          title: null,
+          level: "info",
+          liveStatusReply: true,
+          message: liveRunStatusReply(statusRun, pending, stopping),
+        },
+      });
+      return;
+    }
     if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
       const targetRunId = dispatchMode.targetRunId;
       const target = projection.runs.find((run) => run.id === targetRunId);

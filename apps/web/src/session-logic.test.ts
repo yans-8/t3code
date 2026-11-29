@@ -1511,6 +1511,67 @@ describe("HTML renders in the timeline", () => {
     expect(turn(send("running")).some((entry) => entry.kind === "sent-message")).toBe(false);
   });
 
+  it("shows a live status reply in Zen while an unrelated tool is running", () => {
+    const reply = "T3 status · The task is still running.";
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      optimisticMessages: [],
+      visibleTurnItems: (
+        [
+          {
+            ...base("prompt", 0),
+            type: "user_message",
+            messageId: MessageId.make("prompt"),
+            inputIntent: "turn_start",
+            text: "Build a package",
+            createdBy: "user",
+            creationSource: "web",
+            attachments: [],
+          },
+          { ...command("tool", 1), status: "running" },
+          {
+            ...base("status-question", 2),
+            type: "user_message",
+            messageId: MessageId.make("status-question"),
+            inputIntent: "turn_start",
+            liveStatusCheck: true,
+            text: "Are you still working?",
+            createdBy: "user",
+            creationSource: "web",
+            attachments: [],
+          },
+          {
+            ...base("status-reply", 3),
+            type: "system_notice",
+            liveStatusReply: true,
+            message: reply,
+            level: "info",
+          },
+        ] satisfies OrchestrationV2TurnItem[]
+      ).map(visible),
+    });
+    const rows = deriveMessagesTimelineRows({
+      timelineEntries: entries,
+      toolCallVisibility: "zen",
+      latestRun: {
+        runId,
+        status: "running",
+        startedAt: DateTime.formatIso(at(0)),
+        completedAt: null,
+      },
+      isWorking: true,
+      activeTurnStartedAt: DateTime.formatIso(at(0)),
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(rows.find((row) => row.id === "status-question")).toMatchObject({ kind: "message" });
+    expect(rows.find((row) => row.id === "status-reply")).toMatchObject({
+      kind: "sent-message",
+      text: reply,
+    });
+    expect(rows.some((row) => row.kind === "working")).toBe(true);
+    expect(rows.some((row) => row.id === "tool")).toBe(false);
+  });
+
   it("hosts a captured MCP app after its tool row, from any provider's tool", () => {
     const mcpApp = {
       attachmentId: "render-thread-app-html",

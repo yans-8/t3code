@@ -82,6 +82,66 @@ const layerTest = Layer.mergeAll(
   ),
 );
 
+it.effect("answers a status check without interrupting or queuing the active run", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const threadId = ThreadId.make("thread:live-status");
+    const actor = { createdBy: "user", creationSource: "web" } as const;
+    yield* orchestrator.dispatch({
+      ...actor,
+      type: "thread.create",
+      commandId: CommandId.make("live-status:create"),
+      threadId,
+      projectId: ProjectId.make("project:live-status"),
+      title: "Long-running task",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    yield* orchestrator.dispatch({
+      ...actor,
+      type: "message.dispatch",
+      commandId: CommandId.make("live-status:start"),
+      threadId,
+      messageId: MessageId.make("live-status:task"),
+      text: "Build a package.",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+    });
+    const before = yield* orchestrator.getThreadProjection(threadId);
+    const run = before.runs[0]!;
+    const command = {
+      ...actor,
+      type: "message.dispatch",
+      commandId: CommandId.make("live-status:ask"),
+      threadId,
+      messageId: MessageId.make("live-status:question"),
+      text: "You are running on this now, right? You're not being blocked.",
+      attachments: [],
+      dispatchMode: { type: "steer_active", targetRunId: run.id },
+    } as const;
+
+    yield* orchestrator.dispatch(command);
+    yield* orchestrator.dispatch(command);
+
+    const after = yield* orchestrator.getThreadProjection(threadId);
+    const statusItems = after.turnItems.filter(
+      (item) =>
+        (item.type === "user_message" && item.liveStatusCheck) ||
+        (item.type === "system_notice" && item.liveStatusReply),
+    );
+    assert.deepEqual(
+      statusItems.map((item) => item.type),
+      ["user_message", "system_notice"],
+    );
+    assert.deepEqual(after.runs, before.runs);
+    assert.deepEqual(yield* outbox.listByCommandId(command.commandId), []);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.each(
   (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
     [

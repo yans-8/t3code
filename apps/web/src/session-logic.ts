@@ -731,9 +731,11 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     }
 
     const sentMessage =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? sentMessageFromToolItem(item)
-        : undefined;
+      item.type === "system_notice" && item.liveStatusReply === true
+        ? item.message
+        : item.type === "dynamic_tool" && item.status === "completed"
+          ? sentMessageFromToolItem(item)
+          : undefined;
     if (sentMessage !== undefined) {
       entries.push({
         id: item.id,

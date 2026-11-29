@@ -1083,7 +1083,13 @@ function timelineEntryIsSteer(entry: TimelineEntry): boolean {
 
 export function timelineEntryStartsResponse(entry: TimelineEntry): boolean {
   return (
-    (entry.kind === "message" && entry.message.role === "user" && !timelineEntryIsSteer(entry)) ||
+    (entry.kind === "message" &&
+      entry.message.role === "user" &&
+      !timelineEntryIsSteer(entry) &&
+      !(
+        entry.projectedItem?.item.type === "user_message" &&
+        entry.projectedItem.item.liveStatusCheck === true
+      )) ||
     (entry.kind === "work" && entry.entry.itemType === "notification")
   );
 }
