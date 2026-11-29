@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   documentUri: "file:///documents",
   pickFile: vi.fn(),
   pickMedia: vi.fn(),
+  pickGallery: vi.fn(),
   copy: vi.fn(),
   delete: vi.fn(),
   open: vi.fn(),
@@ -85,6 +86,9 @@ vi.mock("expo-file-system", () => {
   };
 });
 
+vi.mock("../native/composerAttachmentGallery", () => ({
+  getComposerAttachmentGallery: () => ({ pickAttachmentGallery: mocks.pickGallery }),
+}));
 vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: mocks.pickMedia }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: mocks.pickFile }));
 vi.mock("expo-image-manipulator", () => ({
@@ -119,6 +123,7 @@ describe("composer file attachments", () => {
     mocks.documentUri = "file:///documents";
     mocks.pickFile.mockReset();
     mocks.pickMedia.mockReset();
+    mocks.pickGallery.mockReset();
     mocks.copy.mockReset();
     mocks.delete.mockReset();
     mocks.open.mockReset();
@@ -378,6 +383,39 @@ describe("composer file attachments", () => {
       width: 1920,
       height: 1080,
     };
+
+    it("stores selected gallery media before removing its temporary copy", async () => {
+      mocks.pickGallery.mockResolvedValue({ assets: [video] });
+      mocks.size.mockReturnValue(video.fileSize);
+
+      const result = await pickComposerMedia({
+        existingCount: 0,
+        maxVideoBytes: 50 * 1024 * 1024,
+        showGallery: true,
+      });
+
+      expect(result.attachments).toEqual([
+        expect.objectContaining({ type: "file", fileUri: `${STORED}-clip.mov` }),
+      ]);
+      expect(mocks.pickGallery).toHaveBeenCalledWith(expect.any(Number), true, "Choose Files");
+      expect(mocks.pickMedia).not.toHaveBeenCalled();
+      expect(mocks.delete).toHaveBeenCalledWith(video.uri);
+    });
+
+    it("hands off to Files when the gallery footer is selected", async () => {
+      mocks.pickGallery.mockResolvedValue({ assets: [], chooseFiles: true });
+      mocks.pickFile.mockResolvedValue({ canceled: true, assets: null });
+
+      await expect(
+        pickComposerMedia({
+          existingCount: 0,
+          maxVideoBytes: 50 * 1024 * 1024,
+          showGallery: true,
+        }),
+      ).resolves.toEqual({ attachments: [], error: null });
+      expect(mocks.pickFile).toHaveBeenCalledOnce();
+      expect(mocks.pickMedia).not.toHaveBeenCalled();
+    });
 
     it("retains mixed photos and videos, keeping video bytes in durable file storage", async () => {
       mocks.pickMedia.mockResolvedValue({ canceled: false, assets: [image, video] });

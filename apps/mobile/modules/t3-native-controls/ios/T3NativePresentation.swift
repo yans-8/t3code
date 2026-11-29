@@ -1,4 +1,6 @@
 import ExpoModulesCore
+import PhotosUI
+import UniformTypeIdentifiers
 import UIKit
 
 final class T3PresentationSources {
@@ -128,4 +130,121 @@ func presentFileShare(
     activity.modalPresentationStyle = .automatic
   }
   presenter.present(activity, animated: true)
+}
+
+final class T3AttachmentGallery: UIViewController, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
+  private let picker: PHPickerViewController
+  private let filesLabel: String?
+  private var onFinish: (([PHPickerResult], Bool) -> Void)?
+
+  init(limit: Int, allowsVideos: Bool, filesLabel: String?, onFinish: @escaping ([PHPickerResult], Bool) -> Void) {
+    var configuration = PHPickerConfiguration(photoLibrary: .shared())
+    configuration.filter = allowsVideos ? .any(of: [.images, .videos]) : .images
+    configuration.selectionLimit = limit
+    configuration.selection = .ordered
+    configuration.preferredAssetRepresentationMode = .current
+    picker = PHPickerViewController(configuration: configuration)
+    self.filesLabel = filesLabel
+    self.onFinish = onFinish
+    super.init(nibName: nil, bundle: nil)
+    modalPresentationStyle = .pageSheet
+    sheetPresentationController?.detents = [.medium(), .large()]
+    sheetPresentationController?.prefersGrabberVisible = true
+    presentationController?.delegate = self
+    picker.delegate = self
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+    addChild(picker)
+    let gallery = picker.view!
+    gallery.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(gallery)
+    picker.didMove(toParent: self)
+    let bottom = view.safeAreaLayoutGuide.bottomAnchor
+    let galleryBottom: NSLayoutYAxisAnchor
+    if let filesLabel {
+      var appearance = UIButton.Configuration.tinted()
+      appearance.title = filesLabel
+      appearance.image = UIImage(systemName: "folder")
+      appearance.imagePadding = 8
+      let files = UIButton(configuration: appearance, primaryAction: UIAction { [weak self] _ in
+        self?.finish([], chooseFiles: true)
+      })
+      files.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(files)
+      NSLayoutConstraint.activate([
+        files.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+        files.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+        files.bottomAnchor.constraint(equalTo: bottom, constant: -8),
+        files.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      ])
+      galleryBottom = files.topAnchor
+    } else {
+      galleryBottom = bottom
+    }
+    NSLayoutConstraint.activate([
+      gallery.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      gallery.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      gallery.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+      gallery.bottomAnchor.constraint(equalTo: galleryBottom),
+    ])
+  }
+
+  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    finish(results)
+  }
+
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    complete([], false)
+  }
+
+  private func finish(_ results: [PHPickerResult], chooseFiles: Bool = false) {
+    dismiss(animated: true) { self.complete(results, chooseFiles) }
+  }
+
+  private func complete(_ results: [PHPickerResult], _ chooseFiles: Bool) {
+    let callback = onFinish
+    onFinish = nil
+    callback?(results, chooseFiles)
+  }
+
+  static func export(_ results: [PHPickerResult]) async -> (assets: [[String: Any]], failed: Int) {
+    var assets: [[String: Any]] = []
+    for result in results {
+      let provider = result.itemProvider
+      guard let identifier = provider.registeredTypeIdentifiers.first(where: {
+        guard let type = UTType($0) else { return false }
+        return type.conforms(to: .image) || type.conforms(to: .movie)
+      }), let type = UTType(identifier) else { continue }
+      let asset = await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any]?, Never>) in
+        provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
+          guard let url else {
+            continuation.resume(returning: nil)
+            return
+          }
+          let name = url.lastPathComponent
+          let cache = FileManager.default.temporaryDirectory
+            .appendingPathComponent("t3-gallery-" + UUID().uuidString + "-" + name)
+          do {
+            try FileManager.default.copyItem(at: url, to: cache)
+            continuation.resume(returning: [
+              "uri": cache.absoluteString,
+              "fileName": name,
+              "mimeType": UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                ?? type.preferredMIMEType ?? "application/octet-stream",
+              "type": type.conforms(to: .movie) ? "video" : "image",
+            ])
+          } catch {
+            continuation.resume(returning: nil)
+          }
+        }
+      }
+      if let asset { assets.append(asset) }
+    }
+    return (assets, results.count - assets.count)
+  }
 }

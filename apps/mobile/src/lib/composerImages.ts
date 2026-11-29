@@ -14,6 +14,10 @@ import {
 } from "@t3tools/contracts";
 import type { AttachmentUploadStatus } from "@t3tools/client-runtime/state/attachment-uploads";
 import type { DocumentPickerResult } from "expo-document-picker";
+import {
+  getComposerAttachmentGallery,
+  type GalleryAsset,
+} from "../native/composerAttachmentGallery";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { estimateBase64ByteSize } from "./base64";
@@ -430,9 +434,14 @@ export async function pickComposerImages(input: { readonly existingCount: number
   };
 }
 
+export function hasComposerAttachmentGallery(): boolean {
+  return getComposerAttachmentGallery() !== null;
+}
+
 export async function pickComposerMedia(input: {
   readonly existingCount: number;
   readonly maxVideoBytes?: number;
+  readonly showGallery?: boolean;
   readonly acceptSelection?: () => boolean;
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
@@ -450,29 +459,42 @@ export async function pickComposerMedia(input: {
     };
   }
 
-  let imagePicker: Awaited<ReturnType<typeof loadImagePicker>>;
-  try {
-    imagePicker = await loadImagePicker();
-  } catch (error) {
-    return {
-      attachments: [],
-      error: errorDisplayMessage(error, m) ?? m(msg("The photo library is unavailable right now.")),
-    };
-  }
-
-  // Android pickers report background state; guard against deferred restarts mid-pick.
+  const gallery = input.showGallery ? getComposerAttachmentGallery() : null;
+  const usingGallery = gallery !== null;
+  const allowsVideos = input.maxVideoBytes !== undefined;
   const endHandoff = beginForegroundHandoff();
-  let result: Awaited<ReturnType<typeof imagePicker.launchImageLibraryAsync>>;
+  let assets: readonly GalleryAsset[];
+  let failed = 0;
   try {
-    result = await imagePicker.launchImageLibraryAsync({
-      mediaTypes: input.maxVideoBytes === undefined ? ["images"] : ["images", "videos"],
-      allowsMultipleSelection: true,
-      selectionLimit: remainingSlots,
-      // Base64 makes iOS decode all full-size photos and stalls JS with large strings; read bytes only as needed.
-      base64: false,
-      quality: 1,
-      shouldDownloadFromNetwork: true,
-    });
+    if (gallery?.pickAttachmentGallery) {
+      const result = await gallery.pickAttachmentGallery(
+        remainingSlots,
+        allowsVideos,
+        allowsVideos ? m(msg("Choose Files")) : null,
+      );
+      if (result.chooseFiles && input.acceptSelection?.() !== false) {
+        const files = await pickComposerFiles({
+          existingCount: input.existingCount,
+          maxBytes: input.maxVideoBytes,
+          acceptSelection: input.acceptSelection,
+        });
+        return { attachments: files.files, error: files.error };
+      }
+      assets = result.assets;
+      failed = result.failed ?? 0;
+    } else {
+      const imagePicker = await loadImagePicker();
+      const result = await imagePicker.launchImageLibraryAsync({
+        mediaTypes: allowsVideos ? ["images", "videos"] : ["images"],
+        allowsMultipleSelection: true,
+        selectionLimit: remainingSlots,
+        // Avoid decoding all full-size photos to base64 across the bridge.
+        base64: false,
+        quality: 1,
+        shouldDownloadFromNetwork: true,
+      });
+      assets = result.canceled ? [] : result.assets;
+    }
   } catch (error) {
     return {
       attachments: [],
@@ -482,17 +504,42 @@ export async function pickComposerMedia(input: {
     endHandoff();
   }
 
-  if (result.canceled || input.acceptSelection?.() === false) {
-    return {
-      attachments: [],
-      error: null,
-    };
+  try {
+    if (input.acceptSelection?.() === false) return { attachments: [], error: null };
+    return await preparePickedComposerMedia({
+      assets,
+      remainingSlots,
+      maxVideoBytes: input.maxVideoBytes,
+      failed,
+    });
+  } finally {
+    if (usingGallery && assets.length > 0) {
+      const { File } = await import("expo-file-system");
+      for (const asset of assets) {
+        try {
+          new File(asset.uri).delete();
+        } catch (error) {
+          console.warn("[composer-attachments] could not remove gallery copy", error);
+        }
+      }
+    }
   }
+}
 
+async function preparePickedComposerMedia(input: {
+  readonly assets: readonly GalleryAsset[];
+  readonly remainingSlots: number;
+  readonly maxVideoBytes?: number;
+  readonly failed: number;
+}): Promise<{
+  readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+  readonly error: string | null;
+}> {
+  const { remainingSlots } = input;
   const attachments: DraftComposerAttachment[] = [];
-  let error: string | null = null;
+  let error = input.failed > 0 ? m(msg("Could not read some selected items.")) : null;
 
-  for (const asset of result.assets) {
+  for (const asset of input.assets) {
     if (attachments.length >= remainingSlots) {
       error = m(
         msg("You can attach up to {max} attachments per message.", {

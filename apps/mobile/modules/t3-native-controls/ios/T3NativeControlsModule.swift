@@ -11,6 +11,7 @@ public final class T3NativeControlsModule: Module {
   private var videoPresentation: T3NativeVideoPresentation?
   private var filePresentation: T3NativeFilePresentation?
   private var imageViewer: T3NativeImageViewer?
+  private var attachmentGallery: T3AttachmentGallery?
   /// The last file preview that closed. Written on main, read synchronously from JS.
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
@@ -67,6 +68,28 @@ public final class T3NativeControlsModule: Module {
     AsyncFunction("signDpop") { (privateKey: Data, signingInput: Data) in
       try T3DpopKeys.sign(privateKey: privateKey, signingInput: signingInput)
     }
+
+    AsyncFunction("pickAttachmentGallery") {
+      (limit: Int, allowsVideos: Bool, filesLabel: String?, promise: Promise) in
+      guard limit > 0, self.attachmentGallery == nil,
+        let presenter = self.appContext?.utilities?.currentViewController(),
+        presenter.viewIfLoaded?.window != nil,
+        presenter.presentedViewController == nil
+      else {
+        promise.resolve(["assets": []])
+        return
+      }
+      let gallery = T3AttachmentGallery(limit: limit, allowsVideos: allowsVideos, filesLabel: filesLabel) {
+        [weak self] results, chooseFiles in
+        self?.attachmentGallery = nil
+        Task {
+          let picked = await T3AttachmentGallery.export(results)
+          promise.resolve(["assets": picked.assets, "failed": picked.failed, "chooseFiles": chooseFiles])
+        }
+      }
+      self.attachmentGallery = gallery
+      presenter.present(gallery, animated: true)
+    }.runOnQueue(.main)
 
     AsyncFunction("presentVideo") { (url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) in
       try self.presentVideo(

@@ -97,6 +97,29 @@ vi.mock("./components/SettingsEnvironmentFilterHeader", () => ({
 vi.mock("./components/DatabaseStorageNotice", () => ({ DatabaseStorageNotice: () => null }));
 vi.mock("./components/SettingsSection", () => ({ SettingsSection: Children }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({ ListChoiceRow: () => null }));
+vi.mock("../../components/ui/ListRowLayout", () => ({ ListRowLayout: () => null }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/Menu", () => ({
+  Menu: ({
+    actions,
+    onPressAction,
+  }: {
+    actions: { id: string; title: string }[];
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) =>
+    actions.map((action) => (
+      <button key={action.id} onClick={() => onPressAction({ nativeEvent: { event: action.id } })}>
+        {action.title}
+      </button>
+    )),
+}));
+vi.mock("../../state/entities", () => ({
+  useEnvironmentServerConfig: () => ({}),
+}));
+vi.mock("../personal/personal-shell", () => ({ PERSONAL_SHELL: true }));
+vi.mock("../personal/playbooks/playbookLaunch", () => ({
+  modelPresetReadiness: () => ({ ready: true, summary: "Ready", reason: null }),
+}));
 vi.mock("./components/SettingsSwitchRow", () => ({
   SettingsSwitchRow: ({
     label,
@@ -185,6 +208,36 @@ afterEach(() => {
 });
 
 describe("SettingsServerControlsRouteScreen", () => {
+  it("copies the saved preset model and options to the environment default", async () => {
+    const modelSelection = {
+      instanceId:
+        "codex" as (typeof DEFAULT_SERVER_SETTINGS.modelPresets)[number]["modelSelection"]["instanceId"],
+      model: "gpt-6.2-sol",
+      options: [
+        { id: "effort", value: "high" },
+        { id: "fastMode", value: true },
+      ],
+    };
+    mocks.targets[0]!.serverConfig.settings.modelPresets = [
+      { id: "preset-id", name: "Deep coding", modelSelection },
+    ];
+    act(() => root.render(<SettingsThreadsRouteScreen />));
+    const select = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent === label,
+      )!;
+    await act(async () => select("Deep coding").click());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: { patch: { defaultModelSelection: modelSelection } },
+    });
+    await act(async () => select("Automatic").click());
+    expect(mocks.updateSettings).toHaveBeenLastCalledWith({
+      environmentId: "local",
+      input: { patch: { defaultModelSelection: null } },
+    });
+  });
+
   it("sends a draft saved during a pending write once that write settles", async () => {
     const pending = Promise.withResolvers<AsyncResult.Success<void>>();
     mocks.updateSettings.mockReturnValueOnce(pending.promise);

@@ -6031,5 +6031,11 @@
   "ad208e3e32c85029": "すべて非表示",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "チャット内のツール呼び出し",
-  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。"
+  "8d545d54c0a9e950": "エージェントが実行するコマンド、編集、検索を非表示にします。「成功したものを非表示」では失敗は表示されます。Zen では最終的な回答だけを表示します。承認、質問、エラーは常に表示されます。",
+  "0bfeb8a73429e001": "Could not read some selected items.",
+  "6961664f9757aa21": "Default preset",
+  "10874eafa32bbac3": "Automatic",
+  "405ab31fd2f0f5c4": "Select one environment to choose its default preset.",
+  "99157d53f7e153f2": "Save a preset in the model picker to use it here.",
+  "a51132bfd5a3381c": "Applies the preset’s model and options to new threads. Projects can override it."
 }

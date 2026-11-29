@@ -3,6 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 import {
@@ -16,6 +17,12 @@ import {
 } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { View } from "react-native";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { Menu } from "../../components/ui/Menu";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { modelPresetReadiness } from "../personal/playbooks/playbookLaunch";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -324,6 +331,14 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
             ) : null}
             {props.page === "threads" ? (
               <>
+                {PERSONAL_SHELL && !projectSelected ? (
+                  <DefaultPresetSettings
+                    target={displayTargets.length === 1 ? reference : null}
+                    disabled={disabledFor("defaultModelSelection")}
+                    managedReason={managed("defaultModelSelection")}
+                    onChange={(selection) => write({ defaultModelSelection: selection })}
+                  />
+                ) : null}
                 <SettingsSection
                   title={gt("Default workspace")}
                   footer={managed("defaultThreadEnvMode")}
@@ -602,6 +617,79 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
         )}
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function DefaultPresetSettings(props: {
+  readonly target: ScopedMobileSettingsTarget | null;
+  readonly disabled: boolean;
+  readonly managedReason: string | undefined;
+  readonly onChange: (selection: ServerSettings["defaultModelSelection"]) => void;
+}) {
+  const gt = useGT();
+  const label = gt("Default preset");
+  const automatic = gt("Automatic", { $context: "automatic default model selection" });
+  const config = useEnvironmentServerConfig(props.target?.environment.environmentId ?? null);
+  const presets = props.target?.settings.modelPresets ?? [];
+  const current = props.target?.settings.defaultModelSelection ?? null;
+  const selected =
+    current === null
+      ? undefined
+      : presets.find((preset) => modelSelectionsEqual(preset.modelSelection, current));
+  const value = selected?.name ?? current?.model ?? automatic;
+  const canPick = !props.disabled && config != null;
+  const footer =
+    props.managedReason ??
+    (config == null
+      ? gt("Select one environment to choose its default preset.")
+      : presets.length === 0
+        ? gt("Save a preset in the model picker to use it here.")
+        : gt("Applies the preset’s model and options to new threads. Projects can override it."));
+
+  return (
+    <SettingsSection title={gt("New threads")} footer={footer}>
+      {canPick ? (
+        <Menu
+          accessibilityRole="button"
+          accessibilityLabel={gt("{label}, {value}", { label, value })}
+          actions={[
+            { id: "automatic", title: automatic, state: current === null ? "on" : "off" },
+            ...presets.map((preset) => {
+              const readiness = modelPresetReadiness(config, preset, null);
+              return {
+                id: `preset:${preset.id}`,
+                title: preset.name,
+                subtitle: readiness.reason ?? readiness.summary,
+                state: selected?.id === preset.id ? ("on" as const) : ("off" as const),
+                attributes: { disabled: !readiness.ready },
+              };
+            }),
+          ]}
+          onPressAction={({ nativeEvent }) => {
+            if (nativeEvent.event === "automatic") {
+              props.onChange(null);
+              return;
+            }
+            const preset = presets.find(
+              (candidate) => `preset:${candidate.id}` === nativeEvent.event,
+            );
+            if (preset && modelPresetReadiness(config, preset, null).ready) {
+              props.onChange(preset.modelSelection);
+            }
+          }}
+        >
+          <ListRowLayout
+            label={label}
+            detail={value}
+            accessory={
+              <SymbolView name="chevron.down" size={14} tintColorClassName="accent-chevron" />
+            }
+          />
+        </Menu>
+      ) : (
+        <ListRowLayout label={label} detail={props.target === null ? undefined : value} disabled />
+      )}
+    </SettingsSection>
   );
 }
 

@@ -1,3 +1,4 @@
+import { PERSONAL_SHELL } from "../features/personal/personal-shell";
 import * as Dialog from "../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-react-native";
@@ -75,6 +76,8 @@ export function useComposerAttachmentActions(props: {
       const result = await pickComposerMedia({
         existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
         maxVideoBytes: capabilities?.fileAttachments?.maxUploadBytes,
+        showGallery: PERSONAL_SHELL,
+        acceptSelection: () => !signal.aborted,
       });
       report(
         m(msg("Could not attach photo or video")),

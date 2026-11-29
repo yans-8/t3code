@@ -6054,5 +6054,11 @@
   "ad208e3e32c85029": "Tout masquer",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Appels d’outils dans la discussion",
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "0bfeb8a73429e001": "Could not read some selected items.",
+  "6961664f9757aa21": "Default preset",
+  "10874eafa32bbac3": "Automatic",
+  "405ab31fd2f0f5c4": "Select one environment to choose its default preset.",
+  "99157d53f7e153f2": "Save a preset in the model picker to use it here.",
+  "a51132bfd5a3381c": "Applies the preset’s model and options to new threads. Projects can override it."
 }

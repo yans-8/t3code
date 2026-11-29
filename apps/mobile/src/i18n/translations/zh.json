@@ -6041,5 +6041,11 @@
   "ad208e3e32c85029": "全部隐藏",
   "3328503592789bed": "专注模式",
   "856812e7e1fc445e": "聊天中的工具调用",
-  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。"
+  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
+  "0bfeb8a73429e001": "Could not read some selected items.",
+  "6961664f9757aa21": "Default preset",
+  "10874eafa32bbac3": "Automatic",
+  "405ab31fd2f0f5c4": "Select one environment to choose its default preset.",
+  "99157d53f7e153f2": "Save a preset in the model picker to use it here.",
+  "a51132bfd5a3381c": "Applies the preset’s model and options to new threads. Projects can override it."
 }

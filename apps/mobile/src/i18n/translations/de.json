@@ -6060,5 +6060,11 @@
   "ad208e3e32c85029": "Alle ausblenden",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "0bfeb8a73429e001": "Could not read some selected items.",
+  "6961664f9757aa21": "Default preset",
+  "10874eafa32bbac3": "Automatic",
+  "405ab31fd2f0f5c4": "Select one environment to choose its default preset.",
+  "99157d53f7e153f2": "Save a preset in the model picker to use it here.",
+  "a51132bfd5a3381c": "Applies the preset’s model and options to new threads. Projects can override it."
 }
