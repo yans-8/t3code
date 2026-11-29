@@ -710,6 +710,10 @@
     "./personal/link-preview": {
       "types": "./src/personal/linkPreview.ts",
       "default": "./src/personal/linkPreview.ts"
+    },
+    "./personal/prompt-suggestion": {
+      "types": "./src/personal/promptSuggestion.ts",
+      "default": "./src/personal/promptSuggestion.ts"
     }
   },
   "scripts": {
