@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off -- Tests build host timestamps from fixed epochs.
 import type { ThreadRuntimeSummary } from "../state/models.ts";
 import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";

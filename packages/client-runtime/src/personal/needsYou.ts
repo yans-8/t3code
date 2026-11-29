@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off - the queue reads the wall clock for snoozes, outside an Effect runtime.
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
