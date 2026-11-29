@@ -893,13 +893,29 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     (threads) => threads.has(thread.id),
   );
   const isRegeneratingTitle = thread.titleRegeneration != null;
+  const isContinuation = thread.lineage.continuation === true;
+  const isFork = thread.lineage.relationshipToParent === "fork" && !thread.lineage.sideChat;
+  const lineageMarker = isFork ? (
+    <View className="justify-center" style={{ height: titleLineHeight }}>
+      <SymbolView
+        name="arrowshape.turn.up.right"
+        size={12}
+        tintColorClassName={rowAppearance.mutedIconTintClassName}
+        type="monochrome"
+      />
+    </View>
+  ) : null;
   // List items keep marked text so they stay the same objects across a language switch.
   const timeLabel = pendingSync ? gt("Waiting to sync") : props.timeLabel && m(props.timeLabel);
   const snoozeWakeLabelText =
     props.snoozeWakeLabelText === undefined ? undefined : m(props.snoozeWakeLabelText);
   const rowAccessibilityLabel = threadListV2RowAccessibilityLabel(
     {
-      title: thread.title,
+      title: isContinuation
+        ? gt("Continued thread: {title}", { title: thread.title })
+        : isFork
+          ? gt("Forked thread: {title}", { title: thread.title })
+          : thread.title,
       variant,
       woke: showsWoke,
       // Working and waiting rows show only an icon and a duration, so name them for speech.
@@ -1551,6 +1567,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             />
           </View>
         ) : null}
+        {lineageMarker}
         <Text
           className={cn(
             "flex-1 text-base",
@@ -1906,6 +1923,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               />
             </View>
           ) : null}
+          {lineageMarker}
           <View className="min-w-0 flex-1">
             <Text
               className={cn(

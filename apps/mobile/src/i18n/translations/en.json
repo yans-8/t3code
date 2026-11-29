@@ -5017,6 +5017,8 @@
   "11276ab6c58b7a25": "Opens the draft in the new task composer. Swipe left to discard.",
   "99950f3a28d425fa": "Sends when the environment reconnects. Opens the task for editing. Swipe left to delete.",
   "d71048f4fb9cf44a": "Waiting to sync",
+  "c136f8e80ac3c38d": "Continued thread: {title}",
+  "bc9c0a3b858045aa": "Forked thread: {title}",
   "0a260c7744afd0be": "Waiting",
   "ad78fae7d373cf21": "Working",
   "be451f475c514b37": "Dismiss Woke notification",
