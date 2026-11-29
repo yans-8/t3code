@@ -60,36 +60,37 @@ export function ThreadReopenHandoff(props: {
       <section
         data-chat-reopen-handoff="true"
         aria-label={gt("Where this thread stands")}
-        className="mx-auto mb-2 flex w-full max-w-(--chat-content-max-width) min-w-0 items-start gap-2 rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs"
+        className="mx-auto mb-2 flex w-full max-w-(--chat-content-max-width) min-w-0 items-start gap-2 rounded-xl border border-border/70 bg-card p-4"
       >
-        <dl className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
-          {handoff.done !== null ? (
-            <>
-              <dt className="text-muted-foreground">{gt("Reply")}</dt>
-              <dd className="min-w-0 truncate text-foreground">{handoff.done}</dd>
-            </>
-          ) : null}
-          {waiting.length > 0 ? (
-            <>
-              <dt className="text-muted-foreground">
-                {gt("Waiting", { $context: "work waiting on the user" })}
-              </dt>
-              <dd className="min-w-0 truncate text-foreground">{waiting.join(" · ")}</dd>
-            </>
-          ) : null}
-          {handoff.next !== null ? (
-            <>
-              <dt className="text-muted-foreground">{gt("Next", { $context: "next step" })}</dt>
-              <dd className="min-w-0 truncate text-foreground">{handoff.next}</dd>
-            </>
-          ) : null}
-          <dt className="text-muted-foreground">
-            {gt("Running", { $context: "work still in progress" })}
-          </dt>
-          <dd className="min-w-0 truncate text-muted-foreground">
-            {running.length > 0 ? running.join(" · ") : gt("Nothing is running")}
-          </dd>
-        </dl>
+        <div className="min-w-0 flex-1 space-y-2 text-sm leading-relaxed">
+          {handoff.done !== null && (
+            <p className="font-semibold text-foreground break-words">{handoff.done}</p>
+          )}
+          {waiting.length > 0 && (
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
+                {gt("Your attention")}
+              </span>
+              <span className="min-w-0 break-words">{waiting.join(" · ")}</span>
+            </div>
+          )}
+          {handoff.next !== null && (
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
+                {gt("Next", { $context: "next step" })}
+              </span>
+              <span className="min-w-0 break-words">{handoff.next}</span>
+            </div>
+          )}
+          {running.length > 0 && (
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="rounded-full bg-info/15 px-2 py-0.5 text-xs font-semibold text-info-foreground">
+                {gt("Running", { $context: "work still in progress" })}
+              </span>
+              <span className="min-w-0 break-words">{running.join(" · ")}</span>
+            </div>
+          )}
+        </div>
         <Button size="icon-xs" variant="ghost" aria-label={gt("Dismiss")} onClick={props.onDismiss}>
           <XIcon />
         </Button>
