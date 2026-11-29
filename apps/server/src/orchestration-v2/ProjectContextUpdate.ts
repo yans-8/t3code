@@ -14,9 +14,14 @@ export type ProjectContextOutcome =
       readonly path: string | null;
       readonly updatedAt: null;
       readonly error?: string;
+      readonly updates?: ReadonlyArray<string>;
     };
 
 const pending = new Map<string, Promise<unknown>>();
+export function defaultProjectContextPath(workspaceRoot: string): string {
+  return NodePath.join(workspaceRoot, "CONTEXT.md");
+}
+
 const CONTEXT_TRANSCRIPT_CHUNK = 200_000;
 
 function* transcriptChunks(conversation: string) {
@@ -41,44 +46,71 @@ function* transcriptChunks(conversation: string) {
 export async function updateProjectContext(input: {
   readonly path: string | null;
   readonly conversation: string;
+  readonly sourceProject?: { readonly title: string; readonly root: string };
   readonly generate: (prompt: string) => Promise<{
     readonly edits: ReadonlyArray<{ readonly before: string; readonly after: string }>;
+    readonly updates?:
+      | ReadonlyArray<{ readonly text: string; readonly belongsInSourceProject: boolean }>
+      | undefined;
   }>;
 }): Promise<ProjectContextOutcome> {
-  if (input.path === null) {
-    for (const chunk of transcriptChunks(input.conversation)) {
-      const { edits } = await input.generate(
-        "This review determines whether a project needs a context file. Commands to continue, investigate, or report status and questions alone do not warrant a context file. Record only reusable facts, decisions, preferences, requirements, or confirmed project progress.\n\n" +
-          projectContextPrompt("", chunk),
-      );
-      if (edits.length > 0) {
-        return {
-          status: "not_configured",
-          path: null,
-          updatedAt: null,
-          error:
-            "There is project context to save. Choose the dedicated project’s context file before archiving.",
-        };
-      }
-    }
-    return { status: "unchanged", path: null, updatedAt: null };
-  }
-  return saveProjectContext({ ...input, path: input.path });
-}
+  const updates = new Set<string>();
+  let needsRouting = false;
+  const generate = async (context: string, chunk: string) => {
+    const prefix =
+      input.path === null
+        ? "Commands to continue, investigate, or report status and questions alone do not warrant a context file. "
+        : "";
+    const routing = input.sourceProject
+      ? `The source project is ${JSON.stringify(input.sourceProject)}. Also return "updates", an array of independent durable updates across all projects in this excerpt. Each item has "text" (one standalone plain-text update) and "belongsInSourceProject" (boolean). Mark false for updates about another project or whose destination is unclear. References to other projects alone do not count. When this is an umbrella workspace, updates about a distinct project inside it belong to that project. "edits" must cover only updates that belong in the source project. If a fact is already in the source context, omit it from updates only if it belongs in that project.
 
-async function saveProjectContext(
-  input: Parameters<typeof updateProjectContext>[0] & {
-    readonly path: string;
-  },
-): Promise<ProjectContextOutcome> {
-  if (!NodePath.isAbsolute(input.path)) throw new Error("Project context path must be absolute.");
-  const prior = pending.get(input.path);
-  const work = (prior ? prior.catch(() => {}) : Promise.resolve()).then(async () => {
-    const before = await readContext(input.path);
-    let content = before.content ?? "";
-    // Later chunks can revise earlier edits. The file is replaced only after all chunks succeed.
+`
+      : "";
+    const result = await input.generate(prefix + routing + projectContextPrompt(context, chunk));
+    for (const update of result.updates ?? []) {
+      const note = update.text.trim().replace(/\s+/g, " ");
+      if (!note) continue;
+      updates.add(note);
+      needsRouting ||= !update.belongsInSourceProject;
+    }
+    return result;
+  };
+  const review = (): ProjectContextOutcome | null =>
+    needsRouting
+      ? {
+          status: "failed",
+          path: input.path,
+          updatedAt: null,
+          error: "Choose a project for each context update before archiving.",
+          updates: [...updates],
+        }
+      : null;
+  if (input.path === null) {
+    let hasEdits = false;
     for (const chunk of transcriptChunks(input.conversation)) {
-      const result = await input.generate(projectContextPrompt(content, chunk));
+      const { edits } = await generate("", chunk);
+      hasEdits ||= edits.length > 0;
+      if (hasEdits && !input.sourceProject) break;
+    }
+    return (
+      review() ??
+      (hasEdits
+        ? {
+            status: "not_configured",
+            path: null,
+            updatedAt: null,
+            error:
+              "There is project context to save. Choose the dedicated project’s context file before archiving.",
+          }
+        : { status: "unchanged", path: null, updatedAt: null })
+    );
+  }
+  const path = input.path;
+  return saveProjectContext(path, async (initial) => {
+    let content = initial;
+    for (const chunk of transcriptChunks(input.conversation)) {
+      const result = await generate(content, chunk);
+      if (needsRouting) continue;
       for (const edit of result.edits) {
         if (edit.before === "") {
           if (!edit.after.trim()) throw new Error("The context update returned an empty addition.");
@@ -92,15 +124,29 @@ async function saveProjectContext(
         }
       }
     }
+    return review() ?? content;
+  });
+}
+
+async function saveProjectContext(
+  path: string,
+  update: (content: string) => Promise<string | ProjectContextOutcome>,
+): Promise<ProjectContextOutcome> {
+  if (!NodePath.isAbsolute(path)) throw new Error("Project context path must be absolute.");
+  const prior = pending.get(path);
+  const work = (prior ? prior.catch(() => {}) : Promise.resolve()).then(async () => {
+    const before = await readContext(path);
+    const content = await update(before.content ?? "");
+    if (typeof content !== "string") return content;
     if (content === (before.content ?? "")) {
-      const latest = await readContext(input.path);
+      const latest = await readContext(path);
       if (latest.content !== before.content || latest.updatedAt !== before.updatedAt)
         throw new Error("The project context changed while the update was prepared. Try again.");
-      return { status: "unchanged" as const, path: input.path, updatedAt: before.updatedAt };
+      return { status: "unchanged" as const, path: path, updatedAt: before.updatedAt };
     }
     if (!content.trim()) throw new Error("The context update returned an empty document.");
     const temporary = NodePath.join(
-      NodePath.dirname(input.path),
+      NodePath.dirname(path),
       `.t3-context-${NodeCrypto.randomUUID()}.tmp`,
     );
     try {
@@ -109,25 +155,25 @@ async function saveProjectContext(
         flag: "wx",
         mode: before.mode,
       });
-      const latest = await readContext(input.path);
+      const latest = await readContext(path);
       if (latest.content !== before.content || latest.updatedAt !== before.updatedAt) {
         throw new Error("The project context changed while the update was prepared. Try again.");
       }
-      await NodeFSP.rename(temporary, input.path);
+      await NodeFSP.rename(temporary, path);
     } finally {
       await NodeFSP.unlink(temporary).catch(() => {});
     }
     return {
       status: "updated" as const,
-      path: input.path,
-      updatedAt: (await NodeFSP.stat(input.path)).mtime.toISOString(),
+      path: path,
+      updatedAt: (await NodeFSP.stat(path)).mtime.toISOString(),
     };
   });
-  pending.set(input.path, work);
+  pending.set(path, work);
   try {
     return await work;
   } finally {
-    if (pending.get(input.path) === work) pending.delete(input.path);
+    if (pending.get(path) === work) pending.delete(path);
   }
 }
 

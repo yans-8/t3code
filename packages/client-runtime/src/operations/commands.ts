@@ -261,6 +261,8 @@ export interface ContinueThreadInNewThreadInput extends CommandMetadata {
   readonly targetThreadId: ThreadId;
   readonly runId: RunId;
   readonly retryContextOnly?: boolean;
+  readonly reviewProjectDestinations?: boolean;
+  readonly contextDestinations?: ReadonlyArray<ProjectId>;
 }
 
 export interface ForkSideChatInput extends CommandMetadata {
@@ -1168,6 +1170,8 @@ export const continueThreadInNewThread = Effect.fn("EnvironmentCommands.continue
       targetThreadId: input.targetThreadId,
       commandId: yield* allocateCommandId(input),
       ...(input.retryContextOnly ? { retryContextOnly: true } : {}),
+      ...(input.reviewProjectDestinations ? { reviewProjectDestinations: true } : {}),
+      ...(input.contextDestinations ? { contextDestinations: input.contextDestinations } : {}),
     });
   },
 );

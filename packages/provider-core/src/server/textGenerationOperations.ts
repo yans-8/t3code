@@ -23,6 +23,16 @@ export const ProjectContextOutput = Schema.Struct({
   edits: Schema.Array(Schema.Struct({ before: Schema.String, after: Schema.String })),
 });
 
+const RoutedProjectContextOutput = Schema.Struct({
+  ...ProjectContextOutput.fields,
+  updates: Schema.Array(
+    Schema.Struct({
+      text: Schema.String,
+      belongsInSourceProject: Schema.Boolean,
+    }),
+  ),
+});
+
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
 export type Operation = keyof ProviderTextGeneration;
@@ -199,7 +209,9 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
         operation: "generateProjectContext",
         cwd: input.cwd,
         prompt: input.prompt,
-        outputSchema: ProjectContextOutput,
+        outputSchema: input.reviewProjectDestinations
+          ? RoutedProjectContextOutput
+          : ProjectContextOutput,
         modelSelection: input.modelSelection,
       });
     });

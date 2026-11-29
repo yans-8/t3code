@@ -123,9 +123,11 @@ export interface ProjectContextGenerationInput {
   prompt: string;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
+  reviewProjectDestinations?: boolean;
 }
 export interface ProjectContextGenerationResult {
   edits: ReadonlyArray<{ before: string; after: string }>;
+  updates?: ReadonlyArray<{ text: string; belongsInSourceProject: boolean }> | undefined;
 }
 export interface ProviderTextGeneration {
   readonly generateProjectContext?: (

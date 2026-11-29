@@ -1,7 +1,11 @@
 // @effect-diagnostics runEffectInsideEffect:off -- the filesystem helper invokes a dependency-free generator callback.
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import { updateProjectContext, type ProjectContextOutcome } from "./ProjectContextUpdate.ts";
+import {
+  defaultProjectContextPath,
+  updateProjectContext,
+  type ProjectContextOutcome,
+} from "./ProjectContextUpdate.ts";
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -15,6 +19,7 @@ import type {
 } from "./ProjectionStore.ts";
 import {
   type ChatAttachment,
+  type ContinuationContextReview,
   CommandId,
   isDelegatedAppThread,
   isListedThreadLineage,
@@ -546,6 +551,8 @@ export interface ThreadManagementServiceShape {
     readonly targetThreadId: ThreadId;
     readonly commandId: CommandId;
     readonly retryContextOnly?: boolean;
+    readonly reviewProjectDestinations?: boolean;
+    readonly contextDestinations?: ReadonlyArray<ProjectId>;
     readonly title?: string;
     readonly byOwnAgent: boolean;
     readonly createdBy: OrchestrationV2Actor;
@@ -557,6 +564,7 @@ export interface ThreadManagementServiceShape {
       readonly sourceSettled?: boolean | "when_turn_ends";
       readonly sourceArchived: boolean;
       readonly contextUpdate: ProjectContextOutcome;
+      readonly contextReview?: ContinuationContextReview;
     },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
@@ -1425,6 +1433,17 @@ const make = Effect.gen(function* () {
     return { sequence: result.sequence };
   });
 
+  const continuationReviews = new Map<
+    ThreadId,
+    {
+      readonly review: ContinuationContextReview;
+      readonly generate: Parameters<typeof updateProjectContext>[0]["generate"];
+      readonly savedPaths: Set<string>;
+      assignments?: ReadonlyArray<ProjectId>;
+      saving?: boolean;
+    }
+  >();
+
   const continueInNewThread: ThreadManagementServiceShape["continueInNewThread"] = Effect.fn(
     "ThreadManagementService.continueInNewThread",
   )(function* (input) {
@@ -1438,9 +1457,10 @@ const make = Effect.gen(function* () {
       (a, b) => (a === undefined || b.ordinal > a.ordinal ? b : a),
       undefined,
     );
-    const retry = input.retryContextOnly
-      ? yield* orchestrator.getThreadSnapshot(input.targetThreadId)
-      : null;
+    const retry =
+      input.retryContextOnly || input.contextDestinations !== undefined
+        ? yield* orchestrator.getThreadSnapshot(input.targetThreadId)
+        : null;
     if (retry !== null) {
       const target = retry.projection.thread;
       const origin = target.forkedFrom;
@@ -1462,8 +1482,111 @@ const make = Effect.gen(function* () {
     const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
     const configuredPath =
       settings.projectSettingsOverrides[records.thread.projectId]?.projectContextPath ?? null;
+    const readDestinations = Effect.gen(function* () {
+      if (Option.isNone(projects)) return [];
+      const rows = yield* projects.value.list().pipe(Effect.orDie);
+      return rows
+        .filter((project) => project.archivedAt === null)
+        .map((project) => ({
+          projectId: project.projectId,
+          title: project.title,
+          path:
+            settings.projectSettingsOverrides[project.projectId]?.projectContextPath ??
+            defaultProjectContextPath(project.workspaceRoot),
+        }));
+    });
+    const pendingReview = continuationReviews.get(input.targetThreadId);
+    let contextReview: ContinuationContextReview | undefined;
+    let mergeApprovedContext: Parameters<typeof updateProjectContext>[0]["generate"] | undefined;
     let contextUpdate: ProjectContextOutcome;
-    if (
+    if (input.contextDestinations !== undefined) {
+      const assignments = input.contextDestinations;
+      const approved = pendingReview?.review;
+      const destinations = yield* readDestinations;
+      const paths = new Map(
+        destinations.map((destination) => [destination.projectId, destination.path]),
+      );
+      if (
+        !approved ||
+        !pendingReview ||
+        assignments.length !== approved.updates.length ||
+        pendingReview.saving ||
+        pendingReview.assignments?.some((assignment, index) => assignment !== assignments[index])
+      ) {
+        return yield* new Orchestrator.OrchestratorCommandRejectedError({
+          commandId: input.commandId,
+          commandType: "thread.fork",
+          cause: "The context review is unavailable or has changed.",
+        });
+      }
+      const updatesByPath = new Map<string, string[]>();
+      for (const [index, projectId] of assignments.entries()) {
+        const path = paths.get(projectId);
+        const update = approved.updates[index];
+        if (
+          !path ||
+          update === undefined ||
+          !approved.destinations.some(
+            (destination) => destination.projectId === projectId && destination.path === path,
+          )
+        ) {
+          return yield* new Orchestrator.OrchestratorCommandRejectedError({
+            commandId: input.commandId,
+            commandType: "thread.fork",
+            cause: "A destination has changed since the context review.",
+          });
+        }
+        const updates = updatesByPath.get(path) ?? [];
+        updates.push(update);
+        updatesByPath.set(path, updates);
+      }
+      pendingReview.assignments = assignments;
+      pendingReview.saving = true;
+      contextUpdate = yield* Effect.tryPromise({
+        try: async (): Promise<ProjectContextOutcome> => {
+          let updated = false;
+          for (const [path, updates] of updatesByPath) {
+            if (pendingReview.savedPaths.has(path)) continue;
+            const result = await updateProjectContext({
+              path,
+              conversation: updates
+                .map((update) => `Approved project update: ${update}`)
+                .join("\n\n"),
+              generate: pendingReview.generate,
+            });
+            pendingReview.savedPaths.add(path);
+            updated ||= result.status === "updated";
+          }
+          return { status: updated ? "updated" : "unchanged", path: null, updatedAt: null };
+        },
+        catch: (error) =>
+          new ProjectContextSaveError({
+            detail: error instanceof Error ? error.message : String(error),
+          }),
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.succeed({
+            status: "failed" as const,
+            path: null,
+            updatedAt: null,
+            error: error.detail,
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            pendingReview.saving = false;
+          }),
+        ),
+      );
+    } else if (retry !== null && pendingReview) {
+      contextReview = pendingReview.review;
+      contextUpdate = {
+        status: "failed",
+        path: null,
+        updatedAt: null,
+        error: "Choose a project for each context update before archiving.",
+      };
+    } else if (
       input.byOwnAgent ||
       !sourceRun ||
       sourceRun.id !== latest?.id ||
@@ -1551,25 +1674,40 @@ const make = Effect.gen(function* () {
         const modelSelection = provider
           ? { instanceId: ProviderInstanceId.make(provider), model: "gpt-6.2-astra" }
           : null;
+        const generateContext = (prompt: string, reviewProjectDestinations = false) => {
+          if (!modelSelection) {
+            throw new Error("The tested project context model requires an enabled Codex provider.");
+          }
+          return Effect.runPromise(
+            textGeneration.value.generateProjectContext!({
+              cwd: project.value.workspaceRoot,
+              prompt,
+              modelSelection,
+              ...(reviewProjectDestinations ? { reviewProjectDestinations: true } : {}),
+              projectId: records.thread.projectId,
+            }),
+          );
+        };
+        mergeApprovedContext = (prompt) =>
+          generateContext(
+            "Apply only the approved updates to this destination document. Replace superseded facts where needed. Preserve all other content.\n\n" +
+              prompt,
+          );
         contextUpdate = yield* Effect.tryPromise({
           try: async () => {
-            if (!modelSelection)
-              throw new Error(
-                "The tested project context model requires an enabled Codex provider.",
-              );
             if (historyProblem) throw new Error(historyProblem);
             return updateProjectContext({
               path: configuredPath,
               conversation,
-              generate: (prompt) =>
-                Effect.runPromise(
-                  textGeneration.value.generateProjectContext!({
-                    cwd: project.value.workspaceRoot,
-                    prompt,
-                    modelSelection,
-                    projectId: records.thread.projectId,
-                  }),
-                ),
+              ...(input.reviewProjectDestinations
+                ? {
+                    sourceProject: {
+                      title: project.value.title,
+                      root: project.value.workspaceRoot,
+                    },
+                  }
+                : {}),
+              generate: (prompt) => generateContext(prompt, input.reviewProjectDestinations),
             });
           },
           catch: (error) =>
@@ -1604,6 +1742,14 @@ const make = Effect.gen(function* () {
         createdBy: input.createdBy,
         creationSource: input.creationSource,
       })).sequence;
+    if (contextUpdate.status === "failed" && contextUpdate.updates && mergeApprovedContext) {
+      contextReview = { updates: contextUpdate.updates, destinations: yield* readDestinations };
+      continuationReviews.set(input.targetThreadId, {
+        review: contextReview,
+        generate: mergeApprovedContext,
+        savedPaths: new Set(),
+      });
+    }
     const sourceArchived =
       contextUpdate.status === "updated" || contextUpdate.status === "unchanged"
         ? yield* dispatch({
@@ -1616,10 +1762,12 @@ const make = Effect.gen(function* () {
             Effect.orElseSucceed(() => false),
           )
         : false;
+    if (sourceArchived) continuationReviews.delete(input.targetThreadId);
     return {
       sequence,
       targetThreadId: input.targetThreadId,
       sourceArchived,
+      ...(contextReview ? { contextReview } : {}),
       contextUpdate,
     };
   });

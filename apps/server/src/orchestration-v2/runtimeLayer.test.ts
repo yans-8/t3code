@@ -8390,101 +8390,172 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
-  it.effect("saves configured project context and archives after continuation", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const management = yield* ThreadManagementService.ThreadManagementService;
-      const settings = yield* ServerSettings.ServerSettingsService;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const dir = yield* fs.makeTempDirectoryScoped();
-      const contextPath = path.join(dir, "CONTEXT.md");
-      yield* fs.writeFileString(contextPath, "Existing facts\n");
-      const projectId = ProjectId.make("continue-save-project");
-      yield* seedProject({
-        projectId,
-        title: "Test",
-        workspaceRoot: dir,
-        defaultModelSelection: modelSelection,
-        createdAt: "2026-11-29T00:00:00.000Z",
-      });
-      yield* settings.updateSettings({
-        projectSettingsOverrides: { [projectId]: { projectContextPath: contextPath } },
-        providerInstances: { [modelSelection.instanceId]: { driver, enabled: true } },
-      });
-      const generator = providerInstance.textGeneration as unknown as {
-        generateProjectContext?: (
-          input: unknown,
-        ) => Effect.Effect<{ edits: Array<{ before: string; after: string }> }>;
-      };
-      generator.generateProjectContext = () =>
-        Effect.succeed({ edits: [{ before: "", after: "Remember the project decision." }] });
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          delete generator.generateProjectContext;
-        }),
-      );
-      const threadId = ThreadId.make("continue-save-source");
-      const targetThreadId = ThreadId.make("continue-save-target");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("continue-save-create"),
-        threadId,
-        projectId,
-        title: "Long thread",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: dir,
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("continue-save-message"),
-        threadId,
-        messageId: MessageId.make("continue-save-message"),
-        text: "Remember the project decision.",
-        attachments: [],
-        modelSelection,
-        dispatchMode: { type: "start_immediately" },
-      });
-      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
-      if (!run) return yield* Effect.die(new Error("Run missing"));
-      const now = yield* DateTime.now;
-      yield* eventSink.write({
-        commandId: CommandId.make("continue-save-completed"),
-        events: [
-          {
-            id: EventId.make("continue-save-completed"),
-            type: "run.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
-          },
-        ],
-      });
-      const result = yield* management.continueInNewThread({
-        threadId,
-        targetThreadId,
-        commandId: CommandId.make("continue-save"),
-        byOwnAgent: false,
-        createdBy: "user",
-        creationSource: "web",
-      });
-      assert.equal(result.contextUpdate.status, "updated");
-      assert.isTrue(result.sourceArchived);
-      assert.include(yield* fs.readFileString(contextPath), "Remember the project decision.");
-      assert.isNotNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
-      assert.isTrue(
-        (yield* orchestrator.getThreadProjection(targetThreadId)).contextTransfers[0]?.freshSession,
-      );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  it.effect.each(["single project", "multiple projects"] as const)(
+    "saves context before archiving the continuation source for %s",
+    (mode) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const management = yield* ThreadManagementService.ThreadManagementService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped();
+        const contextPath = path.join(dir, "CONTEXT.md");
+        yield* fs.writeFileString(contextPath, "Existing facts\n");
+        const projectId = ProjectId.make(`continue-save-project-${mode}`);
+        yield* seedProject({
+          projectId,
+          title: "Test",
+          workspaceRoot: dir,
+          defaultModelSelection: modelSelection,
+          createdAt: "2026-11-29T00:00:00.000Z",
+        });
+        const otherProjectId = ProjectId.make(`continue-save-other-project-${mode}`);
+        const otherRoot = path.join(dir, "other");
+        const otherContextPath = path.join(otherRoot, "CONTEXT.md");
+        if (mode === "multiple projects") {
+          yield* seedProject({
+            projectId: otherProjectId,
+            title: "Other project",
+            workspaceRoot: otherRoot,
+            defaultModelSelection: modelSelection,
+            createdAt: "2026-11-29T00:00:00.000Z",
+          });
+        }
+        yield* settings.updateSettings({
+          projectSettingsOverrides: { [projectId]: { projectContextPath: contextPath } },
+          providerInstances: { [modelSelection.instanceId]: { driver, enabled: true } },
+        });
+        const generator = providerInstance.textGeneration as {
+          generateProjectContext?: NonNullable<
+            typeof providerInstance.textGeneration.generateProjectContext
+          >;
+        };
+        generator.generateProjectContext = ({ prompt, reviewProjectDestinations }) =>
+          Effect.succeed({
+            edits: [
+              {
+                before: "",
+                after: prompt.includes("Approved project update: The other project")
+                  ? "The other project needs a weekly review."
+                  : "Remember the project decision.",
+              },
+            ],
+            ...(mode === "multiple projects" && reviewProjectDestinations
+              ? {
+                  updates: [
+                    { text: "Remember the project decision.", belongsInSourceProject: true },
+                    {
+                      text: "The other project needs a weekly review.",
+                      belongsInSourceProject: false,
+                    },
+                  ],
+                }
+              : {}),
+          });
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            delete generator.generateProjectContext;
+          }),
+        );
+        const threadId = ThreadId.make(`continue-save-source-${mode}`);
+        const targetThreadId = ThreadId.make(`continue-save-target-${mode}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`continue-save-create-${mode}`),
+          threadId,
+          projectId,
+          title: "Long thread",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: dir,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`continue-save-message-${mode}`),
+          threadId,
+          messageId: MessageId.make(`continue-save-message-${mode}`),
+          text: "Remember the project decision.",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
+        const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
+        if (!run) return yield* Effect.die(new Error("Run missing"));
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          commandId: CommandId.make(`continue-save-completed-${mode}`),
+          events: [
+            {
+              id: EventId.make(`continue-save-completed-${mode}`),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+        const result = yield* management.continueInNewThread({
+          threadId,
+          targetThreadId,
+          commandId: CommandId.make(`continue-save-${mode}`),
+          reviewProjectDestinations: true,
+          byOwnAgent: false,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        if (mode === "multiple projects") {
+          assert.deepEqual(result.contextReview?.updates, [
+            "Remember the project decision.",
+            "The other project needs a weekly review.",
+          ]);
+          assert.isFalse(result.sourceArchived);
+          assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+          assert.equal(yield* fs.readFileString(contextPath), "Existing facts\n");
+          const approve = (attempt: string) =>
+            management.continueInNewThread({
+              threadId,
+              targetThreadId,
+              commandId: CommandId.make(attempt),
+              contextDestinations: [projectId, otherProjectId],
+              byOwnAgent: false,
+              createdBy: "user",
+              creationSource: "web",
+            });
+          const failed = yield* approve("continue-save-failed");
+          assert.equal(failed.contextUpdate.status, "failed");
+          assert.isFalse(failed.sourceArchived);
+          assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+          yield* fs.makeDirectory(otherRoot);
+          const saved = yield* approve("continue-save-routed");
+          assert.isTrue(saved.sourceArchived);
+          assert.equal(
+            yield* fs.readFileString(contextPath),
+            "Existing facts\nRemember the project decision.\n",
+          );
+          assert.equal(
+            yield* fs.readFileString(otherContextPath),
+            "The other project needs a weekly review.\n",
+          );
+        } else {
+          assert.equal(result.contextUpdate.status, "updated");
+          assert.isTrue(result.sourceArchived);
+        }
+        assert.include(yield* fs.readFileString(contextPath), "Remember the project decision.");
+        assert.isNotNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+        assert.isTrue(
+          (yield* orchestrator.getThreadProjection(targetThreadId)).contextTransfers[0]
+            ?.freshSession,
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect("keeps a pull request watch its agent started after asking to settle", () =>

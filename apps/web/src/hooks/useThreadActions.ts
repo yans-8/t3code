@@ -15,6 +15,7 @@ import {
   EnvironmentAuthorizationError,
   EnvironmentId,
   isForkableRunStatus,
+  type ProjectId,
   type RunId,
   type ScopedThreadRef,
   ThreadId,
@@ -64,6 +65,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
+import { openContinuationContextReview } from "../continuationContextReviewStore";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
@@ -967,6 +969,7 @@ export function useThreadActions() {
         sourceThreadId: source.threadId,
         targetThreadId: target.threadId,
         runId: sourceRunId,
+        reviewProjectDestinations: true,
       },
     });
     toastManager.close(progressToast);
@@ -1032,6 +1035,7 @@ export function useThreadActions() {
           targetThreadId: target.threadId,
           runId: sourceRunId,
           retryContextOnly: true,
+          reviewProjectDestinations: true,
         },
       });
       if (retry._tag === "Success") showContextResult(retry.value);
@@ -1040,8 +1044,51 @@ export function useThreadActions() {
           thrownErrorMessage(squashAtomCommandFailure(retry), m) ?? undefined,
         );
     };
-    const showContextResult = (value: typeof result.value) => {
-      const { contextUpdate, sourceArchived } = value;
+    const showContextResult = (value: typeof result.value, routed = false) => {
+      const { contextUpdate, contextReview, sourceArchived } = value;
+      if (contextReview) {
+        let lockedChoices: ReadonlyArray<ProjectId> | null = null;
+        const openReview = () =>
+          openContinuationContextReview({
+            targetThreadId: target.threadId,
+            review: contextReview,
+            lockedChoices,
+            save: async (contextDestinations) => {
+              lockedChoices = contextDestinations;
+              const saved = await continueInNewThreadMutation({
+                environmentId: source.environmentId,
+                input: {
+                  sourceThreadId: source.threadId,
+                  targetThreadId: target.threadId,
+                  runId: sourceRunId,
+                  contextDestinations,
+                },
+              });
+              if (saved._tag === "Failure") {
+                return (
+                  thrownErrorMessage(squashAtomCommandFailure(saved), m) ??
+                  m(msg("Could not save project context."))
+                );
+              }
+              if (saved.value.contextUpdate.status === "failed") {
+                return saved.value.contextUpdate.error ?? m(msg("Could not save project context."));
+              }
+              toastManager.close(reviewToast);
+              showContextResult(saved.value, true);
+              return null;
+            },
+          });
+        const reviewToast = toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            timeout: 0,
+            title: m(msg("Choose where to save project updates")),
+            actionProps: { children: m(msg("Review updates")), onClick: openReview },
+          }),
+        );
+        openReview();
+        return;
+      }
       const date = contextUpdate.updatedAt
         ? new Date(contextUpdate.updatedAt).toLocaleString()
         : null;
@@ -1058,7 +1105,7 @@ export function useThreadActions() {
           description: failed
             ? (contextUpdate.error ?? m(msg("Project context was not updated")))
             : [
-                contextUpdate.status === "updated"
+                contextUpdate.status === "updated" || routed
                   ? m(msg("Project context saved"))
                   : contextUpdate.path
                     ? m(msg("Project context unchanged"))
