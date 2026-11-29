@@ -252,6 +252,19 @@ export function composerContextEditorTokens(
   ].sort((a, b) => a.start - b.start);
 }
 
+export function inlineComposerAttachmentIds(text: string, context?: OrchestrationMessageContext) {
+  const ids = new Set(collectComposerContextReferences(text).map((ref) => ref.contextId));
+  return new Set(
+    (context?.records ?? []).flatMap((record) =>
+      (record.kind === "file" || record.kind === "image") &&
+      "attachmentId" in record &&
+      ids.has(record.contextId)
+        ? [record.attachmentId]
+        : [],
+    ),
+  );
+}
+
 export function referencedComposerContext(text: string, context?: OrchestrationMessageContext) {
   if (!context) return undefined;
   const ids = new Set(collectComposerContextReferences(text).map((ref) => ref.contextId));

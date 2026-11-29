@@ -288,6 +288,7 @@ export function ComposerPersonalBar(props: {
     atStoppingPoint,
   });
   const showContextBanner =
+    draftEmpty &&
     contextContinue.supported &&
     contextContinue.disabledReason === null &&
     contextContinue.used !== null &&

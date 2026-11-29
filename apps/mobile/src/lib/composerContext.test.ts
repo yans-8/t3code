@@ -25,6 +25,7 @@ import {
   composerContextSendBlockReason,
   composerMentionPath,
   createComposerContextHistory,
+  inlineComposerAttachmentIds,
   referencedComposerContext,
   reidentifyComposerContext,
   uploadedComposerContext,
@@ -68,6 +69,16 @@ const annotation = {
 };
 
 describe("mobile composer context", () => {
+  it("only suppresses previews for attachments with a visible inline reference", () => {
+    const context = { version: 1 as const, records: [image, annotation] };
+    expect(
+      inlineComposerAttachmentIds(formatComposerContextReference(annotation), context),
+    ).toEqual(new Set());
+    expect(inlineComposerAttachmentIds(formatComposerContextReference(image), context)).toEqual(
+      new Set([image.attachmentId]),
+    );
+  });
+
   it("rejects a malformed record instead of allowing the wire decoder to drop its payload", () => {
     expect(
       composerContextSendBlockReason({
