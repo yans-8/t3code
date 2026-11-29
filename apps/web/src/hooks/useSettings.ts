@@ -569,7 +569,10 @@ export function useUpdateEnvironmentModelPresets(environmentId: EnvironmentId | 
     if (!environmentId) return;
     const settings = registry.get(serverEnvironment.settingsValueAtom(environmentId));
     if (!settings) return;
-    void save({ environmentId, input: { patch: { modelPresets: change(settings.modelPresets) } } });
+    return save({
+      environmentId,
+      input: { patch: { modelPresets: change(settings.modelPresets) } },
+    });
   };
 }
 

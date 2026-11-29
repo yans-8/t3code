@@ -1,10 +1,13 @@
 import {
+  DEFAULT_SERVER_SETTINGS,
   type ModelPreset,
   type ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
-import { useState } from "react";
+import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
+import { AsyncResult } from "effect/reactivity";
+import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -33,13 +36,16 @@ vi.mock(import("~/hooks/useSettings"), async (original) => {
     useEnvironmentModelPresets: () =>
       useSyncExternalStore(presetStore.subscribe, presetStore.get, presetStore.get),
     useUpdateEnvironmentModelPresets:
-      () => (change: (presets: ReadonlyArray<ModelPreset>) => ReadonlyArray<ModelPreset>) =>
-        presetStore.set(change(presetStore.get())),
+      () => async (change: (presets: ReadonlyArray<ModelPreset>) => ReadonlyArray<ModelPreset>) => {
+        presetStore.set(change(presetStore.get()));
+        return AsyncResult.success({ ...DEFAULT_SERVER_SETTINGS, modelPresets: presetStore.get() });
+      },
   };
 });
 
 import { render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { ComposerModelPicker } from "./ComposerFooterControls";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex_work");
@@ -182,4 +188,80 @@ it("saves the current selection as a named preset, then renames and deletes it",
   await page.getByRole("button", { name: "Preset actions: Deep work" }).click();
   await page.getByRole("menuitem", { name: "Delete preset" }).click();
   expect(presetStore.get()).toEqual([]);
+});
+
+it("persists quick preset order and applies the saved first slot from the composer", async () => {
+  const build: ModelPreset = {
+    id: "build",
+    name: "Build",
+    modelSelection: { instanceId, model: "sol" },
+  };
+  const quickPreset = { ...quick, name: "Quick" };
+  presetStore.set([build, retired, quickPreset]);
+  const keybindings = compileResolvedKeybindingsConfig([
+    { key: "alt+1", command: "modelPicker.jump.1", when: "modelPickerOpen" },
+    { key: "alt+2", command: "modelPicker.jump.2", when: "modelPickerOpen" },
+  ]);
+  function Composer() {
+    const [selection, setSelection] = useState(build.modelSelection);
+    const draft = useRef<HTMLTextAreaElement>(null);
+    return (
+      <>
+        <textarea ref={draft} aria-label="Draft" defaultValue="Existing draft text" />
+        <ComposerModelPicker
+          environmentId={null}
+          activeInstanceId={selection.instanceId}
+          model={selection.model}
+          lockedProvider={null}
+          instanceEntries={entries}
+          modelOptionsByInstance={options}
+          keybindings={keybindings}
+          triggerAriaLabel="Choose model"
+          multipleModelsEnabled={false}
+          multipleModelSelections={null}
+          onMultipleModelSelectionsChange={() => {}}
+          selectedModelSelection={selection}
+          onProviderModelSelect={(instanceId, model, options) => {
+            setSelection({ instanceId, model, options: options?.modelOptions ?? [] });
+            draft.current?.focus();
+          }}
+        />
+      </>
+    );
+  }
+  await using screen = await render(<Composer />);
+  const trigger = screen.getByRole("button", { name: "Choose model", exact: false });
+  await expect.element(trigger).toHaveTextContent("Build");
+  await trigger.click();
+  await expect.element(page.getByText("My presets")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Old favorite/ })).toBeDisabled();
+  await userEvent.keyboard("{Alt>}2{/Alt}");
+  await expect.element(page.getByText("My presets")).toBeVisible();
+
+  await page.getByRole("button", { name: "Reorder" }).click();
+  await page.getByRole("button", { name: "Move Quick up" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(presetStore.get().map(({ id }) => id)).toEqual(["build", "retired", "quick"]);
+
+  await page.getByRole("button", { name: "Reorder" }).click();
+  await page.getByRole("button", { name: "Move Quick up" }).click();
+  await page.getByRole("button", { name: "Move Quick up" }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  expect(presetStore.get().map(({ id }) => id)).toEqual(["quick", "build", "retired"]);
+
+  await userEvent.keyboard("{Alt>}1{/Alt}");
+  await expect.element(screen.getByRole("textbox", { name: "Draft" })).toHaveFocus();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Draft" }))
+    .toHaveValue("Existing draft text");
+  await expect.element(trigger).toHaveTextContent("Quick");
+  await trigger.click();
+  await expect
+    .element(page.getByRole("button", { name: /^Quick/ }))
+    .toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "All models…" }).click();
+  await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await trigger.click();
+  await expect.element(page.getByText("My presets")).toBeVisible();
 });

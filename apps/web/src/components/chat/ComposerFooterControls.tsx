@@ -357,6 +357,7 @@ export function ComposerModelPicker({
   return (
     <ProviderModelPicker
       {...pickerProps}
+      quickPresets={multipleModelSelections === null}
       {...(multipleModelsEnabled
         ? {
             ...(multipleModelSelections !== null

@@ -200,7 +200,7 @@ function ModelListSeparator() {
   return <div className="h-0.5" />;
 }
 
-function modelJumpLabelsByKey(
+export function modelJumpLabelsByKey(
   modelKeys: ReadonlyArray<string>,
   keybindings: ResolvedKeybindingsConfig,
   terminalOpen: boolean,
@@ -348,7 +348,11 @@ function ModelPickerList({
 }
 
 // Capture gives picker shortcuts priority over the composer.
-function WindowKeyDownListener({ onKeyDown }: { onKeyDown: (event: KeyboardEvent) => void }) {
+export function WindowKeyDownListener({
+  onKeyDown,
+}: {
+  onKeyDown: (event: KeyboardEvent) => void;
+}) {
   const handleKeyDown = useEffectEvent(onKeyDown);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a capture-phase window keydown listener for the picker's lifetime
   useEffect(() => {
