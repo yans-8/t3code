@@ -22,10 +22,19 @@ export function ComposerAttachmentButton(props: {
   const gt = useGT();
   const m = useMessages();
   const { scale } = useAndroidControlSizing();
+  const hasFilesMenu = props.supportsFiles && !props.disabled;
   const button = (
     <Pressable
       accessibilityLabel={gt("Add attachment")}
       accessibilityRole="button"
+      accessibilityActions={
+        hasFilesMenu && props.showsGallery
+          ? [{ name: "chooseFiles", label: gt("Choose Files") }]
+          : undefined
+      }
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === "chooseFiles") void props.onPickFiles();
+      }}
       accessibilityState={{ disabled: props.disabled }}
       className="size-[44px] shrink-0 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
       disabled={props.disabled}
@@ -43,16 +52,18 @@ export function ComposerAttachmentButton(props: {
     </Pressable>
   );
 
-  if (props.disabled || !props.supportsFiles || props.showsGallery) {
+  if (!hasFilesMenu) {
     return button;
   }
 
+  const actions = props.showsGallery ? ATTACHMENT_MENU_ACTIONS.slice(1) : ATTACHMENT_MENU_ACTIONS;
   return (
     <Menu
-      accessible
+      accessible={!props.showsGallery}
       accessibilityLabel={gt("Add attachment")}
       accessibilityRole="button"
-      actions={ATTACHMENT_MENU_ACTIONS.map((action) => ({ ...action, title: m(action.title) }))}
+      shouldOpenOnLongPress={props.showsGallery}
+      actions={actions.map((action) => ({ ...action, title: m(action.title) }))}
       onPressAction={({ nativeEvent }) => {
         if (nativeEvent.event === "photos") {
           void props.onPickMedia();

@@ -397,14 +397,13 @@ describe("composer file attachments", () => {
       expect(result.attachments).toEqual([
         expect.objectContaining({ type: "file", fileUri: `${STORED}-clip.mov` }),
       ]);
-      expect(mocks.pickGallery).toHaveBeenCalledWith(expect.any(Number), true, "Choose Files");
+      expect(mocks.pickGallery).toHaveBeenCalledWith(expect.any(Number), true, null);
       expect(mocks.pickMedia).not.toHaveBeenCalled();
       expect(mocks.delete).toHaveBeenCalledWith(video.uri);
     });
 
-    it("hands off to Files when the gallery footer is selected", async () => {
-      mocks.pickGallery.mockResolvedValue({ assets: [], chooseFiles: true });
-      mocks.pickFile.mockResolvedValue({ canceled: true, assets: null });
+    it("returns an empty selection when the gallery is dismissed", async () => {
+      mocks.pickGallery.mockResolvedValue({ assets: [] });
 
       await expect(
         pickComposerMedia({
@@ -413,7 +412,7 @@ describe("composer file attachments", () => {
           showGallery: true,
         }),
       ).resolves.toEqual({ attachments: [], error: null });
-      expect(mocks.pickFile).toHaveBeenCalledOnce();
+      expect(mocks.pickFile).not.toHaveBeenCalled();
       expect(mocks.pickMedia).not.toHaveBeenCalled();
     });
 

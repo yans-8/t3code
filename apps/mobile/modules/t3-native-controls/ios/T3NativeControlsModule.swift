@@ -70,7 +70,7 @@ public final class T3NativeControlsModule: Module {
     }
 
     AsyncFunction("pickAttachmentGallery") {
-      (limit: Int, allowsVideos: Bool, filesLabel: String?, promise: Promise) in
+      (limit: Int, allowsVideos: Bool, _: String?, promise: Promise) in
       guard limit > 0, self.attachmentGallery == nil,
         let presenter = self.appContext?.utilities?.currentViewController(),
         presenter.viewIfLoaded?.window != nil,
@@ -79,16 +79,16 @@ public final class T3NativeControlsModule: Module {
         promise.resolve(["assets": []])
         return
       }
-      let gallery = T3AttachmentGallery(limit: limit, allowsVideos: allowsVideos, filesLabel: filesLabel) {
-        [weak self] results, chooseFiles in
+      let gallery = T3AttachmentGallery(limit: limit, allowsVideos: allowsVideos) {
+        [weak self] results in
         self?.attachmentGallery = nil
         Task {
           let picked = await T3AttachmentGallery.export(results)
-          promise.resolve(["assets": picked.assets, "failed": picked.failed, "chooseFiles": chooseFiles])
+          promise.resolve(["assets": picked.assets, "failed": picked.failed])
         }
       }
       self.attachmentGallery = gallery
-      presenter.present(gallery, animated: true)
+      presenter.present(gallery.picker, animated: true)
     }.runOnQueue(.main)
 
     AsyncFunction("presentVideo") { (url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) in

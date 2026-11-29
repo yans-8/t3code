@@ -467,19 +467,7 @@ export async function pickComposerMedia(input: {
   let failed = 0;
   try {
     if (gallery?.pickAttachmentGallery) {
-      const result = await gallery.pickAttachmentGallery(
-        remainingSlots,
-        allowsVideos,
-        allowsVideos ? m(msg("Choose Files")) : null,
-      );
-      if (result.chooseFiles && input.acceptSelection?.() !== false) {
-        const files = await pickComposerFiles({
-          existingCount: input.existingCount,
-          maxBytes: input.maxVideoBytes,
-          acceptSelection: input.acceptSelection,
-        });
-        return { attachments: files.files, error: files.error };
-      }
+      const result = await gallery.pickAttachmentGallery(remainingSlots, allowsVideos, null);
       assets = result.assets;
       failed = result.failed ?? 0;
     } else {

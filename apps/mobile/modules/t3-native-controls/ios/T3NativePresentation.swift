@@ -132,84 +132,41 @@ func presentFileShare(
   presenter.present(activity, animated: true)
 }
 
-final class T3AttachmentGallery: UIViewController, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
-  private let picker: PHPickerViewController
-  private let filesLabel: String?
-  private var onFinish: (([PHPickerResult], Bool) -> Void)?
+final class T3AttachmentGallery: NSObject, PHPickerViewControllerDelegate, UISheetPresentationControllerDelegate {
+  let picker: PHPickerViewController
+  private var onFinish: (([PHPickerResult]) -> Void)?
 
-  init(limit: Int, allowsVideos: Bool, filesLabel: String?, onFinish: @escaping ([PHPickerResult], Bool) -> Void) {
+  init(limit: Int, allowsVideos: Bool, onFinish: @escaping ([PHPickerResult]) -> Void) {
     var configuration = PHPickerConfiguration(photoLibrary: .shared())
     configuration.filter = allowsVideos ? .any(of: [.images, .videos]) : .images
     configuration.selectionLimit = limit
     configuration.selection = .ordered
     configuration.preferredAssetRepresentationMode = .current
     picker = PHPickerViewController(configuration: configuration)
-    self.filesLabel = filesLabel
     self.onFinish = onFinish
-    super.init(nibName: nil, bundle: nil)
-    modalPresentationStyle = .pageSheet
-    sheetPresentationController?.detents = [.medium(), .large()]
-    sheetPresentationController?.prefersGrabberVisible = true
-    presentationController?.delegate = self
+    super.init()
+    picker.modalPresentationStyle = .pageSheet
+    if let sheet = picker.sheetPresentationController {
+      sheet.detents = [.medium(), .large()]
+      sheet.selectedDetentIdentifier = .medium
+      sheet.prefersGrabberVisible = true
+      sheet.delegate = self
+    }
     picker.delegate = self
   }
 
-  required init?(coder: NSCoder) { nil }
-
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    view.backgroundColor = .systemBackground
-    addChild(picker)
-    let gallery = picker.view!
-    gallery.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(gallery)
-    picker.didMove(toParent: self)
-    let bottom = view.safeAreaLayoutGuide.bottomAnchor
-    let galleryBottom: NSLayoutYAxisAnchor
-    if let filesLabel {
-      var appearance = UIButton.Configuration.tinted()
-      appearance.title = filesLabel
-      appearance.image = UIImage(systemName: "folder")
-      appearance.imagePadding = 8
-      let files = UIButton(configuration: appearance, primaryAction: UIAction { [weak self] _ in
-        self?.finish([], chooseFiles: true)
-      })
-      files.translatesAutoresizingMaskIntoConstraints = false
-      view.addSubview(files)
-      NSLayoutConstraint.activate([
-        files.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-        files.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-        files.bottomAnchor.constraint(equalTo: bottom, constant: -8),
-        files.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-      ])
-      galleryBottom = files.topAnchor
-    } else {
-      galleryBottom = bottom
-    }
-    NSLayoutConstraint.activate([
-      gallery.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      gallery.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      gallery.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-      gallery.bottomAnchor.constraint(equalTo: galleryBottom),
-    ])
-  }
-
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-    finish(results)
+    picker.dismiss(animated: true) { self.complete(results) }
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-    complete([], false)
+    complete([])
   }
 
-  private func finish(_ results: [PHPickerResult], chooseFiles: Bool = false) {
-    dismiss(animated: true) { self.complete(results, chooseFiles) }
-  }
-
-  private func complete(_ results: [PHPickerResult], _ chooseFiles: Bool) {
+  private func complete(_ results: [PHPickerResult]) {
     let callback = onFinish
     onFinish = nil
-    callback?(results, chooseFiles)
+    callback?(results)
   }
 
   static func export(_ results: [PHPickerResult]) async -> (assets: [[String: Any]], failed: Int) {
