@@ -311,6 +311,8 @@ import {
   sidebarPersonalFolderKey,
 } from "./sidebar/SidebarProjectFolderHeader";
 import { useThreadFolders } from "../hooks/useThreadFolders";
+import { useTouchLayout } from "../touch/touchLayout";
+import { ThreadMoveSheet } from "./sidebar/ThreadMoveSheet";
 import {
   clearFolderDropHover,
   folderDropTargetAt,
@@ -1110,6 +1112,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const threadFolders = useThreadFolders();
+  const { touch } = useTouchLayout();
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -1637,6 +1640,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const orderedThreadKeysRef = useRef(orderedThreadKeys);
   // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const threadByKeyRef = useRef(threadByKey);
+  // Touch's left swipe → Move. Filing from the sheet offers Undo, like a drop onto a folder.
+  const [moveSheetThreadKey, setMoveSheetThreadKey] = useState<string | null>(null);
+  const moveSheetThread =
+    moveSheetThreadKey === null ? null : (threadByKey.get(moveSheetThreadKey) ?? null);
+  const moveSheetMenu = moveSheetThread === null ? null : folderMenuFor([moveSheetThread]);
+  const openMoveSheet = useStableCallback((threadRef: ScopedThreadRef) =>
+    setMoveSheetThreadKey(scopedThreadKey(threadRef)),
+  );
+  const applyMoveSheetChoice = (choice: MoveToFolderChoice) => {
+    if (moveSheetThread === null) return;
+    if (choice.kind === "new") {
+      void threadFolders.createFolderWithThreads([moveSheetThread]);
+      return;
+    }
+    void threadFolders.dropThreadsOnFolder(
+      [moveSheetThread],
+      choice.kind === "folder" ? choice.folderId : null,
+    );
+  };
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
@@ -2953,6 +2975,42 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  // The thread menu's Archive, which touch's swipe also runs: confirmation, then Undo.
+  const archiveThreadFromMenu = useStableCallback(
+    async (threadRef: ScopedThreadRef, title: string) => {
+      const api = readLocalApi();
+      if (!api) return;
+      if (confirmThreadArchive) {
+        const confirmed = await settlePromise(() =>
+          api.dialogs.confirm(gt('Archive thread "{title}"?', { title })),
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) return;
+      }
+      let didArchive = false;
+      const result = await archiveThread(threadRef, {
+        onArchived: () => {
+          didArchive = true;
+        },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: didArchive
+              ? gt("Thread archived, but navigation failed")
+              : gt("Failed to archive thread"),
+            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+          }),
+        );
+      }
+    },
+  );
+  const archiveThreadFromSwipe = useStableCallback((threadRef: ScopedThreadRef) => {
+    const thread = threadByKeyRef.current.get(scopedThreadKey(threadRef));
+    if (thread) void archiveThreadFromMenu(threadRef, thread.title);
+  });
+
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -3260,34 +3318,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }
             return;
           }
-          case "archive": {
-            if (confirmThreadArchive) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt('Archive thread "{title}"?', { title: thread.title })),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            let didArchive = false;
-            const result = await archiveThread(threadRef, {
-              onArchived: () => {
-                didArchive = true;
-              },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: didArchive
-                    ? gt("Thread archived, but navigation failed")
-                    : gt("Failed to archive thread"),
-                  description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
-                }),
-              );
-              return;
-            }
+          case "archive":
+            await archiveThreadFromMenu(threadRef, thread.title);
             return;
-          }
           case "delete": {
             if (confirmThreadDelete) {
               const confirmed = await settlePromise(() =>
@@ -3888,6 +3921,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
                           sortableDisabled={
+                            // Touch drags the list's scroll; rows are filed by swipe instead.
+                            touch ||
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
                             optimisticDrop !== null
@@ -3970,6 +4005,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleThreadFileDrop}
+                          touch={touch}
+                          onArchive={archiveThreadFromSwipe}
+                          onMoveToFolder={
+                            boringSidebarEnabled && threadFolders.available
+                              ? openMoveSheet
+                              : undefined
+                          }
                         />
                       );
                     };
@@ -4229,6 +4271,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter />
+      {touch ? (
+        <ThreadMoveSheet
+          menu={moveSheetMenu}
+          onPick={applyMoveSheetChoice}
+          onClose={() => setMoveSheetThreadKey(null)}
+        />
+      ) : null}
     </SidebarFolderDrop>
   );
 }
