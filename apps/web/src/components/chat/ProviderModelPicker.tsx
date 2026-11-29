@@ -1,3 +1,4 @@
+import { providerInstancePickerBadge } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type ModelPreset,
@@ -441,6 +442,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 acpRegistryAgentId={activeEntry.acpRegistryAgentId}
                 acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
                 showBadge={showInstanceBadge}
+                badgeText={providerInstancePickerBadge(activeEntry, props.instanceEntries)}
                 className="size-4"
                 iconClassName={cn("size-4", props.activeProviderIconClassName)}
                 indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}

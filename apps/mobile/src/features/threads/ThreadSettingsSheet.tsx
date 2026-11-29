@@ -61,7 +61,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppBar } from "../../components/ui/AppBar";
-import { ProviderIcon } from "../../components/ProviderIcon";
+import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import { useReduceMotionEnabled } from "../../lib/appState";
@@ -153,6 +153,7 @@ const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
   readonly driver: string | undefined;
   readonly iconUrl: string | undefined;
+  readonly providerBadge?: ModelOption["providerBadge"];
   readonly label: string;
   /** A backend inside a provider's section, such as one of fx's: no icon. */
   readonly nested?: boolean;
@@ -166,7 +167,17 @@ function ProviderHeader(props: {
   const gt = useGT();
   const content = (
     <>
-      {props.nested ? null : (
+      {props.nested ? null : props.providerBadge?.showBadge ? (
+        <ProviderInstanceIcon
+          provider={props.driver}
+          iconUrl={props.iconUrl}
+          displayName={props.providerBadge.displayName}
+          accentColor={props.providerBadge.accentColor}
+          badgeText={props.providerBadge.badgeText}
+          showBadge
+          size={15}
+        />
+      ) : (
         <ProviderIcon iconUrl={props.iconUrl} provider={props.driver} size={15} />
       )}
       {props.detail ? (
@@ -742,6 +753,7 @@ type ThreadSettingsProviderCatalog = {
   readonly key: string;
   readonly driver: string | undefined;
   readonly iconUrl: string | undefined;
+  readonly providerBadge?: ModelOption["providerBadge"];
   readonly label: string;
   readonly collapsible: boolean;
   readonly collapsed: boolean;
@@ -825,6 +837,7 @@ function ThreadSettingsProviderListHeader(props: {
       collapsed={props.provider.collapsed}
       driver={props.provider.driver}
       iconUrl={props.provider.iconUrl}
+      providerBadge={props.provider.providerBadge}
       label={props.provider.label}
       modelCount={props.provider.modelCount}
       onToggle={onToggle}
@@ -961,6 +974,7 @@ function buildThreadSettingsCatalogItems(
       key: group.providerKey,
       driver,
       iconUrl: group.models[0]?.providerIconUrl,
+      providerBadge: group.models[0]?.providerBadge,
       label: group.providerLabel,
       collapsible,
       collapsed,

@@ -1,3 +1,4 @@
+import { providerInstancePickerBadge } from "@t3tools/client-runtime/state/provider-instance-display";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
@@ -104,6 +105,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         acpRegistryAgentId={props.entry.acpRegistryAgentId}
         acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
         showBadge={showInstanceBadge}
+        badgeText={providerInstancePickerBadge(props.entry, props.instanceEntries)}
         className="size-6 z-30"
         iconClassName="size-5"
         indicatorBackground={
