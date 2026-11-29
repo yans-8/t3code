@@ -7,7 +7,16 @@ import Speech
 
 public class T3VoiceTranscriptionModule: Module {
   @MainActor private var activeCapture: AnyObject?
+  @MainActor private var preparedSpeech: AnyObject?
   private let liveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
+
+  @available(iOS 26, *)
+  @MainActor private func prewarmSpeech(locale: String) {
+    let previous = preparedSpeech as? LiveAppleSpeechAnalyzer
+    guard previous?.locale != locale else { return }
+    previous?.preparation?.cancel()
+    preparedSpeech = LiveAppleSpeechAnalyzer(locale: locale, prewarm: true)
+  }
 
   @available(iOS 26, *)
   @MainActor private func beginCapture(
@@ -17,9 +26,17 @@ public class T3VoiceTranscriptionModule: Module {
     preferredInputUid: String?
   ) async throws {
     guard activeCapture == nil else { throw CocoaError(.featureUnsupported) }
+    let prepared = preparedSpeech as? LiveAppleSpeechAnalyzer
+    let speech: LiveAppleSpeechAnalyzer
+    if let prepared, prepared.locale == locale {
+      preparedSpeech = nil
+      speech = prepared
+    } else {
+      speech = LiveAppleSpeechAnalyzer(locale: locale, prewarm: false)
+    }
     let capture = LiveAppleSpeechCapture(
       id: id,
-      locale: locale,
+      speech: speech,
       allowBluetoothRecording: allowBluetoothRecording,
       preferredInputUid: preferredInputUid,
       liveLevel: liveLevel
@@ -100,7 +117,9 @@ public class T3VoiceTranscriptionModule: Module {
     AsyncFunction("prepareAppleSpeech") { (locale: String) async throws -> String? in
       guard #available(iOS 26, *) else { throw CocoaError(.featureUnsupported) }
       do {
-        return try await AppleSpeechEngine.prepare(locale)
+        let supported = try await AppleSpeechEngine.prepare(locale)
+        await self.prewarmSpeech(locale: supported)
+        return supported
       } catch AppleSpeechEngine.Failure.unsupportedLocale {
         return nil
       }
@@ -320,13 +339,40 @@ private final class LiveAudioTapBridge: @unchecked Sendable {
 
 @available(iOS 26, *)
 @MainActor
+private final class LiveAppleSpeechAnalyzer {
+  let locale: String
+  let transcriber: SpeechTranscriber
+  let analyzer: SpeechAnalyzer
+  let preparation: Task<AVAudioFormat?, Never>?
+
+  init(locale: String, prewarm: Bool) {
+    self.locale = locale
+    let transcriber = AppleSpeechEngine.makeTranscriber(for: Locale(identifier: locale))
+    let analyzer = SpeechAnalyzer(modules: [transcriber])
+    self.transcriber = transcriber
+    self.analyzer = analyzer
+    preparation = prewarm ? Task {
+      guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(
+        compatibleWith: [transcriber]
+      ), !Task.isCancelled else { return nil }
+      do {
+        try await analyzer.prepareToAnalyze(in: format)
+        return format
+      } catch {
+        return nil
+      }
+    } : nil
+  }
+}
+
+@available(iOS 26, *)
+@MainActor
 private final class LiveAppleSpeechCapture {
   let id: Int
   private let allowBluetoothRecording: Bool
   private let preferredInputUid: String?
   private let liveLevel: OSAllocatedUnfairLock<Double?>
-  private let transcriber: SpeechTranscriber
-  private let analyzer: SpeechAnalyzer
+  private let speech: LiveAppleSpeechAnalyzer
   private let engine = AVAudioEngine()
   private var tapBridge: LiveAudioTapBridge?
   private var tapInstalled = false
@@ -338,7 +384,7 @@ private final class LiveAppleSpeechCapture {
 
   init(
     id: Int,
-    locale: String,
+    speech: LiveAppleSpeechAnalyzer,
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
     liveLevel: OSAllocatedUnfairLock<Double?>
@@ -347,8 +393,7 @@ private final class LiveAppleSpeechCapture {
     self.allowBluetoothRecording = allowBluetoothRecording
     self.preferredInputUid = preferredInputUid
     self.liveLevel = liveLevel
-    transcriber = AppleSpeechEngine.makeTranscriber(for: Locale(identifier: locale))
-    analyzer = SpeechAnalyzer(modules: [transcriber])
+    self.speech = speech
   }
 
   private func configureAudioSession() throws {
@@ -395,6 +440,7 @@ private final class LiveAppleSpeechCapture {
     try engine.start()
     observeAudioInterruptions(onError: onError)
 
+    let transcriber = speech.transcriber
     guard
       let format = await SpeechAnalyzer.bestAvailableAudioFormat(
         compatibleWith: [transcriber],
@@ -434,8 +480,13 @@ private final class LiveAppleSpeechCapture {
       }
       return final.isEmpty ? lastVolatile : AppleSpeechEngine.joinTranscriptSegments(final)
     }
-    analysis = Task { [analyzer] in
-      try await analyzer.prepareToAnalyze(in: format)
+    analysis = Task { [speech] in
+      let preparedFormat = await speech.preparation?.value
+      try Task.checkCancellation()
+      let analyzer = speech.analyzer
+      if preparedFormat != format {
+        try await analyzer.prepareToAnalyze(in: format)
+      }
       try Task.checkCancellation()
       if let lastSample = try await analyzer.analyzeSequence(stream) {
         try await analyzer.finalizeAndFinish(through: lastSample)
@@ -465,7 +516,8 @@ private final class LiveAppleSpeechCapture {
     stopAudio()
     analysis?.cancel()
     results?.cancel()
-    await analyzer.cancelAndFinishNow()
+    speech.preparation?.cancel()
+    await speech.analyzer.cancelAndFinishNow()
   }
 
   private func observeAudioInterruptions(
