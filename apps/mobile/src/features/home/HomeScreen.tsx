@@ -87,7 +87,6 @@ import {
   threadListV2ListItemsAreEqual,
   THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
-  type ThreadListV2ListItem,
 } from "../threads/threadListV2";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
@@ -104,6 +103,15 @@ import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
+import { ThreadFolderRow, useExpandedThreadFolderIds } from "../personal/folders/ThreadFolderRow";
+import { useThreadRowFolders } from "../personal/folders/threadRowMenu";
+import { startDesktopClientSettingsCopy } from "../personal/personalSettings";
+import {
+  homeThreadListItemsAreEqual,
+  withThreadListFolders,
+  type HomeThreadListItem,
+} from "../personal/folders/threadListFolders";
+import { resolveThreadListV2Status } from "../threads/threadListV2";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -285,7 +293,7 @@ export function HomeScreen(props: HomeScreenProps) {
     });
   });
   const swipeRowActivation = createSwipeRowActivation();
-  const activateVisibleRows = (rows: ReadonlyArray<ThreadListV2ListItem>) => {
+  const activateVisibleRows = (rows: ReadonlyArray<{ readonly key: string }>) => {
     const state = listRef.current?.getState();
     if (state === undefined || !(state.end >= 0)) return;
     swipeRowActivation.activate(
@@ -456,12 +464,49 @@ export function HomeScreen(props: HomeScreenProps) {
     onSelectThread(thread);
   };
   useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- copies the desktop app's thread menu order and day start once, when its host first connects; idempotent
+  useEffect(() => startDesktopClientSettingsCopy(), []);
+  const threadFolders = useThreadRowFolders();
+  const expandedFolderIds = useExpandedThreadFolderIds();
+  const foldersFiltered = v2ScopedProjectGroup !== null || props.selectedEnvironmentId !== null;
+  // Searching lists matches flat; otherwise quiet filed threads sit in their folders.
+  const homeItems = useMemo(
+    () =>
+      hasSearchQuery
+        ? threadListV2Items
+        : withThreadListFolders(threadListV2Items, {
+            folders: threadFolders,
+            expandedFolderIds,
+            canFile: (item) =>
+              item.item.wokeAt === null && resolveThreadListV2Status(item.item.thread) === "ready",
+            onlyNonEmpty: foldersFiltered,
+            selectedThreadKey,
+          }),
+    [
+      expandedFolderIds,
+      foldersFiltered,
+      hasSearchQuery,
+      selectedThreadKey,
+      threadFolders,
+      threadListV2Items,
+    ],
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
-    if (swipeEnabled) activateVisibleRows(threadListV2Items);
-  }, [activateVisibleRows, swipeEnabled, threadListV2Items]);
+    if (swipeEnabled) activateVisibleRows(homeItems);
+  }, [activateVisibleRows, swipeEnabled, homeItems]);
 
-  const renderV2Item = ({ item }: { readonly item: ThreadListV2ListItem }) => {
+  const renderV2Item = ({ item }: { readonly item: HomeThreadListItem }) => {
+    if (item.type === "personal-folder") {
+      return (
+        <ThreadFolderRow
+          folder={item.folder}
+          count={item.count}
+          expanded={item.expanded}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
+    }
     if (item.type === "v2-pending") {
       const pendingScopeKey = scopedProjectKey(
         item.pendingTask.environmentId,
@@ -598,7 +643,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
   };
-  const v2KeyExtractor = (item: ThreadListV2ListItem) => item.key;
+  const v2KeyExtractor = (item: HomeThreadListItem) => item.key;
 
   // extraData changes invalidate every visible row; put the minute clock on items to limit updates.
   const v2ExtraData = {
@@ -772,17 +817,19 @@ export function HomeScreen(props: HomeScreenProps) {
                 ref={listRef}
                 onLoad={() => {
                   settleLaunchSplashHomeRows();
-                  activateVisibleRows(threadListV2Items);
+                  activateVisibleRows(homeItems);
                 }}
                 onTouchStart={(event) => trackListTouches(event, true)}
                 onTouchEnd={(event) => trackListTouches(event, false)}
                 onTouchCancel={(event) => trackListTouches(event, false)}
                 renderScrollComponent={Platform.OS === "ios" ? renderHomeScrollView : undefined}
-                data={threadListV2Items}
+                data={homeItems}
                 renderItem={renderV2Item}
                 keyExtractor={v2KeyExtractor}
                 getItemType={(item) => item.type}
-                itemsAreEqual={threadListV2ListItemsAreEqual}
+                itemsAreEqual={(previous, item) =>
+                  homeThreadListItemsAreEqual(previous, item, threadListV2ListItemsAreEqual)
+                }
                 estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
                 drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
                 recycleItems

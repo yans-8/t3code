@@ -18,7 +18,7 @@ import {
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
-import { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { DayStartHour, ThreadMenuLayout, ToolCallVisibility } from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -192,6 +192,14 @@ export interface Preferences {
   readonly workspaceSelections?: WorkspaceSelections;
   readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
   readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
+  /** The long-press thread menu's order and hidden items, as the desktop client setting. */
+  readonly threadMenuLayout?: ThreadMenuLayout;
+  /** Local hour the Today summary's day begins, as the desktop client setting. */
+  readonly dayStartHour?: number;
+  /** Set once the desktop app's client settings were copied here, so it happens only once. */
+  readonly hostClientSettingsCopiedAt?: string;
+  /** Personal folders shown open in the thread list; the rest stay closed. */
+  readonly expandedThreadFolders?: readonly string[];
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -234,6 +242,8 @@ export class MobilePreferencesStore extends Context.Service<
 >()("@t3tools/mobile/persistence/mobile-preferences/MobilePreferencesStore") {}
 
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
+const isThreadMenuLayout = Schema.is(ThreadMenuLayout);
+const isDayStartHour = Schema.is(DayStartHour);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizePreferences(parsed: Preferences): Preferences {
@@ -284,6 +294,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workspaceSelections?: WorkspaceSelections;
     pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
+    threadMenuLayout?: ThreadMenuLayout;
+    dayStartHour?: number;
+    hostClientSettingsCopiedAt?: string;
+    expandedThreadFolders?: readonly string[];
   } = {};
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
@@ -465,6 +479,18 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (Array.isArray(parsed.pullRequestSavedViews)) {
     preferences.pullRequestSavedViews = parsed.pullRequestSavedViews.filter(isPullRequestSavedView);
+  }
+  if (isThreadMenuLayout(parsed.threadMenuLayout)) {
+    preferences.threadMenuLayout = parsed.threadMenuLayout;
+  }
+  if (isDayStartHour(parsed.dayStartHour)) preferences.dayStartHour = parsed.dayStartHour;
+  if (typeof parsed.hostClientSettingsCopiedAt === "string") {
+    preferences.hostClientSettingsCopiedAt = parsed.hostClientSettingsCopiedAt;
+  }
+  if (Array.isArray(parsed.expandedThreadFolders)) {
+    preferences.expandedThreadFolders = parsed.expandedThreadFolders.filter(
+      (id): id is string => typeof id === "string",
+    );
   }
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);

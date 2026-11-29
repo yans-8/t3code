@@ -68,6 +68,15 @@ import {
 import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
+import { parseMoveToFolderChoice } from "@t3tools/client-runtime/state/thread-folders";
+import { applyMoveToFolderChoice } from "../personal/folders/threadFolderActions";
+import {
+  buildMoveToFolderMenuActions,
+  buildMoveToFolderMenuItem,
+  layoutThreadRowMenu,
+  useThreadRowFolders,
+  useThreadRowMenuLayout,
+} from "../personal/folders/threadRowMenu";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
@@ -81,7 +90,6 @@ import {
   resolveThreadListV2RowStatus,
   resolveThreadListV2Status,
   resolveThreadListV2SwipeActions,
-  layoutThreadListV2RowMenuActions,
   threadListV2RowAccessibilityLabel,
   type ThreadListV2Status,
 } from "./threadListV2";
@@ -926,6 +934,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     !useEnvironmentScopeDenied(thread.environmentId, AuthOrchestrationOperateScope) &&
     !canOperateThread;
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId);
+  const threadFolders = useThreadRowFolders();
+  const threadMenuLayout = useThreadRowMenuLayout();
   const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
@@ -1110,83 +1120,95 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
+      buildMoveToFolderMenuItem(threadFolders, thread.source.tags, m),
     ];
-    if (snoozedRow) {
-      return layoutThreadListV2RowMenuActions(
-        {
-          nested,
-          direct: [...direct, localized(SNOOZED_MENU_ACTIONS[0]!)],
-          reorder: [],
-          pin: [],
-          secondary: [
-            ...titleMenuItems,
-            ...autoSettleMenuItems,
-            localized(LEGACY_MENU_ACTIONS[0]!),
-            localized(SNOOZED_MENU_ACTIONS[1]!),
-          ],
-        },
-        m,
-      );
-    }
-    if (!props.settlementSupported) {
-      return layoutThreadListV2RowMenuActions(
-        {
-          nested,
-          direct: [...direct, localized(LEGACY_MENU_ACTIONS[0]!)],
-          reorder: reorderMenuItems,
-          pin: pinMenuItems,
-          secondary: [...titleMenuItems, localized(LEGACY_MENU_ACTIONS[1]!)],
-        },
-        m,
-      );
-    }
-    if (canUnsettle) {
-      return layoutThreadListV2RowMenuActions(
-        {
-          nested,
-          direct: [...direct, localized(SLIM_MENU_ACTIONS[0]!)],
-          reorder: reorderMenuItems.filter(
-            (action) => action.id !== "move-up" && action.id !== "move-down",
-          ),
-          pin: pinMenuItems,
-          secondary: [
-            ...titleMenuItems,
-            ...autoSettleMenuItems,
-            localized(LEGACY_MENU_ACTIONS[0]!),
-            localized(SLIM_MENU_ACTIONS[1]!),
-          ],
-        },
-        m,
-      );
-    }
-    return layoutThreadListV2RowMenuActions(
-      {
-        nested,
-        direct: [
+    // Every action goes into one list that the personal thread menu setting orders.
+    const layout = (groups: {
+      readonly state: readonly MenuAction[];
+      readonly reorder: readonly MenuAction[];
+      readonly pin: readonly MenuAction[];
+      readonly secondary: readonly MenuAction[];
+    }) =>
+      layoutThreadRowMenu(
+        [
           ...direct,
-          localized(CARD_MENU_ACTIONS[0]!),
-          ...(swipeActions.secondary === "snooze"
+          ...groups.state,
+          ...(nested && groups.reorder.length > 1
             ? [
                 {
-                  id: "snooze",
-                  title: gt("Snooze", { $context: "verb, thread action" }),
-                  image: "clock",
-                  subactions: snoozePresetActions,
-                },
+                  id: "arrange-menu",
+                  title: gt("Arrange", { $context: "submenu for reordering threads" }),
+                  image: "arrow.up.arrow.down",
+                  subactions: [...groups.reorder],
+                } satisfies MenuAction,
               ]
-            : []),
+            : groups.reorder),
+          ...groups.pin,
+          ...groups.secondary,
         ],
+        threadMenuLayout,
+        { nested },
+        m,
+      );
+    if (snoozedRow) {
+      return layout({
+        state: [localized(SNOOZED_MENU_ACTIONS[0]!)],
+        reorder: [],
+        pin: [],
+        secondary: [
+          ...titleMenuItems,
+          ...autoSettleMenuItems,
+          localized(LEGACY_MENU_ACTIONS[0]!),
+          localized(SNOOZED_MENU_ACTIONS[1]!),
+        ],
+      });
+    }
+    if (!props.settlementSupported) {
+      return layout({
+        state: [localized(LEGACY_MENU_ACTIONS[0]!)],
         reorder: reorderMenuItems,
+        pin: pinMenuItems,
+        secondary: [...titleMenuItems, localized(LEGACY_MENU_ACTIONS[1]!)],
+      });
+    }
+    if (canUnsettle) {
+      return layout({
+        state: [localized(SLIM_MENU_ACTIONS[0]!)],
+        reorder: reorderMenuItems.filter(
+          (action) => action.id !== "move-up" && action.id !== "move-down",
+        ),
         pin: pinMenuItems,
         secondary: [
           ...titleMenuItems,
           ...autoSettleMenuItems,
           localized(LEGACY_MENU_ACTIONS[0]!),
-          localized(CARD_MENU_ACTIONS[1]!),
+          localized(SLIM_MENU_ACTIONS[1]!),
         ],
-      },
-      m,
-    );
+      });
+    }
+    return layout({
+      state: [
+        localized(CARD_MENU_ACTIONS[0]!),
+        ...(swipeActions.secondary === "snooze"
+          ? [
+              {
+                id: "snooze",
+                title: gt("Snooze", { $context: "verb, thread action" }),
+                image: "clock",
+                subactions: snoozePresetActions,
+              },
+            ]
+          : []),
+      ],
+      reorder: reorderMenuItems,
+      pin: pinMenuItems,
+      secondary: [
+        ...titleMenuItems,
+        ...autoSettleMenuItems,
+        localized(LEGACY_MENU_ACTIONS[0]!),
+        localized(CARD_MENU_ACTIONS[1]!),
+      ],
+    });
   }, [
     autoSettleMenuItems,
     canShareWithGuest,
@@ -1200,10 +1222,22 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     m,
     swipeActions.secondary,
     thread.branch,
+    thread.source.tags,
+    threadFolders,
+    threadMenuLayout,
     titleMenuItems,
   ]);
+  const moveToFolderActions = useMemo(
+    () => buildMoveToFolderMenuActions(threadFolders, thread.source.tags, m),
+    [m, thread.source.tags, threadFolders],
+  );
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
+      const folderChoice = parseMoveToFolderChoice(nativeEvent.event);
+      if (folderChoice !== null) {
+        void applyMoveToFolderChoice([thread], folderChoice);
+        return;
+      }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
@@ -1353,6 +1387,23 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           }
         : null,
     [gt, handleMenuAction, snoozePresetActions, swipeActions.secondary, thread.title],
+  );
+  const moveSwipeAction = useMemo(
+    () =>
+      canOperateThread && !snoozedRow
+        ? {
+            accessibilityLabel: gt("Move {title} to a folder", { title: thread.title }),
+            icon: "folder.fill" as const,
+            label: gt("Move", { $context: "verb, move a thread to a folder" }),
+            menu: {
+              actions: moveToFolderActions,
+              onPressAction: handleMenuAction,
+              title: gt("Move to folder"),
+            },
+            onPress: () => undefined,
+          }
+        : null,
+    [canOperateThread, gt, handleMenuAction, moveToFolderActions, snoozedRow, thread.title],
   );
   const canSwipe =
     canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
@@ -1765,6 +1816,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         onSwipeableWillOpen={props.onSwipeableWillOpen}
         primaryAction={primaryAction}
         secondaryAction={secondaryAction}
+        extraAction={moveSwipeAction}
         resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}`}
         simultaneousWith={props.simultaneousSwipeGesture}
         threadTitle={thread.title}

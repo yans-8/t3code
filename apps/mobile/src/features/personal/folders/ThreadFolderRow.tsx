@@ -1,0 +1,133 @@
+import type { ThreadFolder } from "@t3tools/contracts";
+import type { MenuAction } from "@react-native-menu/menu";
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
+import { memo, useMemo } from "react";
+import { Pressable, View } from "react-native";
+
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
+import { Menu } from "../../../components/ui/Menu";
+import { cn } from "../../../lib/cn";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { deleteThreadFolder, renameThreadFolder } from "./threadFolderActions";
+
+const EMPTY_IDS: ReadonlyArray<string> = [];
+
+/** Folders the user left open, as a stable set keyed by its sorted ids. */
+export function useExpandedThreadFolderIds(): ReadonlySet<string> {
+  const key = useAtomValue(mobilePreferencesAtom, (preferences) =>
+    [
+      ...(AsyncResult.isSuccess(preferences)
+        ? (preferences.value.expandedThreadFolders ?? EMPTY_IDS)
+        : EMPTY_IDS),
+    ]
+      .sort()
+      .join("\n"),
+  );
+  return useMemo(() => new Set(key.length === 0 ? [] : key.split("\n")), [key]);
+}
+
+function toggleThreadFolder(folderId: string): void {
+  void runAtomCommand(
+    appAtomRegistry,
+    saveMobilePreferences,
+    {
+      transform: (current) => {
+        const open = current.expandedThreadFolders ?? EMPTY_IDS;
+        return {
+          expandedThreadFolders: open.includes(folderId)
+            ? open.filter((id) => id !== folderId)
+            : [...open, folderId],
+        };
+      },
+    },
+    { reportFailure: false },
+  );
+}
+
+/** A personal folder in the thread list: tap opens or closes it, long press renames or deletes. */
+export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
+  readonly folder: ThreadFolder;
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly pane?: "screen" | "sidebar";
+}) {
+  const gt = useGT();
+  const { folder } = props;
+  const sidebarPane = props.pane === "sidebar";
+  const actions = useMemo<MenuAction[]>(
+    () => [
+      { id: "rename", title: gt("Rename folder"), image: "square.and.pencil" },
+      {
+        id: "delete",
+        title: gt("Delete folder"),
+        image: "trash",
+        attributes: { destructive: true },
+      },
+    ],
+    [gt],
+  );
+  return (
+    <Menu
+      actions={actions}
+      shouldOpenOnLongPress
+      onPressAction={({ nativeEvent }) => {
+        if (nativeEvent.event === "rename") void renameThreadFolder(folder);
+        if (nativeEvent.event === "delete") deleteThreadFolder(folder);
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt("{name}, {count, plural, one {# thread} other {# threads}}", {
+          name: folder.name,
+          count: props.count,
+        })}
+        accessibilityHint={props.expanded ? gt("Closes the folder") : gt("Opens the folder")}
+        accessibilityState={{ expanded: props.expanded }}
+        onPress={() => toggleThreadFolder(folder.id)}
+        className={cn("min-h-11 flex-row items-center gap-2.5", sidebarPane ? "px-3" : "px-5")}
+        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      >
+        <SymbolView
+          name="folder.fill"
+          size={15}
+          tintColorClassName={
+            sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+          }
+          type="monochrome"
+        />
+        <Text
+          className={cn(
+            "flex-1 text-base font-t3-medium",
+            sidebarPane ? "text-drawer-foreground" : "text-foreground",
+          )}
+          numberOfLines={1}
+        >
+          {folder.name}
+        </Text>
+        <Text
+          className={cn(
+            "text-sm tabular-nums",
+            sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted",
+          )}
+        >
+          {props.count}
+        </Text>
+        <View style={{ transform: [{ rotate: props.expanded ? "90deg" : "0deg" }] }}>
+          <SymbolView
+            name="chevron.right"
+            size={11}
+            tintColorClassName={
+              sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+            }
+            type="monochrome"
+          />
+        </View>
+      </Pressable>
+    </Menu>
+  );
+});
