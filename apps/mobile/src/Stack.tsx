@@ -111,6 +111,8 @@ import {
 } from "./features/settings/SettingsSourceControlDetailRouteScreens";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
+import { SettingsPersonalRouteScreen } from "./features/personal/settings/SettingsPersonalRouteScreen";
+import { TodayRouteScreen } from "./features/personal/today/TodayRouteScreen";
 import { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
@@ -195,6 +197,8 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
+  SettingsPersonal: msg("Personal", { $context: "noun, settings page for personal tools" }),
+  SettingsToday: msg("Today"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
@@ -368,6 +372,17 @@ const SETTINGS_SCREENS = {
   SettingsFollowUp: createNativeStackScreen({
     screen: SettingsFollowUpRouteScreen,
     linking: "settings/follow-ups",
+    options: settingsPage(),
+  }),
+  SettingsPersonal: createNativeStackScreen({
+    screen: SettingsPersonalRouteScreen,
+    linking: "settings/personal",
+    options: settingsPage(),
+  }),
+  // Also reachable from Settings until the Today tab is in this build.
+  SettingsToday: createNativeStackScreen({
+    screen: TodayRouteScreen,
+    linking: "today",
     options: settingsPage(),
   }),
   SettingsScheduledTasks: createNativeStackScreen({

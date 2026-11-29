@@ -21,8 +21,8 @@ import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
+import { applyThreadMenuLayout } from "@t3tools/client-runtime/personal/thread-menu-layout";
 import {
-  applyThreadMenuLayout,
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,

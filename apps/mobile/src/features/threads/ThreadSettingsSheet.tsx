@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { T, useGT, useLocale, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
+import { ModelPresetChips } from "../personal/presets/ModelPresetChips";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
 import { useSheetStackOptions } from "../layout/nested-stacks";
 import { DEFAULT_SERVER_SETTINGS, ProviderInstanceId } from "@t3tools/contracts";
@@ -303,6 +304,8 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  /** Applies a model preset's whole pick: provider, model and options. */
+  readonly onApplyPreset?: (selection: ModelSelection) => void;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -314,6 +317,8 @@ export type ExistingThreadSettingsRouteParams = {
 
 type ThreadSettingsSessionValue = {
   readonly environmentId: EnvironmentId | null;
+  readonly projectId: ProjectId | null;
+  readonly applyPreset: ((selection: ModelSelection) => void) | null;
   readonly providerInstanceId?: ProviderInstanceId;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
@@ -652,6 +657,8 @@ function ThreadSettingsSessionProvider(
 
   const value = {
     environmentId,
+    projectId: props.projectId,
+    applyPreset: props.onApplyPreset ?? null,
     providerInstanceId: props.providerInstanceId,
     providerGroups,
     manageHidden,
@@ -1211,6 +1218,16 @@ function ThreadSettingsMainContent(props: {
         ) : undefined
       }
       onLoad={() => setListLoaded(true)}
+      ListHeaderComponent={
+        session.applyPreset === null ? undefined : (
+          <ModelPresetChips
+            environmentId={session.environmentId}
+            projectId={session.projectId}
+            currentSelection={session.displayedModelSelection}
+            onApply={session.applyPreset}
+          />
+        )
+      }
       renderItem={renderCatalogItem}
       showsVerticalScrollIndicator={false}
     />
@@ -1507,6 +1524,7 @@ export function ThreadSettingsPickerScreen(
 export function ExistingThreadSettingsRouteScreen({
   route,
 }: StaticScreenProps<ExistingThreadSettingsRouteParams>) {
+  const gt = useGT();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   // Reads the same environmentId/threadId params as the Thread route beneath it.
   const { selectedThread, selectedThreadDetailRef, selectedEnvironmentRuntime } =
@@ -1584,6 +1602,16 @@ export function ExistingThreadSettingsRouteScreen({
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
+      onApplyPreset={(selection) => {
+        if (lockedProviderInstanceId && selection.instanceId !== lockedProviderInstanceId) {
+          Dialog.alert(
+            gt("This preset uses another provider"),
+            gt("Start a new thread to switch providers."),
+          );
+          return;
+        }
+        updateModelSelection(selection);
+      }}
       onClose={() => navigation.goBack()}
     />
   );
@@ -1614,6 +1642,16 @@ export function NewTaskThreadSettingsRouteScreen() {
       onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}
       onUpdateRuntimeMode={flow.setRuntimeMode}
+      onApplyPreset={(selection) => {
+        const option = flow.providerGroups
+          .flatMap((group) => group.models)
+          .find(
+            (candidate) =>
+              candidate.selection.instanceId === selection.instanceId &&
+              candidate.selection.model === selection.model,
+          );
+        if (option) flow.setSelectedModelKey(option.key, selection.options);
+      }}
       onClose={() => navigation.goBack()}
     />
   );

@@ -6,7 +6,7 @@ import { m } from "../../i18n/messages";
 import { hasDesktopNotifications } from "../../threadNotifications";
 import { END_OF_DAY_PATH } from "../sidebar/mainAppLocation";
 import { toastManager } from "../ui/toast";
-import { nextReminderAt } from "./endOfDaySummary.logic";
+import { nextReminderAt } from "@t3tools/client-runtime/personal/end-of-day";
 
 // A timer that slept through the evening should not announce the summary the next morning.
 const STALE_AFTER_MS = 60 * 60_000;

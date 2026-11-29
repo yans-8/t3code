@@ -77,6 +77,7 @@ import {
   resolveSelectableModelSelection,
 } from "../../lib/modelOptions";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { takePlaybookLaunch } from "../personal/playbooks/playbookLaunch";
 import {
   useRemoteConnections,
   useRemoteEnvironmentRuntime,
@@ -744,6 +745,16 @@ export function NewTaskDraftScreen(props: {
     scheduleUnusedComposerAttachmentCleanup(draftSnapshot.attachments);
     return message.messageId;
   }
+
+  // A playbook's draft sends, or takes focus, once its project and model are in place.
+  const playbookLaunchKey =
+    selectedProject && flow.selectedModel && isIncomingShareReady ? flow.draftKey : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a playbook's new draft is sent or focused once, when the draft first becomes ready
+  useEffect(() => {
+    const launch = takePlaybookLaunch(playbookLaunchKey);
+    if (launch === "send") void handleStart();
+    else if (launch === "focus") promptInputRef.current?.focus();
+  }, [playbookLaunchKey, handleStart]);
 
   // Keep the current surface until the local draft selection is ready. Publishing
   // an empty loading surface here flashes between two already-cached threads.

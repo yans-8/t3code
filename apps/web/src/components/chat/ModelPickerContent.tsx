@@ -73,11 +73,8 @@ import {
   useToggleEnvironmentModelFavorite,
   useUpdateEnvironmentModelPresets,
 } from "~/hooks/useSettings";
-import {
-  moveModelPreset,
-  resolveModelPresetState,
-  type ModelPresetState,
-} from "../../modelPresets";
+import { moveModelPreset } from "@t3tools/client-runtime/personal/model-presets";
+import { resolveModelPresetState, type ModelPresetState } from "../../modelPresets";
 import { announce } from "~/lib/announce";
 import { cn, randomUUID } from "~/lib/utils";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";

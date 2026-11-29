@@ -16,7 +16,11 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useUiStateStore } from "../../uiStateStore";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
-import { filterSidebarV2VisibleThreads, resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import {
+  filterSidebarV2VisibleThreads,
+  resolveSidebarThreadStatus,
+  resolveThreadLastVisitedAt,
+} from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -40,7 +44,7 @@ import {
   TIDY_RETITLE_BATCH_LIMIT,
   tidyLastActivityMs,
   type TidyIdleDays,
-} from "./tidy.logic";
+} from "@t3tools/client-runtime/personal/tidy";
 
 const useTidyDialog = create<{ open: boolean }>(() => ({ open: false }));
 
@@ -130,6 +134,7 @@ function TidyDialog() {
             thread.lastVisitedAt,
             localLastVisitedAtById[threadKey(thread)],
           ),
+          ready: resolveSidebarThreadStatus(thread) === "ready",
         }),
     ),
   );

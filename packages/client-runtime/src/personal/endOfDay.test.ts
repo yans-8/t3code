@@ -1,3 +1,4 @@
+// @effect-diagnostics globalDate:off - Fixtures build local wall-clock times.
 import { ProjectId, ScheduledTaskId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -8,7 +9,7 @@ import {
   type EndOfDayThread,
   nextReminderAt,
   parseReminderTime,
-} from "./endOfDaySummary.logic";
+} from "./endOfDay.ts";
 
 const local = (day: number, hour: number, minute = 0) =>
   new Date(2026, 10, day, hour, minute).getTime();

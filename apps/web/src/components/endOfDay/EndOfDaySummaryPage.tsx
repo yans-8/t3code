@@ -30,7 +30,7 @@ import {
   endOfDayThreadOf,
   type EndOfDayReason,
   type EndOfDayRow,
-} from "./endOfDaySummary.logic";
+} from "@t3tools/client-runtime/personal/end-of-day";
 
 const scheduledTasksListAtom = environmentAtomList(
   "web-end-of-day-scheduled-tasks",

@@ -15,7 +15,11 @@ import {
   useUpdatePrimaryPlaybooks,
 } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
-import { movePlaybook, playbookIssues, replacePlaybook } from "../../playbooks";
+import {
+  movePlaybook,
+  playbookIssues,
+  replacePlaybook,
+} from "@t3tools/client-runtime/personal/playbooks";
 import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Button } from "../ui/button";

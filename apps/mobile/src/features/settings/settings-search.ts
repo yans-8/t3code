@@ -122,6 +122,17 @@ const SETTINGS_SEARCH_TERMS = {
     msg("steer", { $context: "settings search keyword" }),
     msg("while the agent is running", { $context: "settings search keyword" }),
   ],
+  SettingsPersonal: [
+    msg("folders", { $context: "settings search keyword" }),
+    msg("thread menu", { $context: "settings search keyword" }),
+    msg("menu order", { $context: "settings search keyword" }),
+    msg("playbooks", { $context: "settings search keyword" }),
+    msg("model presets", { $context: "settings search keyword" }),
+    msg("day starts", { $context: "settings search keyword" }),
+    msg("today", { $context: "settings search keyword" }),
+    msg("end of day", { $context: "settings search keyword" }),
+    msg("tidy threads", { $context: "settings search keyword" }),
+  ],
   SettingsArchive: [
     msg("archive", { $context: "settings search keyword" }),
     msg("archived", { $context: "settings search keyword" }),

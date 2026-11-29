@@ -3,16 +3,19 @@ import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/con
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  cancelComparePick,
-  chooseCompareTarget,
   compareForkRunId,
   compareSideFinished,
   compareStartedAt,
   compareTagsOf,
   compareThreadTag,
   findComparePartner,
-  IDLE_COMPOSER_COMPARE,
   resolveCompareKeep,
+} from "@t3tools/client-runtime/personal/compare-models";
+
+import {
+  cancelComparePick,
+  chooseCompareTarget,
+  IDLE_COMPOSER_COMPARE,
   startComparePick,
 } from "./compareModels";
 

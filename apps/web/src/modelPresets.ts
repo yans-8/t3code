@@ -1,11 +1,8 @@
-import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
-import type {
-  ModelPreset,
-  ModelSelection,
-  ProviderInstanceId,
-  ProviderOptionDescriptor,
-} from "@t3tools/contracts";
-import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import {
+  modelPresetHasStaleOptions,
+  modelPresetOptionLabels,
+} from "@t3tools/client-runtime/personal/model-presets";
+import type { ModelPreset, ProviderInstanceId } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { getTriggerDisplayModelName } from "./components/chat/providerIconUtils";
@@ -20,41 +17,6 @@ export type ModelPresetState =
       readonly summary: string;
       readonly reason: string;
     };
-
-/** Reasoning always shows; other options only when they differ from the model's default. */
-function optionLabels(
-  selection: ModelSelection,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
-): string[] {
-  const labels: string[] = [];
-  for (const descriptor of descriptors) {
-    const saved = selection.options?.find((option) => option.id === descriptor.id)?.value;
-    if (descriptor.type === "boolean") {
-      if (saved === true) labels.push(descriptor.label);
-      continue;
-    }
-    const reasoning = isReasoningControl(descriptor);
-    const value = saved ?? (reasoning ? getProviderOptionCurrentValue(descriptor) : undefined);
-    const choice = descriptor.options.find((option) => option.id === value);
-    if (choice && (reasoning || !choice.isDefault)) labels.push(choice.label);
-  }
-  return labels;
-}
-
-/** Saved options the model no longer offers would apply only part of the preset. */
-function hasStaleOptions(
-  selection: ModelSelection,
-  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
-): boolean {
-  // Without a catalog of options there is nothing to check against.
-  if (descriptors.length === 0) return false;
-  return (selection.options ?? []).some((option) => {
-    const descriptor = descriptors.find((candidate) => candidate.id === option.id);
-    if (!descriptor) return true;
-    if (descriptor.type === "boolean") return typeof option.value !== "boolean";
-    return !descriptor.options.some((choice) => choice.id === option.value);
-  });
-}
 
 export function resolveModelPresetState(input: {
   readonly preset: ModelPreset;
@@ -78,9 +40,11 @@ export function resolveModelPresetState(input: {
   const model = entry.models.find((candidate) => candidate.slug === selection.model);
   const modelName = model ? getTriggerDisplayModelName(model, entry.driverKind) : selection.model;
   const descriptors = model?.capabilities?.optionDescriptors ?? [];
-  const summary = [entry.displayName, modelName, ...optionLabels(selection, descriptors)].join(
-    " · ",
-  );
+  const summary = [
+    entry.displayName,
+    modelName,
+    ...modelPresetOptionLabels(selection, descriptors),
+  ].join(" · ");
   const unavailable = (reason: string): ModelPresetState => ({
     kind: "unavailable",
     entry,
@@ -109,7 +73,7 @@ export function resolveModelPresetState(input: {
       ),
     );
   }
-  if (hasStaleOptions(selection, descriptors)) {
+  if (modelPresetHasStaleOptions(selection, descriptors)) {
     return unavailable(
       resolve(
         msg("{model} no longer offers some of these settings. Update the preset.", {
@@ -121,17 +85,4 @@ export function resolveModelPresetState(input: {
   const disabledReason = input.getModelDisabledReason?.(selection.instanceId, selection.model);
   if (disabledReason) return unavailable(disabledReason);
   return { kind: "ready", entry, summary };
-}
-
-export function moveModelPreset(
-  presets: ReadonlyArray<ModelPreset>,
-  id: string,
-  direction: -1 | 1,
-): ReadonlyArray<ModelPreset> {
-  const index = presets.findIndex((preset) => preset.id === id);
-  const target = index + direction;
-  if (index < 0 || target < 0 || target >= presets.length) return presets;
-  const next = [...presets];
-  [next[index], next[target]] = [next[target]!, next[index]!];
-  return next;
 }

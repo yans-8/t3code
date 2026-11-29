@@ -3,7 +3,10 @@ import { CheckIcon, FolderIcon, FolderMinusIcon, FolderPlusIcon } from "lucide-r
 import type { ReactNode } from "react";
 
 import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
-import type { MoveToFolderChoice, MoveToFolderMenuState } from "../threadActionMenu.logic";
+import type {
+  MoveToFolderChoice,
+  MoveToFolderMenuState,
+} from "@t3tools/client-runtime/state/thread-folders";
 
 function MoveSheetOption(props: {
   readonly icon: ReactNode;

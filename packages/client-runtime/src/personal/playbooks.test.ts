@@ -13,7 +13,7 @@ import {
   playbookLaunchMode,
   replacePlaybook,
   resolvePlaybookTarget,
-} from "./playbooks";
+} from "./playbooks.ts";
 
 const local = EnvironmentId.make("local");
 const remote = EnvironmentId.make("remote");
