@@ -25,10 +25,12 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  threadFolderTag,
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { canFileThreadListRow, withThreadListFolders } from "../personal/folders/threadListFolders";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
 import { threadJumpTarget } from "../keyboard/threadKeyboardShortcuts";
@@ -1779,6 +1781,44 @@ describe("Working section beta", () => {
     const off = build({ workingShelfEnabled: false });
     expect(ids(off)).toContain("working");
     expect(off.workingCount).toBe(0);
+  });
+
+  it("keeps a filed thread in its folder as it starts and finishes working", () => {
+    const previous = makeThread({ id: ThreadId.make("filed"), title: "filed" });
+    const filed = { ...previous, source: { ...previous.source, tags: [threadFolderTag("ops")] } };
+    const unfiled = makeThread({
+      id: ThreadId.make("unfiled"),
+      title: "unfiled",
+      runtime: running,
+    });
+    const selectedKey = `${filed.environmentId}:${filed.id}`;
+    for (const thread of [filed, { ...filed, runtime: running }, filed]) {
+      const layout = build({
+        threads: [thread, unfiled],
+        folderIds: new Set(["ops"]),
+        selectedThreadKey: selectedKey,
+      });
+      expect(layout.workingCount).toBe(1);
+      const list = buildThreadListV2ListItems({
+        items: layout.items,
+        pendingTasks: [],
+        workingCount: layout.workingCount,
+        workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+      });
+      for (const collapsedFolderIds of [new Set<string>(), new Set(["ops"])]) {
+        const result = withThreadListFolders(list, {
+          folders: [{ id: "ops", name: "Ops" }],
+          collapsedFolderIds,
+          canFile: canFileThreadListRow,
+          onlyNonEmpty: true,
+          selectedThreadKey: selectedKey,
+          keepSelectionInFolder: true,
+        });
+        expect(result[0]).toMatchObject({ type: "personal-folder", count: 1 });
+        expect(result[1]).toMatchObject({ type: "v2-thread", folderId: "ops", item: { thread } });
+        expect(result[2]).toMatchObject({ type: "v2-working-shelf", count: 1 });
+      }
+    }
   });
 
   it("keeps an inactive row in Working during the shared grace and returns it on expiry", () => {

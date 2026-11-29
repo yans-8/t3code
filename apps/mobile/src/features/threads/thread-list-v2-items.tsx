@@ -877,10 +877,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
   const showsWoke = status === "ready" && props.wokeAt !== null;
   const statusEntry =
-    (status === "working" && workingLabel !== undefined && thread.goal?.status === "active"
+    (status === "working" && workingLabel !== undefined
       ? {
           ...workingLabel,
-          label: msg("Goal", { $context: "thread status, working toward a goal" }),
+          label:
+            thread.goal?.status === "active"
+              ? msg("Goal", { $context: "thread status, working toward a goal" })
+              : props.inFolder
+                ? msg("Working", { $context: "thread status" })
+                : workingLabel.label,
         }
       : workingLabel) ?? (isUnread ? DONE_STATUS_LABEL : undefined);
   const statusLabel = statusEntry && {

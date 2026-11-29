@@ -133,6 +133,7 @@ import { ThreadFolderRow, useCollapsedThreadFolderIds } from "../personal/folder
 import { useThreadRowFolders } from "../personal/folders/threadRowMenu";
 import {
   homeThreadListItemsAreEqual,
+  canFileThreadListRow,
   withThreadListFolders,
   type HomeThreadListItem,
 } from "../personal/folders/threadListFolders";
@@ -473,6 +474,11 @@ export function HomeScreen(props: HomeScreenProps) {
   } = listEnvironments;
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const threadFolders = useThreadRowFolders();
+  const folderIds = useMemo(
+    () => new Set(threadFolders.map((folder) => folder.id)),
+    [threadFolders],
+  );
   const {
     layout: threadListV2Layout,
     items: threadListV2Items,
@@ -494,6 +500,7 @@ export function HomeScreen(props: HomeScreenProps) {
     now,
     pendingOrder,
     shelfPreferencesLoaded,
+    folderIds: hasSearchQuery ? undefined : folderIds,
     workingShelfEnabled,
     workingShelfExpanded,
     snoozedShelfExpanded,
@@ -516,10 +523,9 @@ export function HomeScreen(props: HomeScreenProps) {
     onSelectThread(thread);
   };
   useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
-  const threadFolders = useThreadRowFolders();
   const collapsedFolderIds = useCollapsedThreadFolderIds();
   const foldersFiltered = v2ScopedProjectGroup !== null || props.selectedEnvironmentId !== null;
-  // Searching lists matches flat; otherwise quiet filed threads sit in their folders.
+  // Searching lists matches flat; otherwise filed threads retain their folder while working.
   const homeItems = useMemo(
     () =>
       hasSearchQuery
@@ -527,9 +533,8 @@ export function HomeScreen(props: HomeScreenProps) {
         : withThreadListFolders(threadListV2Items, {
             folders: threadFolders,
             collapsedFolderIds,
-            canFile: (item) =>
-              item.item.wokeAt === null &&
-              resolveThreadListV2RowStatus(item.item.thread) === "ready",
+            canFile: canFileThreadListRow,
+            keepSelectionInFolder: true,
             onlyNonEmpty: foldersFiltered,
             selectedThreadKey,
           }),
@@ -549,7 +554,6 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const dragEnabled = PERSONAL_SHELL && Platform.OS === "ios" && props.visible && !hasSearchQuery;
   const [snoozeDrop, setSnoozeDrop] = useState<EnvironmentThreadShell | null>(null);
-  const folderIds = new Set(threadFolders.map((folder) => folder.id));
   const folderDropId = (row: HomeThreadListItem | undefined) =>
     row?.type === "personal-folder"
       ? row.folder.id

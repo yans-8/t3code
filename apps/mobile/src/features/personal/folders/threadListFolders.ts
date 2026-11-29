@@ -1,7 +1,11 @@
 import { threadFolderIdOf } from "@t3tools/client-runtime/state/thread-folders";
 import type { ThreadFolder } from "@t3tools/contracts";
 
-import type { ThreadListV2ListItem, ThreadListV2ThreadListItem } from "../../threads/threadListV2";
+import {
+  resolveThreadListV2RowStatus,
+  type ThreadListV2ListItem,
+  type ThreadListV2ThreadListItem,
+} from "../../threads/threadListV2";
 
 export interface ThreadListFolderListItem {
   readonly type: "personal-folder";
@@ -31,9 +35,18 @@ function isShelfHeader(item: ThreadListV2ListItem): boolean {
   );
 }
 
+export function canFileThreadListRow(item: ThreadListV2ThreadListItem): boolean {
+  const status = resolveThreadListV2RowStatus(item.item.thread);
+  return (
+    status === "working" ||
+    status === "waiting" ||
+    (status === "ready" && item.item.wokeAt === null)
+  );
+}
+
 /**
- * Files the list's quiet threads into the user's folders, listed above the rest of the inbox
- * and below pinned threads. Only inbox rows that `canFile` accepts move: pinned, working,
+ * Files the list's eligible threads into the user's folders, listed above the rest of the inbox
+ * and below pinned threads. Only inbox rows that `canFile` accepts move: pinned,
  * snoozed and settled rows, and threads that need the user, stay where the list put them.
  * Every folder shows, empty ones too, unless `onlyNonEmpty` (a project filter is on).
  */
@@ -44,7 +57,8 @@ export function withThreadListFolders(
     readonly collapsedFolderIds: ReadonlySet<string>;
     readonly canFile: (item: ThreadListV2ThreadListItem) => boolean;
     readonly onlyNonEmpty: boolean;
-    /** The thread open beside the list stays in place, so a closed folder cannot hide it. */
+    /** Keep the current thread visible even when its folder is collapsed. */
+    readonly keepSelectionInFolder?: boolean;
     readonly selectedThreadKey: string | null;
   },
 ): ReadonlyArray<HomeThreadListItem> {
@@ -66,7 +80,7 @@ export function withThreadListFolders(
       const folderId = threadFolderIdOf(item.item.thread.source.tags, folderIds);
       const selected =
         `${item.item.thread.environmentId}:${item.item.thread.id}` === input.selectedThreadKey;
-      if (folderId !== null && !selected && input.canFile(item)) {
+      if (folderId !== null && (!selected || input.keepSelectionInFolder) && input.canFile(item)) {
         filed.set(folderId, [...(filed.get(folderId) ?? []), { ...item, folderId }]);
         continue;
       }
@@ -85,7 +99,12 @@ export function withThreadListFolders(
         count: threads.length,
         expanded,
       },
-      ...(expanded ? threads : []),
+      ...(expanded
+        ? threads
+        : threads.filter(
+            ({ item }) =>
+              `${item.thread.environmentId}:${item.thread.id}` === input.selectedThreadKey,
+          )),
     ];
   });
   const at = insertAt ?? rest.length;

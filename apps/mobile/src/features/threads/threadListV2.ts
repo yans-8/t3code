@@ -13,6 +13,7 @@ import {
   hasUnseenRunFailure,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
+import { threadFolderIdOf } from "@t3tools/client-runtime/state/thread-folders";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   threadSearchMatchKey,
@@ -722,6 +723,7 @@ export function buildThreadListV2Items(input: {
   readonly workingShelfEnabled?: boolean;
   readonly workingShelfExpanded?: boolean;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
+  readonly folderIds?: ReadonlySet<string> | undefined;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
   readonly snoozedShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
@@ -808,7 +810,11 @@ export function buildThreadListV2Items(input: {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       pinned.push(thread);
-    } else if (workingShelfEnabled && (input.isWorking ?? isThreadWorking)(thread)) {
+    } else if (
+      workingShelfEnabled &&
+      (input.isWorking ?? isThreadWorking)(thread) &&
+      (!input.folderIds?.size || threadFolderIdOf(thread.source.tags, input.folderIds) === null)
+    ) {
       working.push(thread);
     } else {
       active.push(thread);
