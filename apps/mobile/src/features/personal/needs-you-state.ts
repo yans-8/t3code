@@ -37,6 +37,7 @@ export const needsYouQueueAtom = createNeedsYouQueueAtom({
   threadShellsAtom: environmentThreadShells.quietThreadShellsAtom,
   delegatedUnderParentAtom: environmentThreadShells.delegatedUnderParentAtom,
   stuckThreadsAtom: stuckWatch.stuckThreadsAtom,
+  includeCompletions: true,
 }).pipe(Atom.keepAlive);
 
 export function useNeedsYouQueue(): ReadonlyArray<NeedsYouEntry> {
@@ -86,6 +87,7 @@ const nextSession = createNextNeedsYouSession({
       appAtomRegistry.get(environmentThreadShells.delegatedUnderParentAtom),
       new Date().toISOString(),
       appAtomRegistry.get(stuckWatch.stuckThreadsAtom),
+      true,
     ),
   open: (entry) => openThreadDetail(entry.ref),
   onNothingElse: () => void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),

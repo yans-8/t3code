@@ -1,6 +1,14 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { createContext, use, useState, type Dispatch, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+} from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -22,7 +30,10 @@ import {
 } from "./workspace-tabs-state";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
-import { PERSONAL_HOME_TAB, resolvePersonalSelectedTab } from "../../personal/personal-tabs";
+import { resolvePersonalSelectedTab } from "../../personal/personal-tabs";
+
+import { shellCachesReadAtom } from "../../../state/shell";
+import { needsYouQueueAtom } from "../../personal/needs-you-state";
 
 export const WorkspaceTabsContext = createContext<{
   readonly state: WorkspaceTabsState;
@@ -96,9 +107,23 @@ export function WorkspaceTabsProvider(props: {
   readonly initialTab?: WorkspaceTab;
 }) {
   const registry = use(RegistryContext);
-  const [model] = useState(() =>
-    createWorkspaceTabsModel(props.initialTab ?? (PERSONAL_SHELL ? PERSONAL_HOME_TAB : undefined)),
-  );
+  const [model] = useState(() => createWorkspaceTabsModel(props.initialTab));
+  const startupTabPending = useRef(PERSONAL_SHELL && props.initialTab === undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- selects the launch tab once the persisted environment shells are readable
+  useLayoutEffect(() => {
+    if (!startupTabPending.current) return;
+    const selectLaunchTab = (ready: boolean) => {
+      if (!ready || !startupTabPending.current) return;
+      startupTabPending.current = false;
+      if (registry.get(needsYouQueueAtom).length > 0) {
+        registry.set(
+          model.stored,
+          workspaceTabsReducer(registry.get(model.stored), { type: "select", tab: "needsYou" }),
+        );
+      }
+    };
+    return registry.subscribe(shellCachesReadAtom, selectLaunchTab, { immediate: true });
+  }, [registry, model]);
   const { layout } = useAdaptiveWorkspaceLayout();
   const resolved = useAtomValue(model.resolved);
   // Beside a sidebar Needs you lives at the top of Threads, so its tab shows Threads.
@@ -109,6 +134,7 @@ export function WorkspaceTabsProvider(props: {
     personalTab === resolved.selectedTab ? resolved : { ...resolved, selectedTab: personalTab };
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
+    if (action.type === "select" || action.type === "search") startupTabPending.current = false;
     registry.set(model.stored, workspaceTabsReducer(registry.get(model.resolved), action));
     if (action.type === "select" && isSharedSlotTab(action.tab))
       void savePreferences({ sharedSlotTab: action.tab });

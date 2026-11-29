@@ -1,14 +1,12 @@
 import type { NavigationTab } from "../layout/workspace/navigation-tab-order";
 
-/** The personal shell's bottom tabs on iPhone; Needs you is home. */
+/** The personal shell's bottom tabs on iPhone. */
 export const PERSONAL_TAB_ORDER = [
   "needsYou",
   "threads",
   "session",
   "today",
 ] as const satisfies ReadonlyArray<NavigationTab>;
-
-export const PERSONAL_HOME_TAB = "needsYou" satisfies NavigationTab;
 
 /**
  * The tabs the bar shows. Beside a sidebar (iPad at full or two-thirds width) Needs you sits at

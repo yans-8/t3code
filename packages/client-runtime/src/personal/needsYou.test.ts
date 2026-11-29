@@ -199,6 +199,26 @@ describe("listNeedsYouThreads", () => {
     expect(entries.map((entry) => entry.key)).toEqual(["env:approval", "env:stuck"]);
   });
 
+  it("queues unseen completions for review when enabled", () => {
+    const completedAt = "2026-01-02T12:00:00.000Z";
+    const latestRun = { status: "completed", completedAt, runId: "finished" };
+    const threads = [
+      thread("unseen", { latestRun, lastVisitedAt: null }),
+      thread("visited", { latestRun, lastVisitedAt: completedAt }),
+      thread("legacy", { latestRun }),
+      thread("failed", { latestRun: { ...latestRun, status: "failed" }, lastVisitedAt: null }),
+      thread("approval", { latestRun, lastVisitedAt: null, hasPendingApprovals: true }),
+    ];
+    expect(listNeedsYouThreads(threads, new Set(), now, new Map()).map(({ key }) => key)).toEqual([
+      "env:approval",
+    ]);
+    const entries = listNeedsYouThreads(threads, new Set(), now, new Map(), true);
+    expect(entries.map(({ key, reviewCompletion }) => [key, reviewCompletion])).toEqual([
+      ["env:approval", undefined],
+      ["env:unseen", true],
+    ]);
+  });
+
   it("leaves out threads shown under their parent", () => {
     expect(
       listNeedsYouThreads(
@@ -242,6 +262,14 @@ describe("createNextNeedsYouSession", () => {
     setQueue(["env:b", "env:c"]);
     session.queueChanged([{ key: "env:b" }, { key: "env:c" }]);
     expect(opened).toEqual(["env:a", "env:b"]);
+  });
+
+  it("keeps a completed thread open after it is marked as viewed", () => {
+    const { session, opened } = setup(true);
+    session.openEntry({ key: "env:a", ref: {} as never, sinceMs: 0, reviewCompletion: true });
+    session.openKeyChanged("env:a");
+    session.queueChanged([{ key: "env:b" }]);
+    expect(opened).toEqual(["env:a"]);
   });
 
   it("stays put when auto-advance is off, and after the user went elsewhere", () => {

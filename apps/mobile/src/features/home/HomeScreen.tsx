@@ -772,6 +772,7 @@ export function HomeScreen(props: HomeScreenProps) {
         item={item}
         scrollGesture={homeScrollGesture}
         lifted={drag.lifted?.source.key === item.key}
+        fingerY={drag.fingerY}
         onStart={drag.start}
         onUpdate={drag.update}
         onFinish={drag.finish}
@@ -1041,14 +1042,11 @@ export function HomeScreen(props: HomeScreenProps) {
               thread={drag.lifted.source.item.thread}
               sections={drag.lifted.sections}
               bottomInset={iosBottomClearance}
-              hasRowTarget={
-                drag.targetKey !== null &&
-                !drag.lifted.sections.some((section) => section === drag.targetKey)
-              }
               targetKey={drag.targetKey}
-              cardY={drag.cardY}
-              outlineY={drag.outlineY}
-              outlineHeight={drag.outlineHeight}
+              fingerY={drag.fingerY}
+              viewportY={drag.lifted.bounds?.y ?? 0}
+              topInset={contentTopInset}
+              outline={drag.outline}
             />
           ) : null}
           {snoozeDrop ? (

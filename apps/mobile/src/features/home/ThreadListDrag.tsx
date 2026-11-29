@@ -10,8 +10,14 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Animated, View, type LayoutChangeEvent } from "react-native";
+import { View, type LayoutChangeEvent } from "react-native";
 import { GestureDetector, usePanGesture, type NativeGesture } from "react-native-gesture-handler";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
@@ -85,14 +91,17 @@ export function useThreadListDrag(input: {
   const saving = useRef(false);
   const [lifted, setLifted] = useState<Drag | null>(null);
   const [targetKey, setTargetKey] = useState<string | null>(null);
-  const [cardY] = useState(() => new Animated.Value(0));
-  const [outlineY] = useState(() => new Animated.Value(0));
-  const [outlineHeight] = useState(() => new Animated.Value(0));
+  const fingerY = useSharedValue(0);
+  const [outline, setOutline] = useState<{ top: number; height: number } | null>(null);
+  const hitTestFrame = useRef<number | null>(null);
+  const lastTargetKey = useRef<string | null>(null);
 
-  const cancelFrame = () => {
+  const cancelFrame = useStableCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = null;
-  };
+    if (hitTestFrame.current !== null) cancelAnimationFrame(hitTestFrame.current);
+    hitTestFrame.current = null;
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel native drag scrolling when the list unmounts
   useEffect(() => cancelFrame, [cancelFrame]);
 
@@ -149,10 +158,12 @@ export function useThreadListDrag(input: {
 
   const paint = (current: Drag) => {
     if (!current.bounds) return;
-    const y = current.point.y - current.bounds.y;
-    cardY.setValue(Math.max(input.topInset, y - 58));
     const target = resolveTarget(current);
-    setTargetKey(target?.key ?? null);
+    const key = target?.key ?? null;
+    if (key !== lastTargetKey.current) {
+      lastTargetKey.current = key;
+      setTargetKey(key);
+    }
     if (target?.drop.row) {
       const { section, placement, row } = target.drop;
       const insertion =
@@ -162,8 +173,13 @@ export function useThreadListDrag(input: {
             threadListDragSection(current.source) === "active" &&
             current.source.folderId === undefined &&
             target.height > 0));
-      outlineY.setValue(target.top + (insertion && placement === "after" ? target.height - 2 : 0));
-      outlineHeight.setValue(insertion ? 2 : target.height);
+      const top = target.top + (insertion && placement === "after" ? target.height - 2 : 0);
+      const height = insertion ? 2 : target.height;
+      setOutline((previous) =>
+        previous?.top === top && previous.height === height ? previous : { top, height },
+      );
+    } else {
+      setOutline(null);
     }
   };
 
@@ -219,15 +235,19 @@ export function useThreadListDrag(input: {
       if (current.point !== current.origin) scrollEdge(current);
     });
   });
+  const refresh = useStableCallback(() => {
+    if (!drag.current || hitTestFrame.current !== null) return;
+    hitTestFrame.current = requestAnimationFrame(() => {
+      hitTestFrame.current = null;
+      if (drag.current) paint(drag.current);
+    });
+  });
   const update = useStableCallback((key: string, point: Point) => {
     const current = drag.current;
     if (current?.source.key !== key) return;
     current.point = point;
-    paint(current);
+    refresh();
     scrollEdge(current);
-  });
-  const refresh = useStableCallback(() => {
-    if (drag.current) paint(drag.current);
   });
   const finish = useStableCallback((key: string, point: Point, canceled: boolean) => {
     const current = drag.current;
@@ -237,7 +257,9 @@ export function useThreadListDrag(input: {
     drag.current = null;
     cancelFrame();
     setLifted(null);
+    lastTargetKey.current = null;
     setTargetKey(null);
+    setOutline(null);
     if (target) {
       saving.current = true;
       void input.onDrop(current.source, target.drop).finally(() => {
@@ -254,9 +276,8 @@ export function useThreadListDrag(input: {
     measureHeader,
     lifted,
     targetKey,
-    cardY,
-    outlineY,
-    outlineHeight,
+    fingerY,
+    outline,
     start,
     update,
     refresh,
@@ -268,20 +289,36 @@ export function ThreadListDragRow(props: {
   item: ThreadListDragSource;
   scrollGesture: NativeGesture;
   lifted: boolean;
+  fingerY: SharedValue<number>;
   onStart: (item: ThreadListDragSource, point: Point) => void;
   onUpdate: (key: string, point: Point) => void;
   onFinish: (key: string, point: Point, canceled: boolean) => void;
   children: ReactNode;
 }) {
+  const { fingerY, onStart, onUpdate, onFinish, item } = props;
+  const start = useStableCallback((x: number, y: number) => onStart(item, { x, y }));
+  const update = useStableCallback((x: number, y: number) => onUpdate(item.key, { x, y }));
+  const finish = useStableCallback((x: number, y: number, canceled: boolean) =>
+    onFinish(item.key, { x, y }, canceled),
+  );
   const gesture = usePanGesture({
     activateAfterLongPress: 325,
     maxPointers: 1,
     block: props.scrollGesture,
-    runOnJS: true,
-    onActivate: (event) => props.onStart(props.item, { x: event.absoluteX, y: event.absoluteY }),
-    onUpdate: (event) => props.onUpdate(props.item.key, { x: event.absoluteX, y: event.absoluteY }),
-    onDeactivate: (event) =>
-      props.onFinish(props.item.key, { x: event.absoluteX, y: event.absoluteY }, event.canceled),
+    onActivate: (event) => {
+      "worklet";
+      fingerY.set(event.absoluteY);
+      scheduleOnRN(start, event.absoluteX, event.absoluteY);
+    },
+    onUpdate: (event) => {
+      "worklet";
+      fingerY.set(event.absoluteY);
+      scheduleOnRN(update, event.absoluteX, event.absoluteY);
+    },
+    onDeactivate: (event) => {
+      "worklet";
+      scheduleOnRN(finish, event.absoluteX, event.absoluteY, event.canceled);
+    },
   });
   return (
     <GestureDetector gesture={gesture}>
@@ -296,13 +333,17 @@ export function ThreadListDragOverlay(props: {
   thread: EnvironmentThreadShell;
   sections: readonly ThreadDragSection[];
   bottomInset: number;
-  hasRowTarget: boolean;
   targetKey: string | null;
-  cardY: Animated.Value;
-  outlineY: Animated.Value;
-  outlineHeight: Animated.Value;
+  fingerY: SharedValue<number>;
+  viewportY: number;
+  topInset: number;
+  outline: { top: number; height: number } | null;
 }) {
   const m = useMessages();
+  const { fingerY, viewportY, topInset } = props;
+  const previewStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: Math.max(topInset, fingerY.get() - viewportY - 54) }],
+  }));
   return (
     <View
       pointerEvents="none"
@@ -310,10 +351,13 @@ export function ThreadListDragOverlay(props: {
       accessibilityElementsHidden
       className="absolute inset-0"
     >
-      {props.hasRowTarget ? (
-        <Animated.View
-          className="absolute left-3 right-3 top-0 rounded-lg border-2 border-primary"
-          style={{ height: props.outlineHeight, transform: [{ translateY: props.outlineY }] }}
+      {props.outline ? (
+        <View
+          className={cn(
+            "absolute left-3 right-3 rounded-lg",
+            props.outline.height === 2 ? "bg-primary" : "border border-primary/40 bg-primary/10",
+          )}
+          style={props.outline}
         />
       ) : null}
       {props.sections.length ? (
@@ -350,7 +394,7 @@ export function ThreadListDragOverlay(props: {
       ) : null}
       <Animated.View
         className="absolute left-6 right-6 top-0 min-h-11 justify-center rounded-xl border border-border bg-screen px-3"
-        style={{ transform: [{ translateY: props.cardY }] }}
+        style={previewStyle}
       >
         <Text numberOfLines={1} className="text-sm font-t3-medium">
           {props.thread.title}

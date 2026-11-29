@@ -119,7 +119,9 @@ function NeedsYouRow(props: {
   const reasonText =
     reason !== null
       ? m(reason)
-      : gt("No progress", { $context: "a running thread that has sent nothing new for a while" });
+      : props.entry.reviewCompletion
+        ? gt("Review the result")
+        : gt("No progress", { $context: "a running thread that has sent nothing new for a while" });
   const projectName =
     project === null ? null : project.isScratch ? gt("No project") : project.title;
   const sinceIso = new Date(props.entry.sinceMs).toISOString();

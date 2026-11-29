@@ -93,6 +93,7 @@ export interface NeedsYouEntry {
   readonly ref: ScopedThreadRef;
   /** When the thread started waiting on the user, in epoch milliseconds. */
   readonly sinceMs: number;
+  readonly reviewCompletion?: true;
 }
 
 type NeedsYouThread = NeedsYouInput & Pick<EnvironmentThreadShell, "updatedAt">;
@@ -163,6 +164,7 @@ export function listNeedsYouThreads(
   delegatedUnderParent: ReadonlySet<string>,
   now: string,
   stuck: ReadonlyMap<string, StuckThread>,
+  includeCompletions = false,
 ): NeedsYouEntry[] {
   const entries: NeedsYouEntry[] = [];
   for (const thread of threads) {
@@ -172,8 +174,19 @@ export function listNeedsYouThreads(
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
     const key = scopedThreadKey(ref);
     const stuckRun = stuck.get(key);
-    if (resolveNeedsYouReason(thread) === null && stuckRun === undefined) continue;
-    entries.push({ key, ref, sinceMs: stuckRun?.lastEventAt ?? needsYouSinceMs(thread) });
+    if (resolveNeedsYouReason(thread) !== null || stuckRun !== undefined) {
+      entries.push({ key, ref, sinceMs: stuckRun?.lastEventAt ?? needsYouSinceMs(thread) });
+    } else if (
+      includeCompletions &&
+      thread.lastVisitedAt !== undefined &&
+      thread.latestRun?.status === "completed" &&
+      latestRunSettled(thread)
+    ) {
+      const completedMs = firstValidTimestampMs(thread.latestRun.completedAt);
+      if (completedMs > firstValidTimestampMs(thread.lastVisitedAt)) {
+        entries.push({ key, ref, sinceMs: completedMs, reviewCompletion: true });
+      }
+    }
   }
   return orderNeedsYouQueue(entries);
 }
@@ -186,6 +199,7 @@ export function createNeedsYouQueueAtom(input: {
   readonly threadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>;
   readonly delegatedUnderParentAtom: Atom.Atom<ReadonlySet<string>>;
   readonly stuckThreadsAtom: Atom.Atom<ReadonlyMap<string, StuckThread>>;
+  readonly includeCompletions?: boolean;
 }): Atom.Atom<ReadonlyArray<NeedsYouEntry>> {
   let previous: ReadonlyArray<NeedsYouEntry> = [];
   return Atom.make((get): ReadonlyArray<NeedsYouEntry> => {
@@ -194,10 +208,16 @@ export function createNeedsYouQueueAtom(input: {
       get(input.delegatedUnderParentAtom),
       new Date().toISOString(),
       get(input.stuckThreadsAtom),
+      input.includeCompletions,
     );
     if (
       next.length === previous.length &&
-      next.every((entry, index) => entry.key === previous[index]?.key)
+      next.every(
+        (entry, index) =>
+          entry.key === previous[index]?.key &&
+          entry.sinceMs === previous[index]?.sinceMs &&
+          entry.reviewCompletion === previous[index]?.reviewCompletion,
+      )
     ) {
       return previous;
     }
@@ -228,7 +248,7 @@ export function createNextNeedsYouSession(input: {
       input.onNothingElse();
       return;
     }
-    sessionKey = next.key;
+    sessionKey = next.reviewCompletion ? null : next.key;
     input.open(next);
   };
 
@@ -236,7 +256,7 @@ export function createNextNeedsYouSession(input: {
     goNext,
     /** Opens one entry of the queue as a Next session, so acting there moves on to the next. */
     openEntry: (entry: NeedsYouEntry) => {
-      sessionKey = entry.key;
+      sessionKey = entry.reviewCompletion ? null : entry.key;
       input.open(entry);
     },
     /** The client's queue changed; advances when the thread Next opened stopped needing the user. */
