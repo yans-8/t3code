@@ -8,7 +8,14 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { offeredPromptSuggestion } from "./usePromptSuggestion";
+import {
+  dismissPromptSuggestion,
+  isPromptSuggestionDismissed,
+  offeredPromptSuggestion,
+  promptSuggestionToAccept,
+  readDismissedPromptSuggestions,
+  subscribeDismissedPromptSuggestions,
+} from "./promptSuggestion.ts";
 
 const now = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
 const run = (
@@ -67,5 +74,30 @@ describe("offeredPromptSuggestion", () => {
     // Cached detail that predates the shell's cancelled run cannot vouch for what ran in between.
     const unseen = run(RunId.make("run-3"), 3, "cancelled", false);
     expect(offeredPromptSuggestion(suggestion, summary(unseen), [turn])).toBeNull();
+  });
+});
+
+describe("promptSuggestionToAccept", () => {
+  it("fills only an empty draft", () => {
+    expect(promptSuggestionToAccept("Run the tests", "")).toBe("Run the tests");
+    expect(promptSuggestionToAccept("Run the tests", "a")).toBeNull();
+    expect(promptSuggestionToAccept(null, "")).toBeNull();
+  });
+});
+
+describe("dismissPromptSuggestion", () => {
+  it("hides one run's suggestion per environment and tells subscribers once", () => {
+    let calls = 0;
+    const stop = subscribeDismissedPromptSuggestions(() => {
+      calls += 1;
+    });
+    const runId = RunId.make("run-dismiss");
+    dismissPromptSuggestion("env-a", runId);
+    dismissPromptSuggestion("env-a", runId);
+    const dismissed = readDismissedPromptSuggestions();
+    expect(isPromptSuggestionDismissed(dismissed, "env-a", runId)).toBe(true);
+    expect(isPromptSuggestionDismissed(dismissed, "env-b", runId)).toBe(false);
+    expect(calls).toBe(1);
+    stop();
   });
 });

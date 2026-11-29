@@ -1,9 +1,13 @@
 import { useGT, useMessages } from "gt-react-native";
 
+import { View } from "react-native";
+
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { ScreenHeaderButton } from "../../components/ui/ScreenHeaderButton";
 import { goToNextNeedsYou, useNextNeedsYouCount } from "../personal/needs-you-state";
 import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
+import { AppText as Text } from "../../components/ui/AppText";
 import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
 import {
   useAdaptiveWorkspaceLayout,
@@ -28,6 +32,8 @@ export function ThreadHeader(props: {
   readonly onOpenFilesInspector: () => void;
   /** The thread's scoped key, for Next; a draft has none. */
   readonly threadKey?: string;
+  /** The title model is writing a new title; the header says so until it lands. */
+  readonly titleRegenerating?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -72,7 +78,21 @@ export function ThreadHeader(props: {
   return (
     <AppBar
       title={props.title}
-      subtitle={props.subtitle}
+      titleContent={
+        props.titleRegenerating ? (
+          <View className="min-w-0 flex-row items-center gap-2">
+            <Text
+              numberOfLines={1}
+              className="min-w-0 shrink font-t3-medium text-lg text-foreground"
+            >
+              {props.title}
+            </Text>
+            <AppActivityIndicator size="small" accessibilityLabel={gt("Regenerating title")} />
+          </View>
+        ) : undefined
+      }
+      // The iOS title is the system's own text, so the spinner there is the subtitle's words.
+      subtitle={props.titleRegenerating ? gt("Regenerating title…") : props.subtitle}
       onBackToList={goBack}
       onCompose={props.draft ? undefined : startNewTask}
       backInSplitView={

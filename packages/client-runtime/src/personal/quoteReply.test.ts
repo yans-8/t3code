@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatSelectionQuote, formatTableRowQuote } from "./quoteReply";
+import { formatSelectionQuote, formatTableRowQuote } from "./quoteReply.ts";
 
 describe("formatSelectionQuote", () => {
   it("quotes each line and ends with a blank line", () => {

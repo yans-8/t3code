@@ -1,3 +1,4 @@
+/** The reopen card: where a thread stands when you return to a run that finished unseen. */
 const MAX_LINE_CHARS = 200;
 
 const NEXT_HEADING =

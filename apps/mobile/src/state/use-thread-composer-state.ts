@@ -1,4 +1,5 @@
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
+import { withDraftLinkPreviews } from "../features/threads/personal/linkPreviewDrafts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
@@ -907,7 +908,8 @@ export function useThreadComposerState(input: {
       threadId: selectedThreadShell.id,
       messageId,
       commandId: CommandId.make(metadata.commandId),
-      text,
+      // Pasted Superhuman, Slack and LinkedIn links carry their read-only previews.
+      text: withDraftLinkPreviews(threadKey, text),
       attachments,
       context: draft.context,
       modelSelection,

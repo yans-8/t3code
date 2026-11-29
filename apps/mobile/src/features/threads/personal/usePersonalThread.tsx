@@ -1,0 +1,230 @@
+import { RegistryContext } from "@effect/atom-react";
+import { deriveReopenHandoff } from "@t3tools/client-runtime/personal/reopen-handoff";
+import { setAutoContinueChain } from "@t3tools/client-runtime/personal/quick-replies";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  AuthOrchestrationOperateScope,
+  recordingIdOfThread,
+  type EnvironmentId,
+  type MessageId,
+  type ServerConfig,
+} from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
+import { useContext, useState, type ReactNode } from "react";
+
+import * as Dialog from "../../../components/ui/Dialog";
+import type { ThreadFeedEntry } from "../../../lib/threadActivity";
+import { readEnvironmentScope } from "../../../state/session";
+import { getComposerDraftSnapshot } from "../../../state/use-composer-drafts";
+import { threadHasUnseenCompletion } from "../threadListV2";
+import { ComposerPersonalBar } from "./ComposerPersonalBar";
+import { ContextRing } from "./ContextRing";
+import { requestLinkPreviews } from "./linkPreviewStore";
+import { MessageActionSheet } from "./MessageActionSheet";
+import type { MessageActionTarget, PersonalThreadActions } from "./PersonalThreadContext";
+import { readingKeyFor } from "./readingKey";
+import { toggleReadAloud, useReadingKey } from "./readAloudPlayer";
+import { ReadingStopButton } from "./ReadingStopButton";
+import { RecordingThreadCard } from "./RecordingThreadCard";
+import { ThreadReopenCard } from "./ThreadReopenCard";
+import { usePersonalThreadSettings } from "./useHostClientSettings";
+
+// The phone's voice taking over is said once per app run, as the desktop app does.
+const fallbackWarned = { current: false };
+
+/**
+ * Yan's thread features for one open thread: what the feed, the composer and the screen overlay
+ * render, built from the thread screen's own state. Nothing here polls; the auto-continue
+ * countdown is the one timer, and only while it shows.
+ */
+export function usePersonalThread(input: {
+  readonly environmentId: EnvironmentId;
+  readonly shell: EnvironmentThreadShell;
+  readonly threadKey: string;
+  readonly serverConfig: ServerConfig | null;
+  readonly canOperate: boolean;
+  readonly draft: boolean;
+  readonly feed: ReadonlyArray<ThreadFeedEntry>;
+  readonly composerDraftKey: string | null;
+  readonly busy: boolean;
+  readonly queuedRuns: number;
+  readonly approvals: number;
+  readonly questions: number;
+  readonly editingQueuedRun: boolean;
+  readonly sendCommand: (text: string) => Promise<MessageId | null>;
+  readonly setDraftText: (text: string) => void;
+  readonly focusComposer: (cursor: number) => void;
+}) {
+  const gt = useGT();
+  const registry = useContext(RegistryContext);
+  const settings = usePersonalThreadSettings(input.environmentId, input.serverConfig);
+  const readingKey = useReadingKey();
+  const [actionTarget, setActionTarget] = useState<MessageActionTarget | null>(null);
+  // Read once as the thread opens, before this visit's watermark lands, as on the desktop.
+  const [reopenRunId] = useState(() =>
+    threadHasUnseenCompletion(input.shell) ? (input.shell.latestRun?.runId ?? null) : null,
+  );
+  const [reopenDismissed, setReopenDismissed] = useState(false);
+  const canOperate = input.canOperate && !input.draft;
+
+  const send = async (text: string) => (await input.sendCommand(text)) !== null;
+  const actions: PersonalThreadActions = {
+    environmentId: input.environmentId,
+    threadId: input.shell.id,
+    threadKey: input.threadKey,
+    canOperate,
+    send,
+    quoteIntoComposer: (quote) => {
+      if (input.composerDraftKey === null) return;
+      const current = getComposerDraftSnapshot(input.composerDraftKey).text;
+      input.setDraftText(`${quote}${current}`);
+      input.focusComposer(quote.length + current.length);
+    },
+    openMessageActions: setActionTarget,
+  };
+
+  const config = input.serverConfig;
+  const withCommand =
+    config?.environment.capabilities.voiceReading === true &&
+    config.settings.voiceReadingCommand !== "" &&
+    readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope);
+  const readAloud = (target: MessageActionTarget) =>
+    toggleReadAloud({
+      key: readingKeyFor(input.threadKey, target.messageId),
+      markdown: target.text,
+      environmentId: input.environmentId,
+      registry,
+      withCommand,
+      speed: settings.voiceReadingSpeed,
+      onFallback: (reason) => {
+        if (fallbackWarned.current) return;
+        fallbackWarned.current = true;
+        Dialog.alert(
+          gt("Reading with the phone's voice"),
+          reason ?? gt("The reading voice command did not return audio."),
+        );
+      },
+    });
+
+  const messages = input.feed.flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+  const latestAssistant = messages.findLast(
+    (message) => message.role === "assistant" && !message.streaming,
+  );
+  const atStoppingPoint =
+    !input.busy &&
+    input.approvals === 0 &&
+    input.questions === 0 &&
+    input.queuedRuns === 0 &&
+    input.shell.pendingBackgroundTasks.length === 0 &&
+    input.shell.latestRun?.status !== "running";
+
+  const reopenShows =
+    reopenRunId !== null && !reopenDismissed && input.shell.latestRun?.runId === reopenRunId;
+  const feedFooter: ReactNode = reopenShows ? (
+    <ThreadReopenCard
+      handoff={deriveReopenHandoff({
+        latestAssistantText: latestAssistant?.text ?? null,
+        approvals: input.approvals,
+        questions: input.questions,
+        queued: input.queuedRuns,
+        runActive: input.busy,
+        backgroundTasks: input.shell.pendingBackgroundTasks,
+      })}
+      onDismiss={() => setReopenDismissed(true)}
+    />
+  ) : null;
+
+  const recordingId = recordingIdOfThread(input.shell.source);
+  const recordingStarted =
+    messages.length > 0 ||
+    input.shell.latestRun !== null ||
+    input.shell.latestUserMessageAt !== null;
+  const feedHeader: ReactNode =
+    recordingId !== null && !input.draft ? (
+      <RecordingThreadCard
+        environmentId={input.environmentId}
+        threadId={input.shell.id}
+        recordingId={recordingId}
+        threadTitle={input.shell.title}
+        started={recordingStarted}
+        canOperate={canOperate}
+        followUpPrompt={config?.settings.recordingsFollowUpPrompt ?? ""}
+        onDraftFollowUp={send}
+      />
+    ) : null;
+
+  const composerTop: ReactNode = input.draft ? null : (
+    <ComposerPersonalBar
+      environmentId={input.environmentId}
+      threadId={input.shell.id}
+      threadKey={input.threadKey}
+      draftKey={input.composerDraftKey}
+      shell={input.shell}
+      serverConfig={config}
+      ready={canOperate && !input.editingQueuedRun}
+      running={input.busy}
+      queuedRuns={input.queuedRuns}
+      pendingRequest={input.approvals > 0 || input.questions > 0}
+      onSend={send}
+      onEdit={(text) => {
+        input.setDraftText(text);
+        input.focusComposer(text.length);
+      }}
+    />
+  );
+
+  const sendAccessory: ReactNode = input.draft ? null : (
+    <ContextRing
+      environmentId={input.environmentId}
+      shell={input.shell}
+      serverConfig={config}
+      canOperate={canOperate}
+      atStoppingPoint={atStoppingPoint}
+    />
+  );
+
+  const onPastedText = (pastedText: string, draftBefore: string) => {
+    if (
+      input.composerDraftKey === null ||
+      config?.environment.capabilities.linkPreview !== true ||
+      config.settings.linkPreviewCommand === "" ||
+      !readEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return;
+    }
+    requestLinkPreviews({
+      registry,
+      draftKey: input.composerDraftKey,
+      environmentId: input.environmentId,
+      pastedText,
+      prompt: draftBefore,
+    });
+  };
+
+  const overlay = (top: number): ReactNode => (
+    <>
+      <ReadingStopButton threadKey={input.threadKey} top={top + 8} />
+      {actionTarget !== null ? (
+        <MessageActionSheet
+          target={actionTarget}
+          thread={actions}
+          reading={readingKey === readingKeyFor(input.threadKey, actionTarget.messageId)}
+          onReadAloud={readAloud}
+          onClose={() => setActionTarget(null)}
+        />
+      ) : null}
+    </>
+  );
+
+  return {
+    actions,
+    feedHeader,
+    feedFooter,
+    composerTop,
+    sendAccessory,
+    onPastedText,
+    overlay,
+    /** A message the user sent themselves starts a new auto-continue chain. */
+    onUserSent: () => setAutoContinueChain(input.threadKey, 0),
+  };
+}

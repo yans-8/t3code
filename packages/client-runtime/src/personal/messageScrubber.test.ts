@@ -5,7 +5,7 @@ import {
   scrubberFractionalIndex,
   scrubberScrollOffset,
   scrubberTickTopPercent,
-} from "./touchMessageScrubber.logic";
+} from "./messageScrubber.ts";
 
 describe("scrubberTickTopPercent", () => {
   it("spreads ticks from top to bottom", () => {

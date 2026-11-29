@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  contextMeterTone,
-  contextUsedPercent,
-  shouldSuggestContinue,
-} from "./contextContinue.logic";
+import { contextMeterTone, contextUsedPercent, shouldSuggestContinue } from "./contextMeter.ts";
 
 describe("contextUsedPercent", () => {
   it("is null without a reported limit", () => {

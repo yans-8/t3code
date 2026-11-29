@@ -203,8 +203,18 @@ import {
   type NativeMarkdownTextStyle,
   type SelectableMarkdownSkill,
 } from "../../native/SelectableMarkdownText";
+import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdownText.types";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-reply";
+import { markdownSpeechText } from "@t3tools/client-runtime/personal/read-aloud";
+import { emailCodeBlockRenderer } from "./personal/emailCodeBlocks";
+import { usePersonalThreadActions } from "./personal/PersonalThreadContext";
+import { MessageScrubber } from "./personal/MessageScrubber";
+import { scrubberMessagesOf } from "./personal/scrubberMessages";
+import { MessageMoreButton } from "./personal/MessageMoreButton";
+import { PinnedReplyCard } from "./personal/PinnedReplyCard";
+import { usePinnedReply, useStarredMessages } from "./personal/deviceMarks";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 import {
@@ -422,6 +432,10 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  /** Shown above the conversation, such as a recording thread's card. */
+  readonly listHeaderAccessory?: ReactNode;
+  /** Shown after the conversation, such as the reopen card. */
+  readonly listFooterAccessory?: ReactNode;
 }
 
 const USER_MESSAGE_COPY_MENU_ACTIONS = [
@@ -1320,8 +1334,11 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
+  /** Set while the reply streams; its email cards wait for the finished reply to act. */
+  readonly streaming?: boolean;
 }) {
   const gt = useGT();
+  const personalActions = usePersonalThreadActions();
   const liveMarkdown = useLiveThreadLinkLabels(
     props.markdown,
     props.environmentId,
@@ -1364,6 +1381,15 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
     <>
       <AssistantMarkdownBlocks
         markdown={liveMarkdown}
+        renderCodeBlock={emailCodeBlockRenderer(liveMarkdown, props.streaming ?? false)}
+        onReplyText={
+          personalActions?.canOperate
+            ? (text) => {
+                const quote = formatSelectionQuote(text);
+                if (quote !== null) personalActions.quoteIntoComposer(quote);
+              }
+            : undefined
+        }
         onCiteText={
           props.onCiteAssistantText && props.citationSource
             ? (text, path) => {
@@ -1438,6 +1464,8 @@ function AssistantMarkdownBlocks(props: {
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
   readonly models: ReturnType<typeof useModelMentions>;
+  readonly renderCodeBlock?: SelectableMarkdownTextProps["renderCodeBlock"];
+  readonly onReplyText?: ((text: string) => void) | undefined;
 }) {
   const m = useMessages();
   const { blocks, definitions } = useMemo(() => {
@@ -1491,6 +1519,8 @@ function AssistantMarkdownBlocks(props: {
           )}
           skills={props.skills}
           models={props.models}
+          renderCodeBlock={props.renderCodeBlock}
+          onReplyText={props.onReplyText}
           textStyle={props.markdownStyles.nativeTextStyle}
           onCiteText={
             props.onCiteText
@@ -2662,6 +2692,19 @@ function renderFeedEntry(
                   tintColor={iconSubtleColor}
                 />
               ) : null}
+              {presentation.text.trim().length > 0 && !entry.pendingMessage ? (
+                <MessageMoreButton
+                  target={{
+                    messageId: message.id,
+                    itemId: message.projectedItem?.item.id ?? message.id,
+                    role: "user",
+                    text: presentation.text,
+                    streaming: false,
+                  }}
+                  iconColor={iconSubtleColor}
+                  iconSize={14}
+                />
+              ) : null}
             </View>
           ) : null}
         </Animated.View>
@@ -2690,6 +2733,7 @@ function renderFeedEntry(
               environmentId={props.environmentId}
               citationSource={{ threadId: props.threadId, messageId: message.id }}
               onCiteAssistantText={props.onCiteAssistantText}
+              streaming={message.streaming}
               markdownStyles={styles}
               linkHandlers={props.markdownLinkHandlers}
               reply={message.projectedItem}
@@ -2724,6 +2768,17 @@ function renderFeedEntry(
                 sourceTitle={props.threadTitle}
               />
             ) : null}
+            <MessageMoreButton
+              target={{
+                messageId: message.id,
+                itemId: message.projectedItem?.item.id ?? message.id,
+                role: "assistant",
+                text: renderedText,
+                streaming: message.streaming,
+              }}
+              iconColor={iconSubtleColor}
+              iconSize={props.replyActionSize.icon}
+            />
             <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
               {timestampLabel}
             </Text>
@@ -3898,6 +3953,19 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  const starredMessages = useStarredMessages(props.environmentId, props.threadId);
+  const pinnedItemId = usePinnedReply(scopedThreadKey(props.environmentId, props.threadId));
+  const pinnedMessage =
+    pinnedItemId === null
+      ? null
+      : (props.feed.flatMap((entry) =>
+          entry.type === "message" &&
+          entry.message.role === "assistant" &&
+          (entry.message.projectedItem?.item.id ?? entry.message.id) === pinnedItemId
+            ? [entry.message]
+            : [],
+        )[0] ?? null);
+  const scrubberMessages = scrubberMessagesOf(groupedFeed, starredMessages);
   const { contentInsetEndAdjustment } = props;
   const attachList = (list: LegendListRef | null) => {
     listRef.current = list;
@@ -4414,11 +4482,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 {props.historyControls ? (
                   <ThreadFeedLoadEarlierControl {...props.historyControls} />
                 ) : null}
+                {props.listHeaderAccessory}
               </>
             }
             ListFooterComponent={
-              props.pendingHandoff || props.statusLines?.length ? (
+              props.pendingHandoff || props.statusLines?.length || props.listFooterAccessory ? (
                 <>
+                  {props.listFooterAccessory}
                   {props.pendingHandoff ? (
                     <ThreadHandoffDivider
                       environmentId={props.environmentId}
@@ -4442,6 +4512,42 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             }}
           />
         </View>
+        {pinnedMessage !== null ? (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              top: anchorTopInset + 4,
+              left: contentHorizontalPadding + contentLeftInset,
+              right: contentHorizontalPadding + contentRightInset + 24,
+            }}
+          >
+            <PinnedReplyCard
+              threadKey={feedThreadKey}
+              summary={markdownSpeechText(pinnedMessage.text).slice(0, 120)}
+            >
+              <MarkdownImageAvailableWidthContext value={Math.max(0, markdownContentWidth - 48)}>
+                <AssistantMarkdownContent
+                  markdown={pinnedMessage.text}
+                  environmentId={props.environmentId}
+                  markdownStyles={markdownStyles.assistant}
+                  linkHandlers={markdownLinkHandlers}
+                  onUseArtifactTemplate={props.onUseArtifactTemplate}
+                  renderImage={renderMarkdownImage}
+                  skills={props.skills}
+                  streaming={pinnedMessage.streaming}
+                />
+              </MarkdownImageAvailableWidthContext>
+            </PinnedReplyCard>
+          </View>
+        ) : null}
+        <MessageScrubber
+          messages={scrubberMessages}
+          listRef={listRef}
+          top={anchorTopInset + 8}
+          bottom={bottomContentInset + 8}
+          contentTopInset={anchorTopInset + 8}
+        />
         {presentedFeed.length === 0 &&
         !props.worktreeSetup &&
         props.activeWorkStartedAt === null &&

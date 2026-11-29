@@ -1062,6 +1062,7 @@ function ThreadRouteContent(
               onOpenFilesInspector={handleOpenFilesInspector}
               onReturnToThread={props.onReturnToThread}
               threadKey={scopedThreadKey(selectedThread.environmentId, selectedThread.id)}
+              titleRegenerating={selectedThread.titleRegeneration != null}
             />
           )
         }

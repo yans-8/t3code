@@ -12,24 +12,22 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
-  approveAllPrompt,
-  approvePrompt,
-  atlasRevisionPrompt,
+  approveAction,
+  approveAllAction,
+  EMAIL_CARD_STATES,
+  editAction,
   emailCardKey,
   isAtlasDraft,
   isEasternQuietHours,
-  plainRevisionPrompt,
-  sendPrompt,
-  skipPrompt,
+  pendingAtlasDrafts,
+  skipAction,
   type AtlasEmailDraft,
+  type EmailCardAction,
   type EmailCardState,
   type EmailDraft,
 } from "./EmailCard.logic";
 
-const EmailCardStates = Schema.Record(
-  Schema.String,
-  Schema.Literals(["approved", "skipped", "edit-sent", "sent"]),
-);
+const EmailCardStates = Schema.Record(Schema.String, Schema.Literals(EMAIL_CARD_STATES));
 const NO_STATES: Readonly<Record<string, EmailCardState>> = {};
 
 /** Per device: which email cards in a thread were already answered. */
@@ -71,9 +69,7 @@ export function EmailCard({
   const key = emailCardKey(draft);
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
-  const pendingAtlas = (approveAllDrafts ?? []).filter(
-    (candidate) => states[emailCardKey(candidate)] === undefined,
-  );
+  const pendingAtlas = pendingAtlasDrafts(approveAllDrafts ?? [], states);
   const quietHours = isEasternQuietHours(now);
   const disabled = busy || state !== undefined;
 
@@ -88,7 +84,7 @@ export function EmailCard({
             ? gt("Sent to agent", { $context: "email draft state" })
             : null;
 
-  const send = (prompt: string, next: EmailCardState, keys: ReadonlyArray<string>) => {
+  const send = ({ prompt, state: next, keys }: EmailCardAction) => {
     if (!onSend || busy) return;
     setBusy(true);
     void onSend(prompt).then(
@@ -123,11 +119,7 @@ export function EmailCard({
 
   const saveEdit = () => {
     if (editing === null) return;
-    send(
-      atlas ? atlasRevisionPrompt(atlas, editing) : plainRevisionPrompt(draft, editing),
-      "edit-sent",
-      [key],
-    );
+    send(editAction(draft, editing));
   };
 
   const copyLabel = isCopied ? gt("Copied") : gt("Copy email body");
@@ -261,19 +253,11 @@ export function EmailCard({
             ) : (
               <>
                 {atlas ? (
-                  <Button
-                    size="xs"
-                    disabled={disabled}
-                    onClick={() => send(approvePrompt(atlas), "approved", [key])}
-                  >
+                  <Button size="xs" disabled={disabled} onClick={() => send(approveAction(atlas))}>
                     {gt("Approve", { $context: "verb, approves an email draft" })}
                   </Button>
                 ) : (
-                  <Button
-                    size="xs"
-                    disabled={disabled}
-                    onClick={() => send(sendPrompt(draft), "sent", [key])}
-                  >
+                  <Button size="xs" disabled={disabled} onClick={() => send(approveAction(draft))}>
                     {quietHours ? gt("Schedule for 8:00 AM ET") : gt("Send in Superhuman")}
                   </Button>
                 )}
@@ -290,7 +274,7 @@ export function EmailCard({
                     size="xs"
                     variant="ghost"
                     disabled={disabled}
-                    onClick={() => send(skipPrompt(atlas), "skipped", [key])}
+                    onClick={() => send(skipAction(atlas))}
                   >
                     {gt("Skip", { $context: "verb, skips an email draft for now" })}
                   </Button>
@@ -316,13 +300,7 @@ export function EmailCard({
               { count: pendingAtlas.length },
             )}
           </span>
-          <Button
-            size="xs"
-            disabled={busy}
-            onClick={() =>
-              send(approveAllPrompt(pendingAtlas), "approved", pendingAtlas.map(emailCardKey))
-            }
-          >
+          <Button size="xs" disabled={busy} onClick={() => send(approveAllAction(pendingAtlas))}>
             {gt("Approve all ({count})", { count: pendingAtlas.length })}
           </Button>
         </div>

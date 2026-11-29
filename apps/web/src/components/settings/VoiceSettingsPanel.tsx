@@ -151,7 +151,8 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { readAloud } from "../../speech/readAloud";
-import { canSpeakReplies, pickReplyVoice, voiceRank } from "../../speech/voiceConversation";
+import { pickReplyVoice, voiceRank } from "@t3tools/client-runtime/personal/read-aloud";
+import { canSpeakReplies } from "../../speech/voiceConversation";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import {

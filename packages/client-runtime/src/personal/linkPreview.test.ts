@@ -6,7 +6,7 @@ import {
   formatLinkPreviewBlock,
   previewableLinkSource,
   previewableLinksInText,
-} from "./linkPreview";
+} from "./linkPreview.ts";
 
 const slackPreview: LinkPreview = {
   url: "https://acme.slack.com/archives/C01/p1700000000000100",

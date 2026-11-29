@@ -196,6 +196,12 @@ export interface ThreadComposerProps {
   readonly canSwitchProvider: boolean;
   readonly onHeightChange?: (height: number) => void;
   readonly onEditorFocusChange?: (focused: boolean) => void;
+  /** Above the composer: quick replies, auto-continue, link cards. */
+  readonly topAccessory?: ReactNode;
+  /** Beside send, such as the context ring. */
+  readonly sendAccessory?: ReactNode;
+  /** Text the user pasted, with the draft before the paste, for link previews. */
+  readonly onPastedText?: (pastedText: string, draftBefore: string) => void;
 }
 
 const COMPOSER_ATTACHMENT_ENTERING =
@@ -770,6 +776,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         style={{ maxWidth: props.contentMaxWidth }}
       >
         {props.draftControls}
+        {props.topAccessory}
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
@@ -936,6 +943,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   }
                   onPasteText={(paste) => {
                     if (isSubmissionLocked) return;
+                    props.onPastedText?.(paste.text, paste.value);
                     const insertPaste = () => {
                       const insertion = replaceTextSelection({
                         value: paste.value,
@@ -1060,6 +1068,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {compactControl}
                   {modelControl}
                 </Animated.View>
+                {props.sendAccessory}
                 <ComposerDictationStartAction
                   size={usesLargeControls ? "large" : "regular"}
                   state={voiceInput.state}
