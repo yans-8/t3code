@@ -642,6 +642,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.quickRepliesEnabled !== DEFAULT_UNIFIED_SETTINGS.quickRepliesEnabled
       ? [gt("Quick replies")]
       : []),
+    ...(settings.quickRepliesFallback !== DEFAULT_UNIFIED_SETTINGS.quickRepliesFallback
+      ? [gt("Show Go and Status when unsure")]
+      : []),
     ...(settings.autoContinueEnabled !== DEFAULT_UNIFIED_SETTINGS.autoContinueEnabled
       ? [gt("Auto-continue")]
       : []),
@@ -799,6 +802,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       contextContinueSuggestionPercent: DEFAULT_UNIFIED_SETTINGS.contextContinueSuggestionPercent,
       quickRepliesEnabled: DEFAULT_UNIFIED_SETTINGS.quickRepliesEnabled,
+      quickRepliesFallback: DEFAULT_UNIFIED_SETTINGS.quickRepliesFallback,
       autoContinueEnabled: DEFAULT_UNIFIED_SETTINGS.autoContinueEnabled,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       sessionModeStartPrompt: DEFAULT_UNIFIED_SETTINGS.sessionModeStartPrompt,
@@ -1678,6 +1682,33 @@ export function ChatSettingsPanel() {
                 updateSettings({ quickRepliesEnabled: Boolean(checked) })
               }
               aria-label={gt("Quick replies")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("quick-replies-fallback")}
+          description={gt(
+            "When the last reply is not a question, a choice, a plan or a finished-work report, show Go and Status anyway.",
+          )}
+          resetAction={
+            settings.quickRepliesFallback !== DEFAULT_UNIFIED_SETTINGS.quickRepliesFallback ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset Go and Status fallback to default")}
+                onClick={() =>
+                  updateSettings({
+                    quickRepliesFallback: DEFAULT_UNIFIED_SETTINGS.quickRepliesFallback,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.quickRepliesFallback === "classic"}
+              onCheckedChange={(checked) =>
+                updateSettings({ quickRepliesFallback: checked ? "classic" : "none" })
+              }
+              aria-label={gt("Show Go and Status when unsure")}
             />
           }
         />

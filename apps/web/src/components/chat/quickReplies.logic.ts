@@ -3,6 +3,7 @@ import type { RunId } from "@t3tools/contracts";
 import type { TimelineEntry } from "../../session-logic";
 
 const FIXED_QUICK_REPLIES = ["Go", "Status"] as const;
+const YES_LABEL = ["Yes", "Yes, "] as const;
 export const AUTO_CONTINUE_DELAY_SECONDS = 15;
 export const MAX_AUTO_CONTINUE_CHAIN = 5;
 export const QUICK_REPLY_LONG_PRESS_MS = 500;
@@ -20,6 +21,185 @@ export function quickReplyPrompts(suggestion: string | null): ReadonlyArray<stri
   if (predicted.length === 0) return FIXED_QUICK_REPLIES;
   const key = normalizeReply(predicted);
   return [predicted, ...FIXED_QUICK_REPLIES.filter((reply) => normalizeReply(reply) !== key)];
+}
+
+export interface QuickReplyThreadState {
+  readonly running: boolean;
+  readonly queuedRuns: number;
+  readonly backgroundTasks: number;
+  readonly pendingRequest: boolean;
+}
+
+export type QuickRepliesFallback = "none" | "classic";
+
+const QUICK_REPLY_SEND_TEXT: Readonly<Record<string, string>> = { Next: "What's next?" };
+const MAX_CONTEXTUAL_CHIPS = 4;
+const MAX_YES_LABEL_LENGTH = 40;
+const MAX_CHOICE_LABEL_LENGTH = 28;
+
+/** What a chip sends when it is tapped; most chips send their own label. */
+export const quickReplySendText = (label: string) => QUICK_REPLY_SEND_TEXT[label] ?? label;
+
+const EMAIL_CARD = /```email\b/i;
+const WH_QUESTION = /^(?:what|which|where|when|who|whom|whose|how|why)\b/;
+const EXPLICIT_ASK =
+  /\b(?:should i|do you want|want me to|shall i|ok to|okay to|would you like me to)\b/;
+const ASK_X = /(?:want me to|should i|shall i|ok to|okay to|would you like me to)\s+([^?.!\n]+)/g;
+const CHOICE_FRAME =
+  /^(?:(?:so|and|ok|okay)[, ]+)?(?:should i|shall i|do you want me to|do you want to|would you like me to|would you like to|want me to|do you prefer|would you prefer|which (?:one )?(?:do you prefer|would you like|should i|do you want)|prefer)[,:]?\s+/;
+const OPTION_PICK = /\b(?:pick|choose|which|prefer|select|option|reply with|your call|go with)\b/;
+const PLAN =
+  /\b(?:here'?s (?:the|my|a) (?:plan|proposal)|the plan is|my plan|proposed plan|next,? i'?ll|next i will|next step|i can [^.\n]{0,160}if you(?:'d)? (?:like|want|prefer)|if you(?:'d)? (?:like|want|prefer),? i (?:can|could|will|'ll)|i'?ll (?:go ahead|proceed|start)|ready to (?:proceed|start|go)|say the word|just say (?:go|the word))\b/;
+const DONE_LEAD =
+  /^\W*(?:done|complete|completed|finished|all set|shipped|fixed|merged|pushed|deployed)\b/;
+const DONE_BODY =
+  /\b(?:i(?:'ve| have)? (?:fixed|updated|added|implemented|removed|created|finished|completed|merged|pushed|deployed|refactored|renamed|wired|verified|ran|built|wrote|changed)|(?:is|are|now) (?:done|complete|live|fixed|passing|working|merged|deployed)|(?:tests?|checks?|build|typecheck|lint) (?:pass(?:es|ed)?|(?:is|are) (?:green|passing))|all (?:\d+ )?tests? pass(?:ed)?|verified)\b/;
+const WAITING =
+  /\b(?:waiting (?:on|for)|i'?ll (?:wait|check back)|still (?:running|in progress)|in progress|running in (?:the )?background|background (?:task|job|process)|ci (?:is|still) (?:running|pending)|will notify|monitoring)\b/;
+const OPTION_LINES = [
+  /^\s*(?:[-*]\s+)?\**(?:option\s+)?(\d{1,2})\**\s*[.):\u2014\u2013-]\**\s+\S/i,
+  /^\s*(?:[-*]\s+)?\**(?:option\s+([A-D])|([A-D]))\**\s*[.):\u2014\u2013-]\**\s+\S/,
+] as const;
+
+const lastSentence = (paragraph: string) => {
+  const sentences = paragraph.replace(/[\s*_"')\]\u201d]+$/u, "").split(/(?<=[.!?])\s+/);
+  return sentences[sentences.length - 1] ?? "";
+};
+
+const trailingQuestion = (sentence: string) =>
+  sentence.replace(/[\s*_"')\]\u201d]+$/u, "").endsWith("?");
+
+const isMostlyLatin = (text: string) => {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0) return false;
+  const latin = text.match(/\p{Script=Latin}/gu) ?? [];
+  return latin.length / letters.length >= 0.5;
+};
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function choicesFrom(sentence: string): ReadonlyArray<string> | null {
+  const body = sentence
+    .replace(/\?[\s*_"')\]\u201d]*$/u, "")
+    .replace(/^.*:\s+/, "")
+    .trim();
+  const stripped = body.replace(CHOICE_FRAME, "");
+  if (!/\bor\b/.test(stripped)) return null;
+  const parts = stripped
+    .split(/,\s*or\s+|\s+or\s+|,\s*/)
+    .map((part) => part.trim().replace(/[*_`"']+/g, ""))
+    .filter((part) => part.length > 0);
+  if (parts.length < 2 || parts.length > 3) return [];
+  if (parts.some((part) => part.length > MAX_CHOICE_LABEL_LENGTH || part.split(/\s+/).length > 4))
+    return [];
+  return parts.map(capitalize);
+}
+
+function yesLabel(sentence: string): string {
+  let x: string | null = null;
+  for (const match of sentence.matchAll(ASK_X)) x = match[1] ?? null;
+  if (x === null) return YES_LABEL[0];
+  const clean = x
+    .trim()
+    .replace(/^go ahead and\s+/, "")
+    .replace(/[*_]+/g, "");
+  if (
+    clean.length === 0 ||
+    /^(?:go ahead|proceed|continue|do (?:it|that|this))\b/.test(clean) ||
+    /\b(?:you|your|yours|i|me|my|we|our|or)\b/.test(clean)
+  )
+    return YES_LABEL[0];
+  const label = YES_LABEL[1] + clean;
+  return label.length <= MAX_YES_LABEL_LENGTH ? label : YES_LABEL[0];
+}
+
+function optionChips(text: string): ReadonlyArray<string> | null {
+  const lines = text.split("\n");
+  let labels: string[] = [];
+  let lastIndex = -1;
+  lines.forEach((line, index) => {
+    for (const pattern of OPTION_LINES) {
+      const match = pattern.exec(line);
+      const label = match ? (match[1] ?? match[2] ?? "").toUpperCase() : "";
+      if (label.length === 0) continue;
+      if (label === "1" || label === "A") labels = [];
+      labels.push(label);
+      lastIndex = index;
+      return;
+    }
+  });
+  const [first, second] = labels;
+  if (!(first === "1" && second === "2") && !(first === "A" && second === "B")) return null;
+  const tail = lines
+    .slice(lastIndex + 1)
+    .join("\n")
+    .trim();
+  if (tail.length === 0 || tail.length > 400) return null;
+  if (!OPTION_PICK.test(tail.toLowerCase())) return null;
+  return labels.slice(0, 3);
+}
+
+/**
+ * Chips for the last completed assistant message: only what the message and the thread state
+ * support. The predicted prompt always leads; everything else is a plain text reply.
+ */
+export function contextualQuickReplies({
+  lastAssistantText,
+  threadState,
+  predicted,
+  fallback = "classic",
+}: {
+  readonly lastAssistantText: string | null;
+  readonly threadState: QuickReplyThreadState;
+  readonly predicted: string | null;
+  readonly fallback?: QuickRepliesFallback;
+}): ReadonlyArray<string> {
+  const lead = predicted?.trim() ?? "";
+  const text = (lastAssistantText ?? "").replace(/[‘’]/g, "'");
+  const lower = text.toLowerCase();
+  const leadOnly = lead.length > 0 ? [lead] : [];
+  if (threadState.pendingRequest || EMAIL_CARD.test(text)) return leadOnly;
+
+  const working =
+    threadState.running ||
+    threadState.queuedRuns > 0 ||
+    threadState.backgroundTasks > 0 ||
+    WAITING.test(lower.slice(-600));
+  const paragraphs = lower.trim().split(/\n\s*\n/);
+  const finalParagraph = paragraphs[paragraphs.length - 1] ?? "";
+  const sentence = lastSentence(finalParagraph);
+  const latin = isMostlyLatin(text);
+
+  const chips: string[] = [];
+  const options = latin ? optionChips(text) : null;
+  const asks =
+    latin &&
+    (trailingQuestion(finalParagraph) || EXPLICIT_ASK.test(finalParagraph)) &&
+    !WH_QUESTION.test(sentence.trim());
+  if (options) {
+    chips.push(...options);
+  } else if (asks) {
+    const choices = choicesFrom(sentence);
+    if (choices === null) chips.push(yesLabel(sentence), "No");
+    else chips.push(...choices);
+  } else if (latin && !working && PLAN.test(lower.slice(-800))) {
+    chips.push("Go");
+  } else if (latin && !working && (DONE_LEAD.test(lower.trim()) || DONE_BODY.test(lower))) {
+    chips.push("Next", "Summarize");
+  } else if (fallback === "classic") {
+    chips.push(...FIXED_QUICK_REPLIES);
+  }
+  if (working && !chips.includes("Status")) chips.push("Status");
+
+  const taken = new Set<string>(lead.length > 0 ? [normalizeReply(lead)] : []);
+  const result = [...leadOnly];
+  for (const chip of chips) {
+    const key = normalizeReply(chip);
+    if (taken.has(key)) continue;
+    taken.add(key);
+    result.push(chip);
+  }
+  return result.slice(0, MAX_CONTEXTUAL_CHIPS);
 }
 
 const ACKNOWLEDGEMENT = "(?:yes|yep|yeah|yup|ok|okay|sure|alright|all right|sounds good)";

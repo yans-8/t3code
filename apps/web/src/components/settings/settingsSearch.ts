@@ -998,6 +998,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("quick reply buttons go status suggested next prompt tap phone touch")],
   },
   {
+    id: "quick-replies-fallback",
+    title: msg("Show Go and Status when unsure"),
+    to: "/settings/chat",
+    searchTerms: [msg("quick reply fallback go status unsure unrecognized buttons hide")],
+  },
+  {
     id: "auto-continue",
     title: msg("Auto-continue"),
     to: "/settings/chat",
