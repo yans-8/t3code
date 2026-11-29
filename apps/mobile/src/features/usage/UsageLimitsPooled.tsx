@@ -46,6 +46,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
 import {
   buildCapacityVerdict,
+  codexAccountInitials,
   isShortRollingWindow,
   toggleHiddenLimitKey,
   windowPaceDelta,
@@ -83,7 +84,7 @@ function accountHue(email: string) {
 }
 
 // Same hashed hue as the web account chip, so an account keeps its color across clients.
-function AccountChip({ email }: { readonly email: string }) {
+function AccountChip({ email, initials }: { readonly email: string; readonly initials: string }) {
   const hue = accountHue(email);
   return (
     <View
@@ -91,7 +92,7 @@ function AccountChip({ email }: { readonly email: string }) {
       style={{ backgroundColor: `hsl(${hue}, 45%, 82%)` }}
     >
       <Text className="text-[9px] font-t3-bold" style={{ color: `hsl(${hue}, 45%, 28%)` }}>
-        {emailInitials(email)}
+        {initials}
       </Text>
     </View>
   );
@@ -197,8 +198,10 @@ function PoolWindowCard({
   label,
   description,
   wide,
+  accountInitials,
 }: {
   readonly pool: LimitPoolWindow;
+  readonly accountInitials: ReadonlyMap<string, string> | undefined;
   readonly color: string;
   readonly now: number;
   readonly environmentIds: readonly string[] | null;
@@ -343,7 +346,12 @@ function PoolWindowCard({
                 className="absolute inset-0 flex-row items-center justify-between gap-2 overflow-hidden rounded-md px-2"
               >
                 <View className="min-w-0 shrink flex-row items-center gap-1.5">
-                  {account.email ? <AccountChip email={account.email} /> : null}
+                  {account.email ? (
+                    <AccountChip
+                      email={account.email}
+                      initials={accountInitials?.get(account.key) ?? emailInitials(account.email)}
+                    />
+                  ) : null}
                   {account.email && !(account.displayName && inlineName) ? null : (
                     <Text
                       numberOfLines={1}
@@ -595,6 +603,7 @@ function CockpitPaceBar(props: {
 
 function CockpitQuotaRow(props: {
   readonly title: string;
+  readonly accessibilityTitle?: string;
   readonly remaining: number;
   readonly pacePercent: number | null;
   readonly paceDelta: number | null;
@@ -635,7 +644,7 @@ function CockpitQuotaRow(props: {
             : null;
 
   const accessibilitySummary = [
-    props.title,
+    props.accessibilityTitle ?? props.title,
     `${props.remaining}%`,
     badge?.label ?? null,
     props.resetCompact,
@@ -921,7 +930,11 @@ export function UsageLimitsSection({
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
-  const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const accounts = collectLimitAccounts(selected);
+  const codexInitials = codexAccountInitials(
+    accounts.filter((account) => account.driver === "codex"),
+  );
+  const pools = collectLimitPools(accounts, now);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
@@ -1001,7 +1014,7 @@ export function UsageLimitsSection({
             if (!hiddenKeys.has(key)) {
               verdictItems.push({
                 key,
-                label: `${providerLabel} ${label}`,
+                label: `${providerLabel} ${pool.driver === "codex" ? (codexInitials.get(column.account.key) ?? label) : label}`,
                 remaining,
                 pacePercent,
                 paceDelta,
@@ -1238,10 +1251,14 @@ export function UsageLimitsSection({
                     const shortReset = shortWindow ? resetLabels(shortWindow, now, m) : null;
                     const segmentColor =
                       normalizeProviderAccentColor(member.account.accentColor) ?? poolColor;
+                    const name = accountName(member.account, m);
+                    const initials =
+                      pool.driver === "codex" ? codexInitials.get(member.account.key) : undefined;
                     return (
                       <CockpitQuotaRow
                         key={member.account.key}
-                        title={accountName(member.account, m)}
+                        title={initials ?? name}
+                        accessibilityTitle={name}
                         remaining={remaining}
                         pacePercent={pacePercent}
                         paceDelta={paceDelta}
@@ -1381,6 +1398,7 @@ export function UsageLimitsSection({
                     label={details?.label}
                     description={details?.description}
                     wide={wide}
+                    accountInitials={pool.driver === "codex" ? codexInitials : undefined}
                   />
                 );
               })}

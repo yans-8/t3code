@@ -1,5 +1,5 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
-import { paceRemainingPercent } from "@t3tools/shared/usageLimits";
+import { paceRemainingPercent, type LimitAccount } from "@t3tools/shared/usageLimits";
 
 const MINUTE_MS = 60_000;
 const SURPLUS_DELTA_THRESHOLD = 15;
@@ -92,6 +92,24 @@ export function toggleHiddenLimitKey(
     return current.filter((candidate) => candidate !== key);
   }
   return [...current, key];
+}
+
+export function codexAccountInitials(
+  accounts: ReadonlyArray<Pick<LimitAccount, "key" | "displayName" | "email">>,
+): ReadonlyMap<string, string> {
+  const firstLetterCounts = new Map<string, number>();
+  const lettersByAccount = accounts.map((account) => {
+    const name = account.displayName?.trim() || account.email?.split("@")[0]?.trim() || "C";
+    const [first = "C", second = ""] = Array.from(name.normalize("NFC").toUpperCase());
+    firstLetterCounts.set(first, (firstLetterCounts.get(first) ?? 0) + 1);
+    return { key: account.key, first, second };
+  });
+  return new Map(
+    lettersByAccount.map(({ key, first, second }) => [
+      key,
+      firstLetterCounts.get(first) === 1 ? first : first + second,
+    ]),
+  );
 }
 
 export function buildCapacityVerdict(items: ReadonlyArray<CockpitVerdictItem>): CapacityVerdict {

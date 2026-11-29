@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildCapacityVerdict,
+  codexAccountInitials,
   isShortRollingWindow,
   toggleHiddenLimitKey,
   windowPaceDelta,
@@ -91,6 +92,30 @@ describe("usageLimitsCockpit", () => {
       "claude:weekly",
     ]);
     expect(verdict.watch.map((item) => item.key)).toEqual(["codex:s", "ag:gemini"]);
+  });
+
+  it("uses one Codex initial unless accounts share a first letter", () => {
+    const yan = { key: "y", displayName: "Yan Sim", email: "y@example.com" };
+    const sonam = { key: "s", displayName: "Sonam", email: "s@example.com" };
+    expect(codexAccountInitials([yan, sonam])).toEqual(
+      new Map([
+        ["y", "Y"],
+        ["s", "S"],
+      ]),
+    );
+    expect(
+      codexAccountInitials([
+        yan,
+        sonam,
+        { key: "sa", displayName: null, email: "sam@example.com" },
+      ]),
+    ).toEqual(
+      new Map([
+        ["y", "Y"],
+        ["s", "SO"],
+        ["sa", "SA"],
+      ]),
+    );
   });
 
   it("toggles hidden limit keys cleanly", () => {
