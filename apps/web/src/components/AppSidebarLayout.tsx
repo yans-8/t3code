@@ -68,6 +68,7 @@ import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { registerReadAloudCommands } from "../speech/readAloudCommands";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { useTouchLayout, useTouchLayoutRootAttribute } from "../touch/touchLayout";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -451,6 +452,7 @@ export function AppSidebarLayout({
     }
     setSidebarWidth(resolveInitialThreadSidebarWidth(null));
   };
+  useTouchLayoutRootAttribute(useTouchLayout());
   const isWindowFullscreen = useSyncExternalStore(
     subscribeToWindowFullscreen,
     readWindowFullscreen,

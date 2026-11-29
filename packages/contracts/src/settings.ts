@@ -758,6 +758,10 @@ export const ClientSettingsSchema = Schema.Struct({
   voiceReadingSpeed: VoiceReadingSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
   /** A Read aloud button on assistant replies. */
   readAloudButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Touch layout: "auto" turns it on for touch screens (iPhone, iPad); device-local. */
+  touchMode: Schema.Literals(["auto", "on", "off"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
+  ),
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -2456,6 +2460,7 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceReplyVoice: Schema.optionalKey(Schema.String),
   voiceReadingSpeed: Schema.optionalKey(VoiceReadingSpeed),
   readAloudButton: Schema.optionalKey(Schema.Boolean),
+  touchMode: Schema.optionalKey(Schema.Literals(["auto", "on", "off"])),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),
   speechCustomWords: Schema.optionalKey(SpeechCustomWords),
