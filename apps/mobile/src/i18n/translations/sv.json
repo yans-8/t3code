@@ -4625,6 +4625,8 @@
   "e5911cda35b05b57": "Nästa sändning komprimerar först {tokens} token historik",
   "ad83e67ab7244b26": "Komprimerar först",
   "a08bfc5ba22195ab": "Behåller hela historiken",
+  "140ba482a418f1c6": "Släpp för att avbryta",
+  "6933210a5ecec754": "Svep åt vänster för att avbryta",
   "e8a736bcf9d2b2b8": "Modellen är inte tillgänglig. Öppna modellinställningarna.",
   "f70c49e9f30807a3": "Den inklistrade texten är för stor för det här meddelandet",
   "a70abf17e99c2d6d": "Ta bort lite text eller en bilaga och klistra sedan in igen.",

@@ -92,17 +92,22 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
         className={cn("min-h-11 flex-row items-center gap-2.5", sidebarPane ? "px-3" : "px-5")}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
+        <View
+          pointerEvents="none"
+          className={cn(
+            "absolute inset-y-0.5 rounded-lg border border-primary/25 bg-primary/15",
+            sidebarPane ? "inset-x-1" : "inset-x-3",
+          )}
+        />
         <SymbolView
           name="folder.fill"
-          size={15}
-          tintColorClassName={
-            sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
-          }
+          size={16}
+          tintColorClassName="accent-primary-text"
           type="monochrome"
         />
         <Text
           className={cn(
-            "flex-1 text-base font-t3-medium",
+            "flex-1 text-base font-t3-semibold",
             sidebarPane ? "text-drawer-foreground" : "text-foreground",
           )}
           numberOfLines={1}

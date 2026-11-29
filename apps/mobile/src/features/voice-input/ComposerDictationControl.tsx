@@ -40,6 +40,7 @@ const TOOLBAR_FLIP_TIMING = {
 } as const;
 const TOOLBAR_HALF_HEIGHT = 22;
 const TOOLBAR_PERSPECTIVE = 600;
+const HOLD_CANCEL_DISTANCE = 64;
 
 function toolbarFlip(fromDegrees: number, toDegrees: number): EntryExitAnimationFunction {
   return () => {
@@ -266,6 +267,7 @@ function VoiceActionButton(props: {
   readonly loading?: boolean;
   readonly onPress: () => void;
   readonly onLongPress?: PressableProps["onLongPress"];
+  readonly onTouchMove?: PressableProps["onTouchMove"];
   readonly onTouchEnd?: PressableProps["onTouchEnd"];
   readonly onTouchCancel?: PressableProps["onTouchCancel"];
   readonly variant?: "plain" | "primary";
@@ -292,6 +294,7 @@ function VoiceActionButton(props: {
       delayLongPress={280}
       onPress={props.onPress}
       onLongPress={props.onLongPress}
+      onTouchMove={props.onTouchMove}
       onTouchEnd={props.onTouchEnd}
       onTouchCancel={props.onTouchCancel}
       style={{
@@ -464,10 +467,11 @@ export function ComposerDictationStartAction(props: {
   readonly onHoldStart?: () => void;
   readonly onHoldRelease?: () => void;
   readonly onHoldCancel?: () => void;
+  readonly onHoldCancelArmed?: () => void;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  const held = useRef(false);
+  const held = useRef<{ startX: number; cancelArmed: boolean } | null>(null);
   if (!props.isAvailable) return null;
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
   return (
@@ -479,19 +483,34 @@ export function ComposerDictationStartAction(props: {
       onLongPress={
         openSettings || !props.onHoldStart
           ? undefined
-          : () => {
-              held.current = true;
+          : (event) => {
+              held.current = { startX: event.nativeEvent.pageX, cancelArmed: false };
               props.onHoldStart?.();
             }
       }
-      onTouchEnd={() => {
-        if (!held.current) return;
-        held.current = false;
-        props.onHoldRelease?.();
+      onTouchMove={(event) => {
+        const gesture = held.current;
+        if (!gesture || gesture.cancelArmed) return;
+        if (gesture.startX - event.nativeEvent.pageX < HOLD_CANCEL_DISTANCE) return;
+        gesture.cancelArmed = true;
+        props.onHoldCancelArmed?.();
+      }}
+      onTouchEnd={(event) => {
+        const gesture = held.current;
+        if (!gesture) return;
+        held.current = null;
+        if (
+          gesture.cancelArmed ||
+          gesture.startX - event.nativeEvent.pageX >= HOLD_CANCEL_DISTANCE
+        ) {
+          props.onHoldCancel?.();
+        } else {
+          props.onHoldRelease?.();
+        }
       }}
       onTouchCancel={() => {
         if (!held.current) return;
-        held.current = false;
+        held.current = null;
         props.onHoldCancel?.();
       }}
       onPress={

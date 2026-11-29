@@ -120,6 +120,7 @@ import {
   ComposerDictationError,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
+  DictationElapsedTime,
   ComposerDictationStatus,
   ComposerDictationToolbar,
 } from "../voice-input/ComposerDictationControl";
@@ -464,6 +465,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     offersSideChat: props.offersSideChat === true,
   });
   const [heldVoice, setHeldVoice] = useState(false);
+  const [holdCancelArmed, setHoldCancelArmed] = useState(false);
   const dictationPreview = useRef<ComponentRef<typeof ScrollView>>(null);
   const [voiceSendRequest, setVoiceSendRequest] = useState<{ key: string; text: string } | null>(
     null,
@@ -818,6 +820,44 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             <Text className="text-sm text-foreground">{voiceInput.partialText}</Text>
           </ScrollView>
         ) : null}
+        {heldVoice ? (
+          <View
+            pointerEvents="none"
+            className="mb-2 min-h-10 flex-row items-center justify-between gap-2 rounded-xl bg-card px-3"
+          >
+            <View className="shrink flex-row items-center gap-2">
+              <SymbolView
+                name={holdCancelArmed ? "xmark" : "arrow.left"}
+                size={14}
+                tintColorClassName={holdCancelArmed ? "accent-danger-foreground" : "accent-icon"}
+                type="monochrome"
+              />
+              <Text
+                numberOfLines={1}
+                className={
+                  holdCancelArmed
+                    ? "text-sm font-t3-semibold text-danger-foreground"
+                    : "text-sm text-foreground"
+                }
+              >
+                {holdCancelArmed ? gt("Release to cancel") : gt("Swipe left to cancel")}
+              </Text>
+            </View>
+            {voiceInput.state.phase === "recording" && !holdCancelArmed ? (
+              <View
+                accessible
+                accessibilityLabel={voicePresentation.statusLabel ?? undefined}
+                className="shrink-0 flex-row items-center gap-1.5"
+              >
+                <View className="size-2 rounded-full bg-danger-foreground" />
+                <DictationElapsedTime
+                  className="text-danger-foreground"
+                  seconds={voiceInput.elapsedSeconds}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
@@ -1120,11 +1160,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onHoldStart={
                     PERSONAL_SHELL
                       ? () => {
+                          setHoldCancelArmed(false);
                           setHeldVoice(true);
                           voiceInput.start();
                         }
                       : undefined
                   }
+                  onHoldCancelArmed={() => setHoldCancelArmed(true)}
                   onHoldRelease={() => {
                     setHeldVoice(false);
                     void finishAndSendVoice();
