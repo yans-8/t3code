@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useGT, useMessages } from "gt-react-native";
@@ -14,7 +15,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { useProject, useQuietThreadShell } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
+import { threadCanArchive } from "../home/threadArchive";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
@@ -32,8 +35,7 @@ const TOUCH_TARGET = 44;
 
 /**
  * Threads waiting on the user, oldest first, each with its one-line reason. Tapping opens the
- * thread; swiping left offers Archive (a full swipe archives) and, when the thread can wait,
- * Snooze. No gesture approves or sends anything.
+ * thread; swiping right archives and swiping left also offers Snooze.
  */
 export function NeedsYouList(props: {
   readonly queue: ReadonlyArray<NeedsYouEntry>;
@@ -96,6 +98,10 @@ function NeedsYouRow(props: {
   const project = useProject(
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
+  const canOperateThread = useEnvironmentScope(
+    props.entry.ref.environmentId,
+    AuthOrchestrationOperateScope,
+  );
   const stuck = useStuckThread(props.entry.key);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
@@ -154,6 +160,13 @@ function NeedsYouRow(props: {
       );
   };
 
+  const archiveAction = {
+    accessibilityLabel: gt("Archive {title}", { title: thread.title }),
+    icon: "archivebox" as const,
+    label: gt("Archive", { $context: "verb, thread action" }),
+    onPress: () => props.onArchive(thread),
+  };
+  const canSwipeRightToArchive = canOperateThread && threadCanArchive(thread.runtime);
   const row = (
     <View
       className={
@@ -166,7 +179,11 @@ function NeedsYouRow(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${thread.title}, ${reasonText}`}
-        accessibilityHint={gt("Opens the thread. Swipe left to archive or snooze.")}
+        accessibilityHint={
+          canSwipeRightToArchive
+            ? gt("Opens the thread. Swipe right to archive.")
+            : gt("Opens the thread. Swipe left to archive or snooze.")
+        }
         className="min-w-0 flex-1 gap-1 py-1 active:opacity-70"
         style={{ minHeight: TOUCH_TARGET }}
         onPress={props.onOpen}
@@ -222,12 +239,8 @@ function NeedsYouRow(props: {
         onDelete={() => undefined}
         onSwipeableWillOpen={props.onSwipeableWillOpen}
         onSwipeableClose={props.onSwipeableClose}
-        primaryAction={{
-          accessibilityLabel: gt("Archive {title}", { title: thread.title }),
-          icon: "archivebox",
-          label: gt("Archive", { $context: "verb, thread action" }),
-          onPress: () => props.onArchive(thread),
-        }}
+        leadingAction={canSwipeRightToArchive ? archiveAction : undefined}
+        primaryAction={archiveAction}
         secondaryAction={
           snoozable
             ? {

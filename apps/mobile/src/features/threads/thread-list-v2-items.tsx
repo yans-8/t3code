@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { hidesEntryPoint } from "../personal/personal-shell";
+import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
@@ -1326,17 +1326,23 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       props.snoozePresets,
     ],
   );
+  const archiveAction = useMemo(
+    () => ({
+      accessibilityLabel: gt("Archive {title}", { title: thread.title }),
+      icon: "archivebox" as const,
+      label: gt("Archive", { $context: "verb, thread action" }),
+      swipeHint: gt("Opens the thread. Swipe left to archive."),
+      swipeSnoozeHint: gt("Opens the thread. Swipe left for archive and snooze actions."),
+      onPress: handleArchive,
+    }),
+    [gt, handleArchive, thread.title],
+  );
+  const leadingAction =
+    PERSONAL_SHELL && canOperateThread && threadCanArchive(thread.runtime)
+      ? archiveAction
+      : undefined;
   const primaryAction = useMemo(() => {
-    if (swipeActions.primary === "archive") {
-      return {
-        accessibilityLabel: gt("Archive {title}", { title: thread.title }),
-        icon: "archivebox" as const,
-        label: gt("Archive", { $context: "verb, thread action" }),
-        swipeHint: gt("Opens the thread. Swipe left to archive."),
-        swipeSnoozeHint: gt("Opens the thread. Swipe left for archive and snooze actions."),
-        onPress: handleArchive,
-      };
-    }
+    if (swipeActions.primary === "archive") return archiveAction;
     if (swipeActions.primary === "unsnooze") {
       return {
         accessibilityLabel: gt("Wake {title} now", { title: thread.title }),
@@ -1365,8 +1371,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           onPress: handleSettle,
         };
   }, [
+    archiveAction,
     gt,
-    handleArchive,
     handleSettle,
     handleUnsettle,
     handleUnsnooze,
@@ -1411,9 +1417,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
   const swipeAccessibilityHint = !canSwipe
     ? gt("Opens the thread")
-    : secondaryAction === null
-      ? primaryAction.swipeHint
-      : primaryAction.swipeSnoozeHint;
+    : leadingAction
+      ? gt("Opens the thread. Swipe right to archive.")
+      : secondaryAction === null
+        ? primaryAction.swipeHint
+        : primaryAction.swipeSnoozeHint;
 
   const titleTextInset = props.project ? projectIconSize + 8 : 0;
   const cardContent = (
@@ -1816,6 +1824,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         onDelete={handleDelete}
         onSwipeableClose={props.onSwipeableClose}
         onSwipeableWillOpen={props.onSwipeableWillOpen}
+        leadingAction={leadingAction}
         primaryAction={primaryAction}
         secondaryAction={secondaryAction}
         extraAction={moveSwipeAction}
