@@ -104,7 +104,6 @@ import {
   type SidebarDropVerb,
   type SidebarRowEnvironment,
   resolveSidebarRowStatus,
-  resolveNeedsYouReason,
   resolveThreadLastVisitedAt,
   shouldRecedeSidebarThread,
   resolveWorkingStartedAt,
@@ -113,6 +112,7 @@ import {
   useSidebarRowSubscriptionLease,
   setFileDragActive,
 } from "../Sidebar.logic";
+import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
   LINKED_ITEMS_PREVIEW_LIMIT,

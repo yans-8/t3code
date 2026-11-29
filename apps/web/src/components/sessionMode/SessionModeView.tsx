@@ -25,7 +25,7 @@ import {
 } from "../../state/use-orchestration-command";
 import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
-import { resolveNeedsYouReason } from "../Sidebar.logic";
+import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";

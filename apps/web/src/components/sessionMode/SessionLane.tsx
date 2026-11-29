@@ -25,7 +25,7 @@ import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { QuoteReplySourceContext } from "../chat/quoteReply";
 import type { TimelineWindow } from "../chat/timelineWindow";
-import { resolveNeedsYouReason } from "../Sidebar.logic";
+import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
 import { useOpenThreadPage } from "../workflows/WorkflowThreadPane";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
