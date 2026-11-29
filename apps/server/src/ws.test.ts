@@ -176,6 +176,8 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
+import * as WebPush from "./webPush/WebPush.ts";
+import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as Recordings from "./recordings/Recordings.ts";
 import * as ServerConfigModule from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -841,6 +843,8 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ConversationSearch.ConversationSearch)({}),
   Layer.mock(LinkPreview.LinkPreview)({}),
   Layer.mock(VoiceReading.VoiceReading)({}),
+  Layer.mock(WebPush.WebPush)({}),
+  Layer.mock(HostClientSettings.HostClientSettings)({}),
   Layer.mock(Recordings.Recordings)({}),
   Layer.mock(WorkspacePaths.WorkspacePaths)({}),
   Layer.mock(TraceDiagnostics.TraceDiagnostics)({}),

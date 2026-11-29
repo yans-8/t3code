@@ -192,6 +192,8 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
+import * as WebPush from "./webPush/WebPush.ts";
+import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as Recordings from "./recordings/Recordings.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
@@ -1630,6 +1632,8 @@ export const layerWsRpc = (
       const conversationSearch = yield* ConversationSearch.ConversationSearch;
       const linkPreview = yield* LinkPreview.LinkPreview;
       const voiceReading = yield* VoiceReading.VoiceReading;
+      const webPush = yield* WebPush.WebPush;
+      const hostClientSettings = yield* HostClientSettings.HostClientSettings;
       const recordings = yield* Recordings.Recordings;
       const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
       const textGenerators = yield* TextGenerators.TextGenerators;
@@ -2900,6 +2904,11 @@ export const layerWsRpc = (
         [WS_METHODS.serverSearchConversations]: (input) => conversationSearch.search(input),
         [WS_METHODS.linkPreviewFetch]: (input) => linkPreview.fetch(input),
         [WS_METHODS.voiceReadingSynthesize]: (input) => voiceReading.synthesize(input),
+        [WS_METHODS.webPushGetPublicKey]: (_input) => webPush.getPublicKey(),
+        [WS_METHODS.webPushSubscribe]: (input) => webPush.subscribe(input),
+        [WS_METHODS.webPushUnsubscribe]: (input) => webPush.unsubscribe(input),
+        [WS_METHODS.webPushSendTest]: (input) => webPush.sendTest(input),
+        [WS_METHODS.serverGetHostClientSettings]: (_input) => hostClientSettings.read,
         [WS_METHODS.serverImportRecordings]: (_input) => recordings.importNew(),
         [WS_METHODS.serverGetRecording]: (input) => recordings.get(input.id),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>

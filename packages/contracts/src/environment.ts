@@ -120,6 +120,10 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   linkPreview: Schema.optionalKey(Schema.Boolean),
   /** Serves `voiceReading.synthesize` and honors `voiceReadingCommand`. */
   voiceReading: Schema.optionalKey(Schema.Boolean),
+  /** Serves the `webPush.*` methods and honors `webPushEnabled`. */
+  webPush: Schema.optionalKey(Schema.Boolean),
+  /** Serves `server.getHostClientSettings`. */
+  hostClientSettings: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.importRecordings` and `server.getRecording` and honors `recordingsCommand`. */
   recordings: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
