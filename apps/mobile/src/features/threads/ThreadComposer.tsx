@@ -475,6 +475,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [touchingVoice, setTouchingVoice] = useState(false);
   const [heldVoice, setHeldVoice] = useState(false);
   const [holdCancelArmed, setHoldCancelArmed] = useState(false);
+  const [voiceHoldStartedAsPrimary, setVoiceHoldStartedAsPrimary] = useState(false);
   const holdTranslationX = useSharedValue(0);
   const swipeCancelCueStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: Math.max(-130, Math.min(0, holdTranslationX.value)) }],
@@ -504,6 +505,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       setTouchingVoice(false);
       setHeldVoice(false);
       setHoldCancelArmed(false);
+      setVoiceHoldStartedAsPrimary(false);
       holdTranslationX.set(0);
     }
   }, [composerDraftKey, voicePhase, holdTranslationX]);
@@ -787,6 +789,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       />
     </View>
   );
+
+  const baseVoicePrimary =
+    PERSONAL_SHELL &&
+    voiceInput.isAvailable &&
+    !hasContent &&
+    !showStopAction &&
+    !showResumeAction &&
+    queuedEdit === null;
+  const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
 
   const compactBeforeSend =
     props.compactBeforeSend && !showResumeAction && queuedEdit === null
@@ -1193,6 +1204,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 {props.sendAccessory}
                 <ComposerDictationStartAction
                   size={usesLargeControls ? "large" : "regular"}
+                  variant={voicePrimary ? "primary" : "plain"}
+                  prominent={voicePrimary}
+                  active={touchingVoice || heldVoice}
+                  cancelArmed={holdCancelArmed}
                   state={voiceInput.state}
                   isAvailable={voiceInput.isAvailable}
                   disabled={isSubmissionLocked && !heldVoice && !touchingVoice}
@@ -1202,6 +1217,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   onTouchRecordingStart={
                     PERSONAL_SHELL
                       ? () => {
+                          setVoiceHoldStartedAsPrimary(baseVoicePrimary);
                           setTouchingVoice(true);
                           setHoldCancelArmed(false);
                           voiceInput.start();
@@ -1213,6 +1229,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     setTouchingVoice(false);
                     setHeldVoice(false);
                     setHoldCancelArmed(false);
+                    setVoiceHoldStartedAsPrimary(false);
                   }}
                   onHoldCancelArmed={() => setHoldCancelArmed(true)}
                   onHoldCancelDisarmed={() => setHoldCancelArmed(false)}
@@ -1220,11 +1237,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     setTouchingVoice(false);
                     setHeldVoice(false);
                     setHoldCancelArmed(false);
+                    setVoiceHoldStartedAsPrimary(false);
                   }}
                   onHoldRelease={() => {
                     setTouchingVoice(false);
                     setHeldVoice(false);
                     setHoldCancelArmed(false);
+                    setVoiceHoldStartedAsPrimary(false);
                     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                     void finishAndSendVoice();
                   }}
@@ -1232,6 +1251,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     setTouchingVoice(false);
                     setHeldVoice(false);
                     setHoldCancelArmed(false);
+                    setVoiceHoldStartedAsPrimary(false);
                     voiceInput.cancel();
                   }}
                 />
@@ -1252,7 +1272,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     disabled={!props.canOperateThread || resumingQueue}
                     onPress={() => void handleResumeQueue()}
                   />
-                ) : (
+                ) : voicePrimary ? null : (
                   <SendActionButton
                     size={usesLargeControls ? "large" : "regular"}
                     accessibilityLabel={sendBlockedReason ?? sendLabel}

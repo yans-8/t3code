@@ -18,6 +18,7 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
+  withSpring,
   withTiming,
   type EntryExitAnimationFunction,
   type SharedValue,
@@ -274,17 +275,36 @@ function VoiceActionButton(props: {
   readonly loading?: boolean;
   readonly onPress: NonNullable<PressableProps["onPress"]>;
   readonly variant?: "plain" | "primary";
+  readonly prominent?: boolean;
+  readonly active?: boolean;
+  readonly cancelArmed?: boolean;
 }) {
   const { scale } = useAndroidControlSizing();
   const variant = props.variant ?? "plain";
   const loading = props.loading === true;
   const large = props.size === "large";
-  const circleSize = Math.round((large ? 44 : 30) * scale);
+  const prominent = props.prominent === true;
+  const active = props.active === true;
+  const cancelArmed = props.cancelArmed === true;
+  const circleSize = Math.round(
+    (large ? 44 : variant === "primary" && prominent ? 38 : 30) * scale,
+  );
   const iconSize = Math.round(
-    (variant === "primary" ? (large ? 20 : 16) : large ? 24 : 20) * scale,
+    (variant === "primary" ? (large || prominent ? 20 : 16) : large ? 24 : 20) * scale,
   );
   const primaryStyle = useAnimatedStyle(() => ({
     opacity: withTiming(loading ? 0 : 1, DICTATION_TIMING),
+  }));
+  const activeScaleStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scale: withSpring(active ? 1.12 : 1, {
+          damping: 18,
+          stiffness: 340,
+          reduceMotion: ReduceMotion.System,
+        }),
+      },
+    ],
   }));
 
   return (
@@ -299,19 +319,29 @@ function VoiceActionButton(props: {
         opacity: props.disabled && !props.loading ? 0.4 : 1,
         // Matches ComposerActionButton so the circle stays concentric with the large composer corner.
         // An undefined width would still override the class's 44px width.
-        ...(variant === "primary" && large ? { width: 62 } : null),
+        ...(variant === "primary" && large
+          ? { width: 62 }
+          : variant === "primary" && prominent
+            ? { width: 48 }
+            : null),
       }}
     >
-      <View
+      <Animated.View
         className={cn(
           "items-center justify-center",
           variant === "primary" ? "rounded-full bg-subtle" : "size-[44px]",
         )}
-        style={variant === "primary" ? { width: circleSize, height: circleSize } : undefined}
+        style={[
+          variant === "primary" ? { width: circleSize, height: circleSize } : undefined,
+          activeScaleStyle,
+        ]}
       >
         {variant === "primary" ? (
           <Animated.View
-            className="absolute inset-0 rounded-full bg-primary"
+            className={cn(
+              "absolute inset-0 rounded-full",
+              cancelArmed ? "bg-danger" : "bg-primary",
+            )}
             style={primaryStyle}
           />
         ) : null}
@@ -324,13 +354,21 @@ function VoiceActionButton(props: {
               size={iconSize}
               weight={variant === "primary" ? "semibold" : "regular"}
               tintColorClassName={
-                variant === "primary" ? "accent-primary-foreground" : "accent-icon"
+                variant === "primary"
+                  ? cancelArmed
+                    ? "accent-danger-foreground"
+                    : "accent-primary-foreground"
+                  : active
+                    ? cancelArmed
+                      ? "accent-danger-foreground"
+                      : "accent-primary"
+                    : "accent-icon"
               }
               type="monochrome"
             />
           )}
         </View>
-      </View>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -474,6 +512,10 @@ function clearHoldGestureTimer(session: HoldGestureSession): void {
 
 export function ComposerDictationStartAction(props: {
   readonly size?: "regular" | "large";
+  readonly variant?: "plain" | "primary";
+  readonly prominent?: boolean;
+  readonly active?: boolean;
+  readonly cancelArmed?: boolean;
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
@@ -636,6 +678,10 @@ export function ComposerDictationStartAction(props: {
   const button = (
     <VoiceActionButton
       size={props.size}
+      variant={props.variant}
+      prominent={props.prominent}
+      active={props.active}
+      cancelArmed={props.cancelArmed}
       accessibilityLabel={openSettings ? gt("Open microphone settings") : gt("Start dictation")}
       disabled={props.disabled}
       icon="mic"

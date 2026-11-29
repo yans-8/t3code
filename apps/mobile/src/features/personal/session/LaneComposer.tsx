@@ -3,10 +3,13 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { type RefObject, useEffectEvent, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";
+import * as Haptics from "expo-haptics";
+import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 
-import { AppTextInput } from "../../../components/ui/AppText";
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { IconButton } from "../../../components/ui/IconButton";
 import { scopedThreadKey } from "../../../lib/scopedEntities";
@@ -16,12 +19,14 @@ import {
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
 import {
+  CompactVoiceWaveform,
   ComposerDictationCancelAction,
   ComposerDictationError,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
   ComposerDictationStatus,
   ComposerDictationToolbar,
+  DictationElapsedTime,
 } from "../../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
@@ -55,7 +60,14 @@ export function LaneComposer({
   const text = draft.text;
   const trimmed = text.trim();
   const [sending, setSending] = useState(false);
+  const [touchingVoice, setTouchingVoice] = useState(false);
   const [heldVoice, setHeldVoice] = useState(false);
+  const [holdCancelArmed, setHoldCancelArmed] = useState(false);
+  const [voiceHoldStartedAsPrimary, setVoiceHoldStartedAsPrimary] = useState(false);
+  const holdTranslationX = useSharedValue(0);
+  const swipeCancelCueStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: Math.max(-130, Math.min(0, holdTranslationX.value)) }],
+  }));
   const [selection, setSelection] = useState({ start: text.length, end: text.length });
 
   const submitText = useEffectEvent(async (payload: string) => {
@@ -89,12 +101,28 @@ export function LaneComposer({
     onChangeSelection: setSelection,
   });
 
+  const voicePhase = voiceInput.state.phase;
+  const prevDraftKeyRef = useRef(draftKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears held-voice state when dictation ends, errors, or switches lane
+  useEffect(() => {
+    const draftChanged = prevDraftKeyRef.current !== draftKey;
+    prevDraftKeyRef.current = draftKey;
+    if (draftChanged || voicePhase === "idle" || voicePhase === "error") {
+      setTouchingVoice(false);
+      setHeldVoice(false);
+      setHoldCancelArmed(false);
+      setVoiceHoldStartedAsPrimary(false);
+      holdTranslationX.set(0);
+    }
+  }, [draftKey, voicePhase, holdTranslationX]);
+
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     voiceInput.elapsedSeconds,
     m,
   );
   const dictationActive = voicePresentation.statusKind === "active";
+  const showDictationBar = dictationActive && !touchingVoice && !heldVoice;
   const canFinishVoice =
     dictationActive && voicePresentation.confirmationEnabled && send !== null && !sending;
 
@@ -107,20 +135,69 @@ export function LaneComposer({
 
   const showStop =
     working === true && onStop !== undefined && trimmed.length === 0 && !dictationActive;
+  const baseVoicePrimary =
+    PERSONAL_SHELL && voiceInput.isAvailable && trimmed.length === 0 && !showStop && !sending;
+  const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
 
   return (
     <View className="border-t border-border bg-screen">
+      {heldVoice && dictationActive ? (
+        <View className="flex-row items-center gap-3 border-b border-border bg-panel px-4 py-2">
+          {voiceInput.state.phase === "recording" ? (
+            <View
+              accessible
+              accessibilityLabel={voicePresentation.statusLabel ?? undefined}
+              className="shrink-0 flex-row items-center gap-1.5"
+            >
+              <View className="size-2 rounded-full bg-danger-foreground" />
+              <DictationElapsedTime
+                className="text-danger-foreground"
+                seconds={voiceInput.elapsedSeconds}
+              />
+              <CompactVoiceWaveform audioLevels={voiceInput.audioLevels} />
+            </View>
+          ) : voiceInput.state.phase === "preparing" && !holdCancelArmed ? (
+            <Text className="min-w-0 shrink text-sm text-foreground-muted" numberOfLines={1}>
+              {gt("Preparing voice input")}
+            </Text>
+          ) : null}
+          <Animated.View
+            className="ml-auto shrink flex-row items-center gap-2"
+            style={swipeCancelCueStyle}
+          >
+            <SymbolView
+              name={holdCancelArmed ? "xmark" : "arrow.left"}
+              size={14}
+              tintColorClassName={holdCancelArmed ? "accent-danger-foreground" : "accent-icon"}
+              type="monochrome"
+            />
+            <Text
+              numberOfLines={1}
+              className={
+                holdCancelArmed
+                  ? "text-sm font-t3-semibold text-danger-foreground"
+                  : "text-sm text-foreground"
+              }
+            >
+              {holdCancelArmed ? gt("Release to cancel") : gt("Swipe left to cancel")}
+            </Text>
+          </Animated.View>
+        </View>
+      ) : null}
       <ComposerDictationError
         error={voicePresentation.statusKind === "error" ? voicePresentation.statusLabel : null}
         onDismiss={voiceInput.cancel}
       />
-      {dictationActive ? (
+      {showDictationBar ? (
         <View className="px-2 py-2">
           <ComposerDictationToolbar showsDictation visible>
             <View className="h-[44px] flex-row items-center gap-1">
               <ComposerDictationCancelAction
                 presentation={voicePresentation}
-                onCancel={voiceInput.cancel}
+                onCancel={() => {
+                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                  voiceInput.cancel();
+                }}
               />
               <ComposerDictationStatus
                 audioLevels={voiceInput.audioLevels}
@@ -145,6 +222,7 @@ export function LaneComposer({
                     variant="primary"
                     accessibilityLabel={gt("Send dictation")}
                     onPress={() => {
+                      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       void finishAndSendVoice();
                     }}
                   />
@@ -169,26 +247,54 @@ export function LaneComposer({
             accessibilityLabel={placeholder}
           />
           <ComposerDictationStartAction
+            variant={voicePrimary ? "primary" : "plain"}
+            prominent={voicePrimary}
+            active={touchingVoice || heldVoice}
+            cancelArmed={holdCancelArmed}
             state={voiceInput.state}
             isAvailable={voiceInput.isAvailable}
-            disabled={(send === null || sending) && !heldVoice}
+            disabled={(send === null || sending) && !heldVoice && !touchingVoice}
             onStart={voiceInput.start}
             onCancel={voiceInput.cancel}
+            holdTranslationX={holdTranslationX}
             onTouchRecordingStart={
               PERSONAL_SHELL
                 ? () => {
-                    setHeldVoice(true);
+                    setVoiceHoldStartedAsPrimary(baseVoicePrimary);
+                    setTouchingVoice(true);
+                    setHoldCancelArmed(false);
                     voiceInput.start();
                   }
                 : undefined
             }
-            onTapRelease={() => setHeldVoice(false)}
-            onHoldRelease={() => {
+            onHoldActive={() => setHeldVoice(true)}
+            onTapRelease={() => {
+              setTouchingVoice(false);
               setHeldVoice(false);
+              setHoldCancelArmed(false);
+              setVoiceHoldStartedAsPrimary(false);
+            }}
+            onHoldCancelArmed={() => setHoldCancelArmed(true)}
+            onHoldCancelDisarmed={() => setHoldCancelArmed(false)}
+            onHoldLock={() => {
+              setTouchingVoice(false);
+              setHeldVoice(false);
+              setHoldCancelArmed(false);
+              setVoiceHoldStartedAsPrimary(false);
+            }}
+            onHoldRelease={() => {
+              setTouchingVoice(false);
+              setHeldVoice(false);
+              setHoldCancelArmed(false);
+              setVoiceHoldStartedAsPrimary(false);
+              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               void finishAndSendVoice();
             }}
             onHoldCancel={() => {
+              setTouchingVoice(false);
               setHeldVoice(false);
+              setHoldCancelArmed(false);
+              setVoiceHoldStartedAsPrimary(false);
               voiceInput.cancel();
             }}
           />
@@ -199,7 +305,7 @@ export function LaneComposer({
               accessibilityLabel={gt("Stop agent")}
               onPress={onStop}
             />
-          ) : (
+          ) : voicePrimary ? null : (
             <IconButton
               icon="arrow.up"
               variant="primary"

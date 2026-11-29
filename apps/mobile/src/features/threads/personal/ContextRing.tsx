@@ -202,6 +202,7 @@ export function ContextRing(props: {
     useContextWindowContinue(props);
 
   if (used === null || maxTokens === null) return null;
+  if (used < 70 && !continuing) return null;
   const tone = contextMeterTone(used);
   const color = String(
     (tone === "error" ? dangerColor : tone === "warning" ? warningColor : mutedColor) ?? "gray",
