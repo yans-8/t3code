@@ -7,6 +7,8 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { m } from "../i18n/messages";
 import { readLatestAssistantReply } from "../state/entities";
 import { claimReading, readingKeyForReply } from "./readAloud";
+import { warmReadingCommand } from "./readingVoice";
+import { getClientSettings } from "../hooks/useSettings";
 import {
   canSpeakReplies,
   speakText,
@@ -179,6 +181,8 @@ export function useVoiceConversation(input: {
 
   const toggle = useStableCallback(() => {
     if (!enabled) {
+      if (input.threadRef)
+        warmReadingCommand(input.threadRef.environmentId, getClientSettings().voiceReadingSpeed);
       listenArmedRef.current = true;
       setEnabledFor(input.ownerKey);
       return;
