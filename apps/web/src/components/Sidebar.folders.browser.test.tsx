@@ -125,7 +125,11 @@ function centerOf(locator: { element(): Element }) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-async function dragThread(row: { element(): Element }, target: { element(): Element }) {
+async function dragThread(
+  row: { element(): Element },
+  target: { element(): Element },
+  onHover?: () => void,
+) {
   const from = centerOf(row);
   const to = centerOf(target);
   row.element().dispatchEvent(pointerEvent("pointerdown", from, 1));
@@ -133,7 +137,11 @@ async function dragThread(row: { element(): Element }, target: { element(): Elem
     document.dispatchEvent(pointerEvent("pointermove", point, 1));
     await vi.waitFor(() => expect(document.elementFromPoint(point.x, point.y)).not.toBeNull());
   }
-  document.dispatchEvent(pointerEvent("pointerup", to, 0));
+  try {
+    onHover?.();
+  } finally {
+    document.dispatchEvent(pointerEvent("pointerup", to, 0));
+  }
 }
 
 describe("sidebar personal folders", () => {
@@ -199,7 +207,7 @@ describe("sidebar personal folders", () => {
     );
   });
 
-  it("moves a dragged thread onto a folder header, takes it out on a project header, and ignores its own folder", async () => {
+  it("moves a dragged thread into a whole folder, takes it out on a project header, and ignores its own folder", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -208,6 +216,7 @@ describe("sidebar personal folders", () => {
     const workspace = ProjectId.make("workspace");
     const { screen, dropThreadsOnFolder } = await renderSidebar([
       thread("Contract review", workspace, [threadFolderTag(hiring.id)]),
+      thread("Client kickoff", workspace, [threadFolderTag(clients.id)]),
       thread("Invoice cleanup", workspace),
     ]);
     await using _screen = screen;
@@ -218,7 +227,17 @@ describe("sidebar personal folders", () => {
         .filter({ hasText: name })
         .getByRole("button")
         .first();
-    await dragThread(screen.getByText("Invoice cleanup").first(), folderHeader("Clients"));
+    const clientFolder = folderHeader("Clients").element().closest("[data-sidebar-folder-drop]");
+    await dragThread(
+      screen.getByText("Invoice cleanup").first(),
+      screen.getByText("Client kickoff").first(),
+      () => {
+        expect(clientFolder).toHaveAttribute("data-sidebar-folder-over", "true");
+        expect(clientFolder).toContainElement(folderHeader("Clients").element());
+        expect(clientFolder).toContainElement(screen.getByText("Client kickoff").element());
+      },
+    );
+    expect(clientFolder).not.toHaveAttribute("data-sidebar-folder-over");
     await vi.waitFor(() => expect(dropThreadsOnFolder).toHaveBeenCalledTimes(1));
     expect(dropThreadsOnFolder).toHaveBeenLastCalledWith(
       [expect.objectContaining({ title: "Invoice cleanup" })],

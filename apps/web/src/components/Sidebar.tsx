@@ -2082,7 +2082,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scroll = dragScrollRef.current;
     if (scroll && scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
-  // Folder headers take drops only in the boring sidebar, whose server settings hold the folders.
+  // Folder drops are available in the boring sidebar, whose server settings hold the folders.
   const folderDropEnabled = projectFolders !== null && threadFolders.available;
   const folderDropThreads = () =>
     contextDragThreads().flatMap((ref) => {
@@ -2113,7 +2113,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         endThreadContextDrag();
         return false;
       }
-      // Rows do not move in folder mode, so the ghost shows what is being carried to a header.
+      // Rows do not move in folder mode, so the ghost shows what is being carried.
       hoverFolderDropTarget(point, (folderId) => planFolderDrop(folderId).length > 0);
       showThreadContextDragGhost(point);
       return false;
@@ -4227,7 +4227,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onDraftContextMenu={handleDraftContextMenu}
                       />,
                     ];
-                    const pushFolderThreads = (
+                    const renderFolderThreads = (
                       folderKey: string,
                       folder: {
                         readonly collapsed: boolean;
@@ -4238,11 +4238,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     ) => {
                       const folderRow = sidebarFolderRowId(folderKey);
                       const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
-                      for (const thread of folder.threads) {
-                        items.push(renderThreadRow(thread, "active", folderRow));
-                      }
-                      if (!showMore && !folder.canShowLess) return;
-                      items.push(
+                      const rows = folder.threads.map((thread) =>
+                        renderThreadRow(thread, "active", folderRow),
+                      );
+                      if (!showMore && !folder.canShowLess) return rows;
+                      rows.push(
                         <li key={`project-folder-more:${folderKey}`} className="list-none">
                           <button
                             type="button"
@@ -4264,6 +4264,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           </button>
                         </li>,
                       );
+                      return rows;
                     };
                     for (const item of sidebarListItems) {
                       if (item.kind === "thread") {
@@ -4335,9 +4336,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={togglePersonalFolder}
                               onContextMenu={handlePersonalFolderContextMenu}
-                            />,
+                            >
+                              {renderFolderThreads(folderKey, folder)}
+                            </SidebarPersonalFolderHeader>,
                           );
-                          pushFolderThreads(folderKey, folder);
                         }
                         for (const folder of projectFolders) {
                           items.push(
@@ -4349,9 +4351,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
-                            />,
+                            >
+                              {renderFolderThreads(folder.group.projectKey, folder)}
+                            </SidebarProjectFolderHeader>,
                           );
-                          pushFolderThreads(folder.group.projectKey, folder);
                         }
                         continue;
                       }

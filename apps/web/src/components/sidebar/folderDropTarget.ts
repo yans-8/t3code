@@ -1,7 +1,7 @@
 const TARGET_ATTRIBUTE = "data-sidebar-folder-drop";
 const OVER_ATTRIBUTE = "data-sidebar-folder-over";
 
-/** Marks a header as a drop target; the value is the folder id, empty for no folder. */
+/** Marks a folder as a drop target; the value is the folder id, empty for no folder. */
 export function folderDropTargetProps(folderId: string | null) {
   return { [TARGET_ATTRIBUTE]: folderId ?? "" } as const;
 }
