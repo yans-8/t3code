@@ -12,10 +12,9 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, InfoIcon, LogOutIcon } from "lucide-react";
-import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
-import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
@@ -30,7 +29,7 @@ import {
 } from "../../state/use-orchestration-command";
 import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
-import { resolveNeedsYouReason } from "../Sidebar.logic";
+import { resolveNeedsYouReason, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { useThreadCycle } from "../chat/useThreadCycle";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
@@ -41,15 +40,8 @@ import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SessionCoordinator, SessionLane } from "./SessionLane";
-import { SessionResizeHandle } from "./SessionResizeHandle";
 import { SessionLanePager, SessionPlateSheet, useVerticalPull } from "./SessionLanePager";
-import {
-  closedLaneUndo,
-  laneSlotCount,
-  lanesThatLeft,
-  listSessionLaneThreads,
-  splitLanes,
-} from "./sessionMode.logic";
+import { closedLaneUndo, lanesThatLeft, listSessionLaneThreads } from "./sessionMode.logic";
 import { exitSessionMode } from "./sessionModeNavigation";
 
 interface Lane {
@@ -58,16 +50,13 @@ interface Lane {
   readonly title: string;
 }
 
-/**
- * Session mode: the coordinator thread with its plate on the left, and one lane per item it
- * opened to the right. Lanes that do not fit wait as tabs. On an iPad two lanes share the row;
- * on a phone the lanes page one per screen and the plate comes down over them as a sheet.
- */
+const PLATE_TAB = "plate";
+
 export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRef }) {
   const { coordinatorRef } = props;
   const gt = useGT();
   const router = useRouter();
-  const { touch, phone, tablet } = useTouchLayout();
+  const { touch, phone } = useTouchLayout();
   const source = useClientSettings((settings) => settings.sessionLaneSource);
   const coordinatorKey = scopedThreadKey(coordinatorRef);
   const coordinator = useQuietThreadShell(coordinatorRef);
@@ -106,13 +95,49 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
     (entry) => entry.key !== coordinatorKey,
   );
   const lanes = source === "session" ? sessionLanes : needsYouLanes;
-  const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(() => new Set());
   const paneRef = useRef<HTMLDivElement>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const tabId = useId();
   const [focusRequest, setFocusRequest] = useState<ScopedThreadRef | null>(null);
-  const [activePane, setActivePane] = useState(coordinatorKey);
+  const [selectedPane, setSelectedPane] = useState(PLATE_TAB);
+  const activePane =
+    selectedPane === coordinatorKey || lanes.some((lane) => lane.key === selectedPane)
+      ? selectedPane
+      : PLATE_TAB;
+  const activeLane = lanes.find((lane) => lane.key === activePane);
   const sessionLayoutKey = `t3.session-layout:${coordinatorKey}`;
-  const availableLanes = lanes.filter((lane) => !hiddenKeys.has(lane.key));
-  const hiddenLanes = lanes.filter((lane) => hiddenKeys.has(lane.key));
+  const messages = useMessages();
+  const laneTabs = lanes.map((lane) => {
+    const shell = readThreadShell(lane.ref);
+    const reason = shell === null ? null : resolveNeedsYouReason(shell);
+    const attention = attentionByKey.get(lane.key);
+    const status = shell === null ? null : resolveSidebarThreadStatus(shell);
+    return {
+      key: lane.key,
+      title: shell?.title ?? gt("Lane"),
+      status:
+        reason !== null
+          ? messages(reason)
+          : attention === "review"
+            ? gt("Ready to review")
+            : attention === "quiet"
+              ? gt("No recent progress")
+              : status === "working" || status === "preparing"
+                ? gt("Working")
+                : status === "waiting"
+                  ? gt("Waiting")
+                  : status === "failed"
+                    ? gt("Failed")
+                    : null,
+      attention: attention !== undefined || reason !== null,
+    };
+  });
+  const tabs = [
+    { key: coordinatorKey, title: gt("General"), status: null, attention: false },
+    { key: PLATE_TAB, title: gt("Plate"), status: null, attention: false },
+    ...laneTabs,
+  ];
+  const activeTabIndex = tabs.findIndex((tab) => tab.key === activePane);
 
   // Give session lanes the available width, restoring the sidebar on exit.
   const { open: sidebarOpen, setOpen } = useSidebar();
@@ -127,41 +152,20 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
       if (wasOpen) setSidebarOpen(true);
     };
   }, [phone]);
-  const [areaNode, setAreaNode] = useState<HTMLDivElement | null>(null);
-  const [areaWidth, setAreaWidth] = useState<number | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the lane area, whose width decides how many lanes fit side by side
-  useEffect(() => {
-    if (areaNode === null) return;
-    return observeResize(areaNode, (entries) => {
-      const width = entries.at(-1)?.contentRect.width;
-      if (width !== undefined) setAreaWidth(width);
-    });
-  }, [areaNode]);
-  const laneSlots = laneSlotCount(lanes.length, areaWidth, tablet ? "tablet" : "desktop");
-  const [promotedKey, setPromotedKey] = useState<string | null>(null);
-  const { visible, waiting } = splitLanes(availableLanes, laneSlots, promotedKey);
-  const waitingLanes = [...waiting, ...hiddenLanes];
   const showLane = (key: string, ref: ScopedThreadRef) => {
-    setHiddenKeys((current) => {
-      if (!current.has(key)) return current;
-      const next = new Set(current);
-      next.delete(key);
-      return next;
-    });
-    if (key !== coordinatorKey) setPromotedKey(key);
-    setActivePane(key);
+    setSelectedPane(key);
     setFocusRequest(ref);
+  };
+  const selectTab = (index: number, focus = false) => {
+    const tab = tabs[index];
+    if (!tab) return;
+    setSelectedPane(tab.key);
+    if (focus) tabListRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
   };
   const switcher = useThreadCycle({
     enabled: !phone,
     currentKey: activePane,
-    rows: [
-      { key: coordinatorKey, title: coordinator?.title ?? gt("Coordinator") },
-      ...lanes.map((lane) => ({
-        key: lane.key,
-        title: readThreadShell(lane.ref)?.title ?? gt("Lane"),
-      })),
-    ],
+    rows: [{ key: coordinatorKey, title: gt("General") }, ...laneTabs],
     onSelect: (key) => {
       const ref =
         key === coordinatorKey ? coordinatorRef : lanes.find((lane) => lane.key === key)?.ref;
@@ -257,7 +261,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
       onValueChange={(next) => {
         const value = next[0];
         if (value === "session" || value === "needs-you") {
-          setPromotedKey(null);
+          setSelectedPane(PLATE_TAB);
           void updateClientSettings({ sessionLaneSource: value });
         }
       }}
@@ -378,11 +382,6 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
           label={laneCostLabel}
           side="bottom"
         />
-        {waitingLanes.length > 0 ? (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {gt("{count} hidden", { count: waitingLanes.length })}
-          </span>
-        ) : null}
         <Button
           className={cn("ms-auto shrink-0", touch && "sm:h-11")}
           variant="outline"
@@ -395,119 +394,123 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
       </WorkspacePageHeader>
       {switcher}
       <div
+        ref={tabListRef}
+        role="tablist"
+        aria-label={gt("Session lanes")}
+        className="flex min-w-0 shrink-0 items-stretch overflow-x-auto border-b px-2"
+      >
+        {tabs.map((tab, index) => (
+          <SharedTooltipTrigger
+            key={tab.key}
+            label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+            side="bottom"
+            render={
+              <button
+                type="button"
+                role="tab"
+                id={`${tabId}-${index}`}
+                aria-selected={tab.key === activePane}
+                aria-controls={`${tabId}-panel`}
+                aria-label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+                tabIndex={tab.key === activePane ? 0 : -1}
+                onClick={() => selectTab(index)}
+                onKeyDown={(event) => {
+                  const direction = getComputedStyle(event.currentTarget).direction;
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? tabs.length - 1
+                        : event.key === "ArrowRight" || event.key === "ArrowLeft"
+                          ? (index +
+                              tabs.length +
+                              ((event.key === "ArrowRight") !== (direction === "rtl") ? 1 : -1)) %
+                            tabs.length
+                          : null;
+                  if (next === null) return;
+                  event.preventDefault();
+                  selectTab(next, true);
+                }}
+                className={cn(
+                  "flex h-9 max-w-60 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 border-transparent px-3 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                  tab.key === activePane && "border-primary font-semibold text-foreground",
+                  touch && "h-11",
+                )}
+              />
+            }
+          >
+            {tab.status !== null ? (
+              <span
+                aria-hidden
+                className={cn(
+                  "size-1.5 shrink-0 rounded-full bg-muted-foreground",
+                  tab.attention && "bg-primary",
+                )}
+              />
+            ) : null}
+            <span className="truncate">{tab.title}</span>
+          </SharedTooltipTrigger>
+        ))}
+      </div>
+      <div
+        id={`${tabId}-panel`}
+        aria-labelledby={`${tabId}-${activeTabIndex}`}
+        role="tabpanel"
         ref={paneRef}
         className="flex min-h-0 min-w-0 flex-1"
-        onFocusCapture={(event) => {
-          const id = (event.target as HTMLElement).closest<HTMLElement>("[data-session-pane]")
-            ?.dataset.sessionPane;
-          if (id === undefined) return;
-          setActivePane(id);
-        }}
       >
-        {/* An iPad gives the plate a little less, so two lanes fit beside it in portrait. */}
-        <div className={cn("flex min-h-0 min-w-0 shrink-0", tablet ? "w-[340px]" : "w-[360px]")}>
-          {coordinatorPane("min-w-0 flex-1")}
-        </div>
-        <SessionResizeHandle
-          label={gt("Resize coordinator panel")}
-          minBefore={260}
-          minAfter={300}
-          storageKey={`${sessionLayoutKey}:coordinator`}
-        />
-        <div ref={setAreaNode} className="flex min-h-0 min-w-0 flex-1">
-          {visible.length === 0
-            ? noLanes
-            : visible.map((lane, index) => (
-                <Fragment key={lane.key}>
-                  {index > 0 ? (
-                    <SessionResizeHandle
-                      label={gt("Resize lanes")}
-                      minBefore={260}
-                      minAfter={260}
-                      storageKey={`${sessionLayoutKey}:lane:${index}`}
-                    />
-                  ) : null}
-                  <SessionLane
-                    threadRef={lane.ref}
-                    onDone={() => void closeLane(lane.ref)}
-                    onHide={() => {
-                      setHiddenKeys((current) => new Set([...current, lane.key]));
-                      showLane(coordinatorKey, coordinatorRef);
-                    }}
-                    active={activePane === lane.key}
-                    resizeStorageKey={`${sessionLayoutKey}:item:${lane.key}`}
-                    className="min-w-0 flex-1 basis-0"
-                  />
-                </Fragment>
-              ))}
-          {waitingLanes.length > 0 ? (
-            <nav
-              aria-label={gt("Waiting lanes")}
-              className={cn(
-                "flex shrink-0 flex-col gap-1 overflow-y-auto border-s py-1",
-                touch ? "w-11" : "w-8",
-              )}
-            >
-              {waitingLanes.map((lane) => (
-                <WaitingLaneTab
-                  key={lane.key}
-                  threadRef={lane.ref}
-                  touch={touch}
-                  attention={attentionByKey.get(lane.key)}
-                  onSelect={() => showLane(lane.key, lane.ref)}
-                />
-              ))}
-            </nav>
-          ) : null}
-        </div>
+        {activeLane ? (
+          <SessionLane
+            key={activeLane.key}
+            threadRef={activeLane.ref}
+            onDone={() => void closeLane(activeLane.ref)}
+            resizeStorageKey={`${sessionLayoutKey}:item:${activeLane.key}`}
+            className="min-w-0 flex-1"
+          />
+        ) : (
+          <SessionCoordinator
+            key={activePane}
+            threadRef={coordinatorRef}
+            view={activePane === coordinatorKey ? "general" : "plate"}
+            className="min-w-0 flex-1"
+          >
+            {activePane === PLATE_TAB && (
+              <div className="mx-auto w-full max-w-4xl space-y-2 px-3 py-4">
+                <h2 className="text-sm font-medium">
+                  <T>Open lanes</T>
+                </h2>
+                {laneTabs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    <T>No lanes open</T>
+                  </p>
+                ) : (
+                  <ul className="divide-y rounded-md border">
+                    {laneTabs.map((tab, index) => (
+                      <li key={tab.key}>
+                        <button
+                          type="button"
+                          onClick={() => selectTab(index + 2, true)}
+                          className="flex w-full cursor-pointer items-baseline justify-between gap-4 px-3 py-2.5 text-start text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <span className="min-w-0 font-medium">{tab.title}</span>
+                          {tab.status !== null ? (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {tab.status}
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button variant="ghost" size="xs" onClick={() => selectTab(0, true)}>
+                  <T>Ask in General</T>
+                </Button>
+              </div>
+            )}
+          </SessionCoordinator>
+        )}
       </div>
     </SidebarInset>
-  );
-}
-
-function WaitingLaneTab(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly touch: boolean;
-  readonly attention: string | undefined;
-  readonly onSelect: () => void;
-}) {
-  const gt = useGT();
-  const shell = useQuietThreadShell(props.threadRef);
-  const title = shell?.title ?? gt("Loading the thread…");
-  const messages = useMessages();
-  const reason = shell === null ? null : resolveNeedsYouReason(shell);
-  const reasonLabel =
-    reason !== null
-      ? messages(reason)
-      : props.attention === "review"
-        ? gt("Ready to review")
-        : props.attention === "quiet"
-          ? gt("No recent progress")
-          : null;
-  const label = reasonLabel === null ? title : `${title} · ${reasonLabel}`;
-  return (
-    <SharedTooltipTrigger
-      render={
-        <button
-          type="button"
-          aria-label={label}
-          onClick={props.onSelect}
-          className={cn(
-            "flex w-full cursor-pointer flex-col items-center gap-1.5 py-2 text-muted-foreground text-xs hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-            // A 44pt finger target across, and tall enough to aim at.
-            props.touch && "min-h-24 py-3",
-          )}
-        />
-      }
-      label={label}
-      side="left"
-    >
-      {reasonLabel !== null ? (
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
-      ) : null}
-      <span aria-hidden className="max-h-40 truncate [writing-mode:vertical-rl]">
-        {title}
-      </span>
-    </SharedTooltipTrigger>
   );
 }

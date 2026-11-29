@@ -35,7 +35,7 @@ import { type LaneArtifactKind, pickLaneArtifact, pinnedCardSummary } from "./se
 const NO_HIDDEN_ITEMS: ReadonlySet<string> = new Set();
 
 /** The artifact a thread pins and the timeline window that leaves it out. */
-function useLaneArtifact(threadRef: ScopedThreadRef, kind: LaneArtifactKind) {
+function useLaneArtifact(threadRef: ScopedThreadRef | null, kind: LaneArtifactKind) {
   const artifact = pickLaneArtifact(useThreadVisibleTurnItems(threadRef), kind);
   const messageId = artifact?.messageId ?? null;
   const timelineWindow: TimelineWindow = {
@@ -112,7 +112,7 @@ function SessionPinnedMessage(props: {
 /** The thread's own chat, embedded as side chats are; tool diffs and commands open the thread. */
 function EmbeddedSessionChat(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly timelineWindow: TimelineWindow;
+  readonly timelineWindow?: TimelineWindow;
 }) {
   const gt = useGT();
   const openThreadPage = useOpenThreadPage();
@@ -140,7 +140,7 @@ function EmbeddedSessionChat(props: {
             threadId={props.threadRef.threadId}
             routeKind="server"
             embedded={panel}
-            timelineWindow={props.timelineWindow}
+            {...(props.timelineWindow ? { timelineWindow: props.timelineWindow } : {})}
           />
         </ComposerHandleContext>
       </BackgroundThreadContext>
@@ -152,13 +152,18 @@ function EmbeddedSessionChat(props: {
 export function SessionCoordinator(props: {
   readonly threadRef: ScopedThreadRef;
   readonly active?: boolean;
+  readonly view?: "general" | "plate";
+  readonly children?: React.ReactNode;
   readonly resizeStorageKey?: string | undefined;
   /** Its size and edge: a column beside the lanes, or the whole phone sheet. */
   readonly className: string;
 }) {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "plate");
+  const { artifact, timelineWindow } = useLaneArtifact(
+    props.view === "general" ? null : props.threadRef,
+    "plate",
+  );
   const postedAt =
     artifact === null
       ? null
@@ -172,41 +177,61 @@ export function SessionCoordinator(props: {
       data-side-chat-pane={props.threadRef.threadId}
       data-session-pane={scopedThreadKey(props.threadRef)}
       tabIndex={-1}
-      aria-label={gt("Coordinator")}
+      aria-label={props.view === "plate" ? gt("Plate") : gt("Coordinator")}
       className={cn("flex min-h-0 flex-col", props.className)}
     >
-      <div className="flex min-h-0 max-h-[55%] shrink-0 flex-col border-b">
+      {props.view === "general" ? (
+        <EmbeddedSessionChat threadRef={props.threadRef} />
+      ) : (
         <div
           className={cn(
-            "flex h-8 shrink-0 items-center gap-2 px-3 text-xs text-muted-foreground",
-            props.active && "bg-accent text-accent-foreground",
+            "scrollbar-gutter-both flex min-h-0 flex-col",
+            props.view === "plate" ? "flex-1 overflow-y-auto" : "max-h-[55%] shrink-0 border-b",
           )}
         >
-          <span className="font-medium text-foreground">
-            <T>Plate</T>
-          </span>
-          {postedAt ? <span>{postedAt}</span> : null}
+          {props.children}
+          <div
+            className={cn(
+              "flex h-8 shrink-0 items-center gap-2 px-3 text-xs text-muted-foreground",
+              props.view === "plate" && "mx-auto w-full max-w-4xl",
+              props.active && "bg-accent text-accent-foreground",
+            )}
+          >
+            <span className="font-medium text-foreground">
+              <T>Plate</T>
+            </span>
+            {postedAt ? <span>{postedAt}</span> : null}
+          </div>
+          {artifact === null ? (
+            <p className="px-3 pb-3 text-xs text-muted-foreground">
+              <T>The plate shows here when the coordinator posts a table.</T>
+            </p>
+          ) : (
+            <SessionPinnedMessage
+              threadRef={props.threadRef}
+              message={artifact}
+              className={cn(
+                "px-3 pb-3",
+                props.view === "plate"
+                  ? "mx-auto w-full max-w-4xl"
+                  : "min-h-0 flex-1 overflow-y-auto",
+              )}
+            />
+          )}
         </div>
-        {artifact === null ? (
-          <p className="px-3 pb-3 text-xs text-muted-foreground">
-            <T>The plate shows here when the coordinator posts a table.</T>
-          </p>
-        ) : (
-          <SessionPinnedMessage
-            threadRef={props.threadRef}
-            message={artifact}
-            className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+      )}
+      {props.view === undefined ? (
+        <>
+          <SessionResizeHandle
+            horizontal
+            label={gt("Resize plate and conversation")}
+            minBefore={80}
+            minAfter={160}
+            storageKey={props.resizeStorageKey}
           />
-        )}
-      </div>
-      <SessionResizeHandle
-        horizontal
-        label={gt("Resize plate and conversation")}
-        minBefore={80}
-        minAfter={160}
-        storageKey={props.resizeStorageKey}
-      />
-      <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+          <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+        </>
+      ) : null}
     </aside>
   );
 }
