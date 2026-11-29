@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { resolveTouchLayout } from "./touchLayout";
 
@@ -11,13 +11,17 @@ describe("resolveTouchLayout", () => {
     });
   });
   it("turns on for a touch screen and splits phone from tablet by width", () => {
-    expect(resolveTouchLayout({ mode: "auto", coarsePointer: true, narrow: true }).phone).toBe(true);
+    expect(resolveTouchLayout({ mode: "auto", coarsePointer: true, narrow: true }).phone).toBe(
+      true,
+    );
     expect(resolveTouchLayout({ mode: "auto", coarsePointer: true, narrow: false }).tablet).toBe(
       true,
     );
   });
   it("honors on and off over the pointer", () => {
     expect(resolveTouchLayout({ mode: "on", coarsePointer: false, narrow: true }).phone).toBe(true);
-    expect(resolveTouchLayout({ mode: "off", coarsePointer: true, narrow: true }).touch).toBe(false);
+    expect(resolveTouchLayout({ mode: "off", coarsePointer: true, narrow: true }).touch).toBe(
+      false,
+    );
   });
 });

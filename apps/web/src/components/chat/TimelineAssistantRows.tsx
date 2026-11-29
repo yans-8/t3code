@@ -1,5 +1,10 @@
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import {
+  MessageId,
+  type ResponseContextRecord,
+  type ScopedThreadRef,
+  type TurnItemId,
+} from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
@@ -243,7 +248,7 @@ function AssistantMessageMeta({
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible || starred || reading
           ? "opacity-100"
-          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
+          : "opacity-0 pointer-coarse:opacity-100 in-data-[touch]:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
         className,
       )}
     >
@@ -293,6 +298,34 @@ function AssistantMessageMeta({
   );
 }
 
+/** Attaches a reply to the composer as a response reference, as its Reply button does. */
+export function replyToAssistantMessage(input: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onReplyToResponse: (response: ResponseContextRecord) => boolean;
+  readonly message: ChatMessage;
+  readonly itemId: TurnItemId;
+}): boolean {
+  const { threadRef, message, itemId } = input;
+  // The meta row can sit below trailing tool rows, so the message may be virtualized away.
+  const source = [
+    ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+  ].find(
+    (element) =>
+      element.dataset.assistantCitationSource === message.id &&
+      element.dataset.assistantCitationThread === threadRef.threadId &&
+      element.dataset.assistantCitationEnvironment === threadRef.environmentId,
+  );
+  const opening = captureAssistantMessageOpening(source ?? null, message.text);
+  if (!opening) return false;
+  return input.onReplyToResponse(
+    responseContextRecord({
+      citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
+      itemId,
+      subagents: readResponseSubagents(threadRef, itemId),
+    }),
+  );
+}
+
 function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemId: TurnItemId }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
@@ -300,24 +333,7 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
   if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
 
   const reply = () => {
-    // The meta row can sit below trailing tool rows, so the message may be virtualized away.
-    const source = [
-      ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
-    ].find(
-      (element) =>
-        element.dataset.assistantCitationSource === message.id &&
-        element.dataset.assistantCitationThread === threadRef.threadId &&
-        element.dataset.assistantCitationEnvironment === threadRef.environmentId,
-    );
-    const opening = captureAssistantMessageOpening(source ?? null, message.text);
-    if (!opening) return;
-    onReplyToResponse(
-      responseContextRecord({
-        citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
-        itemId,
-        subagents: readResponseSubagents(threadRef, itemId),
-      }),
-    );
+    replyToAssistantMessage({ threadRef, onReplyToResponse, message, itemId });
   };
 
   return (

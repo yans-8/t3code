@@ -37,6 +37,7 @@ export function useTouchLayout(): TouchLayout {
 /** `data-touch="phone" | "tablet"` on <html>, so CSS can size targets without prop drilling. */
 export function useTouchLayoutRootAttribute(layout: TouchLayout): void {
   const value = layout.phone ? "phone" : layout.tablet ? "tablet" : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the layout onto <html data-touch> for CSS while mounted
   useEffect(() => {
     const root = document.documentElement;
     if (value === null) {
