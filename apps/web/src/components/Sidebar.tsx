@@ -2615,6 +2615,61 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const archiveSelectedThreads = useStableCallback(async () => {
+    const api = readLocalApi();
+    if (!api) return;
+    const selected = [...useThreadSelectionStore.getState().selectedThreadKeys].flatMap((key) => {
+      const thread = threadByKeyRef.current.get(key);
+      return thread ? [thread] : [];
+    });
+    const archivableThreads = selected.filter((thread) => threadRuntimeCanArchive(thread.runtime));
+    const skipped = selected.length - archivableThreads.length;
+    if (skipped > 0) {
+      toastManager.add({
+        type: "warning",
+        title: gt("Running threads cannot be archived"),
+        description: gt(
+          "{count, plural, one {{count} thread was skipped} other {{count} threads were skipped}}",
+          { count: skipped },
+        ),
+      });
+    }
+    if (archivableThreads.length === 0 || !checkThreadOperations(archivableThreads)) return;
+    if (confirmThreadArchive) {
+      const confirmed = await settlePromise(() =>
+        api.dialogs.confirm(
+          gt("{count, plural, one {Archive {count} thread?} other {Archive {count} threads?}}", {
+            count: archivableThreads.length,
+          }),
+        ),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
+    }
+    clearSelection();
+    // One at a time: archiving the open thread navigates, and each archive joins one Undo notice.
+    let failed = 0;
+    let firstError: unknown = null;
+    for (const thread of archivableThreads) {
+      const result = await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        failed += 1;
+        if (firstError === null) firstError = squashAtomCommandFailure(result);
+      }
+    }
+    if (failed > 0) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt(
+            "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}",
+            { count: failed },
+          ),
+          description: thrownErrorMessage(firstError, m) ?? gt("An error occurred."),
+        }),
+      );
+    }
+  });
+
   const handleMultiSelectContextMenu = useStableCallback(
     async (position: { x: number; y: number }, source: ContextMenuSource) => {
       const api = readLocalApi();
@@ -2857,40 +2912,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value === "archive") {
-        if (confirmThreadArchive) {
-          const confirmed = await settlePromise(() =>
-            api.dialogs.confirm(
-              gt(
-                "{count, plural, one {Archive {count} thread?} other {Archive {count} threads?}}",
-                { count: archivableThreads.length },
-              ),
-            ),
-          );
-          if (confirmed._tag === "Failure" || !confirmed.value) return;
-        }
-        clearSelection();
-        // One at a time: archiving the open thread navigates, and each archive joins one Undo notice.
-        let failed = 0;
-        let firstError: unknown = null;
-        for (const thread of archivableThreads) {
-          const result = await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
-          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-            failed += 1;
-            if (firstError === null) firstError = squashAtomCommandFailure(result);
-          }
-        }
-        if (failed > 0) {
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt(
-                "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}",
-                { count: failed },
-              ),
-              description: thrownErrorMessage(firstError, m) ?? gt("An error occurred."),
-            }),
-          );
-        }
+        await archiveSelectedThreads();
         return;
       }
       if (clicked.value === "mark-unread") {
@@ -3399,6 +3421,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         platform: navigator.platform,
         context: threadShortcutContext(routeThreadRef),
       });
+      if (
+        command === "thread.archive" &&
+        useThreadSelectionStore.getState().selectedThreadKeys.size > 0
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void archiveSelectedThreads();
+        return;
+      }
+      if (event.eventPhase === Event.CAPTURING_PHASE) return;
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
@@ -3426,9 +3458,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (jumpIndex === null) return;
       navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
     };
+    window.addEventListener("keydown", onWindowKeyDown, true);
     window.addEventListener("keydown", onWindowKeyDown);
-    return () => window.removeEventListener("keydown", onWindowKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onWindowKeyDown, true);
+      window.removeEventListener("keydown", onWindowKeyDown);
+    };
   }, [
+    archiveSelectedThreads,
     draftIdByRowKey,
     keybindings,
     navigateToDraft,
