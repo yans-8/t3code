@@ -79,6 +79,19 @@ export interface SelectableMarkdownTextProps {
   readonly preserveSoftBreaks?: boolean;
   readonly onLinkPress?: (href: string) => void;
   readonly onCiteText?: (text: string) => void;
+  /** Adds Reply to the selection menu: quotes the selected text into the composer. */
+  readonly onReplyText?: ((text: string) => void) | undefined;
+  /**
+   * Renders a fenced code block itself, such as an ```email draft as a card. Returning undefined
+   * keeps the usual code block.
+   */
+  readonly renderCodeBlock?:
+    | ((block: {
+        readonly language: string;
+        readonly code: string;
+        readonly isComplete: boolean;
+      }) => import("react").ReactElement | undefined)
+    | undefined;
   readonly fileContextMenu?: (href: string) => MarkdownFileContextMenu | undefined;
   readonly onFileContextMenuAction?: (href: string, actionId: string) => void;
   readonly linkCustomization?: (href: string) => MarkdownLinkCustomization | undefined;
