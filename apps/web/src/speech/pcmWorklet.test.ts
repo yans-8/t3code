@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 
-it("meters microphone-only capture like transcription without emitting PCM", async () => {
+it("captures opening audio immediately and meters microphone-only capture without emitting PCM", async () => {
   using globals = new DisposableStack();
   const setGlobal = (name: string, value: unknown) => {
     const original = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -19,13 +19,26 @@ it("meters microphone-only capture like transcription without emitting PCM", asy
       return true;
     }
   }
-  let Processor!: new (options?: { processorOptions: { meterOnly: boolean } }) => Worklet;
+  let Processor!: new (options?: {
+    processorOptions: { meterOnly?: boolean; startImmediately?: boolean };
+  }) => Worklet;
   setGlobal("sampleRate", 48_000);
   setGlobal("AudioWorkletProcessor", Worklet);
   setGlobal("registerProcessor", (_name: string, processor: typeof Processor) => {
     Processor = processor;
   });
   await import("./pcmWorklet");
+  const immediate = new Processor({ processorOptions: { startImmediately: true } });
+  immediate.process([[new Float32Array(480).fill(0.25)]]);
+  immediate.process([[new Float32Array(480).fill(0.5)]]);
+  immediate.port.onmessage?.({ data: "stop" });
+  const openingPcm: unknown = immediate.port.postMessage.mock.calls[0]?.[0];
+  expect(openingPcm).toBeInstanceOf(Float32Array);
+  expect(openingPcm).toHaveLength(340);
+  expect((openingPcm as Float32Array)[40]).toBeCloseTo(0.25);
+  expect((openingPcm as Float32Array)[200]).toBeCloseTo(0.5);
+  expect(immediate.port.postMessage).toHaveBeenLastCalledWith("stopped");
+
   const transcription = new Processor();
   const microphone = new Processor({ processorOptions: { meterOnly: true } });
   transcription.port.onmessage?.({ data: "start" });

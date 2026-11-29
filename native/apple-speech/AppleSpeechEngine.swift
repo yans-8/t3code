@@ -32,14 +32,32 @@ enum AppleSpeechEngine {
     }
   }
 
-  private static func makeTranscriber(for locale: Locale) -> SpeechTranscriber {
-    let preset = SpeechTranscriber.Preset.timeIndexedTranscriptionWithAlternatives
-    return SpeechTranscriber(
+  static func makeTranscriber(for locale: Locale) -> SpeechTranscriber {
+    SpeechTranscriber(
       locale: locale,
-      transcriptionOptions: preset.transcriptionOptions,
-      reportingOptions: preset.reportingOptions.subtracting([.alternativeTranscriptions]),
-      attributeOptions: preset.attributeOptions
+      transcriptionOptions: [],
+      reportingOptions: [.volatileResults],
+      attributeOptions: []
     )
+  }
+
+  static func joinTranscriptSegments(_ segments: [String]) -> String {
+    var output = ""
+    for raw in segments {
+      let segment = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      if segment.isEmpty { continue }
+      if output.isEmpty {
+        output = segment
+      } else if let first = segment.first,
+        ".,!?;:)]}%'\"".contains(first) || first == "\u{2019}" || first == "\u{201D}"
+      {
+        output.append(segment)
+      } else {
+        output.append(" ")
+        output.append(segment)
+      }
+    }
+    return output
   }
 
   static func prepare(_ identifier: String) async throws -> String {
@@ -72,13 +90,20 @@ enum AppleSpeechEngine {
     let audioFile = try AVAudioFile(forReading: file)
     let transcriber = makeTranscriber(for: Locale(identifier: identifier))
     let analyzer = SpeechAnalyzer(modules: [transcriber])
-    let collector = Task { () throws -> [String] in
+    let collector = Task { () throws -> String in
       var texts: [String] = []
-      for try await result in transcriber.results where result.isFinal {
+      var lastVolatile = ""
+      for try await result in transcriber.results {
         let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty { texts.append(text) }
+        if text.isEmpty { continue }
+        if result.isFinal {
+          texts.append(text)
+          lastVolatile = ""
+        } else {
+          lastVolatile = text
+        }
       }
-      return texts
+      return texts.isEmpty ? lastVolatile : joinTranscriptSegments(texts)
     }
     do {
       if let lastSampleTime = try await analyzer.analyzeSequence(from: audioFile) {
@@ -86,7 +111,7 @@ enum AppleSpeechEngine {
       } else {
         await analyzer.cancelAndFinishNow()
       }
-      return try await collector.value.joined(separator: " ")
+      return try await collector.value
     } catch {
       collector.cancel()
       await analyzer.cancelAndFinishNow()

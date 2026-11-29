@@ -196,16 +196,8 @@ export function contextContinueBannerItem(
     id: "context-continue",
     variant: "info",
     icon: <MessageSquarePlusIcon />,
-    title: resolve(
-      msg("Context is {percent}% full. Continue in a new thread?", {
-        percent: input.usedPercent,
-      }),
-    ),
-    description: resolve(
-      msg(
-        "The new thread starts from a summary. This thread is archived after project context is reviewed and any updates are saved.",
-      ),
-    ),
+    title: resolve(msg("Context is {percent}% full", { percent: input.usedPercent })),
+    wrapTitle: true,
     actions: (
       <Button size="xs" variant="ghost" disabled={input.continuing} onClick={input.onContinue}>
         {input.continuing ? resolve(msg("Continuing…")) : resolve(msg("Continue in new thread"))}

@@ -10,7 +10,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private readonly resampler = new PcmResampler(sampleRate);
   private chunk = new Float32Array(8_000);
   private length = 0;
-  private recording = false;
+  private recording: boolean;
   private flushed = false;
   private samples = 0;
   private levelSamples = 0;
@@ -18,8 +18,14 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   private level = 0;
   private readonly meterOnly: boolean;
 
-  constructor(options?: { readonly processorOptions?: { readonly meterOnly?: boolean } }) {
+  constructor(options?: {
+    readonly processorOptions?: {
+      readonly meterOnly?: boolean;
+      readonly startImmediately?: boolean;
+    };
+  }) {
     super();
+    this.recording = options?.processorOptions?.startImmediately === true;
     this.meterOnly = options?.processorOptions?.meterOnly === true;
     this.port.onmessage = ({ data }) => {
       if (data === "start") this.recording = true;
