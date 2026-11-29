@@ -21,7 +21,7 @@ import {
 } from "../../../state/use-composer-drafts";
 import { threadHasUnseenCompletion } from "../threadListV2";
 import { ComposerPersonalBar } from "./ComposerPersonalBar";
-import { ContextRing } from "./ContextRing";
+import { ContextRing, useContextWindowContinue } from "./ContextRing";
 import { requestLinkPreviews } from "./linkPreviewStore";
 import { MessageActionSheet } from "./MessageActionSheet";
 import type { MessageActionTarget, PersonalThreadActions } from "./PersonalThreadContext";
@@ -131,6 +131,14 @@ export function usePersonalThread(input: {
     input.shell.pendingBackgroundTasks.length === 0 &&
     input.shell.latestRun?.status !== "running";
 
+  const contextContinue = useContextWindowContinue({
+    environmentId: input.environmentId,
+    shell: input.shell,
+    serverConfig: config,
+    canOperate: canOperate && !input.editingQueuedRun,
+    atStoppingPoint,
+  });
+
   const reopenShows =
     reopenRunId !== null && !reopenDismissed && input.shell.latestRun?.runId === reopenRunId;
   const feedFooter: ReactNode = reopenShows ? (
@@ -177,6 +185,7 @@ export function usePersonalThread(input: {
       ready={canOperate && !input.editingQueuedRun}
       running={input.busy}
       queuedRuns={input.queuedRuns}
+      contextContinue={contextContinue}
       pendingRequest={input.approvals > 0 || input.questions > 0}
       onSend={send}
       onEdit={(text) => {
@@ -187,13 +196,7 @@ export function usePersonalThread(input: {
   );
 
   const sendAccessory: ReactNode = input.draft ? null : (
-    <ContextRing
-      environmentId={input.environmentId}
-      shell={input.shell}
-      serverConfig={config}
-      canOperate={canOperate}
-      atStoppingPoint={atStoppingPoint}
-    />
+    <ContextRing continuation={contextContinue} />
   );
 
   const onPastedText = (pastedText: string, draftBefore: string) => {

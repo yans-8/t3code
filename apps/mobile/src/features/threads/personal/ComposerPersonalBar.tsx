@@ -43,7 +43,7 @@ import {
 } from "../../../state/use-thread-detail";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { useEnvironmentQuery } from "../../../state/query";
-import { useContextWindowContinue } from "./ContextRing";
+import type { useContextWindowContinue } from "./ContextRing";
 import { dismissLinkPreview, useDraftLinkPreviews } from "./linkPreviewDrafts";
 import { usePersonalThreadSettings } from "./useHostClientSettings";
 
@@ -78,7 +78,7 @@ function QuickReplyChip(props: {
       )}
     >
       <Text
-        numberOfLines={props.predicted ? 3 : 1}
+        numberOfLines={props.predicted ? undefined : 1}
         className="font-t3-medium text-sm text-foreground"
       >
         {props.label}
@@ -226,6 +226,7 @@ export function ComposerPersonalBar(props: {
   readonly ready: boolean;
   readonly running: boolean;
   readonly queuedRuns: number;
+  readonly contextContinue: ReturnType<typeof useContextWindowContinue>;
   readonly pendingRequest: boolean;
   readonly onSend: (
     text: string,
@@ -272,30 +273,16 @@ export function ComposerPersonalBar(props: {
     latestRun?.status === "completed" &&
     !props.running &&
     !props.pendingRequest;
-  const atStoppingPoint =
-    props.ready &&
-    !props.running &&
-    !props.pendingRequest &&
-    props.queuedRuns === 0 &&
-    props.shell.pendingBackgroundTasks.length === 0 &&
-    latestRun?.status !== "running";
-
-  const contextContinue = useContextWindowContinue({
-    environmentId: props.environmentId,
-    shell: props.shell,
-    serverConfig: props.serverConfig,
-    canOperate: props.ready,
-    atStoppingPoint,
-  });
+  const contextContinue = props.contextContinue;
   const showContextBanner =
     draftEmpty &&
     contextContinue.supported &&
-    contextContinue.disabledReason === null &&
+    contextContinue.reviewDisabledReason === null &&
     contextContinue.used !== null &&
     shouldSuggestContinue({
       usedPercent: contextContinue.used,
       thresholdPercent: settings.contextContinueSuggestionPercent,
-      atStoppingPoint,
+      atStoppingPoint: contextContinue.disabledReason === null,
       dismissedAtPercent: dismissedContextAt,
     });
 
@@ -409,7 +396,7 @@ export function ComposerPersonalBar(props: {
               used: contextContinue.used,
             })}
             disabled={contextContinue.continuing}
-            onPress={() => void contextContinue.onContinue("archive")}
+            onPress={() => void contextContinue.onContinue()}
             className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
           >
             {contextContinue.continuing ? (

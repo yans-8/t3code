@@ -13,6 +13,8 @@ import {
 } from "@t3tools/client-runtime/state/context-window";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
+  AuthFilesystemWriteScope,
+  CommandId,
   isListedThreadLineage,
   latestForkableRun,
   ThreadId,
@@ -22,7 +24,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useResolveClassNames } from "uniwind";
 import Svg, { Circle } from "react-native-svg";
@@ -32,6 +34,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { Menu } from "../../../components/ui/Menu";
 import { uuidv4 } from "../../../lib/uuid";
+import { useEnvironmentScope } from "../../../state/session";
 import { threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
@@ -64,7 +67,6 @@ function Ring(props: { readonly percent: number; readonly color: string; readonl
   );
 }
 
-/** Shared context-window usage + safe continue-in-new-thread action (archives old thread only after the fork opens). */
 export function useContextWindowContinue(input: {
   readonly environmentId: EnvironmentId;
   readonly shell: EnvironmentThreadShell;
@@ -80,9 +82,13 @@ export function useContextWindowContinue(input: {
     label: "continue in new thread",
     reportFailure: false,
   });
-  const archive = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
+  const continueWithContext = useAtomCommand(threadEnvironment.continueWithContextReview, {
+    reportFailure: false,
+  });
+  const canReviewContext = useEnvironmentScope(input.environmentId, AuthFilesystemWriteScope);
   const selectDetail = useSelectWorkspaceDetail();
   const [continuing, setContinuing] = useState(false);
+  const continuingRef = useRef(false);
 
   const serverProjection =
     projection?.projection.thread.id === input.shell.id ? projection.projection : null;
@@ -116,56 +122,123 @@ export function useContextWindowContinue(input: {
         ? gt("Available after the first run finishes.")
         : null;
 
-  const onContinue = async (mode: "archive" | "keep" = "archive") => {
-    if (sourceRun === null || disabledReason !== null || continuing) return;
-    void Haptics.selectionAsync();
-    setContinuing(true);
-    const targetThreadId = ThreadId.make(uuidv4());
-    const result = await continueInNewThread({
+  const reviewDisabledReason =
+    disabledReason ??
+    (canReviewContext ? null : gt("This connection cannot save project context."));
+
+  const reviewContext = async (targetThreadId: ThreadId, retryContextOnly: boolean) => {
+    const result = await continueWithContext({
       environmentId: input.environmentId,
       input: {
-        sourceThreadId: input.shell.id,
+        threadId: input.shell.id,
         targetThreadId,
-        runId: sourceRun.id,
-        creationSource: "mobile",
+        commandId: CommandId.make(uuidv4()),
+        ...(retryContextOnly ? { retryContextOnly: true } : {}),
       },
     });
     if (result._tag !== "Success") {
-      setContinuing(false);
-      if (!isAtomCommandInterrupted(result)) {
-        Dialog.alert(
-          gt("Could not continue in a new thread"),
-          errorDisplayMessage(squashAtomCommandFailure(result), messages) ??
-            gt("An error occurred."),
-        );
-      }
+      reportFailure(
+        result,
+        retryContextOnly
+          ? gt("Could not retry the context save")
+          : gt("Could not continue in a new thread"),
+      );
       return;
     }
-    const opened = await waitForThreadShell(scopeThreadRef(input.environmentId, targetThreadId));
-    if (opened) {
+    if (!retryContextOnly) await openThread(result.value.targetThreadId);
+    if (result.value.sourceArchived) return;
+
+    const { status, error } = result.value.contextUpdate;
+    const retry = status === "failed" || status === "not_configured";
+    Dialog.alert(
+      gt("New thread ready · original still active"),
+      status === "not_configured"
+        ? gt("Choose a project context file in project settings on Mac, then retry here.")
+        : (error ??
+            (retry
+              ? gt("Project context was not updated")
+              : gt("The original could not be archived."))),
+      retry
+        ? [
+            { text: gt("Close"), style: "cancel" },
+            {
+              text: gt("Retry context save"),
+              onPress: () => void runContinuation(() => reviewContext(targetThreadId, true)),
+            },
+          ]
+        : undefined,
+    );
+  };
+
+  const reportFailure = (
+    result: Exclude<
+      Awaited<ReturnType<typeof continueWithContext | typeof continueInNewThread>>,
+      { _tag: "Success" }
+    >,
+    title: string,
+  ) => {
+    if (!isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        title,
+        errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? gt("An error occurred."),
+      );
+    }
+  };
+
+  const openThread = async (targetThreadId: ThreadId) => {
+    if (await waitForThreadShell(scopeThreadRef(input.environmentId, targetThreadId))) {
       selectDetail({
         name: "Thread",
         params: { environmentId: input.environmentId, threadId: targetThreadId },
       });
-      if (mode === "archive") {
-        const archived = await archive({
-          environmentId: input.environmentId,
-          input: { threadId: input.shell.id },
-        });
-        if (archived._tag !== "Success" && !isAtomCommandInterrupted(archived)) {
-          Dialog.alert(
-            gt("The previous thread stayed active"),
-            gt("Archive it when its work is done."),
-          );
-        }
-      }
     } else {
       Dialog.alert(
         gt("The new thread did not reach this client"),
         gt("Reconnect and open it from the thread list."),
       );
     }
+  };
+
+  const runContinuation = async (action: () => Promise<void>) => {
+    if (continuingRef.current) return;
+    continuingRef.current = true;
+    setContinuing(true);
+    const failure = await action().then(
+      () => null,
+      (error: unknown) => ({ error }),
+    );
+    continuingRef.current = false;
     setContinuing(false);
+    if (failure) {
+      Dialog.alert(
+        gt("Could not continue in a new thread"),
+        errorDisplayMessage(failure.error, messages) ?? gt("An error occurred."),
+      );
+    }
+  };
+
+  const onContinue = async (mode: "review" | "keep" = "review") => {
+    if (sourceRun === null || (mode === "review" ? reviewDisabledReason : disabledReason) !== null)
+      return;
+    void Haptics.selectionAsync();
+    const targetThreadId = ThreadId.make(uuidv4());
+    await runContinuation(async () => {
+      if (mode === "review") {
+        await reviewContext(targetThreadId, false);
+        return;
+      }
+      const result = await continueInNewThread({
+        environmentId: input.environmentId,
+        input: {
+          sourceThreadId: input.shell.id,
+          targetThreadId,
+          runId: sourceRun.id,
+          creationSource: "mobile",
+        },
+      });
+      if (result._tag === "Success") await openThread(targetThreadId);
+      else reportFailure(result, gt("Could not continue in a new thread"));
+    });
   };
 
   return {
@@ -174,6 +247,7 @@ export function useContextWindowContinue(input: {
     maxTokens,
     supported,
     disabledReason,
+    reviewDisabledReason,
     continuing,
     onContinue,
   };
@@ -181,25 +255,27 @@ export function useContextWindowContinue(input: {
 
 /**
  * How full the thread's context window is, beside the send button: amber from 80%, red from
- * 90%. Tapping it opens a menu whose Continue in new thread forks the work into a fresh session
- * that starts from a summary, opens it, then archives this thread. Hidden when the provider
- * reports no context limit.
+ * 90%. The menu opens a fresh session and lets the host review project context before archiving.
+ * Hidden when the provider reports no context limit.
  */
 export function ContextRing(props: {
-  readonly environmentId: EnvironmentId;
-  readonly shell: EnvironmentThreadShell;
-  readonly serverConfig: ServerConfig | null;
-  readonly canOperate: boolean;
-  /** Nothing runs, waits or queues, so continuing elsewhere interrupts nothing. */
-  readonly atStoppingPoint: boolean;
+  readonly continuation: ReturnType<typeof useContextWindowContinue>;
 }) {
   const gt = useGT();
   const dangerColor = useResolveClassNames("bg-danger-foreground").backgroundColor;
   const warningColor = useResolveClassNames("bg-warning-foreground").backgroundColor;
   const mutedColor = useResolveClassNames("bg-foreground-muted").backgroundColor;
   const trackColor = useResolveClassNames("bg-border").backgroundColor;
-  const { used, usedTokens, maxTokens, supported, disabledReason, continuing, onContinue } =
-    useContextWindowContinue(props);
+  const {
+    used,
+    usedTokens,
+    maxTokens,
+    supported,
+    disabledReason,
+    reviewDisabledReason,
+    continuing,
+    onContinue,
+  } = props.continuation;
 
   if (used === null || maxTokens === null) return null;
   if (used < 70 && !continuing) return null;
@@ -246,9 +322,9 @@ export function ContextRing(props: {
         {
           id: "continue-in-new-thread",
           title: continuing ? gt("Continuing…") : gt("Continue in new thread"),
-          subtitle: disabledReason ?? gt("Opens a fresh thread and archives this one"),
+          subtitle: reviewDisabledReason ?? gt("Reviews context before archiving"),
           image: "plus.bubble",
-          attributes: { disabled: disabledReason !== null || continuing },
+          attributes: { disabled: reviewDisabledReason !== null || continuing },
         },
         {
           id: "continue-keep-open",
@@ -259,7 +335,7 @@ export function ContextRing(props: {
         },
       ]}
       onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "continue-in-new-thread") void onContinue("archive");
+        if (nativeEvent.event === "continue-in-new-thread") void onContinue();
         else if (nativeEvent.event === "continue-keep-open") void onContinue("keep");
       }}
     >

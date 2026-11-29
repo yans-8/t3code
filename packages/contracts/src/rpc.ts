@@ -2238,6 +2238,15 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
   stream: true,
 });
 
+export const WsOrchestrationV2ContinueThreadRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.continueThread,
+  {
+    payload: OrchestrationV2RpcSchemas.continueThread.input,
+    success: OrchestrationV2RpcSchemas.continueThread.output,
+    error: Schema.Union([OrchestrationV2DispatchCommandError, EnvironmentAuthorizationError]),
+  },
+);
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
