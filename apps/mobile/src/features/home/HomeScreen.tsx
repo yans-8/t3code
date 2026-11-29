@@ -112,6 +112,7 @@ import {
   type HomeThreadListItem,
 } from "../personal/folders/threadListFolders";
 import { resolveThreadListV2Status } from "../threads/threadListV2";
+import { ConversationSearchPanel } from "../personal/search/ConversationSearchPanel";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -749,6 +750,7 @@ export function HomeScreen(props: HomeScreenProps) {
           onProjectChange={props.onProjectChange}
         />
       ) : null}
+      {hasSearchQuery ? <ConversationSearchPanel query={props.searchQuery} /> : null}
     </>
   );
 
