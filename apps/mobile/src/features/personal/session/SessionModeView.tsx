@@ -725,7 +725,7 @@ function PhoneSession(props: {
                         ? "bg-warning-foreground"
                         : lane.status === "working"
                           ? "bg-primary"
-                          : "bg-success-foreground",
+                          : "bg-adaptive-emerald-600-400",
                     )}
                   />
                   <Text

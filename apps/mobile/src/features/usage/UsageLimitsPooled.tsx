@@ -583,9 +583,11 @@ function CockpitPaceBar(props: {
       {pace !== null ? (
         <View
           pointerEvents="none"
-          className="absolute top-0 bottom-0 w-[2px] bg-foreground"
-          style={{ left: `${pace}%`, marginLeft: -1 }}
-        />
+          className="absolute top-0 bottom-0 w-[4px] items-center bg-grouped-card"
+          style={{ left: `${pace}%`, marginLeft: -2 }}
+        >
+          <View className="h-full w-[2px] bg-foreground" />
+        </View>
       ) : null}
     </View>
   );
@@ -625,11 +627,11 @@ function CockpitQuotaRow(props: {
     : isLow
       ? { label: gt("Low"), className: "text-danger-foreground" }
       : isSurplus && props.paceDelta !== null
-        ? { label: `+${props.paceDelta}%`, className: "text-success-foreground" }
+        ? { label: `+${props.paceDelta}%`, className: "text-adaptive-emerald-700-300" }
         : isFast && props.paceDelta !== null
           ? { label: `${props.paceDelta}%`, className: "text-warning-foreground" }
           : isUntouched
-            ? { label: gt("Spare"), className: "text-success-foreground" }
+            ? { label: gt("Spare"), className: "text-adaptive-emerald-700-300" }
             : null;
 
   const accessibilitySummary = [
@@ -741,11 +743,11 @@ function CapacityVerdictBanner(props: { readonly items: ReadonlyArray<CockpitVer
               return (
                 <View
                   key={item.key}
-                  className="flex-row items-center gap-1.5 rounded-full bg-success/15 px-2.5 py-1"
+                  className="flex-row items-center gap-1.5 rounded-full bg-adaptive-emerald-500-a12-a16 px-2.5 py-1"
                 >
-                  <View className="size-1.5 rounded-full bg-success-foreground" />
+                  <View className="size-1.5 rounded-full bg-adaptive-emerald-600-400" />
                   <Text className="text-xs font-t3-semibold text-foreground">{item.label}</Text>
-                  <Text className="text-xs font-t3-medium tabular-nums text-success-foreground">
+                  <Text className="text-xs font-t3-medium tabular-nums text-adaptive-emerald-700-300">
                     {detail}
                   </Text>
                 </View>
@@ -794,7 +796,7 @@ function CapacityVerdictBanner(props: { readonly items: ReadonlyArray<CockpitVer
       ) : null}
       {!hasSparePools && !hasWatch ? (
         <View className="flex-row items-center gap-2">
-          <View className="size-1.5 rounded-full bg-success-foreground" />
+          <View className="size-1.5 rounded-full bg-adaptive-emerald-600-400" />
           <Text className="text-xs font-t3-medium text-foreground-muted">
             {gt("All visible pools are on pace.")}
           </Text>
@@ -812,9 +814,15 @@ function CustomizeLimitsSheet(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const insets = useSafeAreaInsets();
   return (
     <Sheet title={gt("Visible limits")} onClose={props.onClose}>
-      <View className="gap-4 pb-6">
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        className="flex-1"
+        contentContainerClassName="gap-4 px-5 pt-3"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
+      >
         <Text className="text-sm text-foreground-muted">
           {gt("Hide models or accounts you do not use. Hidden limits stay out of the summary bar.")}
         </Text>
@@ -843,7 +851,7 @@ function CustomizeLimitsSheet(props: {
         {props.hiddenKeys.size > 0 ? (
           <Button label={gt("Show all limits")} tone="secondary" onPress={props.onShowAll} />
         ) : null}
-      </View>
+      </ScrollView>
     </Sheet>
   );
 }
@@ -1380,7 +1388,7 @@ export function UsageLimitsSection({
           </Fragment>
         );
       })}
-      {compact && latestQuotaCheckedAt !== null ? (
+      {compact && latestQuotaCheckedAt !== null && now - latestQuotaCheckedAt > 5 * 60_000 ? (
         <Text className="pt-0.5 text-center text-xs text-foreground-tertiary">
           <T>
             Updated <RelativeTime timestamp={new Date(latestQuotaCheckedAt).toISOString()} />
