@@ -539,6 +539,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "thread.regenerateTitle": msg("Thread: Regenerate Title"),
   "thread.undo": msg("Thread: Undo"),
   "chat.replyToSelection": msg("Chat: Reply Quoting Selection"),
+  "speech.readLastReply": msg("Speech: Read Last Reply Aloud"),
+  "speech.stop": msg("Speech: Stop Reading Aloud"),
 };
 
 // Whole labels: search titles keep the encoded message, which cannot nest another one.

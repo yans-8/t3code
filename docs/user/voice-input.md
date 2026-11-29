@@ -31,6 +31,13 @@ Talk with the agent hands-free in one thread. Press the voice mode button (sound
 - The microphone stays closed while a reply is read, so it never hears the reply. Press the speaker button to skip the rest and talk; starting voice input, typing, or sending also stops the reading.
 - If you discard a recording with `Esc`, voice mode waits until you start voice input yourself.
 
+## Read a reply aloud (web and desktop)
+
+- Turn on **Settings → Voice → Read aloud button** to add a speaker button to each reply. While that reply is read, the button stops it.
+- **Read last reply aloud** in the command palette, or `mod+alt+s`, reads the open thread's latest reply; press it again to stop.
+- Only one thing is read at a time: starting another reading stops the one playing. `Esc` stops whatever is being read, including voice mode's reading, after which voice mode listens for you. When nothing is being read, `Esc` keeps its usual meaning.
+- It reads the whole reply, skipping code blocks, with the same reading voice and speed as voice mode.
+
 ## Improve recognition and cleanup
 
 - **Language & translation**: Pick a language or **Auto** (plus **Translate to English** where supported).

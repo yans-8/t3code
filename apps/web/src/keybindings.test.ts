@@ -286,6 +286,33 @@ describe("archive thread shortcut", () => {
   });
 });
 
+describe("read aloud shortcuts", () => {
+  it("claims Escape only while something is read aloud", () => {
+    const escape = event({ key: "Escape" });
+    assert.isNull(
+      resolveShortcutCommand(escape, DEFAULT_RESOLVED_KEYBINDINGS, { platform: "MacIntel" }),
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(escape, DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+        context: { readingAloud: true },
+      }),
+      "speech.stop",
+    );
+  });
+
+  it("reads the last reply with Cmd+Option+S", () => {
+    assert.strictEqual(
+      resolveShortcutCommand(
+        event({ key: "ß", code: "KeyS", metaKey: true, altKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "MacIntel" },
+      ),
+      "speech.readLastReply",
+    );
+  });
+});
+
 describe("thread undo shortcut", () => {
   it("leaves native undo alone inside text fields and terminals", () => {
     assert.isNull(

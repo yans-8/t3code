@@ -90,13 +90,17 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  SquareIcon,
   SquarePenIcon,
   StarIcon,
   TextSearchIcon,
   UserPlusIcon,
+  Volume2Icon,
   WorkflowIcon,
   ZapIcon,
 } from "lucide-react";
+import { stopReading, useReadingKey } from "../speech/readAloud";
+import { toggleReadingLastReply } from "../speech/readAloudCommands";
 import { openThreadFind } from "./chat/threadFindStore";
 import { runChatNavigation } from "./chat/chatNavigation";
 import { goToNextNeedsYou, useNextNeedsYouCount } from "./nextNeedsYou";
@@ -812,6 +816,7 @@ function OpenCommandPaletteDialog(props: {
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
     : null;
   const nextNeedsYouCount = useNextNeedsYouCount(activeThreadKey);
+  const readingAloud = useReadingKey() !== null;
   const previewPanelThreadRef = activeThread
     ? scopeThreadRef(activeThread.environmentId, activeThread.id)
     : activeDraftThread
@@ -1732,6 +1737,30 @@ function OpenCommandPaletteDialog(props: {
         useRightPanelStore
           .getState()
           .pinMessage(threadRef, { threadId: threadRef.threadId, itemId: reply.item.id });
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:read-last-reply",
+      searchTerms: ["read", "aloud", "speak", "listen", "reply", "response", "voice", "tts"],
+      title: gt("Read last reply aloud"),
+      icon: <Volume2Icon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "speech.readLastReply",
+      run: async () => {
+        toggleReadingLastReply(threadRef);
+      },
+    });
+  }
+
+  if (readingAloud) {
+    actionItems.push({
+      kind: "action",
+      value: "action:stop-reading",
+      searchTerms: ["stop", "reading", "aloud", "speech", "silence", "quiet", "voice"],
+      title: gt("Stop reading aloud"),
+      icon: <SquareIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        stopReading();
       },
     });
   }

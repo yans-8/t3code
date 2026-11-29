@@ -730,6 +730,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("voice mode read aloud text to speech tts rate faster slower playback")],
   },
   {
+    id: "read-aloud-button",
+    title: msg("Read aloud button"),
+    to: "/settings/voice",
+    searchTerms: [msg("read aloud speak reply message listen text to speech tts button")],
+  },
+  {
     id: "dictation-shortcut-mode",
     title: msg("Dictation shortcut"),
     to: "/settings/voice",
