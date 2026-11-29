@@ -40,6 +40,7 @@ const TOOLBAR_FLIP_TIMING = {
 } as const;
 const TOOLBAR_HALF_HEIGHT = 22;
 const TOOLBAR_PERSPECTIVE = 600;
+const HOLD_START_DELAY_MS = 170;
 const HOLD_CANCEL_DISTANCE = 64;
 
 function toolbarFlip(fromDegrees: number, toDegrees: number): EntryExitAnimationFunction {
@@ -291,7 +292,7 @@ function VoiceActionButton(props: {
       accessibilityState={{ busy: props.loading, disabled: props.disabled }}
       className="size-[44px] shrink-0 items-center justify-center active:opacity-70"
       disabled={props.disabled}
-      delayLongPress={280}
+      delayLongPress={HOLD_START_DELAY_MS}
       onPress={props.onPress}
       onLongPress={props.onLongPress}
       onTouchMove={props.onTouchMove}
