@@ -1,4 +1,5 @@
 import { T, useGT, useMessages, Var } from "gt-react-native";
+import { hidesEntryPoint } from "../personal/personal-shell";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
@@ -1045,7 +1046,8 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
-      {flow.canChooseWorkspace ? workspaceControls : null}
+      {/* Yan's shell hides branch and worktree controls, as source control controls off does on the Mac. */}
+      {flow.canChooseWorkspace && !hidesEntryPoint("git") ? workspaceControls : null}
     </View>
   );
 
