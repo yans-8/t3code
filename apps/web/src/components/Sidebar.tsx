@@ -200,6 +200,7 @@ import {
   type MoveToFolderChoice,
   type MoveToFolderMenuState,
 } from "./threadActionMenu.logic";
+import { sessionCoordinatorKeys } from "./sessionMode/sessionMode.logic";
 import { openSessionMode } from "./sessionMode/sessionModeNavigation";
 import {
   applySidebarThreadDrop,
@@ -1281,6 +1282,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const threads = useQuietThreadShells();
+  const coordinatorKeys = sessionCoordinatorKeys(threads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const rowEnvironmentByKey = resolveSidebarRowEnvironments({
     threads,
@@ -3174,6 +3176,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   });
 
+  const resumeSession = useStableCallback((threadRef: ScopedThreadRef) => {
+    if (isMobile) setOpenMobile(false);
+    return openSessionMode(router, threadRef);
+  });
+
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -3326,8 +3333,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             });
             return;
           case "open-session-mode":
-            if (isMobile) setOpenMobile(false);
-            await openSessionMode(router, threadRef);
+            await resumeSession(threadRef);
             return;
           case "filter-by-project":
             if (threadProjectGroup) {
@@ -4187,6 +4193,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClick}
                           onThreadActivate={navigateToThread}
+                          onResumeSession={
+                            coordinatorKeys.has(threadKey) ? resumeSession : undefined
+                          }
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}

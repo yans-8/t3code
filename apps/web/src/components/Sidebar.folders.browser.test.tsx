@@ -5,6 +5,8 @@ import {
   EnvironmentId,
   type LocalApi,
   ProjectId,
+  SESSION_COORDINATOR_TAG,
+  sessionThreadTag,
   ThreadId,
   threadFolderTag,
 } from "@t3tools/contracts";
@@ -146,6 +148,34 @@ async function dragThread(
 }
 
 describe("sidebar personal folders", () => {
+  it("reopens a saved session from its icon and opens the conversation from the row", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const workspace = ProjectId.make("workspace");
+    const lane = thread("lane", workspace, [sessionThreadTag("atlas")]);
+    const { screen } = await renderSidebar([
+      thread("atlas", workspace, [threadFolderTag(clients.id)]),
+      thread("saved-session", workspace, [SESSION_COORDINATOR_TAG]),
+      thread("ordinary", workspace),
+      { ...lane, settledOverride: "settled" },
+    ]);
+    await using _ownedScreen = screen;
+
+    const shortcuts = screen.getByRole("button", { name: "Open in session mode", exact: true });
+    await expect.element(shortcuts.nth(1)).toBeVisible();
+    await expect.element(shortcuts.nth(2)).not.toBeInTheDocument();
+
+    const atlasRow = screen.getByRole("button", { name: /atlas/i });
+    await atlasRow.getByRole("button", { name: "Open in session mode" }).click();
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe("/session/local/atlas"),
+    );
+    await screen.getByText("atlas", { exact: true }).click();
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/atlas"));
+  });
+
   it("lists a filed thread in its folder instead of its project's, and keeps empty folders", async () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();

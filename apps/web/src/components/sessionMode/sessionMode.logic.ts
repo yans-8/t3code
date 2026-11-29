@@ -1,8 +1,12 @@
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
+  SESSION_COORDINATOR_TAG,
+  sessionCoordinatorIdFromTag,
   sessionThreadTag,
+  ThreadId,
 } from "@t3tools/contracts";
 
 import { findEmailDrafts } from "../chat/EmailCard.logic";
@@ -25,6 +29,23 @@ type LaneThread = Pick<
   EnvironmentThreadShell,
   "environmentId" | "id" | "createdAt" | "archivedAt" | "deletedAt" | "settledOverride"
 > & { readonly source: { readonly tags?: ReadonlyArray<string> | undefined } };
+
+/** Lane tags also identify coordinators opened before we started recording session visits. */
+export function sessionCoordinatorKeys(threads: ReadonlyArray<LaneThread>): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const thread of threads) {
+    for (const tag of thread.source.tags ?? []) {
+      const coordinatorId =
+        tag === SESSION_COORDINATOR_TAG ? thread.id : sessionCoordinatorIdFromTag(tag);
+      if (coordinatorId) {
+        keys.add(
+          scopedThreadKey(scopeThreadRef(thread.environmentId, ThreadId.make(coordinatorId))),
+        );
+      }
+    }
+  }
+  return keys;
+}
 
 /**
  * A session's open lanes: threads beside the coordinator tagged with its session, oldest first.

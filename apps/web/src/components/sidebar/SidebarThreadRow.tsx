@@ -51,6 +51,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  Columns3Icon,
   FolderInputIcon,
   ForwardIcon,
   FolderGit2Icon,
@@ -653,6 +654,7 @@ type SidebarThreadRowProps = {
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
   onThreadActivate: (threadRef: ScopedThreadRef) => void;
+  onResumeSession?: ((threadRef: ScopedThreadRef) => Promise<void>) | undefined;
   onStartRename: (threadRef: ScopedThreadRef, title: string) => void;
   onRenameTitleChange: (title: string) => void;
   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
@@ -1265,6 +1267,29 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     </SharedTooltipTrigger>
   ) : null;
 
+  const resumeSession = props.onResumeSession;
+  const sessionShortcut =
+    resumeSession && !isRenaming && !sortable?.isDragging && props.sweepAction === null ? (
+      <SharedTooltipTrigger
+        side="right"
+        label={gt("Open in session mode")}
+        render={
+          <button
+            type="button"
+            aria-label={gt("Open in session mode")}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              void resumeSession(threadRef);
+            }}
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        }
+      >
+        <Columns3Icon aria-hidden className="size-3.5" />
+      </SharedTooltipTrigger>
+    ) : null;
+
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1623,6 +1648,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {lineageMarker}
               {title}
               {titleDriftDot}
+              {sessionShortcut}
               {multiline && !needsYou ? titleLineIcons : null}
               {pinIndicator}
               {multiline ? null : terminalStatusIcon}
@@ -1967,6 +1993,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {lineageMarker}
               {title}
               {titleDriftDot}
+              {sessionShortcut}
               {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
               {titleLineIcons}
             </div>

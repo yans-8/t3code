@@ -4,7 +4,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  SESSION_COORDINATOR_TAG,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, InfoIcon, LogOutIcon } from "lucide-react";
@@ -17,6 +21,7 @@ import { updateClientSettings, useClientSettings } from "../../hooks/useSettings
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { m } from "../../i18n/messages";
 import { readThreadShell, useQuietThreadShell, useQuietThreadShells } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
 import { threadEnvironment } from "../../state/threads";
 import {
@@ -66,6 +71,27 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
   const source = useClientSettings((settings) => settings.sessionLaneSource);
   const coordinatorKey = scopedThreadKey(coordinatorRef);
   const coordinator = useQuietThreadShell(coordinatorRef);
+  const canTagCoordinator = useEnvironmentScope(
+    coordinatorRef.environmentId,
+    AuthOrchestrationOperateScope,
+  );
+  const coordinatorNeedsTag =
+    coordinator !== null && !coordinator.source.tags?.includes(SESSION_COORDINATOR_TAG);
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
+  const recordSessionVisit = useEffectEvent(() => {
+    void setThreadTag({
+      environmentId: coordinatorRef.environmentId,
+      input: {
+        threadId: coordinatorRef.threadId,
+        tag: SESSION_COORDINATOR_TAG,
+        tagged: true,
+      },
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records a session visit once its host thread and write scope are available
+  useEffect(() => {
+    if (canTagCoordinator && coordinatorNeedsTag) recordSessionVisit();
+  }, [canTagCoordinator, coordinatorNeedsTag]);
   const snapshotLoaded = useEnvironmentShellHasSnapshot(coordinatorRef.environmentId);
   const shells = useQuietThreadShells();
   const needsYouQueue = useNeedsYouQueue();
