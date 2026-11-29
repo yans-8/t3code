@@ -47,7 +47,10 @@ export async function updateProjectContext(input: {
 }): Promise<ProjectContextOutcome> {
   if (input.path === null) {
     for (const chunk of transcriptChunks(input.conversation)) {
-      const { edits } = await input.generate(projectContextPrompt("", chunk));
+      const { edits } = await input.generate(
+        "This review determines whether a project needs a context file. Commands to continue, investigate, or report status and questions alone do not warrant a context file. Record only reusable facts, decisions, preferences, requirements, or confirmed project progress.\n\n" +
+          projectContextPrompt("", chunk),
+      );
       if (edits.length > 0) {
         return {
           status: "not_configured",
