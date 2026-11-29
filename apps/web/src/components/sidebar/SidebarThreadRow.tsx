@@ -1687,7 +1687,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       <Undo2Icon className="mb-px size-3.5" />
                     </SharedTooltipTrigger>
                   ) : (
-                    <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-sidebar opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100">
+                    <span
+                      className={cn(
+                        "pointer-events-none absolute inset-y-0 right-0 flex h-full items-center opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                        isWoke &&
+                          "ml-1 group-any-hover/sidebar-row:static group-has-[:focus-visible]/sidebar-row:static",
+                      )}
+                    >
                       {hoverActions}
                     </span>
                   )}

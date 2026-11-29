@@ -99,7 +99,7 @@ export function SidebarThreadHeader({
           </Button>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center">
+      <div className="flex shrink-0 items-center gap-1">
         {hasProjects ? projectScope : null}
         {hasProjects ? playbooks : null}
         <SidebarHeaderIconButton
@@ -120,12 +120,12 @@ export function SidebarThreadHeader({
               newThreadLabel
             )
           }
-          className="@min-[240px]:w-auto"
+          className="@min-[400px]:w-auto"
           disabled={newThreadDisabled}
           onClick={onNewThread}
         >
-          <SquarePenIcon />
-          <span className="mx-1 hidden @min-[240px]:inline">
+          <SquarePenIcon className="@min-[400px]:ms-2" />
+          <span className="me-2 hidden @min-[400px]:inline">
             <T>New</T>
           </span>
         </SidebarHeaderIconButton>

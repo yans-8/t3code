@@ -318,12 +318,19 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  isMacosDesktop,
+}: {
+  readonly showSidebar: boolean;
+  readonly isMacosDesktop: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile } = useSidebar();
+  const { touch } = useTouchLayout();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -393,6 +400,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
+        isMacosDesktop &&
+          !touch &&
+          !isMobile &&
+          isSidebarVisible &&
+          "opacity-0 hover:opacity-100 focus-within:opacity-100 motion-safe:transition-opacity motion-safe:duration-150",
       )}
       data-sidebar-control=""
     >
@@ -507,7 +519,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={showSidebar} isMacosDesktop={isMacosDesktop} />
         {touchLayout.phone && showSidebar ? <TouchTabBar /> : null}
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

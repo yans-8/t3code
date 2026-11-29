@@ -585,6 +585,14 @@ it("archives idle selections and leaves a running selection available after one 
 
 describe("sidebar hover actions", () => {
   it("offers regenerate title and archive on an active thread", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
     const activeProject = project("hover-actions");
     const thread = threadShell(activeProject.id, 0);
     const threadRef = { environmentId: activeProject.environmentId, threadId: thread.id };
@@ -625,6 +633,9 @@ describe("sidebar hover actions", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     await userEvent.hover(screen.getByText("Thread 0").first());
+    expect(getComputedStyle(regenerate.element().parentElement!).backgroundColor).toBe(
+      "rgba(0, 0, 0, 0)",
+    );
     await userEvent.click(regenerate);
     await vi.waitFor(() =>
       expect(action).toHaveBeenCalledWith(

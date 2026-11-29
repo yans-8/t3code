@@ -19,11 +19,11 @@ export function SidebarPlaybooksMenu(props: { readonly onRun?: () => void }) {
     <Menu>
       <MenuTrigger
         render={
-          <SidebarHeaderIconButton label={gt("Run playbook")} className="@min-[260px]:w-auto" />
+          <SidebarHeaderIconButton label={gt("Run playbook")} className="@min-[400px]:w-auto" />
         }
       >
-        <ZapIcon />
-        <span className="mx-1 hidden @min-[260px]:inline">
+        <ZapIcon className="@min-[400px]:ms-2" />
+        <span className="me-2 hidden @min-[400px]:inline">
           <T>Playbooks</T>
         </span>
       </MenuTrigger>

@@ -28,6 +28,34 @@ it("sends on click and edits on Shift-click", async () => {
   expect(onSend).toHaveBeenCalledTimes(1);
 });
 
+it("keeps the keyboard hint readable beside or below a long suggested reply", async () => {
+  const reply =
+    "Fix the response recovery so a short follow-up delivers the waiting answer for the current request.";
+  await using screen = await render(
+    <div className="w-[760px] [--chat-composer-drawer-inset:0px]">
+      <ComposerQuickReplies replies={[reply]} predicted={reply} onSend={vi.fn()} onEdit={vi.fn()} />
+    </div>,
+  );
+
+  const suggestion = screen.getByRole("button", { name: `Insert suggested reply: ${reply}` });
+  const hint = screen.getByText("Tab to insert · Esc to dismiss");
+  await expect.element(hint).toBeVisible();
+  const button = suggestion.element();
+  const hintElement = hint.element();
+  expect(hintElement.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+    button.getBoundingClientRect().right,
+  );
+
+  const wrapper = screen.container.firstElementChild as HTMLElement;
+  wrapper.style.width = "320px";
+  const compactHint = hintElement.getBoundingClientRect();
+  expect(compactHint.top).toBeGreaterThanOrEqual(button.getBoundingClientRect().bottom);
+  expect(compactHint.right).toBeLessThanOrEqual(wrapper.getBoundingClientRect().right);
+  expect(compactHint.height).toBeLessThanOrEqual(
+    Number.parseFloat(getComputedStyle(hintElement).lineHeight),
+  );
+});
+
 it("edits instead of sending after a long press", async () => {
   using _timers = fakeTimers();
   const onSend = vi.fn();

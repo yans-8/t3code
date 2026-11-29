@@ -112,9 +112,9 @@ export function ComposerQuickReplies({
             ))}
           </ComposerBanner.Content>
           {predicted === null ? null : (
-            <span className="shrink-0 text-xs text-muted-foreground pointer-coarse:hidden">
+            <ComposerBanner.Actions className="pe-1 text-muted-foreground pointer-coarse:hidden @max-[560px]:col-start-2 @max-[560px]:col-end-4 @max-[560px]:row-start-2 @max-[560px]:justify-start">
               {gt("Tab to insert · Esc to dismiss")}
-            </span>
+            </ComposerBanner.Actions>
           )}
         </ComposerBanner.Row>
       </ComposerBanner.Root>
