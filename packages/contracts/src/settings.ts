@@ -683,6 +683,10 @@ export const ClientSettingsSchema = Schema.Struct({
   endOfDayReminderTime: EndOfDayReminderTime.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Tap buttons above the empty composer after a completed run: the predicted prompt, Go, Status. */
   quickRepliesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** What the quick replies show when the last message fits no rule: "classic" is Go and Status. */
+  quickRepliesFallback: Schema.Literals(["none", "classic"]).pipe(
+    Schema.withDecodingDefault(Effect.succeed("classic" as const)),
+  ),
   /** Sends a predicted plain continuation ("go ahead") after a 15 second countdown. */
   autoContinueEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sideThreadOpenTarget: SideThreadOpenTarget.pipe(
@@ -2415,6 +2419,7 @@ export const ClientSettingsPatch = Schema.Struct({
   dayStartHour: Schema.optionalKey(DayStartHour),
   endOfDayReminderTime: Schema.optionalKey(EndOfDayReminderTime),
   quickRepliesEnabled: Schema.optionalKey(Schema.Boolean),
+  quickRepliesFallback: Schema.optionalKey(Schema.Literals(["none", "classic"])),
   autoContinueEnabled: Schema.optionalKey(Schema.Boolean),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   sessionModeStartPrompt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4000))),

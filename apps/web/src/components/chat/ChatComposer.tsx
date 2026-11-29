@@ -335,7 +335,8 @@ import {
   canChainAutoContinue,
   isPlainContinuation,
   lastAssistantMessageText,
-  quickReplyPrompts,
+  contextualQuickReplies,
+  quickReplySendText,
   readAutoContinueState,
   setAutoContinueChain,
   settleAutoContinueRun,
@@ -435,6 +436,8 @@ export interface ChatComposerProps {
   activeThread: Thread | undefined;
   activeThreadRuns: ReadonlyArray<OrchestrationV2Run>;
   promptHistoryEntries: ReadonlyArray<TimelineEntry>;
+  queuedRunCount: number;
+  pendingBackgroundTaskCount: number;
   forceExpandedOnMobile: boolean;
   projectSelectionRequired: boolean;
 
@@ -597,6 +600,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThread,
     activeThreadRuns,
     promptHistoryEntries,
+    queuedRunCount,
+    pendingBackgroundTaskCount,
     forceExpandedOnMobile,
     projectSelectionRequired,
     phase,
@@ -2702,6 +2707,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canChainAutoContinue(autoContinueChain)
       ? { key: autoContinueKey, text: quickReplySuggestion.text }
       : null;
+  const quickReplyChips = contextualQuickReplies({
+    lastAssistantText:
+      activeThread?.latestRun?.runId !== undefined
+        ? lastAssistantMessageText(promptHistoryEntries, activeThread.latestRun.runId)
+        : null,
+    threadState: {
+      running: phase === "running" || phase === "connecting",
+      queuedRuns: queuedRunCount,
+      backgroundTasks: pendingBackgroundTaskCount,
+      pendingRequest:
+        activeThread?.hasPendingApprovals === true ||
+        activeThread?.hasPendingUserInput === true ||
+        incomingPendingApproval !== null ||
+        incomingPendingUserInputs.length > 0,
+    },
+    predicted: quickReplySuggestion?.text ?? null,
+    fallback: settings.quickRepliesFallback,
+  });
   const sendQuickReply = (text: string) => {
     if (promptRef.current.length > 0) return false;
     promptRef.current = text;
@@ -2712,11 +2735,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (quickReplySuggestion) {
       settleAutoContinueRun(autoContinueRunKey(environmentId, quickReplySuggestion.runId));
     }
-    sendQuickReply(text);
+    sendQuickReply(quickReplySendText(text));
   });
   const editQuickReplyStable = useStableCallback((text: string) => {
     if (promptRef.current.length > 0) return;
-    applyPromptReplacement(0, 0, text);
+    applyPromptReplacement(0, 0, quickReplySendText(text));
   });
   const fireAutoContinue = (key: string) => {
     if (autoContinueOffer?.key !== key) return;
@@ -3928,7 +3951,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ComposerBannerStack items={shelfItems} />
           {settings.quickRepliesEnabled && quickRepliesReady ? (
             <ComposerQuickReplies
-              replies={quickReplyPrompts(quickReplySuggestion?.text ?? null)}
+              replies={quickReplyChips}
               predicted={quickReplySuggestion?.text.trim() ?? null}
               onSend={sendQuickReplyStable}
               onEdit={editQuickReplyStable}

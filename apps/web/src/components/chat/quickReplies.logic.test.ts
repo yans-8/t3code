@@ -6,10 +6,12 @@ import {
   asksBeforeOutwardAction,
   autoContinueRunKey,
   canChainAutoContinue,
+  contextualQuickReplies,
   isPlainContinuation,
   lastAssistantMessageText,
   MAX_AUTO_CONTINUE_CHAIN,
   quickReplyPrompts,
+  quickReplySendText,
   readAutoContinueState,
   setAutoContinueChain,
   settleAutoContinueRun,
@@ -175,5 +177,183 @@ describe("auto-continue state", () => {
     expect(readAutoContinueState()).toBe(before);
     setAutoContinueChain("thread-a", 0);
     expect(readAutoContinueState().chains.has("thread-a")).toBe(false);
+  });
+});
+
+describe("contextualQuickReplies", () => {
+  const idle = { running: false, queuedRuns: 0, backgroundTasks: 0, pendingRequest: false };
+  const run = (
+    text: string | null,
+    options: {
+      state?: Partial<typeof idle>;
+      predicted?: string | null;
+      fallback?: "none" | "classic";
+    } = {},
+  ) =>
+    contextualQuickReplies({
+      lastAssistantText: text,
+      threadState: { ...idle, ...options.state },
+      predicted: options.predicted ?? null,
+      fallback: options.fallback ?? "none",
+    });
+
+  const cases: ReadonlyArray<readonly [string, string | null, ReadonlyArray<string>]> = [
+    ["yes/no question", "I found two failing tests. Should I fix them?", ["Yes, fix them", "No"]],
+    [
+      "want me to",
+      "The migration is ready.\n\nWant me to run the full test suite?",
+      ["Yes, run the full test suite", "No"],
+    ],
+    [
+      "long action falls back to plain yes",
+      "Want me to rewrite the whole authentication layer to use the new session tokens?",
+      ["Yes", "No"],
+    ],
+    ["go-ahead is dropped from the action", "Want me to go ahead and push?", ["Yes, push", "No"]],
+    ["continue is a plain yes", "Want me to continue?", ["Yes", "No"]],
+    ["first person action is a plain yes", "Want me to send it to me?", ["Yes", "No"]],
+    ["bare question", "That covers the plan. Sound good?", ["Yes", "No"]],
+    [
+      "explicit ask without a question mark",
+      "Let me know if you want me to rerun the suite.",
+      ["Yes, rerun the suite", "No"],
+    ],
+    ["ok to", "Ok to proceed with the rename?", ["Yes", "No"]],
+    [
+      "question in markdown emphasis",
+      "Should I deploy this now? **",
+      ["Yes, deploy this now", "No"],
+    ],
+    ["short choices", "Should I commit or push?", ["Commit", "Push"]],
+    [
+      "three choices",
+      "Do you want me to run lint, typecheck, or both?",
+      ["Run lint", "Typecheck", "Both"],
+    ],
+    [
+      "choices too long to offer",
+      "Should I refactor the whole settings module first or leave it and only patch the bug?",
+      [],
+    ],
+    ["open question", "What should the new column be called?", []],
+    [
+      "numbered options",
+      "There are three ways to do it:\n\n1. Patch the parser\n2. Rewrite the lexer\n3. Add a shim\n\nWhich one do you prefer?",
+      ["1", "2", "3"],
+    ],
+    [
+      "loose numbered options with option word",
+      "**Option 1:** keep the cache\n\n**Option 2:** drop the cache\n\nPick one and I will start.",
+      ["1", "2"],
+    ],
+    [
+      "lettered options",
+      "A) Ship it now\nB) Wait for review\nC) Split the PR\nD) Abandon\n\nChoose one.",
+      ["A", "B", "C"],
+    ],
+    [
+      "numbered steps with a yes/no question",
+      "Steps:\n1. Update the schema\n2. Backfill rows\n\nShould I proceed?",
+      ["Yes", "No"],
+    ],
+    ["plan proposal", "Here's the plan: split the file, move the tests, update imports.", ["Go"]],
+    ["next I'll", "The audit is clean. Next I'll wire the settings row and add tests.", ["Go"]],
+    [
+      "offer to proceed",
+      "I can migrate the remaining routes if you want. Nothing else depends on it.",
+      ["Go"],
+    ],
+    [
+      "completed work",
+      "Done. The settings row is live and `pnpm test` passes.",
+      ["Next", "Summarize"],
+    ],
+    [
+      "completed work without lead",
+      "I've updated the parser and fixed the two failing cases. All 14 tests pass.",
+      ["Next", "Summarize"],
+    ],
+    [
+      "question wins over done",
+      "Done with the refactor. Want me to open the pull request?",
+      ["Yes, open the pull request", "No"],
+    ],
+    [
+      "question only counts in the final paragraph",
+      "Should I fix the lint errors?\n\nMoving on to the docs now.",
+      [],
+    ],
+    [
+      "email card",
+      "Here is the draft.\n\n```email\nTo: a@b.co\nSubject: Hi\n\nBody\n```\n\nWant me to send it?",
+      [],
+    ],
+    ["non-English text", "これで完了しました。続けますか？", []],
+    ["empty text", "", []],
+    ["null text", null, []],
+    ["unrecognized note", "The build uses esbuild under the hood.", []],
+  ];
+
+  it.each(cases)("%s", (_name, text, expected) => {
+    expect(run(text)).toEqual(expected);
+  });
+
+  it("keeps the predicted prompt first and drops chips it duplicates", () => {
+    expect(run("Should I fix them?", { predicted: "Fix the tests" })).toEqual([
+      "Fix the tests",
+      "Yes, fix them",
+      "No",
+    ]);
+    expect(run("Should I fix them?", { predicted: "yes" })).toEqual(["yes", "Yes, fix them", "No"]);
+    expect(run("Want me to continue?", { predicted: "Go" })).toEqual(["Go", "Yes", "No"]);
+    expect(run("Here's the plan: do it.", { predicted: "go" })).toEqual(["go"]);
+  });
+
+  it("caps the row at four chips", () => {
+    expect(
+      run("Do you want me to run lint, typecheck, or both?", {
+        predicted: "Run it",
+        state: { backgroundTasks: 1 },
+      }),
+    ).toEqual(["Run it", "Run lint", "Typecheck", "Both"]);
+  });
+
+  it("shows only the predicted prompt with an email card or a pending request", () => {
+    const card = "```email\nTo: x@y.co\n```";
+    expect(run(card, { predicted: "Looks good" })).toEqual(["Looks good"]);
+    expect(run("Should I proceed?", { state: { pendingRequest: true } })).toEqual([]);
+    expect(run("Should I proceed?", { state: { pendingRequest: true }, predicted: "Yes" })).toEqual(
+      ["Yes"],
+    );
+  });
+
+  it("shows Status only while work is going or waiting", () => {
+    expect(run("Here's the plan: do it.", { state: { running: true } })).toEqual(["Status"]);
+    expect(run("Done. Tests pass.", { state: { queuedRuns: 1 } })).toEqual(["Status"]);
+    expect(run("All set, the deploy is out.", { state: { backgroundTasks: 2 } })).toEqual([
+      "Status",
+    ]);
+    expect(run("I started the build. Waiting on CI to finish.")).toEqual(["Status"]);
+    expect(run("Should I merge when it is green?", { state: { backgroundTasks: 1 } })).toEqual([
+      "Yes, merge when it is green",
+      "No",
+      "Status",
+    ]);
+    expect(run("Done. Tests pass.")).not.toContain("Status");
+  });
+
+  it("falls back to Go and Status only in classic mode", () => {
+    expect(run("The build uses esbuild.", { fallback: "classic" })).toEqual(["Go", "Status"]);
+    expect(run("The build uses esbuild.", { fallback: "none" })).toEqual([]);
+    expect(run(null, { fallback: "classic", predicted: "go" })).toEqual(["go", "Status"]);
+    expect(
+      run("The build uses esbuild.", { fallback: "classic", state: { running: true } }),
+    ).toEqual(["Go", "Status"]);
+  });
+
+  it("maps the Next chip to a full question and leaves others alone", () => {
+    expect(quickReplySendText("Next")).toBe("What's next?");
+    expect(quickReplySendText("Summarize")).toBe("Summarize");
+    expect(quickReplySendText("Yes")).toBe("Yes");
   });
 });

@@ -94,6 +94,7 @@ export function ComposerQuickReplies({
   readonly predicted: string | null;
 }) {
   const gt = useGT();
+  if (replies.length === 0) return null;
   return (
     <ComposerBanner.Attachment data-composer-banner-stack="true">
       <ComposerBanner.Root density="comfortable" data-chat-composer-quick-replies="true">

@@ -4158,6 +4158,8 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
+                                queuedRunCount={queuedRunCount}
+                                pendingBackgroundTaskCount={pendingBackgroundTasks.length}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
                                 supportsMultipleModels={
