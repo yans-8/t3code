@@ -1627,6 +1627,13 @@ export const ServerSettings = Schema.Struct({
    */
   voiceReadingCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /**
+   * Sends a push to every subscribed browser when a thread starts needing the user (an approval,
+   * a question, or no progress for `webPushStuckMinutes`). Off sends nothing.
+   */
+  webPushEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Minutes a running thread may go without an event before it is pushed as stuck; 0 never. */
+  webPushStuckMinutes: StuckThreadMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
+  /**
    * Absolute path of a program that lists recordings (`list --since <iso>`) and reads one
    * (`get <id>`). Empty turns recording threads off.
    */
@@ -2134,6 +2141,8 @@ export const ServerSettingsPatch = Schema.Struct({
   conversationSearchCommand: Schema.optionalKey(TrimmedString),
   linkPreviewCommand: Schema.optionalKey(TrimmedString),
   voiceReadingCommand: Schema.optionalKey(TrimmedString),
+  webPushEnabled: Schema.optionalKey(Schema.Boolean),
+  webPushStuckMinutes: Schema.optionalKey(StuckThreadMinutes),
   recordingsCommand: Schema.optionalKey(TrimmedString),
   recordingsProject: Schema.optionalKey(TrimmedString),
   recordingsSince: Schema.optionalKey(TrimmedString),

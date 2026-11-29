@@ -94,6 +94,10 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
+import * as WebPush from "./webPush/WebPush.ts";
+import * as WebPushStore from "./webPush/WebPushStore.ts";
+import * as NeedsYouPush from "./webPush/NeedsYouPush.ts";
+import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as Recordings from "./recordings/Recordings.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
@@ -781,6 +785,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(DelegatedTaskQuestionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
+      yield* (yield* NeedsYouPush.NeedsYouPush).start();
+    }),
+  ).pipe(Layer.provide(NeedsYouPush.layer), Layer.provide(ProjectionStoreV2.layer)),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
       yield* (yield* OrchestrationMilestones.OrchestrationMilestones).start();
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
@@ -806,6 +815,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ConversationSearch.layer,
       LinkPreview.layer,
       VoiceReading.layer,
+      WebPush.layer.pipe(Layer.provide(WebPushStore.layer)),
+      HostClientSettings.layer,
     ),
   ),
   Layer.provideMerge(SecretResolver.layer),

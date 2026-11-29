@@ -892,6 +892,28 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("stuck hung frozen no progress idle restart continue minutes needs you")],
   },
   {
+    id: "web-push",
+    title: msg("Push notifications"),
+    to: "/settings/general",
+    scope: "environment-defaults",
+    environmentOnly: true,
+    searchTerms: [msg("push notification phone iphone ipad home screen needs you web push device")],
+  },
+  {
+    id: "web-push-device",
+    title: msg("Notify this device"),
+    to: "/settings/general",
+    environmentOnly: true,
+    searchTerms: [msg("push notification phone iphone ipad subscribe test this device")],
+  },
+  {
+    id: "copy-host-client-settings",
+    title: msg("Copy settings from the desktop app"),
+    to: "/settings/general",
+    environmentOnly: true,
+    searchTerms: [msg("import desktop mac settings phone browser sync copy")],
+  },
+  {
     id: "notification-sounds",
     title: msg("Notification sounds"),
     to: "/settings/general",

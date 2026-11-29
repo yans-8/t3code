@@ -98,6 +98,12 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetStorageCleanupReport]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetDatabaseStorage]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
+  // A device subscribing to Needs you pushes sees thread titles, as reading threads does.
+  [WS_METHODS.webPushGetPublicKey]: AuthOrchestrationReadScope,
+  [WS_METHODS.webPushSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.webPushUnsubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.webPushSendTest]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverGetHostClientSettings]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.
   [WS_METHODS.peerLinksNames]: AuthOrchestrationReadScope,
