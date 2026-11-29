@@ -10,16 +10,21 @@ import {
   type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
+  providersWithLimits,
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ExternalLinkIcon,
+  SlidersHorizontalIcon,
+  TicketIcon,
+} from "lucide-react";
 import {
   createContext,
-  Fragment,
   type ReactNode,
   type RefObject,
   use,
@@ -36,6 +41,14 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -48,6 +61,21 @@ import {
   formatResetsIn,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
+
+import {
+  capacityVerdict,
+  codexAccountInitials,
+  filterLimitPresentations,
+  limitAccountKey,
+  limitProviderKey,
+  limitSourceKey,
+  limitWindowKey,
+  quotaGroupKey,
+  quotaWindowKey,
+  visiblePoolWindows,
+  type CapacityLimit,
+  type LimitVisibilityItem,
+} from "./usageLimitVisibility";
 
 function accountInitials(email: string): string {
   const [local = "", domain = ""] = email.split("@");
@@ -264,7 +292,7 @@ function ActiveSegmentPopover({
   readonly now: number;
 }) {
   const available = pools.some((pool) =>
-    displayLimitWindows(pool).some((window) =>
+    pool.windows.some((window) =>
       window.members.some(
         (member) =>
           member.account.key === payload.account.key &&
@@ -313,6 +341,8 @@ function PoolSegment({
   readonly now: number;
   readonly index: number;
   readonly showAccountName: boolean;
+  readonly accountCode?: string | undefined;
+  readonly stacked?: boolean | undefined;
 }) {
   return account.redeem ? (
     <RedeemableSegment account={account} redeemAt={account.redeem} {...props} />
@@ -360,12 +390,16 @@ function SegmentTriggers({
   now,
   index,
   showAccountName,
+  accountCode,
+  stacked,
 }: SegmentPayload & {
   readonly refillPercent: number;
   readonly color: string;
   readonly now: number;
   readonly index: number;
   readonly showAccountName: boolean;
+  readonly accountCode?: string | undefined;
+  readonly stacked?: boolean | undefined;
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
@@ -404,7 +438,11 @@ function SegmentTriggers({
           <button
             ref={segmentRef}
             type="button"
-            style={{ gridColumn: index, gridRow: 1, ...paceMark?.gappedTrack }}
+            style={{
+              gridColumn: stacked ? 1 : index,
+              gridRow: stacked ? index : 1,
+              ...paceMark?.gappedTrack,
+            }}
             aria-label={segmentLabel}
             className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
           />
@@ -441,17 +479,27 @@ function SegmentTriggers({
         ) : null}
         <span
           aria-hidden
-          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
+          className={cn(
+            "absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden",
+            stacked && "hidden",
+          )}
         >
           {index}
         </span>
-        <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @2xl/pool:flex">
-          {showAccountName ? (
-            <AccountName
-              account={account}
-              className="min-w-0 truncate font-medium text-foreground"
-            />
-          ) : null}
+        <div
+          className={cn(
+            "relative h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs",
+            stacked ? "flex" : "hidden @2xl/pool:flex",
+          )}
+        >
+          {showAccountName
+            ? (accountCode ?? (
+                <AccountName
+                  account={account}
+                  className="min-w-0 truncate font-medium text-foreground"
+                />
+              ))
+            : null}
           {/* A single-account bar repeats the headline percentage. */}
           {showAccountName ? (
             <span className="shrink-0 font-semibold text-foreground tabular-nums">
@@ -478,7 +526,7 @@ function SegmentTriggers({
           ) : null}
         </div>
       </PopoverTrigger>
-      <LegendRow payload={payload} color={color} now={now} index={index} />
+      {stacked ? null : <LegendRow payload={payload} color={color} now={now} index={index} />}
     </>
   );
 }
@@ -549,10 +597,12 @@ function PoolBar({
   pool,
   color,
   now,
+  accountCodes,
 }: {
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
+  readonly accountCodes?: ReadonlyMap<string, string> | undefined;
 }) {
   const restores = new Map(pool.resets.map((reset) => [reset.member.account.key, reset]));
   const gt = useGT();
@@ -560,7 +610,11 @@ function PoolBar({
     <div className="@container/pool min-w-0">
       <div
         className="grid gap-x-1 gap-y-1"
-        style={{ gridTemplateColumns: `repeat(${pool.columns.length}, minmax(0, 1fr))` }}
+        style={{
+          gridTemplateColumns: accountCodes
+            ? "minmax(0, 1fr)"
+            : `repeat(${pool.columns.length}, minmax(0, 1fr))`,
+        }}
       >
         {pool.columns.map((member, position) =>
           member.window ? (
@@ -573,12 +627,17 @@ function PoolBar({
               color={normalizeProviderAccentColor(member.account.accentColor) ?? color}
               now={now}
               index={position + 1}
-              showAccountName={pool.columns.length > 1}
+              showAccountName={pool.columns.length > 1 || accountCodes !== undefined}
+              accountCode={accountCodes?.get(member.account.key)}
+              stacked={accountCodes !== undefined}
             />
           ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
             <div
               key={member.account.key}
-              style={{ gridColumn: position + 1, gridRow: 1 }}
+              style={{
+                gridColumn: accountCodes ? 1 : position + 1,
+                gridRow: accountCodes ? position + 1 : 1,
+              }}
               className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
             >
               <AccountName
@@ -600,12 +659,14 @@ function PoolWindowCard({
   now,
   label,
   description,
+  accountCodes,
 }: {
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
   readonly label?: string | null | undefined;
   readonly description?: string | undefined;
+  readonly accountCodes?: ReadonlyMap<string, string> | undefined;
 }) {
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
@@ -637,7 +698,7 @@ function PoolWindowCard({
           </span>
         ) : null}
       </div>
-      <PoolBar pool={pool} color={color} now={now} />
+      <PoolBar pool={pool} color={color} now={now} accountCodes={accountCodes} />
       {description ? (
         <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
       ) : null}
@@ -645,10 +706,17 @@ function PoolWindowCard({
   );
 }
 
-function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
+function PoolSection({
+  pool,
+  now,
+  accountCodes,
+}: {
+  readonly pool: LimitPool;
+  readonly now: number;
+  readonly accountCodes: ReadonlyMap<string, string>;
+}) {
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const windows = displayLimitWindows(pool);
   const m = useMessages();
   return (
     <section className="flex flex-col gap-3">
@@ -662,7 +730,7 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
         />
         {label}
       </h2>
-      {windows.map((window) => {
+      {pool.windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
         return (
@@ -673,6 +741,9 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
             now={now}
             label={details?.label}
             description={details?.description}
+            accountCodes={
+              pool.driver === "codex" && accountCodes.size > 1 ? accountCodes : undefined
+            }
           />
         );
       })}
@@ -683,7 +754,11 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
 export function UsageLimitsPooled({
   presentations,
   now,
+  hiddenLimits,
+  onHiddenLimitsChange,
 }: {
+  readonly hiddenLimits?: readonly string[] | undefined;
+  readonly onHiddenLimitsChange?: (keys: readonly string[]) => void;
   readonly presentations: Parameters<typeof collectLimitAccounts>[0];
   readonly now: number;
 }) {
@@ -691,18 +766,162 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations), now);
-  const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m);
-  const externalLinks = collectExternalUsageLinks(presentations, m);
+  const hidden = new Set(hiddenLimits);
+  const rawAccounts = collectLimitAccounts(presentations);
+  const rawPools = collectLimitPools(rawAccounts, now);
+  const rawQuota = collectHttpQuotaSources(presentations);
+  const accountCodes = codexAccountInitials(
+    rawAccounts.filter((account) => account.driver === "codex"),
+  );
+  const options = new Map<string, LimitVisibilityItem>();
+  for (const { serverConfig } of presentations.values()) {
+    for (const { driver } of providersWithLimits(serverConfig?.providers ?? [])) {
+      const key = limitProviderKey(driver);
+      options.set(key, { key, label: providerClients.get(driver)?.label ?? driver });
+    }
+  }
+  for (const pool of rawPools) {
+    const key = limitProviderKey(pool.driver);
+    options.set(key, {
+      key,
+      label: providerClients.get(pool.driver)?.label ?? pool.driver,
+      children: [
+        ...(pool.accounts.length < 2 && !hidden.has(limitAccountKey(pool.accounts[0]!))
+          ? []
+          : pool.accounts.map((account) => ({
+              key: limitAccountKey(account),
+              label:
+                account.displayName ??
+                accountCodes.get(account.key) ??
+                options.get(key)?.label ??
+                pool.driver,
+            }))),
+        ...displayLimitWindows(pool).map((window) => ({
+          key: limitWindowKey(pool.driver, window),
+          label:
+            pool.driver === "cursor"
+              ? (cursorUsageWindowDetails(window.id, pool, m)?.label ?? window.label)
+              : window.label,
+        })),
+      ],
+    });
+  }
+  for (const source of rawQuota) {
+    const sourceKey = limitSourceKey(source.key);
+    const quotaOption = {
+      key: sourceKey,
+      label: source.label,
+      children: (source.quotaAccounts ?? []).map((account) => ({
+        key: quotaGroupKey(source, account.id),
+        label: account.label,
+        children: account.windows.map((window) => ({
+          key: quotaWindowKey(source, account.id, window.id),
+          label: window.label,
+        })),
+      })),
+    };
+    if (source.kind === "agy") {
+      const key = limitProviderKey(ProviderDriverKind.make("antigravity"));
+      const current = options.get(key);
+      options.set(key, {
+        key,
+        label: current?.label ?? "Antigravity",
+        children: [...(current?.children ?? []), quotaOption],
+      });
+    } else {
+      options.set(sourceKey, quotaOption);
+    }
+  }
+  const visiblePresentations =
+    hidden.size === 0
+      ? presentations
+      : filterLimitPresentations(
+          presentations,
+          (driver) => !hidden.has(limitProviderKey(driver)),
+          (environmentId, sourceId, kind) =>
+            !hidden.has(limitSourceKey(`${environmentId}:${sourceId}`)) &&
+            (kind !== "agy" || !hidden.has("provider:antigravity")),
+        );
+  const visibleAccounts = rawAccounts.filter(
+    (account) =>
+      !hidden.has(limitProviderKey(account.driver)) && !hidden.has(limitAccountKey(account)),
+  );
+  const pools = (
+    visibleAccounts.length === rawAccounts.length
+      ? rawPools
+      : collectLimitPools(visibleAccounts, now)
+  )
+    .map((pool) => ({ ...pool, windows: visiblePoolWindows(pool, hidden) }))
+    .filter((pool) => pool.windows.length > 0);
+  const quotaSources = (
+    visiblePresentations === presentations
+      ? rawQuota
+      : collectHttpQuotaSources(visiblePresentations)
+  ).flatMap((source) => {
+    const quotaAccounts = (source.quotaAccounts ?? []).flatMap((account) => {
+      if (hidden.has(quotaGroupKey(source, account.id))) return [];
+      const windows = account.windows.filter(
+        (window) => !hidden.has(quotaWindowKey(source, account.id, window.id)),
+      );
+      return windows.length ? [{ ...account, windows }] : [];
+    });
+    return quotaAccounts.length ? [{ ...source, quotaAccounts }] : [];
+  });
+  const notices = collectLimitNotices(visiblePresentations, m);
+  const externalLinks = collectExternalUsageLinks(visiblePresentations, m);
+  const capacity = new Map<string, CapacityLimit>();
+  for (const pool of pools) {
+    const provider = providerClients.get(pool.driver)?.label ?? pool.driver;
+    for (const window of pool.windows) {
+      for (const { account, window: allowance } of window.members) {
+        const key =
+          pool.driver === "codex" ? limitAccountKey(account) : limitWindowKey(pool.driver, window);
+        const existing = capacity.get(key);
+        if (existing && (allowance.kind !== "weekly" || existing.window.kind === "weekly"))
+          continue;
+        capacity.set(key, {
+          key,
+          label:
+            pool.driver === "codex"
+              ? `${provider} ${accountCodes.get(account.key) ?? ""}`.trim()
+              : `${provider} · ${window.label}`,
+          window: allowance,
+        });
+      }
+    }
+  }
+  for (const source of quotaSources) {
+    for (const account of source.quotaAccounts) {
+      const window =
+        account.windows.find((window) => window.kind === "weekly") ?? account.windows[0];
+      if (window) {
+        const key = quotaGroupKey(source, account.id);
+        capacity.set(key, { key, label: account.label, window });
+      }
+    }
+  }
+  const verdict = capacityVerdict([...capacity.values()], now);
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
+      {onHiddenLimitsChange && options.size > 0 ? (
+        <div className="flex justify-end">
+          <LimitVisibilityMenu
+            options={[...options.values()]}
+            hidden={hidden}
+            onChange={onHiddenLimitsChange}
+          />
+        </div>
+      ) : null}
+      <CapacitySummary verdict={verdict} />
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
       quotaSources.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          <T>No provider on the selected environments reports subscription limits.</T>
+          {hidden.size > 0 && options.size > 0
+            ? gt("No limits are visible. Use Visible limits to show them.")
+            : gt("No provider on the selected environments reports subscription limits.")}
         </p>
       ) : null}
       {quotaSources.map((source) => (
@@ -762,9 +981,7 @@ export function UsageLimitsPooled({
       ))}
       <SegmentPopoverContext value={segmentPopover}>
         {pools.map((pool) => (
-          <Fragment key={pool.driver}>
-            <PoolSection pool={pool} now={now} />
-          </Fragment>
+          <PoolSection key={pool.driver} pool={pool} now={now} accountCodes={accountCodes} />
         ))}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
@@ -814,6 +1031,96 @@ export function UsageLimitsPooled({
         </section>
       ))}
       <LimitNotices notices={notices} />
+    </div>
+  );
+}
+
+function LimitVisibilityMenu({
+  options,
+  hidden,
+  onChange,
+}: {
+  readonly options: readonly LimitVisibilityItem[];
+  readonly hidden: ReadonlySet<string>;
+  readonly onChange: (keys: readonly string[]) => void;
+}) {
+  const gt = useGT();
+  const renderOptions = (
+    items: readonly LimitVisibilityItem[],
+    depth: number,
+    ancestorVisible = true,
+  ): ReactNode =>
+    items.map((item) => (
+      <div key={item.key}>
+        <MenuCheckboxItem
+          checked={!hidden.has(item.key)}
+          disabled={!ancestorVisible}
+          closeOnClick={false}
+          onCheckedChange={(checked) =>
+            onChange(
+              checked ? [...hidden].filter((key) => key !== item.key) : [...hidden, item.key],
+            )
+          }
+        >
+          <span className={depth === 0 ? "font-medium" : "text-muted-foreground"}>
+            {item.label}
+          </span>
+        </MenuCheckboxItem>
+        {item.children?.length ? (
+          <div className="ms-3 border-s ps-1" role="group" aria-label={item.label}>
+            {renderOptions(item.children, depth + 1, ancestorVisible && !hidden.has(item.key))}
+          </div>
+        ) : null}
+      </div>
+    ));
+
+  return (
+    <Menu>
+      <MenuTrigger render={<Button variant="outline" size="sm" />}>
+        <SlidersHorizontalIcon aria-hidden />
+        {gt("Visible limits")}
+      </MenuTrigger>
+      <MenuPopup align="end" className="max-h-[min(65vh,30rem)] w-72 overflow-y-auto">
+        <MenuItem onClick={() => onChange([])} disabled={hidden.size === 0}>
+          {gt("Show all limits")}
+        </MenuItem>
+        <MenuSeparator />
+        {renderOptions(options, 0)}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function CapacitySummary({ verdict }: { readonly verdict: ReturnType<typeof capacityVerdict> }) {
+  const gt = useGT();
+  if (!verdict.spare.length && !verdict.watch.length) return null;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {(
+        [
+          { label: gt("Spare to use"), limits: verdict.spare, tone: "text-success-foreground" },
+          { label: gt("Watch"), limits: verdict.watch, tone: "text-warning-foreground" },
+        ] as const
+      ).map(({ label, limits, tone }) =>
+        limits.length > 0 ? (
+          <section
+            key={label}
+            className="flex flex-col gap-2 rounded-lg border border-border/60 p-3"
+          >
+            <h2 className={cn("text-sm font-medium", tone)}>{label}</h2>
+            {limits.map((limit) => (
+              <div key={limit.key} className="flex justify-between gap-2 text-xs">
+                <span>{limit.label}</span>
+                <span className="shrink-0 text-muted-foreground tabular-nums">
+                  {limit.spare !== null && limit.spare > 0
+                    ? gt("{percent}% spare", { percent: limit.spare })
+                    : gt("{remaining}% left", { remaining: limit.remaining })}
+                </span>
+              </div>
+            ))}
+          </section>
+        ) : null,
+      )}
     </div>
   );
 }

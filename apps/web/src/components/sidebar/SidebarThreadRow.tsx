@@ -52,6 +52,7 @@ import {
   CircleDotDashedIcon,
   ClockIcon,
   FolderInputIcon,
+  ForwardIcon,
   FolderGit2Icon,
   GitBranchIcon,
   MessageCircleQuestionIcon,
@@ -1215,11 +1216,22 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ) : null;
 
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.title,
+    title: thread.lineage.continuation
+      ? gt("Continued thread: {title}", { title: thread.title })
+      : thread.title,
     statusLabel: pendingSync ? gt("Pending") : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
+
+  const continuationMarker = thread.lineage.continuation ? (
+    <SharedTooltipTrigger
+      render={<span className="flex shrink-0 text-muted-foreground" />}
+      label={gt("Continued thread")}
+    >
+      <ForwardIcon aria-hidden className="size-3.5" />
+    </SharedTooltipTrigger>
+  ) : null;
 
   const title = isRenaming ? (
     <ThreadRenameInput
@@ -1570,6 +1582,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 </span>
               )}
               {draftIndicator}
+              {continuationMarker}
               {title}
               {multiline && !needsYou ? titleLineIcons : null}
               {pinIndicator}
@@ -1895,6 +1908,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {props.sweepAction !== null ? dragDestination : null}
             </div>
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
+              {continuationMarker}
               {title}
               {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
               {titleLineIcons}

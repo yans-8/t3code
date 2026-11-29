@@ -202,7 +202,9 @@ export function contextContinueBannerItem(
       }),
     ),
     description: resolve(
-      msg("The new thread starts from a summary of this one, and this one is settled."),
+      msg(
+        "The new thread starts from a summary. This thread is archived after project context is reviewed and any updates are saved.",
+      ),
     ),
     actions: (
       <Button size="xs" variant="ghost" disabled={input.continuing} onClick={input.onContinue}>

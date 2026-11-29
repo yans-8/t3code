@@ -3750,7 +3750,7 @@
   "0a6fbecab03f7ef3": "Нет подходящих файлов или папок.",
   "0e7b21ab11721ca7": "Нет подходящей команды.",
   "a3e017b3ced0ac01": "Context is {percent}% full. Continue in a new thread?",
-  "7c627fa0a9857a17": "The new thread starts from a summary of this one, and this one is settled.",
+  "0b9bb0015cc195e3": "The new thread starts from a summary. This thread is archived after project context is reviewed and any updates are saved.",
   "5320624bf8aacdd6": "Continuing…",
   "324652f37b97354a": "Dismiss new thread suggestion",
   "7c1d4c58aeb9e1b3": "Контекст: использовано {used}%",
@@ -12877,6 +12877,8 @@
   "37ffec8201f153c1": "Ошибка",
   "984b361806ce8d25": "Проснулся",
   "c6e8abc00ae470d2": "Готово",
+  "c136f8e80ac3c38d": "Continued thread: {title}",
+  "91041ea3122b7cd0": "Continued thread",
   "f31a95961de19433": "Задача {key}: {title}, {state}",
   "2dd9d295c882ef65": "{count, plural, one {{count} связанная задача} few {{count} связанные задачи} many {{count} связанных задач} other {{count} связанной задачи}}",
   "8cf699ae75fd8067": "Закреплённые",
@@ -13143,9 +13145,16 @@
   "4df3ff1be768a7ab": "{name}: осталось {remaining}%",
   "7aaaff1c6484f25c": "Сегмент",
   "8bcab2ef61de6518": "Лимит $0",
+  "25512ec04f02e4c0": "No limits are visible. Use Visible limits to show them.",
+  "f411a8cef140a5ea": "No provider on the selected environments reports subscription limits.",
   "f8296740d496e281": "From the agy CLI's terminal sign-in, which can differ from T3 Code's Antigravity account. Checked {time}.",
   "8a4ed6ba206901c8": "{group} {window} quota remaining",
   "a16b48709357a5a7": "Управление использованием",
+  "dd27413d5f60f5a7": "Visible limits",
+  "6a2a6bb56262c855": "Show all limits",
+  "da43393787e7fe23": "Spare to use",
+  "653eaf37ca3c39db": "Watch",
+  "d328b974b541603a": "{percent}% spare",
   "a00e74aaa421c524": "осталось",
   "0e34c3076c08feb2": [
     {
@@ -13169,7 +13178,6 @@
       "v": "v"
     }
   ],
-  "8bd6f07136317c8f": "Ни один провайдер в выбранных окружениях не сообщает лимиты подписки.",
   "87f5d0c61b335f38": "Смотрите использование в ChatGPT через подключённый аккаунт.",
   "5b4c71b36b979e80": "Стоимость",
   "fce17caaa0d1a45b": "Без цены",

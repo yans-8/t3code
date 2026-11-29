@@ -8382,6 +8382,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const source = yield* orchestrator.getThreadProjection(threadId);
       const target = yield* orchestrator.getThreadProjection(targetThreadId);
       assert.isNull(source.thread.archivedAt);
+      assert.equal(target.thread.title, "Long thread");
+      assert.isTrue(target.thread.lineage.continuation);
+      const shell = yield* orchestrator.getThreadShell(targetThreadId);
+      assert.isTrue(shell?.lineage.continuation);
       assert.isTrue(target.contextTransfers[0]?.freshSession);
     }),
   );

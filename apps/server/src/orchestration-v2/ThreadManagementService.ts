@@ -1605,6 +1605,7 @@ const make = Effect.gen(function* () {
         sourcePoint:
           sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
         freshSession: true,
+        continuation: true,
         ...(input.title === undefined ? {} : { title: input.title }),
         createdBy: input.createdBy,
         creationSource: input.creationSource,

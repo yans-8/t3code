@@ -544,6 +544,8 @@ export function UsagePage() {
               <UsageLimitsSection
                 selectedEnvironmentIds={selectedEnvironmentIds}
                 hiddenProviders={hiddenProviders}
+                hiddenLimits={preferences.hiddenLimits}
+                onHiddenLimitsChange={(hiddenLimits) => updatePreferences({ hiddenLimits })}
                 now={limitsNow}
               />
             ) : shown === null ? (

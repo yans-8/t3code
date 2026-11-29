@@ -32,6 +32,17 @@ describe("Usage page preferences", () => {
     expect(readUsagePagePreferences()).toEqual({ metric: "tokens", windowDays: 30 });
   });
 
+  it("persists limit visibility separately from the Usage provider filter", () => {
+    const preferences = {
+      metric: "limits",
+      windowDays: 30,
+      hiddenProviders: ["cursor"],
+      hiddenLimits: ["provider:codex", "source:desk:agy:group:gemini:window:weekly"],
+    } as const;
+    saveUsagePagePreferences(preferences);
+    expect(readUsagePagePreferences()).toEqual(preferences);
+  });
+
   // regression: #10189 an invalid saved usage selection was never replaced
   it.each([
     "not-json",

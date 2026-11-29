@@ -191,6 +191,7 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   rootThreadId: ThreadId,
   sideChat: Schema.optional(Schema.Boolean),
+  continuation: Schema.optional(Schema.Boolean),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
 });
@@ -3810,6 +3811,7 @@ export const OrchestrationV2Command = Schema.Union([
     // Continue in a new provider session seeded with a history summary, so the fork starts with
     // a small context instead of a native copy of the source conversation.
     freshSession: Schema.optional(Schema.Boolean),
+    continuation: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

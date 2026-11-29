@@ -1,0 +1,131 @@
+import type { EnvironmentId, ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
+import {
+  collectHttpQuotaSources,
+  displayLimitWindows,
+  paceRemainingPercent,
+  remainingPercent,
+  type LimitAccount,
+  type LimitPool,
+  type LimitPoolWindow,
+  type LimitPresentations,
+} from "@t3tools/shared/usageLimits";
+
+type Driver = ServerProvider["driver"];
+type QuotaSource = ReturnType<typeof collectHttpQuotaSources>[number];
+
+export const limitProviderKey = (driver: Driver) => `provider:${driver}`;
+export const limitAccountKey = (account: LimitAccount) =>
+  `account:${account.driver}:${account.key}`;
+export const limitWindowKey = (driver: Driver, window: LimitPoolWindow) =>
+  `window:${driver}:${window.kind}:${window.id}`;
+export const limitSourceKey = (sourceKey: string) => `source:${sourceKey}`;
+export const quotaGroupKey = (source: QuotaSource, accountId: string) =>
+  `${limitSourceKey(source.key)}:group:${accountId}`;
+export const quotaWindowKey = (source: QuotaSource, accountId: string, windowId: string) =>
+  `${quotaGroupKey(source, accountId)}:window:${windowId}`;
+
+export function filterLimitPresentations(
+  presentations: LimitPresentations,
+  driverVisible: (driver: Driver) => boolean,
+  sourceVisible: (environmentId: EnvironmentId, sourceId: string, kind: string) => boolean,
+): LimitPresentations {
+  return new Map(
+    [...presentations].map(([id, presentation]) => {
+      const config = presentation.serverConfig;
+      return [
+        id,
+        config === null
+          ? presentation
+          : {
+              ...presentation,
+              serverConfig: {
+                ...config,
+                providers: config.providers.filter((provider) => driverVisible(provider.driver)),
+                usageLimitSources: config.usageLimitSources?.flatMap((source) => {
+                  if (!sourceVisible(id, source.id, source.kind)) return [];
+                  const accounts = source.accounts.filter((account) =>
+                    driverVisible(account.driver),
+                  );
+                  return accounts.length === 0 && source.accounts.length > 0
+                    ? []
+                    : [{ ...source, accounts }];
+                }),
+              },
+            },
+      ] as const;
+    }),
+  );
+}
+
+export interface LimitVisibilityItem {
+  readonly key: string;
+  readonly label: string;
+  readonly children?: readonly LimitVisibilityItem[];
+}
+
+export function visiblePoolWindows(pool: LimitPool, hidden: ReadonlySet<string>) {
+  return displayLimitWindows(pool).filter(
+    (window) => !hidden.has(limitWindowKey(pool.driver, window)),
+  );
+}
+
+export interface CapacityLimit {
+  readonly key: string;
+  readonly label: string;
+  readonly window: ServerProviderUsageWindow;
+}
+
+// Quota-only sources omit a window duration. Use the same known periods as iOS.
+function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
+  const direct = paceRemainingPercent(window, now);
+  if (direct !== null) return direct;
+  const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+  if (!Number.isFinite(reset)) return null;
+  const minutes =
+    window.kind === "weekly"
+      ? 10_080
+      : window.kind === "monthly"
+        ? 43_200
+        : window.kind === "session"
+          ? 300
+          : null;
+  return minutes === null
+    ? null
+    : Math.round(Math.max(0, Math.min(100, ((reset - now) / (minutes * 60_000)) * 100)));
+}
+
+// Untouched windows are fallback capacity. Measurable spare budget ranks above them.
+export function capacityVerdict(items: readonly CapacityLimit[], now: number) {
+  const measured = items.map((item) => {
+    const remaining = remainingPercent(item.window);
+    const pace = windowPace(item.window, now);
+    return { ...item, remaining, spare: pace === null ? null : remaining - pace };
+  });
+  const watch = measured
+    .filter(({ remaining, spare }) => remaining <= 15 || (spare !== null && spare <= -15))
+    .toSorted((a, b) => {
+      if (a.remaining <= 15 || b.remaining <= 15) return a.remaining - b.remaining;
+      return (a.spare ?? 0) - (b.spare ?? 0);
+    })
+    .slice(0, 3);
+  const spare = measured
+    .filter(({ remaining, spare }) => remaining === 100 || (remaining > 15 && (spare ?? 0) >= 15))
+    .toSorted((a, b) => (b.spare ?? 0) - (a.spare ?? 0))
+    .slice(0, 3);
+  return { spare, watch };
+}
+
+export function codexAccountInitials(accounts: readonly LimitAccount[]) {
+  const initials = accounts.map((account) => {
+    const name = account.displayName?.trim() || account.email?.split("@")[0]?.trim() || "C";
+    return [account.key, Array.from(name.normalize("NFC").toUpperCase())] as const;
+  });
+  const counts = new Map<string, number>();
+  for (const [, [first = "C"]] of initials) counts.set(first, (counts.get(first) ?? 0) + 1);
+  return new Map(
+    initials.map(([key, [first = "C", second = ""]]) => [
+      key,
+      counts.get(first) === 1 ? first : first + second,
+    ]),
+  );
+}
