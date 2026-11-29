@@ -3400,6 +3400,7 @@ export const OrchestrationV2Command = Schema.Union([
     type: Schema.Literal("thread.archive"),
     commandId: CommandId,
     threadId: ThreadId,
+    expectedLatestRunId: Schema.optional(RunId),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.close"),
@@ -4136,6 +4137,7 @@ export type OrchestrationV2ServerCommand = OrchestrationV2Command | Orchestratio
 
 export const ORCHESTRATION_V2_WS_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  continueThread: "orchestration.continueThread",
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
@@ -4804,6 +4806,20 @@ export class OrchestrationV2SearchThreadError extends Schema.TaggedError<Orchest
 }
 
 export const OrchestrationV2RpcSchemas = {
+  continueThread: {
+    input: Schema.Struct({ threadId: ThreadId, targetThreadId: ThreadId, commandId: CommandId }),
+    output: Schema.Struct({
+      sequence: NonNegativeInt,
+      targetThreadId: ThreadId,
+      sourceArchived: Schema.Boolean,
+      contextUpdate: Schema.Struct({
+        status: Schema.Literals(["updated", "unchanged", "failed", "not_configured"]),
+        path: Schema.NullOr(Schema.String),
+        updatedAt: Schema.NullOr(Schema.String),
+        error: Schema.optionalKey(Schema.String),
+      }),
+    }),
+  },
   searchThread: {
     input: OrchestrationV2SearchThreadInput,
     output: OrchestrationV2SearchThreadResult,

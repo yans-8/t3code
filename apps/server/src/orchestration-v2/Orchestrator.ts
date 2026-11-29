@@ -4657,8 +4657,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (command.type === "thread.archive") {
       const records = yield* projectionStore
-        .getThreadRecords(command.threadId, ["subagents"])
+        .getThreadRecords(command.threadId, ["subagents", "runs"])
         .pipe(mapDispatchError(command));
+      if (
+        command.expectedLatestRunId !== undefined &&
+        records.runs.reduce<OrchestrationV2Run | undefined>(
+          (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+          undefined,
+        )?.id !== command.expectedLatestRunId
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "The thread received another run before archival.",
+        });
+      }
       if (hasRunningDelegatedTasks(records.subagents)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

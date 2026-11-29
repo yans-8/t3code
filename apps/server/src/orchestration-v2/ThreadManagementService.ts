@@ -1,3 +1,7 @@
+// @effect-diagnostics runEffectInsideEffect:off -- the filesystem helper invokes a dependency-free generator callback.
+import * as ProjectStore from "./ProjectStore.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { updateProjectContext, type ProjectContextOutcome } from "./ProjectContextUpdate.ts";
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -79,6 +83,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+
+class ProjectContextSaveError extends Schema.TaggedError<ProjectContextSaveError>()(
+  "ProjectContextSaveError",
+  { detail: Schema.String },
+) {}
 
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
@@ -544,7 +553,9 @@ export interface ThreadManagementServiceShape {
     {
       readonly sequence: number;
       readonly targetThreadId: ThreadId;
-      readonly sourceSettled: boolean | "when_turn_ends";
+      readonly sourceSettled?: boolean | "when_turn_ends";
+      readonly sourceArchived: boolean;
+      readonly contextUpdate: ProjectContextOutcome;
     },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
@@ -663,6 +674,8 @@ const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
 const make = Effect.gen(function* () {
+  const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+  const textGeneration = yield* Effect.serviceOption(TextGeneration.TextGeneration);
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -1414,9 +1427,156 @@ const make = Effect.gen(function* () {
   const continueInNewThread: ThreadManagementServiceShape["continueInNewThread"] = Effect.fn(
     "ThreadManagementService.continueInNewThread",
   )(function* (input) {
+    const records = yield* orchestrator.getThreadRecords(input.threadId, [
+      "messages",
+      "runs",
+      "turnItems",
+    ]);
+    const sourceRun = latestForkableRun(records.runs);
+    const latest = records.runs.reduce<OrchestrationV2Run | undefined>(
+      (a, b) => (a === undefined || b.ordinal > a.ordinal ? b : a),
+      undefined,
+    );
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const configuredPath =
+      settings.projectSettingsOverrides[records.thread.projectId]?.projectContextPath;
+    let contextUpdate: ProjectContextOutcome;
+    if (!configuredPath) {
+      contextUpdate = {
+        status: "not_configured",
+        path: null,
+        updatedAt: null,
+        error: "Choose a project context file in project settings.",
+      };
+    } else if (
+      input.byOwnAgent ||
+      !sourceRun ||
+      sourceRun.id !== latest?.id ||
+      Option.isNone(projects) ||
+      Option.isNone(textGeneration)
+    ) {
+      contextUpdate = {
+        status: "failed",
+        path: configuredPath,
+        updatedAt: null,
+        error:
+          input.byOwnAgent || !sourceRun || sourceRun.id !== latest?.id
+            ? "Wait for the current run to finish before continuing."
+            : "Project context service is unavailable.",
+      };
+    } else {
+      const project = yield* projects.value.get(records.thread.projectId).pipe(Effect.orDie);
+      if (Option.isNone(project)) {
+        contextUpdate = {
+          status: "failed",
+          path: configuredPath,
+          updatedAt: null,
+          error: "Project no longer exists.",
+        };
+      } else {
+        // Include inherited conversations, bounded by each fork's source run.
+        let current = records;
+        let throughOrdinal = Infinity;
+        const segments: Array<string> = [];
+        let historyProblem: string | null = null;
+        const seen = new Set<string>();
+        while (!seen.has(current.thread.id)) {
+          seen.add(current.thread.id);
+          const boundedRuns = current.runs.filter((run) => run.ordinal <= throughOrdinal);
+          const boundary = contextBoundaryOrdinal({
+            runs: boundedRuns,
+            turnItems: current.turnItems,
+          });
+          const ordinalByRun = new Map(boundedRuns.map((run) => [run.id, run.ordinal]));
+          segments.unshift(
+            current.messages
+              .filter(
+                (message) =>
+                  !message.streaming &&
+                  (message.role === "user" || message.role === "assistant") &&
+                  (message.runId === null
+                    ? boundary === 0
+                    : (ordinalByRun.get(message.runId) ?? -1) >= boundary),
+              )
+              .map((message) => `${message.role}: ${message.text}`)
+              .join("\n\n"),
+          );
+          const origin = current.thread.forkedFrom;
+          if (boundary > 0 || origin?.type !== "run" || current.thread.lineage.sideChat === true)
+            break;
+          const parent = yield* orchestrator.getThreadRecords(origin.threadId, [
+            "messages",
+            "runs",
+            "turnItems",
+          ]);
+          const source = parent.runs.find((run) => run.id === origin.runId);
+          if (!source) {
+            historyProblem = "The source conversation history is incomplete.";
+            break;
+          }
+          throughOrdinal = source.ordinal;
+          current = parent;
+        }
+        const conversation = segments.join("\n\n");
+        const sourceProvider = records.thread.providerInstanceId;
+        const provider =
+          settings.providerInstances[sourceProvider]?.driver === "codex" &&
+          resolveProjectProviderInstanceEnabled(settings, records.thread.projectId, sourceProvider)
+            ? sourceProvider
+            : Object.entries(settings.providerInstances).find(
+                ([id, config]) =>
+                  config.driver === "codex" &&
+                  resolveProjectProviderInstanceEnabled(
+                    settings,
+                    records.thread.projectId,
+                    ProviderInstanceId.make(id),
+                  ),
+              )?.[0];
+        const modelSelection = provider
+          ? { instanceId: ProviderInstanceId.make(provider), model: "gpt-6.2-astra" }
+          : null;
+        contextUpdate = yield* Effect.tryPromise({
+          try: async () => {
+            if (!modelSelection)
+              throw new Error(
+                "The tested project context model requires an enabled Codex provider.",
+              );
+            if (historyProblem) throw new Error(historyProblem);
+            if (conversation.length > 200_000)
+              throw new Error(
+                "Conversation is too large to safely update project context in one request.",
+              );
+            return updateProjectContext({
+              path: configuredPath,
+              conversation,
+              generate: (prompt) =>
+                Effect.runPromise(
+                  textGeneration.value.generateProjectContext!({
+                    cwd: project.value.workspaceRoot,
+                    prompt,
+                    modelSelection,
+                    projectId: records.thread.projectId,
+                  }),
+                ),
+            });
+          },
+          catch: (error) =>
+            new ProjectContextSaveError({
+              detail: error instanceof Error ? error.message : String(error),
+            }),
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.succeed({
+              status: "failed" as const,
+              path: configuredPath,
+              updatedAt: null,
+              error: error.detail,
+            }),
+          ),
+        );
+      }
+    }
     // A summary needs no checkpoint boundary, so the latest ended run counts as stable here.
-    const { runs } = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
-    const sourceRun = latestForkableRun(runs);
     const forked = yield* dispatch({
       type: "thread.fork",
       commandId: input.commandId,
@@ -1429,17 +1589,24 @@ const make = Effect.gen(function* () {
       createdBy: input.createdBy,
       creationSource: input.creationSource,
     });
-    const sourceSettled = yield* settleThread({
-      threadId: input.threadId,
-      commandId: CommandId.make(`${input.commandId}:settle`),
-      byOwnAgent: input.byOwnAgent,
-    }).pipe(
-      Effect.map((result): boolean | "when_turn_ends" =>
-        "settlesWhenTurnEnds" in result ? "when_turn_ends" : true,
-      ),
-      Effect.orElseSucceed(() => false),
-    );
-    return { sequence: forked.sequence, targetThreadId: input.targetThreadId, sourceSettled };
+    const sourceArchived =
+      contextUpdate.status === "updated" || contextUpdate.status === "unchanged"
+        ? yield* dispatch({
+            type: "thread.archive",
+            threadId: input.threadId,
+            commandId: CommandId.make(`${input.commandId}:archive`),
+            ...(sourceRun ? { expectedLatestRunId: sourceRun.id } : {}),
+          }).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+    return {
+      sequence: forked.sequence,
+      targetThreadId: input.targetThreadId,
+      sourceArchived,
+      contextUpdate,
+    };
   });
 
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(

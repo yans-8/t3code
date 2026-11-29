@@ -43,7 +43,8 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
-  CheckIcon,
+  ArchiveIcon,
+  RefreshCwIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
@@ -659,7 +660,7 @@ type SidebarThreadRowProps = {
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
-  onSettle: (threadRef: ScopedThreadRef) => void;
+  onRegenerateTitle: (threadRef: ScopedThreadRef) => void;
   onActionSweepStart: (
     threadRef: ScopedThreadRef,
     action: SidebarSweepAction,
@@ -733,7 +734,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     onAcknowledgeWoke,
     onFileDropThreads,
     onRenameTitleChange,
-    onSettle,
+    onRegenerateTitle,
     onActionSweepStart,
     onSnooze,
     onStartRename,
@@ -990,11 +991,52 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         addFolders: () => {},
       })
     : null;
-  const handleSettleClick = (event: ReactMouseEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onSettle(threadRef);
-  };
+  const hoverActions = (
+    <>
+      <SharedTooltipTrigger
+        side="right"
+        render={
+          <button
+            type="button"
+            aria-label={gt("Regenerate title")}
+            disabled={!canOperateThread || isRegeneratingTitle}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onRegenerateTitle(threadRef);
+            }}
+            className="inline-flex cursor-pointer items-center rounded-md px-1.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+          />
+        }
+        label={gt("Regenerate title")}
+      >
+        <RefreshCwIcon className="size-3.5" />
+      </SharedTooltipTrigger>
+      <SharedTooltipTrigger
+        side="right"
+        render={
+          <button
+            type="button"
+            aria-label={gt("Archive thread")}
+            disabled={
+              !canOperateThread || !threadRuntimeCanArchive(thread.runtime) || !props.onArchive
+            }
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onArchive?.(threadRef);
+            }}
+            className="inline-flex cursor-pointer items-center rounded-md px-1.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+          />
+        }
+        label={gt("Archive thread")}
+      >
+        <ArchiveIcon className="size-3.5" />
+      </SharedTooltipTrigger>
+    </>
+  );
   const handleActionPointerDown = (event: ReactPointerEvent) => {
     if (!event.isPrimary || event.button !== 0) return;
     event.stopPropagation();
@@ -1622,28 +1664,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       <Undo2Icon className="mb-px size-3.5" />
                     </SharedTooltipTrigger>
                   ) : (
-                    <SharedTooltipTrigger
-                      side="right"
-                      render={
-                        <button
-                          type="button"
-                          aria-label={gt("Settle thread")}
-                          onClick={handleSettleClick}
-                          onPointerDown={handleActionPointerDown}
-                          className={cn(
-                            "pointer-events-none absolute inset-y-0 right-0 -mr-2 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                            isWoke && "group-any-hover/sidebar-row:static",
-                          )}
-                        />
-                      }
-                      label={
-                        <>
-                          <T>Settle thread</T>
-                        </>
-                      }
-                    >
-                      <CheckIcon className="size-3" />
-                    </SharedTooltipTrigger>
+                    <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-sidebar opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100">
+                      {hoverActions}
+                    </span>
                   )}
                   {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
                 </span>
@@ -1799,7 +1822,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
                     <span
                       className={cn(
-                        // Mouse clicks leave Settle focused; focus-within would pin controls over
+                        // Mouse clicks leave an action focused; focus-within would pin controls over
                         // the status label after the pointer leaves. Use focus-visible instead.
                         "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
                         snoozeMenuOpen && "pointer-events-auto static opacity-100",
@@ -1833,28 +1856,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           environmentId={thread.environmentId}
                         />
                       ) : null}
-                      {props.settlementSupported ? (
-                        <SharedTooltipTrigger
-                          side="right"
-                          render={
-                            <button
-                              type="button"
-                              aria-label={gt("Settle thread")}
-                              onClick={handleSettleClick}
-                              onPointerDown={handleActionPointerDown}
-                              className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                            />
-                          }
-                          label={
-                            <>
-                              <T>Settle thread</T>
-                            </>
-                          }
-                        >
-                          <CheckIcon className="size-3.5" />
-                          <T>Settle</T>
-                        </SharedTooltipTrigger>
-                      ) : null}
+                      {props.settlementSupported ? hoverActions : null}
                     </span>
                   ) : null}
                   {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}

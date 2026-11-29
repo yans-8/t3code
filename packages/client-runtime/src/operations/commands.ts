@@ -1162,15 +1162,10 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
  */
 export const continueThreadInNewThread = Effect.fn("EnvironmentCommands.continueThreadInNewThread")(
   function* (input: ContinueThreadInNewThreadInput) {
-    return yield* dispatch({
-      type: "thread.fork",
-      commandId: yield* allocateCommandId(input),
-      createdBy: "user",
-      creationSource: input.creationSource ?? "web",
-      sourceThreadId: input.sourceThreadId,
+    return yield* request(ORCHESTRATION_V2_WS_METHODS.continueThread, {
+      threadId: input.sourceThreadId,
       targetThreadId: input.targetThreadId,
-      sourcePoint: { type: "run", runId: input.runId },
-      freshSession: true,
+      commandId: yield* allocateCommandId(input),
     });
   },
 );

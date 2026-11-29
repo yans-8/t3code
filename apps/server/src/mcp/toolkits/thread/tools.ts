@@ -169,7 +169,7 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
 const ThreadTransferTool = Tool.make("t3_thread_transfer", {
   ...commandTool,
   description:
-    "Move context between threads. Omit `threadId` for this thread. fork: copy it from `sourcePoint` (default latest stable run) into a new thread with the same setup; no turn runs yet. continue: fork the latest run into a fresh session seeded with a summary, then settle the source. merge_back: merge it from `sourcePoint` into a related `targetThreadId` in the same project. status: its context transfers.",
+    "Move context between threads. Omit `threadId` for this thread. fork: copy it from `sourcePoint` (default latest stable run) into a new thread with the same setup; no turn runs yet. continue: fork the latest run into a fresh session seeded with a summary, then archive the source after saving project context. merge_back: merge it from `sourcePoint` into a related `targetThreadId` in the same project. status: its context transfers.",
   parameters: Schema.Struct({
     action: Schema.Literals(["fork", "continue", "merge_back", "status"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
@@ -182,8 +182,14 @@ const ThreadTransferTool = Tool.make("t3_thread_transfer", {
     Schema.Struct({
       sequence: NonNegativeInt,
       targetThreadId: ThreadId,
-      sourceSettled: Schema.optional(
-        Schema.Union([Schema.Boolean, Schema.Literal("when_turn_ends")]),
+      sourceArchived: Schema.optional(Schema.Boolean),
+      contextUpdate: Schema.optional(
+        Schema.Struct({
+          status: Schema.Literals(["updated", "unchanged", "failed", "not_configured"]),
+          path: Schema.NullOr(Schema.String),
+          updatedAt: Schema.NullOr(Schema.String),
+          error: Schema.optional(Schema.String),
+        }),
       ),
     }),
     Schema.Struct({

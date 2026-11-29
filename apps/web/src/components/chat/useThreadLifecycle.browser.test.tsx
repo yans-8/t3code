@@ -39,6 +39,7 @@ vi.mock(import("../../state/entities"), async (importOriginal) => ({
 
 import { render } from "../../../test/render";
 import { useThreadLifecycle } from "./useThreadLifecycle";
+import { useThreadSelectionStore } from "../../threadSelectionStore";
 
 const environmentId = EnvironmentId.make("environment:test");
 
@@ -103,6 +104,7 @@ function RestoreBranchHarness(props: {
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly refreshGitStatus: () => void;
   readonly focusComposer: () => void;
+  readonly onArchiveShortcut?: (result: unknown) => void;
 }) {
   const lifecycle = useThreadLifecycle({
     ...props.thread,
@@ -137,6 +139,12 @@ function RestoreBranchHarness(props: {
   });
   return (
     <>
+      <button
+        type="button"
+        onClick={() => props.onArchiveShortcut?.(lifecycle.shortcuts["thread.archive"]())}
+      >
+        Test archive shortcut
+      </button>
       {lifecycle.childInputNow?.description}
       {lifecycle.childInputNow?.actions}
       {lifecycle.workNow?.actions}
@@ -268,3 +276,25 @@ it.each(["Success", "Failure"] as const)(
     completions[1]!({ _tag: "Success", value: undefined });
   },
 );
+
+it("leaves the archive shortcut to the sidebar when threads are selected", async () => {
+  setup();
+  const thread = threadInput("selected", "main");
+  const result = vi.fn();
+  useThreadSelectionStore.getState().toggleThread("selected", null);
+  try {
+    await using screen = await render(
+      <RestoreBranchHarness
+        thread={thread}
+        currentRouteThreadKeyRef={{ current: thread.routeThreadKey }}
+        refreshGitStatus={() => undefined}
+        focusComposer={() => undefined}
+        onArchiveShortcut={result}
+      />,
+    );
+    await screen.getByRole("button", { name: "Test archive shortcut" }).click();
+    expect(result).toHaveBeenCalledWith(false);
+  } finally {
+    useThreadSelectionStore.getState().clearSelection();
+  }
+});

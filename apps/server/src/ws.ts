@@ -34,6 +34,7 @@ import {
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   AuthOrchestrationOperateScope,
+  AuthFilesystemWriteScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
@@ -2121,6 +2122,28 @@ export const layerWsRpc = (
                   }),
                 ),
             ),
+          ),
+        [ORCHESTRATION_V2_WS_METHODS.continueThread]: (input) =>
+          authorizeEffect(
+            AuthFilesystemWriteScope,
+            threadManagement
+              .continueInNewThread({
+                ...input,
+                byOwnAgent: false,
+                createdBy: "user",
+                creationSource: "web",
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new OrchestrationV2DispatchCommandError({
+                      commandId: input.commandId,
+                      commandType: "thread.fork",
+                      message: "Could not continue thread",
+                      cause,
+                    }),
+                ),
+              ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),
         [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>

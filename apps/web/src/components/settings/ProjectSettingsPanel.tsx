@@ -1,3 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
@@ -256,6 +259,55 @@ export function ProjectSettingsPanel({
       group={scopedGroup}
       allMembers={selected.memberProjects}
       hasOtherMembers={members.length < selected.memberProjects.length}
+    />
+  );
+}
+
+function ProjectContextPathSetting({ member }: { member: SidebarProjectGroupMember }) {
+  const gt = useGT();
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(member.environmentId));
+  const save = useAtomCommand(serverEnvironment.updateSettings, "project context path update");
+  const configured = settings?.projectSettingsOverrides[member.id]?.projectContextPath ?? "";
+  return (
+    <SettingsRow
+      title={gt("Project context file")}
+      description={gt("Absolute path to the project context file on {path}.", {
+        path: member.workspaceRoot,
+      })}
+      control={
+        <Input
+          key={`${member.id}:${configured}`}
+          defaultValue={configured}
+          placeholder="/path/to/CONTEXT.md"
+          aria-label={gt("Project context file")}
+          onBlur={(event) => {
+            const path = event.currentTarget.value.trim();
+            if (path === configured || settings == null) return;
+            if (path && !path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path)) {
+              toastManager.add({ type: "error", title: gt("Enter an absolute path") });
+              return;
+            }
+            const previous = settings.projectSettingsOverrides[member.id] ?? {};
+            const { projectContextPath: _old, ...rest } = previous;
+            void save({
+              environmentId: member.environmentId,
+              input: {
+                patch: {
+                  projectSettingsOverrides: {
+                    [member.id]: path ? { ...rest, projectContextPath: path } : rest,
+                  },
+                },
+              },
+            }).then((result) => {
+              if (result._tag === "Failure")
+                toastManager.add({
+                  type: "error",
+                  title: gt("Could not save project context file"),
+                });
+            });
+          }}
+        />
+      }
     />
   );
 }
@@ -546,6 +598,14 @@ function ProjectDetail({
             </T>
           </AlertDescription>
         </Alert>
+        <SettingsSection title={gt("Project context")}>
+          {group.memberProjects.map((member) => (
+            <ProjectContextPathSetting
+              key={`${member.environmentId}:${member.id}`}
+              member={member}
+            />
+          ))}
+        </SettingsSection>
         <SettingsSection id="project-overview" title={gt("Project")} hideTitle>
           {!canEditGroup ? (
             <p className="px-3 py-2 text-sm text-muted-foreground sm:px-4">

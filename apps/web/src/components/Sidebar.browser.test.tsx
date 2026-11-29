@@ -446,6 +446,59 @@ describe("sidebar thread click", () => {
   });
 });
 
+describe("sidebar hover actions", () => {
+  it("offers regenerate title and archive on an active thread", async () => {
+    const activeProject = project("hover-actions");
+    const thread = threadShell(activeProject.id, 0);
+    const threadRef = { environmentId: activeProject.environmentId, threadId: thread.id };
+    const previousConfigs = vi.mocked(useServerConfigs).getMockImplementation();
+    const action = vi.fn().mockResolvedValue({ _tag: "Success", value: undefined });
+    vi.mocked(useOrchestrationCommand).mockReturnValue(action);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[activeProject.environmentId, {} as EnvironmentServerConfig]]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const regenerate = screen.getByRole("button", { name: "Regenerate title" });
+    const archive = screen.getByRole("button", { name: "Archive thread" });
+    await expect.element(regenerate).toBeInTheDocument();
+    await expect.element(archive).toBeInTheDocument();
+    expect(
+      regenerate.element().compareDocumentPosition(archive.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.hover(screen.getByText("Thread 0").first());
+    await userEvent.click(regenerate);
+    await vi.waitFor(() =>
+      expect(action).toHaveBeenCalledWith(
+        expect.objectContaining({ input: { threadId: thread.id } }),
+      ),
+    );
+    if (previousConfigs) vi.mocked(useServerConfigs).mockImplementation(previousConfigs);
+    else vi.mocked(useServerConfigs).mockReset();
+  });
+});
+
 describe("sidebar thread menu", () => {
   it("tells the menu whether the keyboard opened it", async () => {
     const activeProject = project("active");

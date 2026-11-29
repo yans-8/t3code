@@ -3063,6 +3063,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (thread) void archiveThreadFromMenu(threadRef, thread.title);
   });
 
+  const regenerateTitleFromRow = useStableCallback((threadRef: ScopedThreadRef) => {
+    const thread = threadByKeyRef.current.get(scopedThreadKey(threadRef));
+    if (!thread || thread.titleRegeneration != null) return;
+    void regenerateThreadTitle({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId },
+    }).then((result) => {
+      const toast = titleRegenerationToast([result]);
+      if (toast) toastManager.add(toast);
+    });
+  });
+
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -4064,7 +4076,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           isRenaming={renamingThreadKey === threadKey}
                           renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
                           onContextMenu={handleThreadContextMenu}
-                          onSettle={attemptSettle}
+                          onRegenerateTitle={regenerateTitleFromRow}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
                           onSnooze={attemptSnooze}

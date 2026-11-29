@@ -118,7 +118,20 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface ProjectContextGenerationInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+export interface ProjectContextGenerationResult {
+  edits: ReadonlyArray<{ before: string; after: string }>;
+}
 export interface ProviderTextGeneration {
+  readonly generateProjectContext?: (
+    input: ProjectContextGenerationInput,
+  ) => Effect.Effect<ProjectContextGenerationResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

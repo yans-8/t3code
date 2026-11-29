@@ -19,6 +19,10 @@ import {
   sanitizeThreadTitle,
 } from "./textGenerationUtils.ts";
 
+export const ProjectContextOutput = Schema.Struct({
+  edits: Schema.Array(Schema.Struct({ before: Schema.String, after: Schema.String })),
+});
+
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
 export type Operation = keyof ProviderTextGeneration;
@@ -189,6 +193,17 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
       });
     });
 
+  const generateProjectContext: NonNullable<ProviderTextGeneration["generateProjectContext"]> =
+    Effect.fn(`${name}.generateProjectContext`)(function* (input) {
+      return yield* run({
+        operation: "generateProjectContext",
+        cwd: input.cwd,
+        prompt: input.prompt,
+        outputSchema: ProjectContextOutput,
+        modelSelection: input.modelSelection,
+      });
+    });
+
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
@@ -208,5 +223,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateProjectContext,
   } satisfies ProviderTextGeneration;
 }

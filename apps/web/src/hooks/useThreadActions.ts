@@ -5,11 +5,7 @@ import {
   scopeThreadRef,
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
-import {
-  isAtomCommandInterrupted,
-  settlePromise,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -968,17 +964,32 @@ export function useThreadActions() {
         }),
       );
     }
-    const settled = await settleThread(source);
-    if (settled._tag === "Failure" && !isAtomCommandInterrupted(settled)) {
+    if (result._tag === "Success") {
+      const { contextUpdate, sourceArchived } = result.value;
+      const date = contextUpdate.updatedAt
+        ? new Date(contextUpdate.updatedAt).toLocaleString()
+        : null;
       toastManager.add(
         stackedThreadToast({
-          type: "warning",
-          title: m(msg("The previous thread stayed active")),
+          type:
+            contextUpdate.status === "failed" ||
+            contextUpdate.status === "not_configured" ||
+            !sourceArchived
+              ? "warning"
+              : "success",
+          title:
+            contextUpdate.status === "updated"
+              ? m(msg("Project context updated"))
+              : contextUpdate.status === "unchanged"
+                ? m(msg("Project context unchanged"))
+                : m(msg("Project context was not updated")),
           description:
-            thrownErrorMessage(squashAtomCommandFailure(settled), m) ??
-            m(msg("Settle it when its work is done.")),
+            contextUpdate.status === "failed" || contextUpdate.status === "not_configured"
+              ? `${contextUpdate.error ?? ""} ${m(msg("The previous thread remains active."))}`
+              : `${contextUpdate.path ?? ""}${date ? ` · ${date}` : ""}${sourceArchived ? "" : ` · ${m(msg("The previous thread remains active."))}`}`,
         }),
       );
+      if (sourceArchived) refreshArchivedThreadsForEnvironment(source.environmentId);
     }
     return result;
   };
