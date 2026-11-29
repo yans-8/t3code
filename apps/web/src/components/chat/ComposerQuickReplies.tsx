@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerBanner } from "./ComposerBanner";
 import { AUTO_CONTINUE_DELAY_SECONDS, QUICK_REPLY_LONG_PRESS_MS } from "./quickReplies.logic";
 
@@ -34,10 +33,10 @@ function QuickReplyButton({
     },
     [],
   );
-  const button = (
+  return (
     <Button
       type="button"
-      size="xs"
+      size={predicted ? "sm-multiline" : "xs"}
       variant="outline"
       aria-label={predicted ? gt("Insert suggested reply: {reply}", { reply: text }) : undefined}
       className={predicted ? "min-w-0 max-w-full shrink" : undefined}
@@ -68,17 +67,14 @@ function QuickReplyButton({
         else onSend(text);
       }}
     >
-      <span className="min-w-0 truncate">{text}</span>
-    </Button>
-  );
-  if (!predicted) return button;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={button} />
-      <TooltipPopup side="top" className="max-w-[min(30rem,calc(100vw-2rem))] whitespace-normal">
+      <span
+        className={
+          predicted ? "min-w-0 text-start whitespace-pre-wrap wrap-anywhere" : "min-w-0 truncate"
+        }
+      >
         {text}
-      </TooltipPopup>
-    </Tooltip>
+      </span>
+    </Button>
   );
 }
 

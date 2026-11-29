@@ -30,10 +30,11 @@ it("sends on click and edits on Shift-click", async () => {
 
 it("keeps the keyboard hint readable beside or below a long suggested reply", async () => {
   const reply =
-    "Fix the response recovery so a short follow-up delivers the waiting answer for the current request.";
+    "Fix the response recovery so a short follow-up delivers the waiting answer for the current request without rerunning completed work.";
+  const onEdit = vi.fn();
   await using screen = await render(
     <div className="w-[760px] [--chat-composer-drawer-inset:0px]">
-      <ComposerQuickReplies replies={[reply]} predicted={reply} onSend={vi.fn()} onEdit={vi.fn()} />
+      <ComposerQuickReplies replies={[reply]} predicted={reply} onSend={vi.fn()} onEdit={onEdit} />
     </div>,
   );
 
@@ -42,18 +43,34 @@ it("keeps the keyboard hint readable beside or below a long suggested reply", as
   await expect.element(hint).toBeVisible();
   const button = suggestion.element();
   const hintElement = hint.element();
+  const text = screen.getByText(reply).element();
+  const fullReplyFits = () => {
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const lines = [...range.getClientRects()];
+    expect(lines.length).toBeGreaterThan(1);
+    const bounds = button.getBoundingClientRect();
+    for (const line of lines) {
+      expect(line.right).toBeLessThanOrEqual(bounds.right);
+      expect(line.bottom).toBeLessThanOrEqual(bounds.bottom);
+    }
+  };
+  fullReplyFits();
   expect(hintElement.getBoundingClientRect().left).toBeGreaterThanOrEqual(
     button.getBoundingClientRect().right,
   );
 
   const wrapper = screen.container.firstElementChild as HTMLElement;
   wrapper.style.width = "320px";
+  fullReplyFits();
   const compactHint = hintElement.getBoundingClientRect();
   expect(compactHint.top).toBeGreaterThanOrEqual(button.getBoundingClientRect().bottom);
   expect(compactHint.right).toBeLessThanOrEqual(wrapper.getBoundingClientRect().right);
   expect(compactHint.height).toBeLessThanOrEqual(
     Number.parseFloat(getComputedStyle(hintElement).lineHeight),
   );
+  await suggestion.click();
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith(reply);
 });
 
 it("edits instead of sending after a long press", async () => {
