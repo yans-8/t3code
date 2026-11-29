@@ -1,3 +1,4 @@
+import appCss from "../index.css?inline";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -179,6 +180,10 @@ describe("sidebar personal folders", () => {
 
   it("shows the title-drift hint on a flagged folder row", async () => {
     using stack = new DisposableStack();
+    const styles = document.createElement("style");
+    styles.textContent = appCss;
+    document.head.append(styles);
+    stack.defer(() => styles.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
