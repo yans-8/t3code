@@ -1,9 +1,12 @@
 import { createContext } from "react";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 
 import { m } from "../../i18n/messages";
 import { msg } from "gt-react";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { toastManager } from "../ui/toast";
+import { captureAssistantTableRow } from "../../lib/assistantTextSelection";
 
 /** Set around assistant markdown whose tables offer a reply per row. */
 export const QuoteReplySourceContext = createContext(false);
@@ -42,7 +45,23 @@ export function tableRowQuote(row: HTMLTableRowElement): string | null {
   const headerRow = table?.tHead?.rows[0] ?? null;
   const text = (cell: HTMLTableCellElement) => cell.innerText || cell.textContent || "";
   const headers = headerRow ? Array.from(headerRow.cells, text) : [];
-  return formatTableRowQuote(headers, Array.from(row.cells, text));
+  const quote = formatTableRowQuote(headers, Array.from(row.cells, text));
+  if (quote === null) return null;
+  const source = row.closest<HTMLElement>("[data-assistant-citation-source]");
+  const messageId = source?.dataset.assistantCitationSource;
+  const threadId = source?.dataset.assistantCitationThread;
+  const environmentId = source?.dataset.assistantCitationEnvironment;
+  if (!source || !messageId || !threadId || !environmentId) return quote;
+  const selector = captureAssistantTableRow(source, row);
+  if (!selector) return quote;
+  const citation = serializeAssistantCitation({
+    version: 1,
+    messageId: MessageId.make(messageId),
+    threadId: ThreadId.make(threadId),
+    environmentId: EnvironmentId.make(environmentId),
+    ...selector,
+  });
+  return `${quote.trimEnd()}\n\n${citation}\n\n`;
 }
 
 /** The selected text when it lies inside one assistant reply outside a side chat, whose own

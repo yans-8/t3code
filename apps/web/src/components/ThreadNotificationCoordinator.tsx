@@ -41,6 +41,7 @@ import {
   isSnoozedForNotification,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
+  type ThreadNotificationTarget,
 } from "./ThreadNotificationCoordinator.logic";
 import { toastManager } from "./ui/toast";
 
@@ -137,6 +138,29 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
   ) => {
     const { thread, status } = state;
+    const target: ThreadNotificationTarget | undefined =
+      kind === "completion" && thread.latestRun?.assistantMessageId
+        ? {
+            kind: "reply",
+            environmentId,
+            threadId: thread.id,
+            messageId: thread.latestRun.assistantMessageId,
+          }
+        : state.requestId !== null && (status === "approval" || status === "input")
+          ? {
+              kind: status === "input" ? "question" : "approval",
+              environmentId,
+              threadId: thread.id,
+              requestId: state.requestId,
+            }
+          : undefined;
+    const openNotificationThread = () => {
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId: thread.id },
+        ...(target === undefined ? {} : { state: { threadNotificationTarget: target } }),
+      });
+    };
     if (
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -180,10 +204,7 @@ export function startThreadNotifications(
           hideCopyButton: true,
           onActivate: () => {
             toastManager.close(toastId);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
+            openNotificationThread();
           },
           leadingIcon:
             kind === "completion" ? (
@@ -222,10 +243,7 @@ export function startThreadNotifications(
         notification.close();
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
+        openNotificationThread();
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.

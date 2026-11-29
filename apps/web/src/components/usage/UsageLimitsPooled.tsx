@@ -1,3 +1,4 @@
+import { ProviderDriverKind } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
@@ -704,6 +705,61 @@ export function UsageLimitsPooled({
           <T>No provider on the selected environments reports subscription limits.</T>
         </p>
       ) : null}
+      {quotaSources.map((source) => (
+        <section key={source.key} className="flex flex-col gap-3">
+          <h2 className="flex items-center gap-2 text-sm font-medium">
+            <ProviderInstanceIcon
+              driverKind={ProviderDriverKind.make("antigravity")}
+              displayName="Antigravity"
+              indicatorBackground="var(--background)"
+              className="size-5"
+              iconClassName="size-4 text-foreground/80"
+            />
+            {source.label}
+          </h2>
+          {source.kind === "agy" ? (
+            <p className="text-xs text-muted-foreground">
+              {gt(
+                "From the agy CLI's terminal sign-in, which can differ from T3 Code's Antigravity account. Checked {time}.",
+                { time: formatRelativeTimeLabel(source.checkedAt, now, m) },
+              )}
+            </p>
+          ) : null}
+          {source.quotaAccounts?.map((account) => (
+            <div key={account.id} className="space-y-2 rounded-xl border p-3 md:p-4">
+              <h3 className="text-sm font-medium">{account.label}</h3>
+              {account.windows.map((window) => {
+                const reset = formatResetsIn(window, now, m);
+                return (
+                  <div
+                    key={window.id}
+                    className="grid items-center gap-x-4 gap-y-1 text-sm text-muted-foreground sm:grid-cols-[minmax(5rem,auto)_minmax(6rem,1fr)_minmax(9rem,auto)]"
+                  >
+                    <span>{window.label}</span>
+                    <meter
+                      min={0}
+                      max={100}
+                      low={10}
+                      high={25}
+                      optimum={100}
+                      value={remainingPercent(window)}
+                      aria-label={gt("{group} {window} quota remaining", {
+                        group: account.label,
+                        window: window.label,
+                      })}
+                      className="h-2 w-full accent-primary"
+                    />
+                    <span className="tabular-nums sm:text-right">
+                      {gt("{remaining}% left", { remaining: remainingPercent(window) })}
+                      {reset ? ` · ${reset}` : ""}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </section>
+      ))}
       <SegmentPopoverContext value={segmentPopover}>
         {pools.map((pool) => (
           <Fragment key={pool.driver}>
@@ -724,39 +780,6 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
-      {quotaSources.map((source) => (
-        <section key={source.key} className="space-y-3 rounded-xl border p-4">
-          <h2 className="text-sm font-medium">{source.label}</h2>
-          {source.kind === "agy" ? (
-            <p className="text-xs text-muted-foreground">
-              {gt(
-                "From the agy CLI's terminal sign-in, which can differ from T3 Code's Antigravity account. Checked {time}.",
-                { time: formatRelativeTimeLabel(source.checkedAt, now, m) },
-              )}
-            </p>
-          ) : null}
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {gt("{remaining}% left", { remaining: remainingPercent(window) })}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </section>
-      ))}
       {externalLinks.map((link) => (
         <section
           key={link.url}

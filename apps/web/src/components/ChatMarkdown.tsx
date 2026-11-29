@@ -1912,6 +1912,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       return (
         <EmailCard
           draft={emailDraft}
+          threadRef={threadRef}
           storageKey={emailCardStorageKey(threadRef ? scopedThreadKey(threadRef) : "unscoped")}
           onSend={isStreaming || !threadRef ? undefined : onEmailAction}
           approveAllDrafts={isLastAtlasDraft ? atlasDrafts : null}

@@ -57,6 +57,7 @@ export function speakWithReadingCommand(input: {
   readonly environmentId: EnvironmentId;
   readonly chunks: readonly string[];
   readonly speed: number;
+  readonly onStart?: (() => void) | undefined;
   readonly onEnd: () => void;
   readonly fallback: (text: string, onEnd: () => void) => () => void;
 }): () => void {
@@ -71,6 +72,7 @@ export function speakWithReadingCommand(input: {
     if (audio) {
       audio.onended = null;
       audio.onerror = null;
+      audio.onplaying = null;
       audio.pause();
       audio = null;
     }
@@ -153,6 +155,11 @@ export function speakWithReadingCommand(input: {
       };
       element.onended = () => settle(() => play(index + 1));
       element.onerror = () => settle(() => fallBack(index));
+      if (input.onStart !== undefined) {
+        element.onplaying = () => {
+          if (audio === element && !stopped) input.onStart?.();
+        };
+      }
       element.play().catch(() => settle(() => fallBack(index)));
     });
   };

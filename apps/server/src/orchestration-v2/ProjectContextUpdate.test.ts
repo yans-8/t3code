@@ -43,6 +43,31 @@ describe("project context update", () => {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
   });
+  it("applies long conversations in order and commits only after every chunk succeeds", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
+    try {
+      const path = NodePath.join(root, "CONTEXT.md");
+      await NodeFSP.writeFile(path, "Existing facts\n");
+      const conversation = `First fact. ${"summary ".repeat(25_100)}\n\nLast fact.`;
+      const generate = async (prompt: string) => {
+        if (prompt.includes("Last fact.")) {
+          expect(prompt).toContain("First fact preserved.");
+          expect(await NodeFSP.readFile(path, "utf8")).toBe("Existing facts\n");
+          return { edits: [{ before: "", after: "Last fact preserved." }] };
+        }
+        expect(prompt).toContain("First fact.");
+        return { edits: [{ before: "", after: "First fact preserved." }] };
+      };
+      await expect(updateProjectContext({ path, conversation, generate })).resolves.toMatchObject({
+        status: "updated",
+      });
+      expect(await NodeFSP.readFile(path, "utf8")).toBe(
+        "Existing facts\nFirst fact preserved.\nLast fact preserved.\n",
+      );
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
   it("leaves a document unchanged when nothing durable was found", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
     try {

@@ -26,6 +26,7 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import { readLocalApi } from "../../localApi";
+import { projectContextPathForRoot } from "../../lib/projectContextPath";
 import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
 import {
   PROJECT_GROUPING_MODE_LABELS,
@@ -268,6 +269,32 @@ function ProjectContextPathSetting({ member }: { member: SidebarProjectGroupMemb
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(member.environmentId));
   const save = useAtomCommand(serverEnvironment.updateSettings, "project context path update");
   const configured = settings?.projectSettingsOverrides[member.id]?.projectContextPath ?? "";
+  const savePath = (path: string) => {
+    if (path === configured || settings == null) return;
+    if (path && !path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path)) {
+      toastManager.add({ type: "error", title: gt("Enter an absolute path") });
+      return;
+    }
+    const previous = settings.projectSettingsOverrides[member.id] ?? {};
+    const { projectContextPath: _old, ...rest } = previous;
+    void save({
+      environmentId: member.environmentId,
+      input: {
+        patch: {
+          projectSettingsOverrides: {
+            [member.id]: path ? { ...rest, projectContextPath: path } : rest,
+          },
+        },
+      },
+    }).then((result) => {
+      if (result._tag === "Failure")
+        toastManager.add({
+          type: "error",
+          title: gt("Could not save project context file"),
+        });
+    });
+  };
+  const defaultPath = projectContextPathForRoot(member.workspaceRoot);
   return (
     <SettingsRow
       title={gt("Project context file")}
@@ -275,38 +302,25 @@ function ProjectContextPathSetting({ member }: { member: SidebarProjectGroupMemb
         path: member.workspaceRoot,
       })}
       control={
-        <Input
-          key={`${member.id}:${configured}`}
-          defaultValue={configured}
-          placeholder="/path/to/CONTEXT.md"
-          aria-label={gt("Project context file")}
-          onBlur={(event) => {
-            const path = event.currentTarget.value.trim();
-            if (path === configured || settings == null) return;
-            if (path && !path.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(path)) {
-              toastManager.add({ type: "error", title: gt("Enter an absolute path") });
-              return;
-            }
-            const previous = settings.projectSettingsOverrides[member.id] ?? {};
-            const { projectContextPath: _old, ...rest } = previous;
-            void save({
-              environmentId: member.environmentId,
-              input: {
-                patch: {
-                  projectSettingsOverrides: {
-                    [member.id]: path ? { ...rest, projectContextPath: path } : rest,
-                  },
-                },
-              },
-            }).then((result) => {
-              if (result._tag === "Failure")
-                toastManager.add({
-                  type: "error",
-                  title: gt("Could not save project context file"),
-                });
-            });
-          }}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            key={`${member.id}:${configured}`}
+            defaultValue={configured}
+            placeholder={defaultPath}
+            aria-label={gt("Project context file")}
+            onBlur={(event) => savePath(event.currentTarget.value.trim())}
+          />
+          {configured !== defaultPath && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!settings}
+              onClick={() => savePath(defaultPath)}
+            >
+              {gt("Use project CONTEXT.md")}
+            </Button>
+          )}
+        </div>
       }
     />
   );

@@ -6,7 +6,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -43,6 +43,7 @@ import {
   type CommandPaletteSubmenuItem,
   type CommandPaletteView,
 } from "./CommandPalette.logic";
+import { openThreadFindOnQuery } from "./chat/threadFindStore";
 import { HighlightedSearchText } from "./ThreadSearchMatch";
 import { Spinner } from "./ui/spinner";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -169,7 +170,7 @@ export function useCommandPaletteConversationSearch(input: {
     );
   };
 
-  const openEntry = async (entry: ConversationSearchEntry): Promise<void> => {
+  const openEntry = async (entry: ConversationSearchEntry, query: string): Promise<void> => {
     const { url, id } = entry.result;
     if (url === null) {
       if (id === null) return;
@@ -190,10 +191,17 @@ export function useCommandPaletteConversationSearch(input: {
         );
         return;
       }
+      const threadRef = scopeThreadRef(environmentId, threadLink.threadId);
       await navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, threadLink.threadId)),
+        params: buildThreadRouteParams(threadRef),
       });
+      if (
+        query.trim().length > 1 &&
+        entry.result.snippet?.toLowerCase().includes(query.toLowerCase())
+      ) {
+        openThreadFindOnQuery(scopedThreadKey(threadRef), { query });
+      }
       return;
     }
     if (isWebUrl(url)) {
@@ -335,7 +343,7 @@ export function useCommandPaletteConversationSearch(input: {
             <ClipboardCopyIcon className={ITEM_ICON_CLASS} />
           ),
           ...(result.url === null && result.id === null ? { disabled: true } : {}),
-          run: () => openEntry(entry),
+          run: () => openEntry(entry, run.query),
         };
       }),
     });

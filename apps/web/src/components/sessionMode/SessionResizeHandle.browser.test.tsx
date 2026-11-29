@@ -3,6 +3,37 @@ import { act, render } from "../../../test/render";
 import { SessionResizeHandle } from "./SessionResizeHandle";
 
 describe("session panel resizing", () => {
+  it("restores the session size and clamps it to the new window", async () => {
+    const storageKey = "test-session-width";
+    window.localStorage.setItem(storageKey, "620");
+    try {
+      await using screen = await render(
+        <div style={{ display: "flex", width: 800 }}>
+          <div style={{ flex: "0 0 400px" }} />
+          <SessionResizeHandle
+            label="Resize lanes"
+            minBefore={260}
+            minAfter={260}
+            storageKey={storageKey}
+          />
+          <div style={{ flex: "1 1 0" }} />
+        </div>,
+        { router: false },
+      );
+      const handle = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
+      const before = handle.previousElementSibling as HTMLElement;
+      const after = handle.nextElementSibling as HTMLElement;
+      const maxWidth = 800 - handle.offsetWidth - 260;
+      expect(before.offsetWidth).toBe(maxWidth);
+      expect(after.offsetWidth).toBe(260);
+      await act(() =>
+        handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
+      );
+      expect(window.localStorage.getItem(storageKey)).toBe(String(maxWidth - 20));
+    } finally {
+      window.localStorage.removeItem(storageKey);
+    }
+  });
   it("moves by pointer and keyboard and respects minimum widths", async () => {
     await using screen = await render(
       <div style={{ display: "flex", width: 800 }}>

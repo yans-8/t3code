@@ -539,12 +539,13 @@ export interface ThreadManagementServiceShape {
   >;
   /**
    * Forks the thread's latest stable point into a new thread that starts a fresh provider session
-   * from a history summary, then settles the source. A source that cannot settle stays active.
+   * from a history summary. Archives the source after saving project context.
    */
   readonly continueInNewThread: (input: {
     readonly threadId: ThreadId;
     readonly targetThreadId: ThreadId;
     readonly commandId: CommandId;
+    readonly retryContextOnly?: boolean;
     readonly title?: string;
     readonly byOwnAgent: boolean;
     readonly createdBy: OrchestrationV2Actor;
@@ -1437,6 +1438,27 @@ const make = Effect.gen(function* () {
       (a, b) => (a === undefined || b.ordinal > a.ordinal ? b : a),
       undefined,
     );
+    const retry = input.retryContextOnly
+      ? yield* orchestrator.getThreadSnapshot(input.targetThreadId)
+      : null;
+    if (retry !== null) {
+      const target = retry.projection.thread;
+      const origin = target.forkedFrom;
+      if (
+        records.thread.archivedAt !== null ||
+        target.projectId !== records.thread.projectId ||
+        origin?.type !== "run" ||
+        origin.threadId !== input.threadId ||
+        origin.runId !== sourceRun?.id ||
+        origin.runId !== latest?.id
+      ) {
+        return yield* new Orchestrator.OrchestratorCommandRejectedError({
+          commandId: input.commandId,
+          commandType: "thread.fork",
+          cause: "The original thread changed or the continuation does not match.",
+        });
+      }
+    }
     const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
     const configuredPath =
       settings.projectSettingsOverrides[records.thread.projectId]?.projectContextPath;
@@ -1542,10 +1564,6 @@ const make = Effect.gen(function* () {
                 "The tested project context model requires an enabled Codex provider.",
               );
             if (historyProblem) throw new Error(historyProblem);
-            if (conversation.length > 200_000)
-              throw new Error(
-                "Conversation is too large to safely update project context in one request.",
-              );
             return updateProjectContext({
               path: configuredPath,
               conversation,
@@ -1577,18 +1595,20 @@ const make = Effect.gen(function* () {
       }
     }
     // A summary needs no checkpoint boundary, so the latest ended run counts as stable here.
-    const forked = yield* dispatch({
-      type: "thread.fork",
-      commandId: input.commandId,
-      sourceThreadId: input.threadId,
-      targetThreadId: input.targetThreadId,
-      sourcePoint:
-        sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
-      freshSession: true,
-      ...(input.title === undefined ? {} : { title: input.title }),
-      createdBy: input.createdBy,
-      creationSource: input.creationSource,
-    });
+    const sequence =
+      retry?.snapshotSequence ??
+      (yield* dispatch({
+        type: "thread.fork",
+        commandId: input.commandId,
+        sourceThreadId: input.threadId,
+        targetThreadId: input.targetThreadId,
+        sourcePoint:
+          sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
+        freshSession: true,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        createdBy: input.createdBy,
+        creationSource: input.creationSource,
+      })).sequence;
     const sourceArchived =
       contextUpdate.status === "updated" || contextUpdate.status === "unchanged"
         ? yield* dispatch({
@@ -1602,7 +1622,7 @@ const make = Effect.gen(function* () {
           )
         : false;
     return {
-      sequence: forked.sequence,
+      sequence,
       targetThreadId: input.targetThreadId,
       sourceArchived,
       contextUpdate,

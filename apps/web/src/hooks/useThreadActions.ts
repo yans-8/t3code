@@ -11,6 +11,7 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  AuthSettingsWriteScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
   isForkableRunStatus,
@@ -30,7 +31,8 @@ import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../component
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { environmentServerConfigsAtom } from "../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
+import { projectContextPathForRoot } from "../lib/projectContextPath";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
@@ -334,6 +336,9 @@ export function useThreadActions() {
   const deleteThreadMutation = useOrchestrationCommand(threadEnvironment.delete, {
     reportFailure: false,
   });
+  const saveContextSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
   const continueInNewThreadMutation = useAtomCommand(threadEnvironment.continueInNewThread, {
     reportFailure: false,
   });
@@ -442,7 +447,14 @@ export function useThreadActions() {
     return result;
   };
 
-  const archiveThread = async (target: ScopedThreadRef, opts: { onArchived?: () => void } = {}) => {
+  const archiveThread = async (
+    target: ScopedThreadRef,
+    opts: {
+      onArchived?: () => void;
+      collectUndo?: (entry: Parameters<typeof showThreadUndoNotice>[0]) => void;
+      navigate?: boolean;
+    } = {},
+  ) => {
     const resolved = resolveThreadTarget(target);
     if (!resolved) return AsyncResult.success(undefined);
     const { thread, threadRef } = resolved;
@@ -478,14 +490,19 @@ export function useThreadActions() {
     }
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     opts.onArchived?.();
-    showThreadUndoNotice({
+    const showUndo = opts.collectUndo ?? showThreadUndoNotice;
+    showUndo({
       action: "Archived",
       claim: action,
       undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
       failureTitle: m(msg("Failed to undo archive")),
     });
 
-    if (shouldNavigateToDraft && router.state.location.href === requestingRouteHref) {
+    if (
+      opts.navigate !== false &&
+      shouldNavigateToDraft &&
+      router.state.location.href === requestingRouteHref
+    ) {
       const navigationResult = await settlePromise(() =>
         handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId)),
       );
@@ -939,6 +956,11 @@ export function useThreadActions() {
       );
     }
     const target = scopeThreadRef(source.environmentId, newThreadId());
+    const progressToast = toastManager.add({
+      type: "loading",
+      title: m(msg("Saving context and preparing a new thread")),
+      timeout: 0,
+    });
     const result = await continueInNewThreadMutation({
       environmentId: source.environmentId,
       input: {
@@ -947,6 +969,7 @@ export function useThreadActions() {
         runId: sourceRunId,
       },
     });
+    toastManager.close(progressToast);
     if (result._tag === "Failure") return result;
     if (await waitForThreadShell(target)) {
       await settlePromise(() =>
@@ -964,33 +987,100 @@ export function useThreadActions() {
         }),
       );
     }
-    if (result._tag === "Success") {
-      const { contextUpdate, sourceArchived } = result.value;
+    const reportContextRetryError = (description?: string) =>
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not retry the context save")),
+          description,
+        }),
+      );
+    const retryContext = async (configureDefault: boolean) => {
+      if (configureDefault) {
+        const thread = readThreadShell(source);
+        const settings = appAtomRegistry.get(
+          serverEnvironment.settingsValueAtom(source.environmentId),
+        );
+        const project =
+          thread && readProject(scopeProjectRef(source.environmentId, thread.projectId));
+        if (!settings || !project) return reportContextRetryError();
+        const existing = settings.projectSettingsOverrides[project.id];
+        if (!existing?.projectContextPath) {
+          const saved = await saveContextSettings({
+            environmentId: source.environmentId,
+            input: {
+              patch: {
+                projectSettingsOverrides: {
+                  [project.id]: {
+                    ...existing,
+                    projectContextPath: projectContextPathForRoot(project.workspaceRoot),
+                  },
+                },
+              },
+            },
+          });
+          if (saved._tag !== "Success")
+            return reportContextRetryError(
+              thrownErrorMessage(squashAtomCommandFailure(saved), m) ?? undefined,
+            );
+        }
+      }
+      const retry = await continueInNewThreadMutation({
+        environmentId: source.environmentId,
+        input: {
+          sourceThreadId: source.threadId,
+          targetThreadId: target.threadId,
+          runId: sourceRunId,
+          retryContextOnly: true,
+        },
+      });
+      if (retry._tag === "Success") showContextResult(retry.value);
+      else
+        reportContextRetryError(
+          thrownErrorMessage(squashAtomCommandFailure(retry), m) ?? undefined,
+        );
+    };
+    const showContextResult = (value: typeof result.value) => {
+      const { contextUpdate, sourceArchived } = value;
       const date = contextUpdate.updatedAt
         ? new Date(contextUpdate.updatedAt).toLocaleString()
         : null;
+      const failed = contextUpdate.status === "failed" || contextUpdate.status === "not_configured";
+      const canConfigureDefault =
+        contextUpdate.status === "not_configured" &&
+        readEnvironmentScope(source.environmentId, AuthSettingsWriteScope);
       toastManager.add(
         stackedThreadToast({
-          type:
-            contextUpdate.status === "failed" ||
-            contextUpdate.status === "not_configured" ||
-            !sourceArchived
-              ? "warning"
-              : "success",
-          title:
-            contextUpdate.status === "updated"
-              ? m(msg("Project context updated"))
-              : contextUpdate.status === "unchanged"
-                ? m(msg("Project context unchanged"))
-                : m(msg("Project context was not updated")),
-          description:
-            contextUpdate.status === "failed" || contextUpdate.status === "not_configured"
-              ? `${contextUpdate.error ?? ""} ${m(msg("The previous thread remains active."))}`
-              : `${contextUpdate.path ?? ""}${date ? ` · ${date}` : ""}${sourceArchived ? "" : ` · ${m(msg("The previous thread remains active."))}`}`,
+          type: failed || !sourceArchived ? "warning" : "success",
+          title: sourceArchived
+            ? m(msg("New thread ready · original archived"))
+            : m(msg("New thread ready · original still active")),
+          description: failed
+            ? (contextUpdate.error ?? m(msg("Project context was not updated")))
+            : [
+                contextUpdate.status === "updated"
+                  ? m(msg("Project context saved"))
+                  : m(msg("Project context unchanged")),
+                contextUpdate.path,
+                date,
+              ]
+                .filter(Boolean)
+                .join(" · "),
+          ...(failed
+            ? {
+                actionProps: {
+                  children: canConfigureDefault
+                    ? m(msg("Use project CONTEXT.md"))
+                    : m(msg("Retry context save")),
+                  onClick: () => void retryContext(canConfigureDefault),
+                },
+              }
+            : {}),
         }),
       );
       if (sourceArchived) refreshArchivedThreadsForEnvironment(source.environmentId);
-    }
+    };
+    showContextResult(result.value);
     return result;
   };
 

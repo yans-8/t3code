@@ -132,7 +132,7 @@ export function ComposerSpeechButton(props: {
   const label = gt("Start voice input");
 
   return (
-    <ShortcutTooltip label={label} shortcut={props.shortcutLabel}>
+    <ShortcutTooltip label={gt("Dictate into the draft")} shortcut={props.shortcutLabel}>
       <Button
         type="button"
         size={props.size === "compact" ? "icon-xs" : "icon-sm"}

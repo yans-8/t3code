@@ -2,8 +2,21 @@ import {
   effectiveSnoozed,
   type ThreadSnoozeShell,
 } from "@t3tools/client-runtime/state/thread-settled";
+import type { MessageId, ScopedThreadRef } from "@t3tools/contracts";
 
 export type ThreadNotificationKind = "input" | "completion";
+
+export type ThreadNotificationTarget = ScopedThreadRef &
+  (
+    | { readonly kind: "reply"; readonly messageId: MessageId }
+    | { readonly kind: "approval" | "question"; readonly requestId: string }
+  );
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    threadNotificationTarget?: ThreadNotificationTarget;
+  }
+}
 
 export interface ThreadNotificationObservation {
   /** Status and request key, or status and run without a request, while the thread needs attention. */

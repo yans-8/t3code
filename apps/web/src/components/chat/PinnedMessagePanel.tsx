@@ -58,7 +58,13 @@ export function PinnedMessagePanel(props: {
           </Button>
         </Empty>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3" data-quote-reply-source="true">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
+          data-quote-reply-source="true"
+          data-assistant-citation-source={message?.messageId}
+          data-assistant-citation-environment={threadRef.environmentId}
+          data-assistant-citation-thread={threadRef.threadId}
+        >
           {surface.htmlRender !== undefined ? (
             <HtmlRenderFrame
               key={surface.htmlRender.attachmentId}

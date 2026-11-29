@@ -12,7 +12,8 @@ import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Columns2Icon } from "lucide-react";
 import { Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -66,6 +67,13 @@ export function useComparePartner(ref: ScopedThreadRef | null): EnvironmentThrea
 }
 
 const KEEP_WAIT_MS = 10_000;
+
+function comparisonElapsed(shell: EnvironmentThreadShell, startedAt: string) {
+  const run = shell.latestRun;
+  if (!run?.completedAt || !run.startedAt || run.completedAt < startedAt) return null;
+  const elapsed = Date.parse(run.completedAt) - Date.parse(run.startedAt);
+  return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : null;
+}
 
 /**
  * Keeps `kept`'s reply: stops the other side if it still runs, archives it (its Undo brings the
@@ -146,6 +154,7 @@ export function useCompareBannerItems(input: {
   readonly entries: ReadonlyArray<ProviderInstanceEntry>;
 }): ReadonlyArray<ComposerBannerStackItem> {
   const gt = useGT();
+  const m = useMessages();
   const { threadRef, entries } = input;
   const compareAtom = composerCompareAtom(threadRef === null ? "" : scopedThreadKey(threadRef));
   const compare = useAtomValue(compareAtom);
@@ -155,15 +164,24 @@ export function useCompareBannerItems(input: {
   const items: ComposerBannerStackItem[] = [];
   if (partner !== null && shell !== null) {
     const partnerRef = scopeThreadRef(partner.environmentId, partner.id);
-    const finished = compareSideFinished(shell, compareStartedAt(shell, partner));
+    const startedAt = compareStartedAt(shell, partner);
+    const finished = compareSideFinished(shell, startedAt);
+    const ownElapsed = comparisonElapsed(shell, startedAt);
+    const otherElapsed = comparisonElapsed(partner, startedAt);
+    const ownModel = compareModelLabel(shell.modelSelection, entries);
+    const otherModel = compareModelLabel(partner.modelSelection, entries);
     items.push({
       id: "compare-live",
       variant: "default",
       icon: <Columns2Icon />,
-      title: gt("Comparing with {model}", {
-        model: compareModelLabel(partner.modelSelection, entries),
+      title: gt("{firstModel} and {secondModel}", {
+        firstModel: ownModel,
+        secondModel: otherModel,
       }),
-      ...(finished ? {} : { description: gt("Keep a reply once it finishes.") }),
+      description: gt("This reply: {firstTime}. Other reply: {secondTime}.", {
+        firstTime: ownElapsed === null ? gt("in progress") : formatDuration(ownElapsed, m),
+        secondTime: otherElapsed === null ? gt("in progress") : formatDuration(otherElapsed, m),
+      }),
       actions: (
         <>
           <Button
@@ -187,7 +205,7 @@ export function useCompareBannerItems(input: {
       variant: "info",
       icon: <Columns2Icon />,
       title: gt("Comparing with {model}", { model: compare.target.label }),
-      description: gt("Runs the message on both models."),
+      description: gt("Both agents receive the message and can work in the same project files."),
       dismissLabel: gt("Stop comparing"),
       onDismiss: () => appAtomRegistry.set(compareAtom, IDLE_COMPOSER_COMPARE),
     });
@@ -203,9 +221,12 @@ export function ComparePaneHeader(props: {
 }) {
   const shell = useQuietThreadShell(props.paneRef);
   const host = useQuietThreadShell(props.hostRef);
+  const m = useMessages();
   const providers = useEnvironmentProviders().get(props.paneRef.environmentId);
   if (shell === null || host === null) return null;
-  const finished = compareSideFinished(shell, compareStartedAt(shell, host));
+  const startedAt = compareStartedAt(shell, host);
+  const finished = compareSideFinished(shell, startedAt);
+  const elapsed = comparisonElapsed(shell, startedAt);
   const forkedFromHost =
     shell.lineage.relationshipToParent === "fork" &&
     shell.lineage.parentThreadId === props.hostRef.threadId;
@@ -218,6 +239,9 @@ export function ComparePaneHeader(props: {
       <h2 className="min-w-0 truncate text-xs font-medium">
         {compareModelLabel(shell.modelSelection, deriveProviderInstanceEntries(providers ?? []))}
       </h2>
+      {elapsed === null ? null : (
+        <span className="shrink-0 text-xs text-muted-foreground">{formatDuration(elapsed, m)}</span>
+      )}
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
         {forkedFromHost || forkedHost ? null : <T>Started without the earlier conversation</T>}
       </span>
@@ -237,8 +261,8 @@ export function ComparePickHint() {
       </span>
       <span className="text-muted-foreground">
         <T>
-          Pick a model or preset. Your next message runs on both models, and you keep the better
-          reply.
+          Pick a model or preset. Both agents receive your next message and can work in the same
+          project files.
         </T>
       </span>
     </div>

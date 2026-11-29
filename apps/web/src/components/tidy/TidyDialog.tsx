@@ -3,7 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { Plural, T, useGT, useMessages, Var } from "gt-react";
-import { CheckIcon, LightbulbIcon, Undo2Icon } from "lucide-react";
+import { LightbulbIcon, ListChecksIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 
@@ -69,7 +69,7 @@ type DoneEntry = {
       readonly kind: "renamed";
       readonly status: "running" | "renamed" | "unchanged" | "failed" | "undone";
     }
-  | { readonly kind: "archived"; readonly status: "archived" | "undone" }
+  | { readonly kind: "archived"; readonly status: "archived" | "failed" | "undone" }
 );
 
 const threadKey = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) =>
@@ -98,8 +98,7 @@ function TidyDialog() {
     reportFailure: false,
   });
   const [idleDays, setIdleDays] = useState<TidyIdleDays>(DEFAULT_TIDY_IDLE_DAYS);
-  // Keys the user unticked; every candidate in the batch starts ticked.
-  const [retitleSkipped, setRetitleSkipped] = useState<ReadonlySet<string>>(() => new Set());
+  const [retitlePicked, setRetitlePicked] = useState<ReadonlySet<string>>(() => new Set());
   // Suggestions start unticked: archiving happens only for rows the user picks.
   const [archivePicked, setArchivePicked] = useState<ReadonlySet<string>>(() => new Set());
   const [done, setDone] = useState<readonly DoneEntry[]>([]);
@@ -117,7 +116,7 @@ function TidyDialog() {
     threads.filter((thread) => isRetitleCandidate(thread) && !doneKeys.has(threadKey(thread))),
   );
   const retitleBatch = allRetitle.slice(0, TIDY_RETITLE_BATCH_LIMIT);
-  const retitleSelected = retitleBatch.filter((thread) => !retitleSkipped.has(threadKey(thread)));
+  const retitleSelected = retitleBatch.filter((thread) => retitlePicked.has(threadKey(thread)));
 
   const suggestions = sortByRecentActivity(
     threads.filter(
@@ -147,8 +146,7 @@ function TidyDialog() {
       current.map((entry) => (entry.key === key ? ({ ...entry, status } as DoneEntry) : entry)),
     );
 
-  const runRetitle = async () => {
-    const targets = retitleSelected;
+  const runRetitle = async (targets: readonly EnvironmentThreadShell[] = retitleSelected) => {
     if (targets.length === 0) return;
     setBusy(true);
     record(
@@ -183,13 +181,11 @@ function TidyDialog() {
     if (toast) toastManager.add(toast);
   };
 
-  const runArchive = async () => {
-    const targets = archiveSelected;
+  const runArchive = async (targets: readonly EnvironmentThreadShell[] = archiveSelected) => {
     if (targets.length === 0) return;
     setBusy(true);
     for (const thread of targets) {
       const result = await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
-      if (result._tag === "Failure") continue;
       record([
         {
           key: threadKey(thread),
@@ -197,7 +193,7 @@ function TidyDialog() {
           threadId: thread.id,
           title: thread.title,
           kind: "archived",
-          status: "archived",
+          status: result._tag === "Success" ? "archived" : "failed",
         },
       ]);
     }
@@ -263,6 +259,19 @@ function TidyDialog() {
                     you. Threads you renamed are left alone.
                   </T>
                 </p>
+                <label className="flex cursor-pointer items-center gap-3 px-3 text-sm">
+                  <Checkbox
+                    checked={retitleSelected.length === retitleBatch.length}
+                    indeterminate={
+                      retitleSelected.length > 0 && retitleSelected.length < retitleBatch.length
+                    }
+                    disabled={busy}
+                    onCheckedChange={(checked) =>
+                      setRetitlePicked(checked ? new Set(retitleBatch.map(threadKey)) : new Set())
+                    }
+                  />
+                  <T>Select all</T>
+                </label>
                 <ul className="flex flex-col rounded-lg border">
                   {retitleBatch.map((thread) => {
                     const key = threadKey(thread);
@@ -270,9 +279,9 @@ function TidyDialog() {
                       <li key={key} className="border-b last:border-b-0">
                         <label className="flex cursor-pointer items-center gap-3 px-3 py-2">
                           <Checkbox
-                            checked={!retitleSkipped.has(key)}
+                            checked={retitlePicked.has(key)}
                             onCheckedChange={() =>
-                              setRetitleSkipped((current) => toggled(current, key))
+                              setRetitlePicked((current) => toggled(current, key))
                             }
                           />
                           <span className="flex min-w-0 flex-1 flex-col">
@@ -404,7 +413,7 @@ function TidyDialog() {
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span className="truncate text-sm">{thread.title}</span>
                             <span className="truncate text-xs text-muted-foreground">
-                              {describe(thread)}
+                              {describe(thread)} · {gt("Finished and reviewed")}
                             </span>
                           </span>
                         </label>
@@ -432,9 +441,9 @@ function TidyDialog() {
           {done.length > 0 ? (
             <section aria-labelledby="tidy-done" className="flex flex-col gap-2">
               <div className="flex items-center gap-2">
-                <CheckIcon aria-hidden className="size-4 text-success" />
+                <ListChecksIcon aria-hidden className="size-4 text-muted-foreground" />
                 <h3 id="tidy-done" className="flex-1 text-sm font-medium">
-                  <T>Done</T>
+                  <T>Tidy results</T>
                 </h3>
                 {undoable.length > 1 ? (
                   <Button
@@ -450,13 +459,13 @@ function TidyDialog() {
                   </Button>
                 ) : null}
               </div>
-              <ul className="flex flex-col rounded-lg border border-success/30 bg-success/4">
+              <ul className="flex flex-col rounded-lg border">
                 {done.map((entry) => {
                   const current = byKey.get(entry.key);
                   return (
                     <li
                       key={entry.key}
-                      className="flex items-center gap-3 border-b border-success/20 px-3 py-2 last:border-b-0"
+                      className="flex items-center gap-3 border-b px-3 py-2 last:border-b-0"
                     >
                       <span className="flex min-w-0 flex-1 flex-col">
                         {entry.kind === "renamed" && entry.status === "renamed" ? (
@@ -479,7 +488,11 @@ function TidyDialog() {
                           ) : entry.status === "unchanged" ? (
                             <T>Title kept: it already fits</T>
                           ) : entry.status === "failed" ? (
-                            <T>Rename failed</T>
+                            entry.kind === "renamed" ? (
+                              <T>Rename failed</T>
+                            ) : (
+                              <T>Archive failed</T>
+                            )
                           ) : entry.status === "archived" ? (
                             <T>Archived</T>
                           ) : (
@@ -487,7 +500,20 @@ function TidyDialog() {
                           )}
                         </span>
                       </span>
-                      {entry.status === "renamed" || entry.status === "archived" ? (
+                      {entry.status === "failed" && current !== undefined ? (
+                        <Button
+                          size="compact"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() =>
+                            void (entry.kind === "renamed"
+                              ? runRetitle([current])
+                              : runArchive([current]))
+                          }
+                        >
+                          <T>Retry</T>
+                        </Button>
+                      ) : entry.status === "renamed" || entry.status === "archived" ? (
                         <Button size="compact" variant="outline" onClick={() => void undo(entry)}>
                           <T>Undo</T>
                         </Button>

@@ -1,10 +1,10 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
-import { CheckIcon, ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ExternalLinkIcon, PanelTopCloseIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
@@ -86,7 +86,13 @@ function SessionPinnedMessage(props: {
     }
   };
   return (
-    <div className={props.className} data-quote-reply-source="true">
+    <div
+      className={props.className}
+      data-quote-reply-source="true"
+      data-assistant-citation-source={props.message.messageId ?? undefined}
+      data-assistant-citation-environment={props.threadRef.environmentId}
+      data-assistant-citation-thread={props.threadRef.threadId}
+    >
       <QuoteReplySourceContext value>
         <ChatMarkdown
           text={props.message.text}
@@ -145,6 +151,8 @@ function EmbeddedSessionChat(props: {
 /** The coordinator: the plate pinned on top, then its last exchange and composer. */
 export function SessionCoordinator(props: {
   readonly threadRef: ScopedThreadRef;
+  readonly active?: boolean;
+  readonly resizeStorageKey?: string | undefined;
   /** Its size and edge: a column beside the lanes, or the whole phone sheet. */
   readonly className: string;
 }) {
@@ -162,11 +170,18 @@ export function SessionCoordinator(props: {
     // The attribute is how the embedded chat knows the keyboard is meant for it.
     <aside
       data-side-chat-pane={props.threadRef.threadId}
+      data-session-pane={scopedThreadKey(props.threadRef)}
+      tabIndex={-1}
       aria-label={gt("Coordinator")}
       className={cn("flex min-h-0 flex-col", props.className)}
     >
       <div className="flex min-h-0 max-h-[55%] shrink-0 flex-col border-b">
-        <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-muted-foreground text-xs">
+        <div
+          className={cn(
+            "flex h-8 shrink-0 items-center gap-2 px-3 text-xs text-muted-foreground",
+            props.active && "bg-accent text-accent-foreground",
+          )}
+        >
           <span className="font-medium text-foreground">
             <T>Plate</T>
           </span>
@@ -189,6 +204,7 @@ export function SessionCoordinator(props: {
         label={gt("Resize plate and conversation")}
         minBefore={80}
         minAfter={160}
+        storageKey={props.resizeStorageKey}
       />
       <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
     </aside>
@@ -199,6 +215,9 @@ export function SessionCoordinator(props: {
 export function SessionLane(props: {
   readonly threadRef: ScopedThreadRef;
   readonly onDone: () => void;
+  readonly onHide?: () => void;
+  readonly active?: boolean;
+  readonly resizeStorageKey?: string | undefined;
   /** Its size: a column sharing the row, or a whole phone page. */
   readonly className: string;
 }) {
@@ -225,6 +244,8 @@ export function SessionLane(props: {
   return (
     <section
       data-side-chat-pane={props.threadRef.threadId}
+      data-session-pane={scopedThreadKey(props.threadRef)}
+      tabIndex={-1}
       aria-label={shell?.title ?? gt("Lane")}
       className={cn("flex min-h-0 min-w-0 flex-col", props.className)}
     >
@@ -233,6 +254,7 @@ export function SessionLane(props: {
           "flex shrink-0 items-center gap-1 border-b pe-1",
           touch ? "h-11" : "h-9 ps-3",
           touch && !collapsible && "ps-3",
+          props.active && "bg-accent text-accent-foreground",
         )}
       >
         {needsYou && !collapsible ? (
@@ -276,6 +298,21 @@ export function SessionLane(props: {
           label={gt("Open thread")}
           side="bottom"
         />
+        {props.onHide ? (
+          <SharedTooltipTrigger
+            label={gt("Hide lane")}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={gt("Hide lane")}
+                onClick={props.onHide}
+              >
+                <PanelTopCloseIcon />
+              </Button>
+            }
+          />
+        ) : null}
         <Button
           variant="ghost"
           size={touch ? "sm-touch" : "xs"}
@@ -284,7 +321,7 @@ export function SessionLane(props: {
           onClick={props.onDone}
         >
           <CheckIcon />
-          <T>Done</T>
+          <T>Finish</T>
         </Button>
       </div>
       {artifact === null || collapsed ? null : (
@@ -303,6 +340,7 @@ export function SessionLane(props: {
           label={gt("Resize pinned item and conversation")}
           minBefore={80}
           minAfter={160}
+          storageKey={props.resizeStorageKey}
         />
       ) : null}
       <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />

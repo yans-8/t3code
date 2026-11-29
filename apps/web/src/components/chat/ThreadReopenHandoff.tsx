@@ -12,6 +12,7 @@ import type { ReopenHandoff } from "./reopenHandoff.logic";
 export function ThreadReopenHandoff(props: {
   readonly handoff: ReopenHandoff;
   readonly onDismiss: () => void;
+  readonly onOpenReply?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const { handoff } = props;
@@ -59,7 +60,7 @@ export function ThreadReopenHandoff(props: {
           {waiting.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
-                {gt("Your attention")}
+                {gt("Waiting for you")}
               </span>
               <span className="min-w-0 break-words">{waiting.join(" · ")}</span>
             </div>
@@ -72,13 +73,18 @@ export function ThreadReopenHandoff(props: {
               <span className="min-w-0 break-words">{handoff.next}</span>
             </div>
           )}
-          {handoff.done !== null && (
-            <p className="font-semibold text-foreground break-words">{handoff.done}</p>
+          {handoff.done && handoff.done !== handoff.next && (
+            <p className="break-words text-muted-foreground">{handoff.done}</p>
+          )}
+          {props.onOpenReply && (
+            <Button size="xs" variant="ghost-muted" onClick={props.onOpenReply}>
+              {gt("Open latest reply")}
+            </Button>
           )}
           {running.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-full bg-info/15 px-2 py-0.5 text-xs font-semibold text-info-foreground">
-                {gt("Running", { $context: "work still in progress" })}
+                {gt("Working", { $context: "work still in progress" })}
               </span>
               <span className="min-w-0 break-words">{running.join(" · ")}</span>
             </div>

@@ -2723,6 +2723,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     predicted: quickReplySuggestion?.text ?? null,
     fallback: settings.quickRepliesFallback,
   });
+  const predictedQuickReply = quickReplySuggestion?.text.trim() || null;
   const sendQuickReply = (text: string) => {
     if (promptRef.current.length > 0) return false;
     promptRef.current = text;
@@ -2750,6 +2751,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) => {
     if (key === "Escape" && composerSendHeld && !event.isComposing) {
       cancelHeldSend();
+      return true;
+    }
+    if (key === "Escape" && autoContinueOffer && !event.isComposing) {
+      settleAutoContinueRun(autoContinueOffer.key);
       return true;
     }
     return composerCommandKeyHandler({
@@ -2996,7 +3001,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => settleAutoContinueRun(autoContinueOffer.key)}
             >
-              {gt("Stop", { $context: "verb, cancels the automatic follow-up message" })}
+              {gt("Cancel (Esc)", { $context: "cancels the automatic follow-up message" })}
             </Button>
           ),
         },
@@ -3887,12 +3892,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onKeyDown={(event) => {
         if (
           event.key === "Escape" &&
-          composerSendHeld &&
+          (composerSendHeld || autoContinueOffer !== null) &&
           !event.defaultPrevented &&
           !event.nativeEvent.isComposing
         ) {
           event.preventDefault();
-          cancelHeldSend();
+          if (composerSendHeld) cancelHeldSend();
+          else if (autoContinueOffer !== null) settleAutoContinueRun(autoContinueOffer.key);
         }
       }}
       onFocusCapture={(event) => {
@@ -3947,10 +3953,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
-          {settings.quickRepliesEnabled && quickRepliesReady ? (
+          {settings.quickRepliesEnabled && quickRepliesReady && autoContinueOffer === null ? (
             <ComposerQuickReplies
-              replies={quickReplyChips}
-              predicted={quickReplySuggestion?.text.trim() ?? null}
+              replies={predictedQuickReply === null ? quickReplyChips : [predictedQuickReply]}
+              predicted={predictedQuickReply}
               onSend={sendQuickReplyStable}
               onEdit={editQuickReplyStable}
             />
@@ -4237,10 +4243,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt("Choose a project above to start a thread")
                             : showProviderUnavailable
                               ? gt("Enable a provider in Settings to send a message")
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : settings.quickRepliesEnabled && quickRepliesReady
+                                ? m(DEFAULT_COMPOSER_PLACEHOLDER)
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null ? (
+                      offeredPromptSuggestion !== null &&
+                      !(settings.quickRepliesEnabled && quickRepliesReady) ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
                         <button
                           type="button"
@@ -4424,6 +4433,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         {voiceConversation.supported && !dictationTakesFooter ? (
                           <ComposerVoiceModeButton
                             status={voiceConversation.status}
+                            playbackStarted={voiceConversation.playbackStarted}
                             disabled={dictationDisabled}
                             onToggle={voiceConversation.toggle}
                             onSkipSpeaking={voiceConversation.skipSpeaking}

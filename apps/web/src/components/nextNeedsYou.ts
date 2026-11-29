@@ -8,6 +8,8 @@ import * as DateTime from "effect/DateTime";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useUiStateStore } from "../uiStateStore";
 import { getClientSettings } from "../hooks/useSettings";
 import { m } from "../i18n/messages";
 import { environmentThreadShells } from "../state/threads";
@@ -18,13 +20,20 @@ import { readOpenThreadKey } from "./BackgroundThreadAnnouncer";
 import {
   filterSidebarV2VisibleThreads,
   firstValidTimestampMs,
+  hasUnseenCompletion,
   resolveNeedsYouReason,
+  resolveThreadLastVisitedAt,
 } from "./Sidebar.logic";
 import { toastManager } from "./ui/toast";
+
+export const NEEDS_YOU_KINDS = ["decision", "review", "quiet"] as const;
+
+type NeedsYouKind = (typeof NEEDS_YOU_KINDS)[number];
 
 export interface NeedsYouEntry {
   readonly key: string;
   readonly ref: ScopedThreadRef;
+  readonly kind: NeedsYouKind;
   /** When the thread started waiting on the user, in epoch milliseconds. */
   readonly sinceMs: number;
 }
@@ -40,10 +49,16 @@ export function needsYouSinceMs(thread: NeedsYouThread): number {
     : firstValidTimestampMs(thread.updatedAt);
 }
 
-/** Oldest wait first; the key breaks ties so every client orders alike. */
-export function orderNeedsYouQueue(entries: ReadonlyArray<NeedsYouEntry>): NeedsYouEntry[] {
+/** Decisions, unread results, and quiet runs; oldest first within each group. */
+export function orderNeedsYouQueue<
+  T extends Pick<NeedsYouEntry, "key" | "sinceMs"> & { readonly kind?: NeedsYouKind },
+>(entries: readonly T[]): T[] {
   return entries.toSorted(
-    (left, right) => left.sinceMs - right.sinceMs || left.key.localeCompare(right.key),
+    (left, right) =>
+      NEEDS_YOU_KINDS.indexOf(left.kind ?? "decision") -
+        NEEDS_YOU_KINDS.indexOf(right.kind ?? "decision") ||
+      left.sinceMs - right.sinceMs ||
+      left.key.localeCompare(right.key),
   );
 }
 
@@ -94,35 +109,78 @@ function listNeedsYouThreads(
   delegatedUnderParent: ReadonlySet<string>,
   now: string,
   stuck: ReadonlyMap<string, StuckThread>,
+  scopedProjectKeys: ReadonlySet<string> | null,
 ): NeedsYouEntry[] {
   const entries: NeedsYouEntry[] = [];
-  for (const thread of filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent)) {
+  const localVisits = useUiStateStore.getState().threadLastVisitedAtById;
+  for (const thread of filterSidebarV2VisibleThreads(
+    threads,
+    scopedProjectKeys,
+    delegatedUnderParent,
+  )) {
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     const key = scopedThreadKey(ref);
+    const decision = resolveNeedsYouReason(thread);
     const stuckRun = stuck.get(key);
-    if (resolveNeedsYouReason(thread) === null && stuckRun === undefined) continue;
-    entries.push({ key, ref, sinceMs: stuckRun?.lastEventAt ?? needsYouSinceMs(thread) });
+    const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]);
+    if (decision !== null) {
+      entries.push({ key, ref, kind: "decision", sinceMs: needsYouSinceMs(thread) });
+    } else if (stuckRun) {
+      entries.push({ key, ref, kind: "quiet", sinceMs: stuckRun.lastEventAt });
+    } else if (
+      thread.latestRun?.status === "completed" &&
+      hasUnseenCompletion({ ...thread, lastVisitedAt })
+    ) {
+      entries.push({
+        key,
+        ref,
+        kind: "review",
+        sinceMs: firstValidTimestampMs(thread.latestRun.completedAt),
+      });
+    }
   }
   return orderNeedsYouQueue(entries);
 }
 
-// Bumped when the stuck-thread set changes, so the queue below recomputes.
-const stuckVersionAtom = Atom.make(0).pipe(Atom.keepAlive);
+// Invalidates the queue for local visits and quiet runs outside of the shell stream.
+const attentionVersionAtom = Atom.make(0).pipe(Atom.keepAlive);
+const needsYouScopeAtom = Atom.make<ReadonlySet<string> | null>(null).pipe(Atom.keepAlive);
+
+export function setNeedsYouProjectScope(scopedProjectKeys: ReadonlySet<string> | null): void {
+  const current = appAtomRegistry.get(needsYouScopeAtom);
+  if (
+    current === scopedProjectKeys ||
+    (current &&
+      scopedProjectKeys &&
+      current.size === scopedProjectKeys.size &&
+      [...current].every((key) => scopedProjectKeys.has(key)))
+  )
+    return;
+  appAtomRegistry.set(needsYouScopeAtom, scopedProjectKeys);
+}
 
 let previousQueue: ReadonlyArray<NeedsYouEntry> = [];
 /** The threads Next visits, oldest first. Kept by identity while the keys and order hold. */
 const needsYouQueueAtom = Atom.make((get): ReadonlyArray<NeedsYouEntry> => {
-  get(stuckVersionAtom);
+  get(attentionVersionAtom);
   const next = listNeedsYouThreads(
     get(environmentThreadShells.quietThreadShellsAtom),
     get(environmentThreadShells.delegatedUnderParentAtom),
     new Date().toISOString(),
     stuckThreads.getSnapshot(),
+    get(needsYouScopeAtom),
   );
   if (
     next.length === previousQueue.length &&
-    next.every((entry, index) => entry.key === previousQueue[index]?.key)
+    next.every((entry, index) => {
+      const previous = previousQueue[index];
+      return (
+        entry.key === previous?.key &&
+        entry.kind === previous.kind &&
+        entry.sinceMs === previous.sinceMs
+      );
+    })
   ) {
     return previousQueue;
   }
@@ -161,6 +219,7 @@ export function startNextNeedsYou(
       registry.get(environmentThreadShells.delegatedUnderParentAtom),
       new Date().toISOString(),
       stuckThreads.getSnapshot(),
+      registry.get(needsYouScopeAtom),
     );
     const next = resolveNextNeedsYou(queue, openKey);
     if (next === null) {
@@ -173,7 +232,8 @@ export function startNextNeedsYou(
       });
       return;
     }
-    sessionKey = next.key;
+    // Opening a review marks it read immediately. Leave it on screen for the user.
+    sessionKey = next.kind === "review" ? null : next.key;
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(next.ref),
@@ -199,8 +259,13 @@ export function startNextNeedsYou(
     registry.subscribe(needsYouQueueAtom, onQueue),
     router.subscribe("onResolved", onRoute),
     stuckThreads.subscribe(() =>
-      registry.set(stuckVersionAtom, registry.get(stuckVersionAtom) + 1),
+      registry.set(attentionVersionAtom, registry.get(attentionVersionAtom) + 1),
     ),
+    useUiStateStore.subscribe((state, previous) => {
+      if (state.threadLastVisitedAtById !== previous.threadLastVisitedAtById) {
+        registry.set(attentionVersionAtom, registry.get(attentionVersionAtom) + 1);
+      }
+    }),
   ];
   return () => {
     openNextNeedsYou = () => {};

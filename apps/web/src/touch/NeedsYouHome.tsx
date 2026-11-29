@@ -109,6 +109,8 @@ function NeedsYouHomeRow({ entry }: { readonly entry: NeedsYouEntry }) {
                 messages(reason)
               ) : stuck !== null ? (
                 <StuckForLabel thread={shell} stuck={stuck} />
+              ) : entry.kind === "review" ? (
+                gt("New reply")
               ) : null}
             </span>
             {projectName ? (

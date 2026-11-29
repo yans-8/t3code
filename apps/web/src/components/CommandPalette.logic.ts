@@ -456,6 +456,7 @@ export type BuildThreadActionItemsThread = Pick<
 export function buildThreadActionItems<TThread extends BuildThreadActionItemsThread>(
   input: {
     threads: ReadonlyArray<TThread>;
+    includeArchived?: boolean;
     activeThread?: Pick<Thread, "environmentId" | "id">;
     projectByKey: ReadonlyMap<string, Pick<Project, "title">>;
     icon: ReactNode;
@@ -474,7 +475,7 @@ export function buildThreadActionItems<TThread extends BuildThreadActionItemsThr
   // Callers order these: recents by last use, search results by rank.
   const visibleThreads = input.threads.filter(
     (thread) =>
-      thread.archivedAt === null &&
+      (input.includeArchived || thread.archivedAt === null) &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
         thread.lineage,
@@ -834,7 +835,7 @@ export function buildRootGroups(
 ): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
   if (input.actionItems.length > 0) {
-    groups.push({ value: "actions", label: resolve(msg("Actions")), items: input.actionItems });
+    groups.push({ value: "actions", label: resolve(msg("Commands")), items: input.actionItems });
   }
   if (input.recentThreadItems.length > 0) {
     groups.push({

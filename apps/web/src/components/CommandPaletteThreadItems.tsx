@@ -1,3 +1,4 @@
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import {
@@ -24,6 +25,7 @@ import {
   deriveProviderInstanceEntries,
   type ProviderInstanceEntry,
 } from "../providerInstances";
+import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
 import { useDelegatedUnderParent, useVisibleThreadShells } from "../state/entities";
 import {
   useEnvironmentProviders,
@@ -117,8 +119,9 @@ type PaletteActiveThread = { readonly environmentId: EnvironmentId; readonly id:
 function useThreadActionItems(input: {
   readonly activeThread: PaletteActiveThread | null;
   readonly runThread: (thread: SidebarThreadSummary) => Promise<void>;
+  readonly searchArchive: boolean;
 }) {
-  const { activeThread, runThread } = input;
+  const { activeThread, runThread, searchArchive } = input;
   const messages = useMessages();
   const gt = useGT();
   const threads = useVisibleThreadShells();
@@ -127,9 +130,25 @@ function useThreadActionItems(input: {
   const { projectEnvironmentLocationById } = useEnvironmentLookups();
   const providerEntryByEnvironmentAndInstanceId = useProviderEntryByEnvironmentAndInstanceId();
   const { projectByKey } = useProjectLookups();
+  const { snapshots: archive } = useArchivedThreadSnapshots(
+    searchArchive
+      ? environments
+          .filter((entry) => entry.connection.phase === "connected")
+          .map((entry) => entry.environmentId)
+      : [],
+  );
+  const archiveThreads = archive.flatMap(({ environmentId, snapshot }) =>
+    snapshot.threads.map((thread) => presentThreadShell(environmentId, thread)),
+  );
+  const searchProjectByKey = new Map<string, { title: string }>(projectByKey);
+  for (const { environmentId, snapshot } of archive) {
+    for (const project of snapshot.projects)
+      searchProjectByKey.set(`${environmentId}:${project.id}`, project);
+  }
   return buildThreadActionItems(
     {
-      threads,
+      threads: [...threads, ...archiveThreads],
+      includeArchived: searchArchive,
       delegatedUnderParent,
       ...(environments.length > 1
         ? {
@@ -138,7 +157,7 @@ function useThreadActionItems(input: {
           }
         : {}),
       ...(activeThread ? { activeThread } : {}),
-      projectByKey,
+      projectByKey: searchProjectByKey,
       icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
       renderLeadingContent: (thread) => <ThreadRowLeadingStatus thread={thread} />,
       renderTrailingContent: (thread) => (
@@ -148,6 +167,10 @@ function useThreadActionItems(input: {
         </>
       ),
       renderDescription: (thread, { projectTitle }) => {
+        if (thread.archivedAt !== null)
+          return projectTitle
+            ? gt("Archived · {project}", { project: projectTitle })
+            : gt("Archived");
         const modelInstanceId =
           thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
         const providerEntry =
@@ -212,6 +235,7 @@ export function useCommandPaletteThreadItems(input: {
       threadSearchQuery.trim().length > 0 &&
       !threadSearchQuery.startsWith(">") &&
       thread.lastVisitedAt !== undefined &&
+      thread.archivedAt === null &&
       !isOpen
     ) {
       void visitThread({
@@ -229,7 +253,11 @@ export function useCommandPaletteThreadItems(input: {
       params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
     });
   });
-  const threadItems = useThreadActionItems({ activeThread, runThread });
+  const threadItems = useThreadActionItems({
+    activeThread,
+    runThread,
+    searchArchive: foldSearchQuery(threadSearchQuery).length >= 2,
+  });
 
   const itemByValue = new Map(threadItems.map((item) => [item.value, item]));
   const itemForMatch = (match: EnvironmentThreadSearchMatch) =>

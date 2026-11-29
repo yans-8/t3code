@@ -44,6 +44,23 @@ describe("orderNeedsYouQueue", () => {
   });
 });
 
+describe("Needs You section order", () => {
+  it("visits decisions before unread replies and quiet runs, even when they are newer", () => {
+    const entries = orderNeedsYouQueue([
+      { key: "quiet", kind: "quiet", sinceMs: 10 },
+      { key: "decision-new", kind: "decision", sinceMs: 40 },
+      { key: "reply", kind: "review", sinceMs: 20 },
+      { key: "decision-old", kind: "decision", sinceMs: 30 },
+    ]);
+    expect(entries.map(({ key }) => key)).toEqual([
+      "decision-old",
+      "decision-new",
+      "reply",
+      "quiet",
+    ]);
+  });
+});
+
 describe("needsYouSinceMs", () => {
   const thread = (pendingRuntimeRequest: object | null) =>
     ({

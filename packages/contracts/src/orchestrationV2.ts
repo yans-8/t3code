@@ -4807,7 +4807,12 @@ export class OrchestrationV2SearchThreadError extends Schema.TaggedError<Orchest
 
 export const OrchestrationV2RpcSchemas = {
   continueThread: {
-    input: Schema.Struct({ threadId: ThreadId, targetThreadId: ThreadId, commandId: CommandId }),
+    input: Schema.Struct({
+      threadId: ThreadId,
+      targetThreadId: ThreadId,
+      commandId: CommandId,
+      retryContextOnly: Schema.optionalKey(Schema.Boolean),
+    }),
     output: Schema.Struct({
       sequence: NonNegativeInt,
       targetThreadId: ThreadId,

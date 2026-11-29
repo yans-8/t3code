@@ -209,6 +209,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             : gt("Hide the question and its options")
         }
         data-pending-user-input-toggle={isCollapsed ? "collapsed" : "expanded"}
+        data-thread-notification-question={prompt.requestId}
         className="px-4 py-1.5"
       >
         <ComposerBanner.Content>

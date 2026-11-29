@@ -258,6 +258,44 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
   environmentQuery.data = { tasks: scheduledTasks };
 }
 
+it("opens a notification's exact reply after restoring a saved reading position", async () => {
+  setup();
+  const base = baseProps();
+  const threadId = ThreadId.make("thread-notification-target");
+  const routeThreadKey = `environment-local:${threadId}`;
+  const replies = Array.from({ length: 40 }, (_, index) =>
+    message(`Reply ${index}\n\n${"line\n\n".repeat(8)}`, { role: "assistant" }, `r-${index}`),
+  );
+  rememberTimelinePosition(
+    routeThreadKey,
+    { rowId: "entry-r-20", offsetWithinRow: 0, scrollOffset: 0, atEnd: false },
+    false,
+  );
+  await using screen = await renderElement(
+    <MessagesTimeline
+      {...base}
+      routeThreadKey={routeThreadKey}
+      timelineEntries={replies}
+      liveFollowEnabled={false}
+      notificationActivation="notification-1"
+      notificationTarget={{
+        kind: "reply",
+        threadId,
+        environmentId: ENVIRONMENT_ID,
+        messageId: MessageId.make("r-5"),
+      }}
+    />,
+  );
+  await vi.waitFor(() => {
+    const viewport = base.listRef.current?.getScrollableNode();
+    const row = screen.container.querySelector('[data-timeline-row-id="entry-r-5"]');
+    if (!viewport || !row) throw new Error("The notified reply is not mounted");
+    expect(
+      Math.abs(row.getBoundingClientRect().top - viewport.getBoundingClientRect().top),
+    ).toBeLessThan(100);
+  });
+});
+
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
 

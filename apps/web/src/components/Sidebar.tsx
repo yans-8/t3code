@@ -89,7 +89,6 @@ import {
 } from "lucide-react";
 import {
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useReducer,
   useRef,
@@ -224,7 +223,6 @@ import {
   resolveSidebarDropVerb,
   resolveSidebarThreadSection,
   resolveSidebarReorderableThreadKeys,
-  resolveNeedsYouReason,
   searchSidebarThreads,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
@@ -250,7 +248,13 @@ import {
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
-import { useStuckThreads } from "./StuckThread";
+import { ThreadCycle } from "./chat/useThreadCycle";
+import {
+  NEEDS_YOU_KINDS,
+  setNeedsYouProjectScope,
+  useNeedsYouQueue,
+  type NeedsYouEntry,
+} from "./nextNeedsYou";
 import {
   pickSnoozePreset,
   resolveSnoozePresets,
@@ -259,6 +263,7 @@ import {
 } from "./Sidebar.snooze";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
+import { showThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
   resolveSidebarRouteReveal,
@@ -584,15 +589,19 @@ function useSidebarThreads(input: {
   const visibleWorkingThreads = workingShelfExpanded
     ? workingThreads
     : routeThreadOnly(workingThreads, routeRowThreadKey);
-  const stuckThreads = useStuckThreads();
-  // Folders scatter threads that wait on the user, so boring mode lifts them into one group above.
-  const needsYouThreads =
+  const needsYouQueue = useNeedsYouQueue();
+  const attentionCandidates = new Map(
+    [...activeThreads, ...pinnedThreads].map((thread) => [threadShellKey(thread), thread]),
+  );
+  const needsYouEntries =
     folderGroups === null
-      ? EMPTY_THREADS
-      : activeThreads.filter(
-          (thread) =>
-            resolveNeedsYouReason(thread) !== null || stuckThreads.has(threadShellKey(thread)),
-        );
+      ? []
+      : needsYouQueue.flatMap((entry) => {
+          const thread = attentionCandidates.get(entry.key);
+          return thread ? [{ entry, thread }] : [];
+        });
+  const needsYouThreads = needsYouEntries.map(({ thread }) => thread);
+  const needsYouKeys = new Set(needsYouEntries.map(({ entry }) => entry.key));
   const folderedActiveThreads =
     needsYouThreads.length === 0
       ? activeThreads
@@ -642,7 +651,7 @@ function useSidebarThreads(input: {
           ),
         }));
   const orderedThreads = [
-    ...pinnedThreads,
+    ...pinnedThreads.filter((thread) => !needsYouKeys.has(threadShellKey(thread))),
     ...(projectFolders === null
       ? activeThreads
       : [
@@ -691,7 +700,8 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
-    needsYouThreads,
+    needsYouEntries,
+    needsYouKeys,
     personalFolders: personalFolderList,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -727,6 +737,41 @@ function useSidebarThreads(input: {
       ),
     ]),
   };
+}
+
+function SidebarBulkArchiveAction(props: {
+  readonly threadByKey: ReadonlyMap<string, EnvironmentThreadShell>;
+  readonly busy: boolean;
+  readonly onArchive: () => void;
+}) {
+  const gt = useGT();
+  const selectedCount = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
+  const archivableCount = useThreadSelectionStore((state) => {
+    let count = 0;
+    for (const key of state.selectedThreadKeys) {
+      const thread = props.threadByKey.get(key);
+      if (thread && threadRuntimeCanArchive(thread.runtime)) count++;
+    }
+    return count;
+  });
+  if (selectedCount === 0) return null;
+
+  return (
+    <div className="flex items-center justify-between gap-2 px-2 pt-1">
+      <span className="text-xs tabular-nums text-sidebar-muted-foreground">
+        {gt("{count} selected", { count: selectedCount })}
+      </span>
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost-muted"
+        disabled={props.busy || archivableCount === 0}
+        onClick={props.onArchive}
+      >
+        {props.busy ? gt("Archiving…") : gt("Archive {count}", { count: archivableCount })}
+      </Button>
+    </div>
+  );
 }
 
 function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
@@ -1124,7 +1169,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
   const acknowledgeWoke = useAcknowledgeThreadWoke();
   // A Settings or Usage modal keeps the thread behind it current.
-  const routeTarget = useShownThreadRouteTarget().shownTarget;
+  const { shownTarget: routeTarget, modalOpen } = useShownThreadRouteTarget();
   const routeDraftThread = useComposerDraftStore((store) =>
     routeTarget?.kind === "draft" ? store.getDraftSession(routeTarget.draftId) : null,
   );
@@ -1319,6 +1364,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the resolved sidebar project scope for global Next and its shortcut
+  useLayoutEffect(() => {
+    setNeedsYouProjectScope(touch ? null : scopedProjectKeys);
+  }, [scopedProjectKeys, touch]);
   const threadSearch = useThreadSearch(
     connectedEnvironmentIds,
     threadSearchQuery,
@@ -1527,7 +1576,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfExpanded,
     toggleWorkingShelf,
     projectFolders,
-    needsYouThreads,
+    needsYouEntries,
+    needsYouKeys,
     personalFolders,
     toggleProjectFolder,
     togglePersonalFolder,
@@ -1730,34 +1780,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     void router.navigate({ to: "/draft/$draftId", params: { draftId } });
   };
 
-  const cycleSidebarThread = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      event.defaultPrevented ||
-      event.isComposing ||
-      !event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.key !== "Tab" ||
-      orderedThreadKeys.length === 0
-    )
-      return;
-    event.preventDefault();
-    event.stopPropagation();
-    const index = orderedThreadKeys.indexOf(routeRowThreadKey ?? "");
-    const next =
-      index < 0
-        ? event.shiftKey
-          ? orderedThreadKeys.length - 1
-          : 0
-        : (index + (event.shiftKey ? -1 : 1) + orderedThreadKeys.length) % orderedThreadKeys.length;
-    const ref = parseScopedThreadKey(orderedThreadKeys[next] ?? "");
-    if (ref) void navigateToThread(ref);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- handles sidebar navigation from anywhere in the app
-  useEffect(() => {
-    document.addEventListener("keydown", cycleSidebarThread, true);
-    return () => document.removeEventListener("keydown", cycleSidebarThread, true);
-  }, []);
+  const selectCycledThread = (key: string) => {
+    const ref = parseScopedThreadKey(key);
+    if (!ref) return;
+    const inSidebar = Boolean(document.activeElement?.closest("[data-app-sidebar]"));
+    void navigateToThread(ref).then(() => {
+      if (inSidebar) {
+        document
+          .querySelector<HTMLElement>(
+            `[data-sidebar-row="${CSS.escape(key)}"][aria-current="page"]`,
+          )
+          ?.focus({ preventScroll: true });
+      }
+    });
+  };
 
   const clearThreadSearch = () => {
     setThreadSearchQuery("");
@@ -1975,7 +2011,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     restrictBelowPins,
     restrictToFirstScrollableAncestor,
   ];
-  const attachListMotionRef = (node: HTMLUListElement) => {
+  const attachListMotionRef = useStableCallback((node: HTMLUListElement) => {
     threadListRef.current = node;
     const motion = createSidebarListMotion(node);
     listMotionRef.current = motion;
@@ -1984,8 +2020,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shiftGuardRef.current = shiftGuard;
     return () => {
       // Search replaces this list while the Sidebar stays mounted, and a drag
-      // whose rows are gone can never drop. The compiler memoizes this callback
-      // with no deps (it reads only refs), so the cleanup runs only on unmount.
+      // whose rows are gone can never drop.
       dragSensorRef.current?.cancel();
       motion.dispose();
       shiftGuard.dispose();
@@ -1993,16 +2028,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (shiftGuardRef.current === shiftGuard) shiftGuardRef.current = null;
       if (threadListRef.current === node) threadListRef.current = null;
     };
-  };
+  });
 
-  const attachTreeRef = (node: HTMLUListElement) => {
+  const attachTreeRef = useStableCallback((node: HTMLUListElement) => {
     const detachMotion = attachListMotionRef(node);
     const detachTree = attachSidebarTree(node);
     return () => {
       detachTree?.();
       detachMotion();
     };
-  };
+  });
 
   // Folder rows only drag out to the composer; folders own their order, so nothing drops in the list.
   const isContextDrag =
@@ -2094,6 +2129,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (target === null) return false;
       const threads = planFolderDrop(target.folderId).map((entry) => entry.thread);
       if (threads.length > 0) {
+        restoreDragScroll();
         clearSelection();
         void threadFolders.dropThreadsOnFolder(threads, target.folderId);
       }
@@ -2258,9 +2294,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
-    // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
+    // The project sidebar keeps the Needs you section even when it has no threads.
     if (
-      !hasProjectFolders &&
+      projectFolders === null &&
       pinnedThreads.length +
         activeThreads.length +
         workingThreads.length +
@@ -2615,59 +2651,122 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const [archivingSelection, setArchivingSelection] = useState(false);
+  const archivingSelectionRef = useRef(false);
   const archiveSelectedThreads = useStableCallback(async () => {
     const api = readLocalApi();
-    if (!api) return;
+    if (!api || archivingSelectionRef.current) return;
     const selected = [...useThreadSelectionStore.getState().selectedThreadKeys].flatMap((key) => {
       const thread = threadByKeyRef.current.get(key);
       return thread ? [thread] : [];
     });
     const archivableThreads = selected.filter((thread) => threadRuntimeCanArchive(thread.runtime));
     const skipped = selected.length - archivableThreads.length;
-    if (skipped > 0) {
-      toastManager.add({
-        type: "warning",
-        title: gt("Running threads cannot be archived"),
-        description: gt(
-          "{count, plural, one {{count} thread was skipped} other {{count} threads were skipped}}",
-          { count: skipped },
-        ),
-      });
-    }
-    if (archivableThreads.length === 0 || !checkThreadOperations(archivableThreads)) return;
-    if (confirmThreadArchive) {
-      const confirmed = await settlePromise(() =>
-        api.dialogs.confirm(
-          gt("{count, plural, one {Archive {count} thread?} other {Archive {count} threads?}}", {
-            count: archivableThreads.length,
-          }),
-        ),
-      );
-      if (confirmed._tag === "Failure" || !confirmed.value) return;
-    }
-    clearSelection();
-    // One at a time: archiving the open thread navigates, and each archive joins one Undo notice.
-    let failed = 0;
-    let firstError: unknown = null;
-    for (const thread of archivableThreads) {
-      const result = await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        failed += 1;
-        if (firstError === null) firstError = squashAtomCommandFailure(result);
+    if (archivableThreads.length === 0) {
+      if (skipped > 0) {
+        toastManager.add({ type: "warning", title: gt("Running threads cannot be archived") });
       }
+      return;
     }
-    if (failed > 0) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt(
-            "{count, plural, one {Failed to archive {count} thread} other {Failed to archive {count} threads}}",
-            { count: failed },
+    if (!checkThreadOperations(archivableThreads)) return;
+
+    archivingSelectionRef.current = true;
+    setArchivingSelection(true);
+    await (async () => {
+      if (confirmThreadArchive) {
+        const confirmed = await settlePromise(() =>
+          api.dialogs.confirm(
+            gt("{count, plural, one {Archive {count} thread?} other {Archive {count} threads?}}", {
+              count: archivableThreads.length,
+            }),
           ),
-          description: thrownErrorMessage(firstError, m) ?? gt("An error occurred."),
-        }),
-      );
-    }
+        );
+        if (confirmed._tag === "Failure" || !confirmed.value) return;
+      }
+
+      const routeHref = router.state.location.href;
+      const undoGroup = Symbol();
+      const undoEntries: Parameters<typeof showThreadUndoNotice>[0][] = [];
+      const archivedKeys = new Set<string>();
+      let firstError: unknown = null;
+      let failed = 0;
+      for (const thread of archivableThreads) {
+        const ref = scopeThreadRef(thread.environmentId, thread.id);
+        const result = await archiveThread(ref, {
+          collectUndo: (entry) => undoEntries.push({ ...entry, group: undoGroup }),
+          navigate: false,
+          onArchived: () => archivedKeys.add(scopedThreadKey(ref)),
+        });
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          failed++;
+          if (firstError === null) firstError = squashAtomCommandFailure(result);
+        }
+      }
+      for (const entry of undoEntries) showThreadUndoNotice(entry);
+      removeFromSelection([...archivedKeys]);
+
+      if (skipped > 0 || failed > 0) {
+        const archiveCount = archivedKeys.size;
+        toastManager.add(
+          stackedThreadToast({
+            type: failed > 0 ? "error" : "warning",
+            title: gt("Archived {count, plural, one {{count} thread} other {{count} threads}}", {
+              count: archiveCount,
+            }),
+            description:
+              failed > 0
+                ? gt(
+                    "{count, plural, one {{count} thread could not be archived} other {{count} threads could not be archived}}. {detail}",
+                    {
+                      count: failed + skipped,
+                      detail: thrownErrorMessage(firstError, m) ?? gt("An error occurred."),
+                    },
+                  )
+                : gt(
+                    "{count, plural, one {{count} thread is still running} other {{count} threads are still running}}",
+                    { count: skipped },
+                  ),
+          }),
+        );
+      }
+
+      if (
+        routeThreadRef !== null &&
+        archivedKeys.has(scopedThreadKey(routeThreadRef)) &&
+        router.state.location.href === routeHref
+      ) {
+        const activeKey = scopedThreadKey(routeThreadRef);
+        const from = orderedThreadKeys.indexOf(activeKey);
+        const nextKey = [
+          ...orderedThreadKeys.slice(from + 1),
+          ...orderedThreadKeys.slice(0, Math.max(0, from)).reverse(),
+        ].find((key) => !archivedKeys.has(key));
+        const nextThread = nextKey ? parseScopedThreadKey(nextKey) : null;
+        if (nextThread) {
+          await router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(nextThread),
+          });
+        } else {
+          const original = selected.find((thread) => threadShellKey(thread) === activeKey);
+          if (original)
+            await handleNewThread(scopeProjectRef(original.environmentId, original.projectId));
+        }
+      }
+    })()
+      .catch((error: unknown) => {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt("Could not archive threads"),
+            description: thrownErrorMessage(error, m) ?? undefined,
+          }),
+        );
+      })
+      .finally(() => {
+        archivingSelectionRef.current = false;
+        setArchivingSelection(false);
+      });
   });
 
   const handleMultiSelectContextMenu = useStableCallback(
@@ -3547,6 +3646,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : undefined;
   return (
     <SidebarFolderDrop>
+      <ThreadCycle
+        rows={orderedThreadKeys.flatMap((key) => {
+          const thread = threadByKey.get(key);
+          return thread ? [{ key, title: thread.title }] : [];
+        })}
+        currentKey={routeRowThreadKey}
+        enabled={
+          !touch &&
+          !modalOpen &&
+          !isSearchingThreads &&
+          !router.state.location.pathname.startsWith("/session/")
+        }
+        onSelect={selectCycledThread}
+      />
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
@@ -3808,6 +3921,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <SidebarBulkArchiveAction
+              threadByKey={threadByKey}
+              busy={archivingSelection}
+              onArchive={archiveSelectedThreads}
+            />
           </SidebarGroup>
         }
       >
@@ -3945,7 +4063,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <DndContext
               sensors={dndSensors}
               autoScroll={
-                isContextDrag && !(folderDropEnabled && dragState?.contextDrag === false)
+                isContextDrag || (folderDropEnabled && dragState?.activeSection === "active")
                   ? false
                   : SIDEBAR_AUTO_SCROLL
               }
@@ -3977,8 +4095,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
-                      // Rows in the Needs you group, which say what the user must do.
-                      needsYou = false,
+                      needsYou?: NeedsYouEntry,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -4008,6 +4125,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
+                          needsYouEntry={needsYou}
                           navigationParent={
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
@@ -4150,26 +4268,61 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     for (const item of sidebarListItems) {
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
-                        if (projectFolders !== null && item.section === "active") continue;
+                        if (
+                          projectFolders !== null &&
+                          (item.section === "active" || needsYouKeys.has(item.key))
+                        )
+                          continue;
                         items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
-                        if (needsYouThreads.length > 0) {
+                        items.push(
+                          <li
+                            key="needs-you-header"
+                            data-testid="sidebar-needs-you-header"
+                            className="flex h-8 list-none items-center gap-1.5 px-2.5 text-xs font-medium text-sidebar-foreground"
+                          >
+                            <span>{gt("Needs you", { $context: "sidebar section" })}</span>
+                            <span className="font-normal tabular-nums text-sidebar-muted-foreground">
+                              {needsYouEntries.length}
+                            </span>
+                          </li>,
+                        );
+                        if (needsYouEntries.length === 0) {
                           items.push(
                             <li
-                              key="needs-you-header"
-                              data-testid="sidebar-needs-you-header"
-                              className="flex h-8 list-none items-center gap-1.5 px-2.5 text-xs font-medium text-warning-foreground"
+                              key="needs-you-empty"
+                              className="px-2.5 pb-2 text-xs text-sidebar-muted-foreground"
                             >
-                              <span>{gt("Needs you", { $context: "sidebar section" })}</span>
-                              <span className="font-normal tabular-nums text-sidebar-muted-foreground">
-                                {needsYouThreads.length}
-                              </span>
+                              {gt("You're caught up")}
                             </li>,
                           );
-                          for (const thread of needsYouThreads) {
-                            items.push(renderThreadRow(thread, "active", undefined, true));
+                        }
+                        for (const kind of NEEDS_YOU_KINDS) {
+                          const group = needsYouEntries.filter(({ entry }) => entry.kind === kind);
+                          if (group.length === 0) continue;
+                          items.push(
+                            <li
+                              key={`needs-you-${kind}`}
+                              className="px-2.5 pt-1 text-xs text-sidebar-muted-foreground"
+                            >
+                              {kind === "decision"
+                                ? gt("Needs a decision")
+                                : kind === "review"
+                                  ? gt("Ready to review")
+                                  : gt("No recent progress")}
+                            </li>,
+                          );
+                          for (const { entry, thread } of group) {
+                            items.push(
+                              renderThreadRow(
+                                thread,
+                                thread.pinnedAt != null ? "pinned" : "active",
+                                undefined,
+                                entry,
+                              ),
+                            );
                           }
                         }
                         for (const folder of personalFolders ?? []) {

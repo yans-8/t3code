@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { AudioLinesIcon, VolumeXIcon } from "lucide-react";
 import type { PointerEvent } from "react";
 
@@ -8,25 +8,32 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const keepFocus = (event: PointerEvent) => event.preventDefault();
 
+const STATUS_LABEL = {
+  "opening-mic": msg("Opening microphone…"),
+  listening: msg("Listening", { $context: "voice conversation status" }),
+  transcribing: msg("Transcribing…"),
+  working: msg("Waiting for reply"),
+  speaking: msg("Reading reply"),
+  paused: msg("Voice paused"),
+};
+
 export function ComposerVoiceModeButton(props: {
   status: VoiceConversationStatus;
+  playbackStarted: boolean;
   disabled?: boolean;
   onToggle(): void;
   onSkipSpeaking(): void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const on = props.status !== "off";
-  const label = on ? gt("Turn off voice mode") : gt("Turn on voice mode");
+  const label = on ? gt("End voice conversation") : gt("Start voice conversation");
   const status =
-    props.status === "listening"
-      ? gt("Voice mode is listening")
-      : props.status === "working"
-        ? gt("Voice mode is waiting for the agent")
-        : props.status === "speaking"
-          ? gt("Voice mode is reading the reply")
-          : props.status === "paused"
-            ? gt("Voice mode is paused. Start voice input to talk.")
-            : null;
+    props.status === "off"
+      ? null
+      : props.status === "speaking" && !props.playbackStarted
+        ? gt("Preparing audio…")
+        : m(STATUS_LABEL[props.status]);
 
   return (
     <>
@@ -53,7 +60,7 @@ export function ComposerVoiceModeButton(props: {
         render={
           <Button
             type="button"
-            size="icon-sm"
+            size={on ? "sm" : "icon-sm"}
             variant="ghost"
             aria-label={label}
             aria-pressed={on}
@@ -64,6 +71,9 @@ export function ComposerVoiceModeButton(props: {
             className="shrink-0"
           >
             <AudioLinesIcon />
+            {status ? (
+              <span className="hidden truncate text-xs @md/composer-surface:inline">{status}</span>
+            ) : null}
           </Button>
         }
       />

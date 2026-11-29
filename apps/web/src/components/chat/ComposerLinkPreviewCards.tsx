@@ -3,6 +3,7 @@ import { useGT, useMessages } from "gt-react";
 import {
   BriefcaseBusinessIcon,
   CircleAlertIcon,
+  ExternalLinkIcon,
   LinkIcon,
   MailIcon,
   MessageSquareIcon,
@@ -16,10 +17,12 @@ import {
   useLinkPreviewStore,
 } from "../../lib/linkPreviewStore";
 import { previewableLinkSource } from "../../lib/linkPreview";
+import { ensureLocalApi } from "../../localApi";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
+import { toastManager } from "../ui/toast";
 
 const SHOWN_MESSAGES = 3;
 
@@ -84,6 +87,21 @@ function LinkPreviewCard({
 }) {
   const gt = useGT();
   const source = entry.status === "ready" ? entry.preview.source : previewableLinkSource(entry.url);
+  const sourceLabel =
+    source === "superhuman"
+      ? "Superhuman"
+      : source === "slack"
+        ? "Slack"
+        : source === "linkedin"
+          ? "LinkedIn"
+          : new URL(entry.url).hostname;
+  const openLink = () => {
+    void ensureLocalApi()
+      .shell.openExternal(entry.url)
+      .catch(() => {
+        toastManager.add({ type: "error", title: gt("Could not open the source link") });
+      });
+  };
   return (
     <div
       data-link-preview-card={entry.status}
@@ -93,6 +111,7 @@ function LinkPreviewCard({
         <SourceIcon source={source ?? ""} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-xs text-secondary-label">{sourceLabel}</span>
         {entry.status === "ready" ? (
           <PreviewBody preview={entry.preview} />
         ) : (
@@ -116,7 +135,22 @@ function LinkPreviewCard({
           </div>
         )}
       </div>
+      <SharedTooltipTrigger
+        label={gt("Open source link")}
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={gt("Open source link")}
+            onClick={openLink}
+          >
+            <ExternalLinkIcon />
+          </Button>
+        }
+      />
       <Button
+        type="button"
         variant="ghost"
         size="icon-xs"
         onClick={() => dismissLinkPreview(draftKey, entry.url)}

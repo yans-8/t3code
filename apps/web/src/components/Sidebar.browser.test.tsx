@@ -13,6 +13,8 @@ import {
   EnvironmentId,
   type LocalApi,
   ProjectId,
+  ProviderInstanceId,
+  RunId,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -24,11 +26,17 @@ import { act, fakeTimers, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
+import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
+import {
+  readThreadShell,
+  useProjects,
+  useServerConfigs,
+  useQuietThreadShells,
+} from "../state/entities";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/environments";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -444,6 +452,135 @@ describe("sidebar thread click", () => {
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
     );
   });
+});
+
+it("cycles in both directions while Control is held and closes the preview on release", async () => {
+  const activeProject = project("cycle");
+  const threads = [threadShell(activeProject.id, 0), threadShell(activeProject.id, 1)];
+  const routeThreadRef = scopeThreadRef(threads[0]!.environmentId, threads[0]!.id);
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: null,
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn().mockResolvedValue(null),
+    routeDraftId: null,
+    routeThreadRef,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+    { router: "/local/thread-0" },
+  );
+  using navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+
+  const pressTab = (shiftKey: boolean) =>
+    act(() => {
+      // Chrome reserves Ctrl+Tab for browser tabs; Electron delivers it to the page.
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        ctrlKey: true,
+        shiftKey,
+        cancelable: true,
+      });
+      window.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+  await pressTab(false);
+  await expect
+    .element(page.getByRole("status", { name: "" }).filter({ hasText: "Thread 1," }))
+    .toBeInTheDocument();
+  expect(navigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
+  );
+
+  await pressTab(true);
+  await expect
+    .element(page.getByRole("status", { name: "" }).filter({ hasText: "Thread 0," }))
+    .toBeInTheDocument();
+  expect(navigate).toHaveBeenLastCalledWith(
+    expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-0" }) }),
+  );
+
+  await act(() => {
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" }));
+  });
+  await expect
+    .element(page.getByRole("status").filter({ hasText: "Thread 0," }))
+    .not.toBeInTheDocument();
+});
+
+it("archives idle selections and leaves a running selection available after one grouped undo", async () => {
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  const selection = useThreadSelectionStore.getState();
+  stack.defer(selection.clearSelection);
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, confirmThreadArchive: false });
+  const activeProject = project("archive-selected");
+  const first = threadShell(activeProject.id, 0);
+  const second = threadShell(activeProject.id, 1);
+  const running = {
+    ...threadShell(activeProject.id, 2),
+    runtime: {
+      status: "running" as const,
+      activeRunId: RunId.make("running"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "Codex",
+      lastError: null,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    },
+  };
+  const threads = [first, second, running];
+  const action = vi.fn().mockResolvedValue({ _tag: "Success", value: undefined });
+
+  vi.mocked(useOrchestrationCommand).mockReturnValue(action);
+  vi.mocked(readEnvironmentScope).mockReturnValue(true);
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  vi.mocked(readLocalApi).mockReturnValue({} as LocalApi);
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(readThreadShell).mockImplementation(
+    (ref) => threads.find((thread) => thread.id === ref.threadId) ?? null,
+  );
+  stack.defer(() => vi.mocked(readThreadShell).mockRestore());
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: null,
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn().mockResolvedValue(null),
+    routeDraftId: null,
+    routeThreadRef: null,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+
+  const keys = threads.map((thread) =>
+    scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+  );
+  await act(() => {
+    for (const key of keys) selection.toggleThread(key);
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Archive 2" }));
+  await vi.waitFor(() => {
+    expect([...useThreadSelectionStore.getState().selectedThreadKeys]).toEqual([keys[2]]);
+    expect(useThreadUndoNotice.getState().notice?.count).toBe(2);
+  });
+  expect(action.mock.calls.map(([call]) => call.input.threadId)).toEqual([first.id, second.id]);
+
+  await act(async () => {
+    await useThreadUndoNotice.getState().notice?.undo();
+  });
+  expect(action).toHaveBeenCalledTimes(4);
 });
 
 describe("sidebar hover actions", () => {

@@ -43,6 +43,7 @@ export function ScrollToEndButton(props: {
 
 function ScrollToEndPill(props: {
   readonly summary: string | null;
+  readonly newReply?: boolean;
   readonly onScrollToEnd: () => void;
 }) {
   return (
@@ -55,7 +56,7 @@ function ScrollToEndPill(props: {
       variant="glass"
     >
       <ChevronDownIcon className="size-3.5" />
-      <T>Scroll to end</T>
+      {props.newReply ? <T>Jump to new reply</T> : <T>Scroll to end</T>}
       {props.summary === null ? null : (
         <span className="text-muted-foreground">
           <span aria-hidden>· </span>
@@ -75,6 +76,7 @@ export function TimelineScrollControls(props: {
   readonly bottom: number;
   readonly summary: string | null;
   readonly showScrollToEnd: boolean;
+  readonly newReply?: boolean;
   readonly locked: boolean;
   readonly lockShortcutLabel: string | null;
   readonly onToggleLock: () => void;
@@ -89,14 +91,18 @@ export function TimelineScrollControls(props: {
       : props.locked
         ? gt("Unlock scroll position ({shortcut})", { shortcut })
         : gt("Lock scroll position ({shortcut})", { shortcut });
-  const showScrollToEnd = props.showScrollToEnd || props.locked;
+  const showScrollToEnd = props.showScrollToEnd || props.locked || props.newReply;
   return (
     <div
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center gap-1.5 py-1.5"
       style={{ bottom: props.bottom }}
     >
       {showScrollToEnd ? (
-        <ScrollToEndPill summary={props.summary} onScrollToEnd={props.onScrollToEnd} />
+        <ScrollToEndPill
+          summary={props.summary}
+          newReply={props.newReply ?? false}
+          onScrollToEnd={props.onScrollToEnd}
+        />
       ) : null}
       <span
         className={cn(

@@ -6,9 +6,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, InfoIcon, LogOutIcon } from "lucide-react";
-import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { observeResize } from "~/lib/observeResize";
@@ -26,6 +26,7 @@ import {
 import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason } from "../Sidebar.logic";
+import { useThreadCycle } from "../chat/useThreadCycle";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
@@ -68,6 +69,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
   const snapshotLoaded = useEnvironmentShellHasSnapshot(coordinatorRef.environmentId);
   const shells = useQuietThreadShells();
   const needsYouQueue = useNeedsYouQueue();
+  const attentionByKey = new Map(needsYouQueue.map((entry) => [entry.key, entry.kind]));
   const sessionLanes: ReadonlyArray<Lane> = listSessionLaneThreads(shells, coordinatorRef).map(
     (thread) => {
       const ref = scopeThreadRef(thread.environmentId, thread.id);
@@ -78,6 +80,13 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
     (entry) => entry.key !== coordinatorKey,
   );
   const lanes = source === "session" ? sessionLanes : needsYouLanes;
+  const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const paneRef = useRef<HTMLDivElement>(null);
+  const [focusRequest, setFocusRequest] = useState<ScopedThreadRef | null>(null);
+  const [activePane, setActivePane] = useState(coordinatorKey);
+  const sessionLayoutKey = `t3.session-layout:${coordinatorKey}`;
+  const availableLanes = lanes.filter((lane) => !hiddenKeys.has(lane.key));
+  const hiddenLanes = lanes.filter((lane) => hiddenKeys.has(lane.key));
 
   // Give session lanes the available width, restoring the sidebar on exit.
   const { open: sidebarOpen, setOpen } = useSidebar();
@@ -104,7 +113,45 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
   }, [areaNode]);
   const laneSlots = laneSlotCount(lanes.length, areaWidth, tablet ? "tablet" : "desktop");
   const [promotedKey, setPromotedKey] = useState<string | null>(null);
-  const { visible, waiting } = splitLanes(lanes, laneSlots, promotedKey);
+  const { visible, waiting } = splitLanes(availableLanes, laneSlots, promotedKey);
+  const waitingLanes = [...waiting, ...hiddenLanes];
+  const showLane = (key: string, ref: ScopedThreadRef) => {
+    setHiddenKeys((current) => {
+      if (!current.has(key)) return current;
+      const next = new Set(current);
+      next.delete(key);
+      return next;
+    });
+    if (key !== coordinatorKey) setPromotedKey(key);
+    setActivePane(key);
+    setFocusRequest(ref);
+  };
+  const switcher = useThreadCycle({
+    enabled: !phone,
+    currentKey: activePane,
+    rows: [
+      { key: coordinatorKey, title: coordinator?.title ?? gt("Coordinator") },
+      ...lanes.map((lane) => ({
+        key: lane.key,
+        title: readThreadShell(lane.ref)?.title ?? gt("Lane"),
+      })),
+    ],
+    onSelect: (key) => {
+      const ref =
+        key === coordinatorKey ? coordinatorRef : lanes.find((lane) => lane.key === key)?.ref;
+      if (ref) showLane(key, ref);
+    },
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the composer only after its pane has mounted
+  useLayoutEffect(() => {
+    if (focusRequest === null) return;
+    const pane = paneRef.current?.querySelector<HTMLElement>(
+      `[data-session-pane="${CSS.escape(scopedThreadKey(focusRequest))}"]`,
+    );
+    if (pane === undefined || pane === null) return;
+    const editor = pane.querySelector<HTMLElement>('[data-testid="composer-editor"]');
+    (editor ?? pane).focus({ preventScroll: true });
+  }, [focusRequest]);
 
   const { unsettleThread, unarchiveThread } = useThreadActions();
   const settleThread = useOrchestrationCommand(
@@ -203,7 +250,12 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
         <T>This thread is no longer there.</T>
       </p>
     ) : (
-      <SessionCoordinator threadRef={coordinatorRef} className={className} />
+      <SessionCoordinator
+        threadRef={coordinatorRef}
+        className={className}
+        active={activePane === coordinatorKey}
+        resizeStorageKey={`${sessionLayoutKey}:plate`}
+      />
     );
   const noLanes = (
     <Empty className="min-h-0 flex-1 justify-center-safe">
@@ -300,9 +352,9 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
           label={laneCostLabel}
           side="bottom"
         />
-        {waiting.length > 0 ? (
+        {waitingLanes.length > 0 ? (
           <span className="shrink-0 text-xs text-muted-foreground">
-            {gt("{count} waiting", { count: waiting.length })}
+            {gt("{count} hidden", { count: waitingLanes.length })}
           </span>
         ) : null}
         <Button
@@ -315,7 +367,17 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
           <T>Exit session mode</T>
         </Button>
       </WorkspacePageHeader>
-      <div className="flex min-h-0 min-w-0 flex-1">
+      {switcher}
+      <div
+        ref={paneRef}
+        className="flex min-h-0 min-w-0 flex-1"
+        onFocusCapture={(event) => {
+          const id = (event.target as HTMLElement).closest<HTMLElement>("[data-session-pane]")
+            ?.dataset.sessionPane;
+          if (id === undefined) return;
+          setActivePane(id);
+        }}
+      >
         {/* An iPad gives the plate a little less, so two lanes fit beside it in portrait. */}
         <div className={cn("flex min-h-0 min-w-0 shrink-0", tablet ? "w-[340px]" : "w-[360px]")}>
           {coordinatorPane("min-w-0 flex-1")}
@@ -324,6 +386,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
           label={gt("Resize coordinator panel")}
           minBefore={260}
           minAfter={300}
+          storageKey={`${sessionLayoutKey}:coordinator`}
         />
         <div ref={setAreaNode} className="flex min-h-0 min-w-0 flex-1">
           {visible.length === 0
@@ -335,16 +398,23 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
                       label={gt("Resize lanes")}
                       minBefore={260}
                       minAfter={260}
+                      storageKey={`${sessionLayoutKey}:lane:${index}`}
                     />
                   ) : null}
                   <SessionLane
                     threadRef={lane.ref}
                     onDone={() => void closeLane(lane.ref)}
+                    onHide={() => {
+                      setHiddenKeys((current) => new Set([...current, lane.key]));
+                      showLane(coordinatorKey, coordinatorRef);
+                    }}
+                    active={activePane === lane.key}
+                    resizeStorageKey={`${sessionLayoutKey}:item:${lane.key}`}
                     className="min-w-0 flex-1 basis-0"
                   />
                 </Fragment>
               ))}
-          {waiting.length > 0 ? (
+          {waitingLanes.length > 0 ? (
             <nav
               aria-label={gt("Waiting lanes")}
               className={cn(
@@ -352,12 +422,13 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
                 touch ? "w-11" : "w-8",
               )}
             >
-              {waiting.map((lane) => (
+              {waitingLanes.map((lane) => (
                 <WaitingLaneTab
                   key={lane.key}
                   threadRef={lane.ref}
                   touch={touch}
-                  onSelect={() => setPromotedKey(lane.key)}
+                  attention={attentionByKey.get(lane.key)}
+                  onSelect={() => showLane(lane.key, lane.ref)}
                 />
               ))}
             </nav>
@@ -371,18 +442,29 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
 function WaitingLaneTab(props: {
   readonly threadRef: ScopedThreadRef;
   readonly touch: boolean;
+  readonly attention: string | undefined;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
   const shell = useQuietThreadShell(props.threadRef);
   const title = shell?.title ?? gt("Loading the thread…");
-  const needsYou = shell !== null && resolveNeedsYouReason(shell) !== null;
+  const messages = useMessages();
+  const reason = shell === null ? null : resolveNeedsYouReason(shell);
+  const reasonLabel =
+    reason !== null
+      ? messages(reason)
+      : props.attention === "review"
+        ? gt("Ready to review")
+        : props.attention === "quiet"
+          ? gt("No recent progress")
+          : null;
+  const label = reasonLabel === null ? title : `${title} · ${reasonLabel}`;
   return (
     <SharedTooltipTrigger
       render={
         <button
           type="button"
-          aria-label={title}
+          aria-label={label}
           onClick={props.onSelect}
           className={cn(
             "flex w-full cursor-pointer flex-col items-center gap-1.5 py-2 text-muted-foreground text-xs hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
@@ -391,10 +473,12 @@ function WaitingLaneTab(props: {
           )}
         />
       }
-      label={title}
+      label={label}
       side="left"
     >
-      {needsYou ? <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
+      {reasonLabel !== null ? (
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
+      ) : null}
       <span aria-hidden className="max-h-40 truncate [writing-mode:vertical-rl]">
         {title}
       </span>

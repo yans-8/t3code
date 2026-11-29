@@ -18,7 +18,14 @@ import {
   VOICE_SPEECH_LEVEL,
 } from "./voiceConversation";
 
-export type VoiceConversationStatus = "off" | "listening" | "working" | "speaking" | "paused";
+export type VoiceConversationStatus =
+  | "off"
+  | "opening-mic"
+  | "listening"
+  | "transcribing"
+  | "working"
+  | "speaking"
+  | "paused";
 
 /**
  * Hands-free turns in one thread: dictation opens when the agent is idle, a pause after speech
@@ -44,7 +51,8 @@ export function useVoiceConversation(input: {
   readonly submit: () => void;
 }) {
   const [enabledFor, setEnabledFor] = useState<string | null>(null);
-  const [speaking, setSpeaking] = useState(false);
+  const [speechPlayback, setSpeechPlayback] = useState<"idle" | "preparing" | "playing">("idle");
+  const speaking = speechPlayback !== "idle";
   const enabled = enabledFor === input.ownerKey;
   const phase = input.speech.state.phase;
   const recording = phase === "recording";
@@ -68,7 +76,7 @@ export function useVoiceConversation(input: {
     releaseReadingRef.current?.();
     releaseReadingRef.current = null;
     speakingRef.current = false;
-    setSpeaking(false);
+    setSpeechPlayback("idle");
   });
 
   /** Skips the rest of the spoken reply and listens for the next turn. */
@@ -97,7 +105,7 @@ export function useVoiceConversation(input: {
     listenArmedRef.current = false;
     draftAtSpeechRef.current = input.draftText;
     speakingRef.current = true;
-    setSpeaking(true);
+    setSpeechPlayback("preparing");
     // Stopped from elsewhere (the stop shortcut, the reply's button), it is the person interrupting.
     releaseReadingRef.current = claimReading(readingKeyForReply(threadRef, reply.id), (reason) =>
       reason === "stopped" ? skipSpeaking() : stopSpeaking(),
@@ -110,10 +118,11 @@ export function useVoiceConversation(input: {
         releaseReadingRef.current = null;
         speakingRef.current = false;
         listenArmedRef.current = true;
-        setSpeaking(false);
+        setSpeechPlayback("idle");
       },
       undefined,
       threadRef.environmentId,
+      () => setSpeechPlayback("playing"),
     );
   });
 
@@ -190,7 +199,9 @@ export function useVoiceConversation(input: {
     setEnabledFor(null);
     stopSpeaking();
     listenArmedRef.current = false;
-    if (listeningRef.current && input.speech.state.phase === "recording") input.speech.cancel();
+    if (listeningRef.current && (phase === "preparing" || phase === "recording")) {
+      input.speech.cancel();
+    }
     listeningRef.current = false;
   });
 
@@ -198,11 +209,22 @@ export function useVoiceConversation(input: {
     ? "off"
     : speaking
       ? "speaking"
-      : phase === "recording" || phase === "preparing"
-        ? "listening"
-        : busy || phase === "transcribing" || phase === "post-processing"
-          ? "working"
-          : "paused";
+      : phase === "preparing"
+        ? "opening-mic"
+        : phase === "recording"
+          ? "listening"
+          : phase === "transcribing" || phase === "post-processing"
+            ? "transcribing"
+            : busy
+              ? "working"
+              : "paused";
 
-  return { supported: canSpeakReplies(), enabled, status, toggle, skipSpeaking };
+  return {
+    supported: canSpeakReplies(),
+    enabled,
+    status,
+    playbackStarted: speechPlayback === "playing",
+    toggle,
+    skipSpeaking,
+  };
 }

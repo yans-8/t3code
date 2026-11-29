@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 /** Resize adjacent panels without rerendering the chats on every pointer move. */
 export function SessionResizeHandle(props: {
@@ -6,7 +6,9 @@ export function SessionResizeHandle(props: {
   readonly minBefore: number;
   readonly minAfter: number;
   readonly horizontal?: boolean;
+  readonly storageKey?: string | undefined;
 }) {
+  const handleRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; before: number; after: number } | null>(null);
   const resize = (handle: HTMLElement, beforeWidth: number, afterWidth: number, delta: number) => {
     const before = handle.previousElementSibling as HTMLElement | null;
@@ -20,8 +22,48 @@ export function SessionResizeHandle(props: {
     before.style.flex = `0 0 ${beforeWidth + change}px`;
     after.style.flex = `1 1 ${afterWidth - change}px`;
   };
+  const remember = (handle: HTMLElement) => {
+    const before = handle.previousElementSibling as HTMLElement | null;
+    if (props.storageKey === undefined || before === null) return;
+    const size = props.horizontal ? before.offsetHeight : before.offsetWidth;
+    try {
+      window.localStorage.setItem(props.storageKey, String(size));
+    } catch {
+      // The resize still works when storage is unavailable.
+    }
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores the persisted splitter position into measured DOM siblings
+  useLayoutEffect(() => {
+    const handle = handleRef.current;
+    const before = handle?.previousElementSibling as HTMLElement | null;
+    const after = handle?.nextElementSibling as HTMLElement | null;
+    if (!handle || !before || !after || props.storageKey === undefined) return;
+    let stored: number;
+    try {
+      stored = Number(window.localStorage.getItem(props.storageKey));
+    } catch {
+      return;
+    }
+    if (stored <= 0 || !Number.isFinite(stored)) return;
+    const beforeSize = props.horizontal ? before.offsetHeight : before.offsetWidth;
+    const afterSize = props.horizontal ? after.offsetHeight : after.offsetWidth;
+    if (beforeSize + afterSize < props.minBefore + props.minAfter) return;
+    const size = Math.max(
+      props.minBefore,
+      Math.min(stored, beforeSize + afterSize - props.minAfter),
+    );
+    if (props.horizontal) before.style.maxHeight = "none";
+    before.style.flex = `0 0 ${size}px`;
+    after.style.flex = `1 1 ${beforeSize + afterSize - size}px`;
+    return () => {
+      before.style.flex = "";
+      before.style.maxHeight = "";
+      after.style.flex = "";
+    };
+  }, [props.horizontal, props.minAfter, props.minBefore, props.storageKey]);
   return (
     <div
+      ref={handleRef}
       role="separator"
       aria-label={props.label}
       aria-orientation={props.horizontal ? "horizontal" : "vertical"}
@@ -47,7 +89,8 @@ export function SessionResizeHandle(props: {
             (props.horizontal ? event.clientY : event.clientX) - drag.current.x,
           );
       }}
-      onPointerUp={() => {
+      onPointerUp={(event) => {
+        if (drag.current) remember(event.currentTarget);
         drag.current = null;
       }}
       onPointerCancel={() => {
@@ -70,6 +113,7 @@ export function SessionResizeHandle(props: {
           props.horizontal ? after.offsetHeight : after.offsetWidth,
           event.key === negative ? -20 : 20,
         );
+        remember(event.currentTarget);
       }}
     />
   );

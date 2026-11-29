@@ -19,6 +19,7 @@ type UndoOptions = {
   action: "Settled" | "Snoozed" | "Unpinned" | "Archived" | "Discarded";
   undo: () => Promise<AtomCommandResult<unknown, unknown>>;
   failureTitle: string;
+  group?: symbol | undefined;
   claim: ReturnType<typeof ThreadUndo.begin>;
   commit?: () => void;
 };
@@ -97,7 +98,7 @@ function refreshNotice() {
   const group: UndoOptions[] = [];
   for (let index = liveUndos.length - 1; index >= 0; index--) {
     const entry = liveUndos[index]!;
-    if (entry.action !== latest.action) break;
+    if (entry.action !== latest.action || entry.group !== latest.group) break;
     group.push(entry);
   }
   setNotice({

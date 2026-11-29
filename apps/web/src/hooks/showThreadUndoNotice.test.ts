@@ -60,6 +60,32 @@ describe("thread undo notice", () => {
     expect(threadUndoClaimsShortcut()).toBe(true);
   });
 
+  it("undoes an archive batch together without undoing a separately archived conversation", async () => {
+    const separateUndo = vi.fn(async () => AsyncResult.success(undefined));
+    const batchUndo = vi.fn(async () => AsyncResult.success(undefined));
+    const group = Symbol();
+    showThreadUndoNotice({
+      action: "Archived",
+      undo: separateUndo,
+      failureTitle: "Restore failed",
+      claim: ThreadUndo.begin("archive", "env/separate"),
+    });
+    for (const key of ["env/batch-1", "env/batch-2"]) {
+      showThreadUndoNotice({
+        action: "Archived",
+        undo: batchUndo,
+        failureTitle: "Restore failed",
+        claim: ThreadUndo.begin("archive", key),
+        group,
+      });
+    }
+    await notice().undo();
+    expect(batchUndo).toHaveBeenCalledTimes(2);
+    expect(separateUndo).not.toHaveBeenCalled();
+    await notice().undo();
+    expect(separateUndo).toHaveBeenCalledOnce();
+  });
+
   it("stops claiming mod+z once nothing is left to undo", async () => {
     const { options } = setup();
     showThreadUndoNotice(options);

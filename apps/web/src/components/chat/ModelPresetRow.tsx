@@ -1,4 +1,5 @@
 import { MODEL_PRESET_NAME_MAX_LENGTH, type ModelPreset } from "@t3tools/contracts";
+import { remainingPercent } from "@t3tools/shared/usageLimits";
 import { T, useGT } from "gt-react";
 import { memo, useState } from "react";
 import { BookmarkIcon, BookmarkPlusIcon, CheckIcon, EllipsisIcon } from "lucide-react";
@@ -36,6 +37,20 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
   const [actionsOpen, setActionsOpen] = useState(false);
   const unavailable = state.kind === "unavailable";
   const detail = unavailable ? state.reason : state.summary;
+  const limits = state.entry?.snapshot.usageLimits;
+  const model = preset.modelSelection.model;
+  const [now] = useState(Date.now);
+  const applicableWindows = limits?.unavailable
+    ? []
+    : (limits?.windows ?? []).filter(
+        (window) =>
+          (window.modelIds === undefined || window.modelIds.includes(model)) &&
+          (window.providerIds === undefined ||
+            window.providerIds.includes(model.split("/")[0] ?? "")) &&
+          (window.resetsAt === undefined || Date.parse(window.resetsAt) > now),
+      );
+  const quota =
+    applicableWindows.length > 0 ? Math.min(...applicableWindows.map(remainingPercent)) : null;
   const row = (
     <ComboboxItem
       hideIndicator
@@ -131,6 +146,11 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
             </MenuPopup>
           </Menu>
         </span>
+        {quota === null ? null : (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {gt("{remaining}% left", { remaining: quota })}
+          </span>
+        )}
         {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
       </div>
     </ComboboxItem>

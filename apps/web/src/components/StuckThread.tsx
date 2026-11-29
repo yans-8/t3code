@@ -36,10 +36,6 @@ const RESTART_PROMPT = "continue";
 // A stop the provider never acknowledges must not leave the restart waiting forever.
 const INTERRUPT_SETTLE_TIMEOUT_MS = 60_000;
 
-export function useStuckThreads(): ReadonlyMap<string, StuckThread> {
-  return useSyncExternalStore(stuckThreads.subscribe, stuckThreads.getSnapshot);
-}
-
 export function useStuckThread(
   thread: Pick<EnvironmentThreadShell, "environmentId" | "id"> | null,
 ): StuckThread | null {
@@ -153,34 +149,6 @@ function useRestartStuckThread() {
   };
 
   return { restart, restarting };
-}
-
-/** The Restart action on a stuck Needs you row; it must not open or drag the row. */
-export function StuckThreadRestartButton(props: {
-  readonly thread: EnvironmentThreadShell;
-  readonly stuck: StuckThread;
-}) {
-  const gt = useGT();
-  const { restart, restarting } = useRestartStuckThread();
-  return (
-    <button
-      type="button"
-      disabled={restarting}
-      aria-label={gt("Restart stuck thread")}
-      onPointerDown={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        void restart(props.thread, props.stuck.runId);
-      }}
-      className="shrink-0 cursor-pointer rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-60"
-    >
-      {restarting
-        ? gt("Restarting", { $context: "stuck thread restart in progress" })
-        : gt("Restart", { $context: "interrupt a stuck run and send continue" })}
-    </button>
-  );
 }
 
 /** The open thread's "No progress for N min · Restart · Dismiss" notice above the composer. */

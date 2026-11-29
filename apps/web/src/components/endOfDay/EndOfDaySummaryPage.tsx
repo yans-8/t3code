@@ -205,13 +205,39 @@ export function EndOfDaySummaryPage() {
         </header>
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <WorkspacePageContainer width="readable" className="gap-5">
+            <nav aria-label={gt("Jump to a summary section")} className="flex flex-wrap gap-2">
+              {sections.map((section) => (
+                <Button
+                  key={section.id}
+                  variant="outline"
+                  size="xs"
+                  disabled={section.rows.length === 0}
+                  onClick={() => {
+                    const target = document.getElementById(`eod-${section.id}`);
+                    target?.scrollIntoView({ block: "start" });
+                    target?.focus({ preventScroll: true });
+                  }}
+                >
+                  {gt("{section} ({count})", {
+                    section: section.title,
+                    count: section.rows.length,
+                  })}
+                </Button>
+              ))}
+            </nav>
             {sections.map((section) =>
               section.rows.length === 0 ? (
                 <p key={section.id} className="text-sm text-muted-foreground">
                   {gt("{section} (0): {empty}", { section: section.title, empty: section.empty })}
                 </p>
               ) : (
-                <section key={section.id} aria-label={section.title} className="space-y-1">
+                <section
+                  key={section.id}
+                  id={`eod-${section.id}`}
+                  tabIndex={-1}
+                  aria-label={section.title}
+                  className="space-y-1"
+                >
                   <h2 className="text-sm font-medium text-foreground">
                     {gt("{section} ({count})", {
                       section: section.title,

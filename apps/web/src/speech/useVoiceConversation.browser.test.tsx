@@ -7,7 +7,12 @@ import { useVoiceConversation } from "./useVoiceConversation";
 const reply = vi.hoisted(() => ({ current: null as { id: string; text: string } | null }));
 vi.mock("../state/entities", () => ({ readLatestAssistantReply: () => reply.current }));
 
-type Utterance = { text: string; onend: (() => void) | null; onerror: (() => void) | null };
+type Utterance = {
+  text: string;
+  onstart: (() => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+};
 
 /** A silent system voice: records what would be read and never plays audio. */
 function fakeSystemVoice() {
@@ -106,10 +111,14 @@ it("listens, sends after a pause, reads the reply, then listens again", async ()
   reply.current = { id: "reply", text: "Done. **Tests** pass." };
   await update({ busy: false });
   expect(voice().status).toBe("speaking");
+  expect(voice().playbackStarted).toBe(false);
   expect(voiceOut.spoken.map((utterance) => utterance.text)).toEqual(["Done. Tests pass."]);
   expect(props.speech.start).toHaveBeenCalledOnce();
 
+  await act(() => voiceOut.spoken[0]!.onstart?.());
+  expect(voice().playbackStarted).toBe(true);
   await act(() => voiceOut.spoken[0]!.onend?.());
+  expect(voice().playbackStarted).toBe(false);
   expect(props.speech.start).toHaveBeenCalledTimes(2);
 });
 

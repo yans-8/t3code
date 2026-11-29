@@ -2,7 +2,8 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
-import { StuckForLabel, StuckThreadRestartButton, useStuckThread } from "../StuckThread";
+import { StuckForLabel, useStuckThread } from "../StuckThread";
+import type { NeedsYouEntry } from "../nextNeedsYou";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -618,6 +619,7 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's environment and PR line under it;
   // "needs-you" says under the title what the user must do, with the project.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "needs-you";
+  needsYouEntry?: NeedsYouEntry | undefined;
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -1006,7 +1008,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               event.stopPropagation();
               onRegenerateTitle(threadRef);
             }}
-            className="inline-flex cursor-pointer items-center rounded-md px-1.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+            className="inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
           />
         }
         label={gt("Regenerate title")}
@@ -1028,7 +1030,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               event.stopPropagation();
               props.onArchive?.(threadRef);
             }}
-            className="inline-flex cursor-pointer items-center rounded-md px-1.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+            className="inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
           />
         }
         label={gt("Archive thread")}
@@ -1469,9 +1471,28 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             messages(needsYouReason)
           ) : stuckRun !== null ? (
             <StuckForLabel thread={thread} stuck={stuckRun} />
+          ) : props.needsYouEntry?.kind === "review" ? (
+            gt("New reply")
           ) : null}
         </span>
-        {stuckRun !== null ? <StuckThreadRestartButton thread={thread} stuck={stuckRun} /> : null}
+        {props.needsYouEntry && props.needsYouEntry.sinceMs > 0 && stuckRun === null ? (
+          <span className="shrink-0 tabular-nums text-secondary-label">
+            <RelativeTimeLabel timestamp={new Date(props.needsYouEntry.sinceMs).toISOString()} />
+          </span>
+        ) : null}
+        {stuckRun !== null ? (
+          <button
+            type="button"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onThreadActivate(threadRef);
+            }}
+            className="shrink-0 cursor-pointer rounded-sm font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            {gt("Inspect", { $context: "open a thread to inspect a quiet run" })}
+          </button>
+        ) : null}
         {props.projectDisplayName ? (
           <span className="min-w-0 flex-1 truncate text-secondary-label">
             {props.projectDisplayName}
@@ -1561,6 +1582,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 <span
                   className={cn(
                     "relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
+                    variantAction === "settle" && props.settlementSupported && "min-w-12",
                     props.sweepAction !== null && "hidden",
                     jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                   )}
@@ -1568,7 +1590,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   <span
                     className={cn(
                       "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
-                      !isWoke && "group-any-hover/sidebar-row:opacity-0",
+                      !isWoke &&
+                        "group-any-hover/sidebar-row:opacity-0 group-has-[:focus-visible]/sidebar-row:opacity-0",
                     )}
                   >
                     {pendingSync ? (
@@ -1664,7 +1687,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       <Undo2Icon className="mb-px size-3.5" />
                     </SharedTooltipTrigger>
                   ) : (
-                    <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-sidebar opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100">
+                    <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-sidebar opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100">
                       {hoverActions}
                     </span>
                   )}
@@ -1748,6 +1771,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 <span
                   className={cn(
                     "group/sidebar-status-slot relative ml-auto flex h-5 min-w-8 shrink-0 items-stretch justify-end text-xs",
+                    props.settlementSupported && "min-w-12",
+                    props.settlementSupported && (showSnoozeButton || hasUnsentDraft) && "min-w-18",
+                    props.settlementSupported && showSnoozeButton && hasUnsentDraft && "min-w-24",
                     props.sweepAction !== null && "hidden",
                     jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                   )}
@@ -1756,7 +1782,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     className={cn(
                       isWokeStatus
                         ? "pointer-events-auto"
-                        : "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:absolute group-has-[:focus-visible]/sidebar-status-slot:right-0 group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0 group-any-hover/sidebar-row:opacity-0",
+                        : "pointer-events-none group-has-[:focus-visible]/sidebar-row:opacity-0 group-any-hover/sidebar-row:opacity-0",
                       "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
                       snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                     )}
@@ -1822,10 +1848,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
                     <span
                       className={cn(
-                        // Mouse clicks leave an action focused; focus-within would pin controls over
-                        // the status label after the pointer leaves. Use focus-visible instead.
-                        "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
-                        snoozeMenuOpen && "pointer-events-auto static opacity-100",
+                        "pointer-events-none absolute inset-y-0 right-0 flex items-stretch opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                        snoozeMenuOpen && "pointer-events-auto opacity-100",
                       )}
                     >
                       {hasUnsentDraft ? (

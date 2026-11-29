@@ -73,6 +73,7 @@ import { contextContinueBannerItem } from "./chat/ComposerContextMeter";
 import { contextUsedPercent, shouldSuggestContinue } from "./chat/contextContinue.logic";
 import { deriveReopenHandoff } from "./chat/reopenHandoff.logic";
 import { ThreadReopenHandoff } from "./chat/ThreadReopenHandoff";
+import { EmailSendCommands } from "./chat/EmailSendOutcome";
 import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { useUiStateStore } from "../uiStateStore";
@@ -170,6 +171,7 @@ import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   assistantCitationFromLocation,
+  assistantCitationNavigation,
   useSideChatCitationReveal,
 } from "../lib/assistantCitationNavigation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -673,6 +675,19 @@ export default function ChatView(props: ChatViewProps) {
   const citationKey = useLocation({
     select: (location) => location.state.assistantCitationActivation ?? location.state.__TSR_key,
   });
+  const notificationState = useLocation({
+    select: (location) => (embedded ? undefined : location.state.threadNotificationTarget),
+  });
+  const notificationActivation = useLocation({
+    select: (location) =>
+      !embedded && location.state.threadNotificationTarget ? location.state.__TSR_key : undefined,
+  });
+  const notificationTarget =
+    !embedded &&
+    notificationState?.environmentId === environmentId &&
+    notificationState.threadId === threadId
+      ? notificationState
+      : null;
   const citationLocation = { href: citationHref, key: citationKey };
   const locationCitation = assistantCitationFromLocation(citationLocation.href);
   const citationActivation = citationLocation.key ?? citationLocation.href;
@@ -3589,6 +3604,48 @@ export default function ChatView(props: ChatViewProps) {
         !serverProjection?.messages.some((committed) => committed.id === message.id),
     );
   const scrollLockShortcutLabel = shortcutLabelForCommand(keybindings, "chat.toggleScrollLock");
+  const latestReplyRun = activeThreadShell?.latestRun;
+  const finishedReplyId =
+    latestReplyRun?.status === "completed" ? latestReplyRun.assistantMessageId : null;
+  const [seenReply, setSeenReply] = useState<{
+    readonly threadKey: string;
+    readonly messageId: MessageId | null;
+  } | null>(null);
+  if (
+    activeThreadShell !== null &&
+    activeThreadKey === routeThreadKey &&
+    (seenReply?.threadKey !== routeThreadKey ||
+      (finishedReplyId !== null &&
+        timelineLiveFollowEnabled &&
+        !scrollLocked &&
+        seenReply.messageId !== finishedReplyId))
+  ) {
+    setSeenReply({ threadKey: routeThreadKey, messageId: finishedReplyId });
+  }
+  const unseenReplyId =
+    seenReply?.threadKey === routeThreadKey &&
+    activeThreadKey === routeThreadKey &&
+    finishedReplyId !== seenReply.messageId
+      ? finishedReplyId
+      : null;
+  const handledQuestionNotification = useRef<string | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the actual pending question when a notification opens the conversation
+  useLayoutEffect(() => {
+    if (
+      notificationTarget?.kind !== "question" ||
+      !notificationActivation ||
+      handledQuestionNotification.current === notificationActivation ||
+      activePendingUserInput?.requestId !== notificationTarget.requestId
+    )
+      return;
+    const question = composerOverlayElement?.querySelector<HTMLElement>(
+      `[data-thread-notification-question="${CSS.escape(notificationTarget.requestId)}"]`,
+    );
+    if (!question) return;
+    handledQuestionNotification.current = notificationActivation;
+    if (question.dataset.pendingUserInputToggle === "collapsed") question.click();
+    question.focus({ preventScroll: true });
+  }, [activePendingUserInput, composerOverlayElement, notificationActivation, notificationTarget]);
   const scrollToEndSummary =
     [
       childInputNow?.waitingLabel ?? null,
@@ -3651,6 +3708,36 @@ export default function ChatView(props: ChatViewProps) {
         backgroundTasks: pendingBackgroundTasks,
       })
     : null;
+  const reopenReply =
+    latestAssistantRow?.item.type === "assistant_message" && latestAssistantText
+      ? { messageId: latestAssistantRow.item.messageId, text: latestAssistantText }
+      : null;
+  const openReopenReply =
+    reopenReply && reopenHandoff
+      ? () => {
+          const excerpt =
+            reopenHandoff.next ?? reopenHandoff.done ?? reopenReply.text.trim().slice(0, 120);
+          const text = excerpt.trim();
+          if (!text) return;
+          const start = Math.max(0, reopenReply.text.indexOf(text));
+          void navigate(
+            assistantCitationNavigation(
+              {
+                version: 1,
+                environmentId,
+                threadId,
+                messageId: reopenReply.messageId,
+                text,
+                start,
+                end: start + text.length,
+                prefix: "",
+                suffix: "",
+              },
+              activeThreadShell,
+            ),
+          );
+        }
+      : undefined;
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const timelineFooter =
@@ -3664,6 +3751,7 @@ export default function ChatView(props: ChatViewProps) {
         {reopenHandoff === null || reopenKey === null ? null : (
           <ThreadReopenHandoff
             handoff={reopenHandoff}
+            onOpenReply={openReopenReply}
             onDismiss={() => setDismissedReopenKeys((current) => new Set(current).add(reopenKey))}
           />
         )}
@@ -3849,6 +3937,9 @@ export default function ChatView(props: ChatViewProps) {
     addFolders: addDroppedFoldersToComposer,
   });
 
+  const emailSendCommands = serverVisibleTurnItems.filter(
+    ({ item }) => item.type === "command_execution" && item.input.includes("send_approved.py"),
+  );
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -3996,6 +4087,8 @@ export default function ChatView(props: ChatViewProps) {
                   syncing={threadSyncPhase !== null}
                   detailLoading={threadDetailLoading}
                   citationRequest={citationRequest}
+                  notificationTarget={notificationTarget}
+                  notificationActivation={notificationActivation}
                   citationHistory={citationHistory}
                   onCiteAssistantText={citeAssistantTextStable}
                   onReplyToResponse={replyToResponseStable}
@@ -4099,11 +4192,18 @@ export default function ChatView(props: ChatViewProps) {
                 <TimelineScrollControls
                   bottom={scrollToEndClearance + 4}
                   summary={scrollToEndSummary}
+                  newReply={unseenReplyId !== null}
                   showScrollToEnd={showScrollToBottom}
                   locked={scrollLocked}
                   lockShortcutLabel={scrollLockShortcutLabel}
                   onToggleLock={toggleScrollLock}
-                  onScrollToEnd={() => jumpToEnd(true)}
+                  onScrollToEnd={() => {
+                    if (unseenReplyId !== null) {
+                      setSeenReply({ threadKey: routeThreadKey, messageId: unseenReplyId });
+                      if (timelineNavigationRef.current?.revealReply?.(unseenReplyId)) return;
+                    }
+                    jumpToEnd(true);
+                  }}
                 />
               )}
             </div>
@@ -4404,7 +4504,9 @@ export default function ChatView(props: ChatViewProps) {
                                   envLocked={envLocked}
                                   onComposerFocusRequest={scheduleComposerFocusStable}
                                   {...(canCheckoutPullRequestIntoThread
-                                    ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
+                                    ? {
+                                        onCheckoutPullRequestRequest: openPullRequestDialogStable,
+                                      }
                                     : {})}
                                   {...(canChangeEnvironment
                                     ? { onEnvironmentChange: onEnvironmentChangeStable }
@@ -4674,7 +4776,7 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <EmailSendCommands value={emailSendCommands}>{content}</EmailSendCommands>
     </FileMetadataThreadProvider>
   );
 }

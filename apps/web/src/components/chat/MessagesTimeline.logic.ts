@@ -515,6 +515,7 @@ export interface TimelineJumpOptions {
 }
 
 export interface TimelineNavigationHandle {
+  readonly revealReply?: (messageId: MessageId) => boolean;
   /** False when there is nothing to jump to in that direction. */
   readonly jump: (
     target: TimelineJumpTarget,

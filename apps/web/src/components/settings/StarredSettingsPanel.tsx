@@ -1,12 +1,15 @@
+import type { ClientSettings } from "@t3tools/contracts";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import { StarIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+import { formatTimeOfDay } from "../../timestampFormat";
 import { ensureLocalApi } from "../../localApi";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toggleStarredSetting } from "./SettingsDeclutter";
 import {
@@ -23,6 +26,60 @@ import {
   type SettingsSearchItem,
 } from "./settingsSearch";
 import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchItems";
+
+type ClientSettingToggle = {
+  [K in keyof ClientSettings]: ClientSettings[K] extends boolean ? K : never;
+}[keyof ClientSettings];
+
+const STARRED_TOGGLES: Readonly<Partial<Record<string, ClientSettingToggle>>> = {
+  "next-needs-you-auto-advance": "nextNeedsYouAutoAdvance",
+  "next-needs-you-button": "showNextNeedsYouButton",
+  "source-control-controls": "showSourceControlControls",
+  "hide-thread-details": "hideThreadDetails",
+  "hide-terminal-toggle": "hideTerminalToggle",
+  "hide-cyber-access": "hideCyberAccess",
+  "quick-replies": "quickRepliesEnabled",
+  "auto-continue": "autoContinueEnabled",
+  "chat-jump-acceleration": "chatJumpAcceleration",
+  "read-aloud-button": "readAloudButton",
+};
+
+function StarredToggle(props: { readonly setting: ClientSettingToggle; readonly title: string }) {
+  const checked = useClientSettings((settings) => settings[props.setting]);
+  return (
+    <Switch
+      checked={checked}
+      aria-label={props.title}
+      onCheckedChange={(value) => void updateClientSettings({ [props.setting]: value })}
+    />
+  );
+}
+
+function StarredDayStart() {
+  const dayStart = useClientSettings((settings) => settings.dayStartHour);
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  return (
+    <span className="text-xs text-muted-foreground">
+      {formatTimeOfDay(`${dayStart}:00`, timestampFormat)}
+    </span>
+  );
+}
+
+function StarredReadingSpeed() {
+  const gt = useGT();
+  const readingSpeed = useClientSettings((settings) => settings.voiceReadingSpeed);
+  return (
+    <span className="text-xs text-muted-foreground">{gt("{speed}×", { speed: readingSpeed })}</span>
+  );
+}
+
+function StarredSettingValue(props: { readonly id: string; readonly title: string }) {
+  const toggle = STARRED_TOGGLES[props.id];
+  if (toggle !== undefined) return <StarredToggle setting={toggle} title={props.title} />;
+  if (props.id === "day-start-hour") return <StarredDayStart />;
+  if (props.id === "voice-reading-speed") return <StarredReadingSpeed />;
+  return null;
+}
 
 /** Every starred setting, by page, each with a link that jumps to its row. */
 export function StarredSettingsPanel() {
@@ -83,6 +140,7 @@ export function StarredSettingsPanel() {
                   }
                   control={
                     <>
+                      <StarredSettingValue id={item.id} title={title} />
                       <SharedTooltipTrigger
                         label={gt("Unstar")}
                         render={

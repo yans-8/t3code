@@ -126,7 +126,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
   { key: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },
   { key: "mod+shift+e", command: "composer.effort", when: "!terminalFocus" },
-  { key: "mod+alt+m", command: "composer.mode", when: "!terminalFocus" },
+  { key: "mod+shift+a", command: "composer.mode", when: "!terminalFocus" },
   { key: "mod+shift+x", command: "composer.workspace", when: "!terminalFocus" },
   { key: "mod+shift+g", command: "composer.branch", when: "!terminalFocus" },
   { key: "mod+shift+l", command: "composer.previousWorktree", when: "!terminalFocus" },
@@ -146,7 +146,6 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
   // mod+shift+a is composer.mode; Ctrl+Cmd+A is the archive shortcut in macOS Mail.
   { key: "cmd+ctrl+a", command: "thread.archive", when: "!terminalFocus && isMac" },
-  { key: "mod+shift+a", command: "thread.archive", when: "!terminalFocus" },
   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
   { key: "mod+alt+r", command: "chat.replyToSelection", when: "!terminalFocus" },
   { key: "mod+alt+s", command: "speech.readLastReply", when: "!terminalFocus" },

@@ -19,6 +19,7 @@ function QuickReplyButton({
   onSend,
   onEdit,
 }: QuickReplyHandlers & { readonly text: string; readonly predicted: boolean }) {
+  const gt = useGT();
   const pressTimerRef = useRef<number | null>(null);
   const longPressedRef = useRef(false);
   const clearPressTimer = () => {
@@ -38,6 +39,7 @@ function QuickReplyButton({
       type="button"
       size="xs"
       variant="outline"
+      aria-label={predicted ? gt("Insert suggested reply: {reply}", { reply: text }) : undefined}
       className={predicted ? "min-w-0 max-w-full shrink" : undefined}
       // Keeps focus in the composer; keyboard users still reach the buttons with Tab.
       onPointerDown={(event) => {
@@ -62,7 +64,7 @@ function QuickReplyButton({
           longPressedRef.current = false;
           return;
         }
-        if (event.shiftKey) onEdit(text);
+        if (predicted || event.shiftKey) onEdit(text);
         else onSend(text);
       }}
     >
@@ -80,10 +82,6 @@ function QuickReplyButton({
   );
 }
 
-/**
- * Tap to send, Shift-click or press and hold to edit first. Shown above the empty composer after
- * a completed run, on touch screens too.
- */
 export function ComposerQuickReplies({
   replies,
   predicted,
@@ -103,16 +101,21 @@ export function ComposerQuickReplies({
             <ReplyIcon />
           </ComposerBanner.Icon>
           <ComposerBanner.Content className="flex-wrap py-0.5">
-            {replies.map((reply, index) => (
+            {replies.map((reply) => (
               <QuickReplyButton
                 key={reply}
                 text={reply}
-                predicted={index === 0 && reply === predicted}
+                predicted={reply === predicted}
                 onSend={onSend}
                 onEdit={onEdit}
               />
             ))}
           </ComposerBanner.Content>
+          {predicted === null ? null : (
+            <span className="shrink-0 text-xs text-muted-foreground pointer-coarse:hidden">
+              {gt("Tab to insert · Esc to dismiss")}
+            </span>
+          )}
         </ComposerBanner.Row>
       </ComposerBanner.Root>
     </ComposerBanner.Attachment>

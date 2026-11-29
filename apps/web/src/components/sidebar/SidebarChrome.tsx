@@ -213,17 +213,24 @@ function SidebarUtilityItem({
   icon,
   label,
   onClick,
+  showLabel = false,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  showLabel?: boolean;
 }) {
   return (
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton
+            aria-label={label}
+            onClick={onClick}
+            size={showLabel ? "default" : "icon"}
+          >
             {icon}
+            {showLabel ? <span>{label}</span> : null}
           </SidebarMenuButton>
         }
         label={label}
@@ -315,6 +322,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           <SidebarUtilityItem
             icon={<ChartNoAxesColumnIcon />}
             label={gt("Usage")}
+            showLabel
             onClick={handleUsageClick}
           />
           <SidebarUtilityItem

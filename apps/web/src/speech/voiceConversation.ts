@@ -193,6 +193,7 @@ export function speakText(
   onEnd: () => void,
   voiceName: string = getClientSettings().voiceReplyVoice,
   environmentId: EnvironmentId | null = readPrimaryEnvironmentId(),
+  onStart?: () => void,
 ): () => void {
   const speed = getClientSettings().voiceReadingSpeed;
   if (canSpeakReplies()) window.speechSynthesis.cancel();
@@ -202,11 +203,12 @@ export function speakText(
       chunks: readingChunks(text),
       speed,
       onEnd,
+      onStart,
       fallback: (rest, onFallbackEnd) =>
-        speakWithSystemVoice(rest, onFallbackEnd, voiceName, speed),
+        speakWithSystemVoice(rest, onFallbackEnd, voiceName, speed, onStart),
     });
   }
-  return speakWithSystemVoice(text, onEnd, voiceName, speed);
+  return speakWithSystemVoice(text, onEnd, voiceName, speed, onStart);
 }
 
 function speakWithSystemVoice(
@@ -214,6 +216,7 @@ function speakWithSystemVoice(
   onEnd: () => void,
   voiceName: string,
   speed: number,
+  onStart?: () => void,
 ): () => void {
   if (!canSpeakReplies()) {
     onEnd();
@@ -247,6 +250,10 @@ function speakWithSystemVoice(
     }
     utterance.onend = next;
     utterance.onerror = finish;
+    if (onStart !== undefined)
+      utterance.onstart = () => {
+        if (!stopped) onStart();
+      };
     synth.speak(utterance);
   };
   next();

@@ -253,6 +253,14 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     expect(state.navigate).toHaveBeenCalledWith({
       to: "/$environmentId/$threadId",
       params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+      state: {
+        threadNotificationTarget: {
+          kind: flag === "hasPendingApprovals" ? "approval" : "question",
+          environmentId: EnvironmentId.make("one"),
+          threadId: "thread",
+          requestId: "request-1",
+        },
+      },
     });
     state.mode = "sound";
     app.changeSettings();

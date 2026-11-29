@@ -25,7 +25,7 @@ import {
   type TextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
 import { readProject, readThreadShell, useProject, useThreadShell } from "~/state/entities";
-import { readEnvironmentProviders } from "~/state/environments";
+import { readEnvironmentProviders, useEnvironment, useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { environmentShell, useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { threadEnvironment } from "~/state/threads";
@@ -34,8 +34,10 @@ import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
+import { Button } from "../ui/button";
 import { quickCaptureTargetKey, resolveQuickCaptureDestination } from "./quickCapture.logic";
 
+const DRAFT_KEY = "t3.quick-capture-draft";
 const SENT_CONFIRMATION_MS = 900;
 const CONNECT_TIMEOUT_MS = 15_000;
 const MISSING_DESTINATION_MESSAGE = msg(
@@ -55,16 +57,32 @@ function closeCaptureWindow() {
 export function QuickCapturePage() {
   const gt = useGT();
   const target = useClientSettings((settings) => settings.quickCaptureTarget);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => {
+    try {
+      return window.localStorage.getItem(DRAFT_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const changeText = (value: string) => {
+    setText(value);
+    try {
+      if (value) window.localStorage.setItem(DRAFT_KEY, value);
+      else window.localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      // Keep editing in memory when storage is unavailable.
+    }
+  };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   if (target === null) {
     return (
       <QuickCaptureSurface
         text={text}
-        onTextChange={setText}
+        onTextChange={changeText}
         textareaRef={textareaRef}
         speech={null}
         locked={false}
+        canSend={false}
         onSubmit={() => undefined}
         status={gt("Choose a quick capture destination in Settings → General.")}
         statusTone="muted"
@@ -76,7 +94,7 @@ export function QuickCapturePage() {
       key={quickCaptureTargetKey(target)}
       target={target}
       text={text}
-      onTextChange={setText}
+      onTextChange={changeText}
       textareaRef={textareaRef}
     />
   );
@@ -97,6 +115,10 @@ function QuickCaptureEditor({
   const messages = useMessages();
   const { environmentId } = target;
   const loaded = useEnvironmentShellHasSnapshot(environmentId);
+  const environment = useEnvironment(environmentId);
+  const { isReady } = useEnvironments();
+  const unknownEnvironment = isReady && environment === null;
+  const connection = environment?.connection.phase;
   const thread = useThreadShell(
     target.kind === "thread" ? scopeThreadRef(environmentId, target.threadId) : null,
   );
@@ -106,12 +128,23 @@ function QuickCaptureEditor({
   const destination = resolveQuickCaptureDestination({ target, loaded, project, thread });
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [status, setStatus] = useState<SendStatus>({ kind: "idle" });
+  const offline =
+    unknownEnvironment ||
+    connection === "offline" ||
+    connection === "error" ||
+    connection === "unsupported";
+  const canSend = !offline && (destination.kind === "thread" || destination.kind === "project");
+  const targetLabel =
+    destination.kind === "thread"
+      ? gt("To {name}", { name: destination.thread.title })
+      : destination.kind === "project"
+        ? gt("New thread in {name}", { name: destination.project.title })
+        : null;
   const locked = status.kind === "sending" || status.kind === "sent";
 
   const send = async (raw: string) => {
     const message = raw.trim();
-    if (message.length === 0 || locked) return;
-    if (destination.kind === "unset" || destination.kind === "missing") return;
+    if (message.length === 0 || locked || !canSend) return;
     setStatus({ kind: "sending" });
     // Text typed while the window was still connecting waits for the connection.
     const live = await waitForAtomValue({
@@ -242,13 +275,15 @@ function QuickCaptureEditor({
         ? gt("Sent to {name}", { name: status.name })
         : status.kind === "error"
           ? status.message
-          : destination.kind === "thread"
-            ? gt("To {name}", { name: destination.thread.title })
-            : destination.kind === "project"
-              ? gt("New thread in {name}", { name: destination.project.title })
-              : destination.kind === "missing"
-                ? messages(MISSING_DESTINATION_MESSAGE)
-                : gt("Connecting…");
+          : unknownEnvironment || destination.kind === "missing"
+            ? messages(MISSING_DESTINATION_MESSAGE)
+            : offline
+              ? gt("{name} is offline. Your capture is kept as a draft.", {
+                  name: environment?.label ?? gt("The destination"),
+                })
+              : !loaded
+                ? gt("Connecting…")
+                : null;
 
   return (
     <SpeechTextField
@@ -267,6 +302,8 @@ function QuickCaptureEditor({
           textareaRef={textareaRef}
           speech={speech}
           locked={locked}
+          canSend={canSend}
+          destination={targetLabel}
           onSubmit={() => speech.submitAfterDictation((latest) => void send(latest))}
           status={statusText}
           statusTone={
@@ -274,7 +311,7 @@ function QuickCaptureEditor({
               ? "error"
               : status.kind === "sent"
                 ? "success"
-                : destination.kind === "missing"
+                : offline || destination.kind === "missing"
                   ? "error"
                   : "muted"
           }
@@ -290,6 +327,8 @@ function QuickCaptureSurface({
   textareaRef,
   speech,
   locked,
+  canSend,
+  destination,
   onSubmit,
   status,
   statusTone,
@@ -299,6 +338,8 @@ function QuickCaptureSurface({
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly speech: TextFieldSpeech | null;
   readonly locked: boolean;
+  readonly canSend: boolean;
+  readonly destination?: string | null;
   readonly onSubmit: () => void;
   readonly status: ReactNode;
   readonly statusTone: "muted" | "error" | "success";
@@ -315,6 +356,9 @@ function QuickCaptureSurface({
   };
   return (
     <div className="flex h-dvh flex-col gap-1.5 bg-background p-3" onKeyDown={onKeyDown}>
+      {destination ? (
+        <p className="truncate text-xs font-medium text-muted-foreground">{destination}</p>
+      ) : null}
       <textarea
         ref={textareaRef}
         autoFocus
@@ -346,6 +390,13 @@ function QuickCaptureSurface({
           {status}
         </p>
         {speech ? <TextFieldSpeechControls speech={speech} disabled={locked} /> : null}
+        <Button
+          size="xs"
+          disabled={locked || !canSend || (!dictating && text.trim() === "")}
+          onClick={onSubmit}
+        >
+          {gt("Send")}
+        </Button>
       </div>
     </div>
   );

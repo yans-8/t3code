@@ -1,7 +1,15 @@
 import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon, MailIcon, PaperclipIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useState, type ReactNode } from "react";
+import { use, useState, type ReactNode } from "react";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
+import { useTurnItemDetail } from "../../state/queries";
+import {
+  EmailSendCommands,
+  isApprovedEmailCommand,
+  readEmailSendOutcome,
+} from "./EmailSendOutcome";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -48,12 +56,14 @@ function EmailField({ label, children }: { label: string; children: ReactNode })
 
 export function EmailCard({
   draft,
+  threadRef,
   storageKey,
   onSend,
   approveAllDrafts,
   onOpenLink,
 }: {
   draft: EmailDraft;
+  threadRef?: ScopedThreadRef | null | undefined;
   storageKey: string;
   /** Absent shows the card without actions, as where the viewer cannot send to the thread. */
   onSend: ((text: string) => Promise<void>) | undefined;
@@ -71,22 +81,68 @@ export function EmailCard({
   const key = emailCardKey(draft);
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
+  const commands = use(EmailSendCommands);
+  const execution =
+    atlas === null
+      ? undefined
+      : commands.findLast(
+          ({ item }) =>
+            item.type === "command_execution" && isApprovedEmailCommand(item.input, atlas),
+        );
+  const command = execution?.item.type === "command_execution" ? execution.item : null;
+  const detail = useTurnItemDetail(
+    execution && command?.outputOmitted && threadRef
+      ? {
+          environmentId: threadRef.environmentId,
+          threadId: execution.sourceThreadId,
+          itemId: execution.sourceItemId,
+          revision: turnItemDetailRevision(command),
+        }
+      : null,
+  );
+  const fetched = detail.data?.item;
+  const outcome =
+    atlas === null
+      ? null
+      : readEmailSendOutcome(
+          fetched?.type === "command_execution" ? fetched.output : command?.output,
+          atlas,
+        );
   const pendingAtlas = (approveAllDrafts ?? []).filter(
-    (candidate) => states[emailCardKey(candidate)] === undefined,
+    (candidate) =>
+      states[emailCardKey(candidate)] === undefined &&
+      !commands.some(
+        ({ item }) =>
+          item.type === "command_execution" && isApprovedEmailCommand(item.input, candidate),
+      ),
   );
   const quietHours = isEasternQuietHours(now);
-  const disabled = busy || state !== undefined;
-
-  const stateLabel =
-    state === "approved"
-      ? gt("Approved", { $context: "email draft state" })
-      : state === "skipped"
-        ? gt("Skipped", { $context: "email draft state" })
-        : state === "edit-sent"
-          ? gt("Edit sent", { $context: "email draft state" })
-          : state === "sent"
-            ? gt("Sent to agent", { $context: "email draft state" })
-            : null;
+  const disabled = busy || state !== undefined || execution !== undefined;
+  const stateLabel = busy
+    ? gt("Submitting")
+    : outcome?.state === "scheduled"
+      ? gt("Scheduled for {time} ET", {
+          time: outcome.date.toLocaleString(undefined, {
+            timeZone: "America/New_York",
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+        })
+      : outcome?.state === "sent"
+        ? gt("Sent")
+        : outcome?.state === "held"
+          ? gt("Send held")
+          : outcome?.state === "uncertain"
+            ? gt("Check Superhuman")
+            : state === "approved" || state === "sent" || execution !== undefined
+              ? gt("Awaiting send confirmation")
+              : state === "skipped"
+                ? gt("Skipped", { $context: "email draft state" })
+                : state === "edit-sent"
+                  ? gt("Edit sent", { $context: "email draft state" })
+                  : null;
 
   const send = (prompt: string, next: EmailCardState, keys: ReadonlyArray<string>) => {
     if (!onSend || busy) return;
@@ -148,7 +204,15 @@ export function EmailCard({
             <MailIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{draft.title ?? gt("Email draft")}</span>
             {stateLabel ? (
-              <Badge variant={state === "skipped" ? "secondary" : "success"}>{stateLabel}</Badge>
+              <Badge
+                variant={
+                  outcome?.state === "sent" || outcome?.state === "scheduled"
+                    ? "success"
+                    : "secondary"
+                }
+              >
+                {stateLabel}
+              </Badge>
             ) : null}
           </span>
           <span className="flex shrink-0 items-center gap-0.5">
@@ -240,6 +304,9 @@ export function EmailCard({
             ))}
           </ul>
         ) : null}
+        {outcome && "reason" in outcome && outcome.reason ? (
+          <p className="px-3 pb-2 text-xs text-muted-foreground">{outcome.reason}</p>
+        ) : null}
         {onSend ? (
           <div
             className="flex flex-wrap items-center gap-1.5 border-t border-border/60 px-3 py-2"
@@ -295,7 +362,17 @@ export function EmailCard({
                     {gt("Skip", { $context: "verb, skips an email draft for now" })}
                   </Button>
                 ) : null}
-                {state !== undefined ? (
+                {outcome?.state === "held" && atlas ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => send(approvePrompt(atlas), "approved", [key])}
+                  >
+                    {gt("Retry this email")}
+                  </Button>
+                ) : null}
+                {state === "skipped" || state === "edit-sent" ? (
                   <Button size="xs" variant="ghost-muted" className="ms-auto" onClick={reopen}>
                     {gt("Reopen", { $context: "verb, re-enables an answered email draft" })}
                   </Button>

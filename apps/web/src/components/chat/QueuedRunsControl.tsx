@@ -124,6 +124,19 @@ export function QueuedRunsControl({
   const workflow = projection ? deriveThreadQueueWorkflowState(projection, messages) : null;
   const queued = workflow?.queuedRuns ?? [];
   const activeRun = workflow?.activeRun ?? null;
+  const activePrompt = projection?.messages.find(
+    (message) => message.id === activeRun?.userMessageId,
+  );
+  const activePromptPreview = activePrompt
+    ? assistantCitationsToPlainText(
+        composerFileLinksToPlainText(
+          replaceComposerContextReferences(activePrompt.text, (reference) => reference.label),
+        ),
+      )
+        .trim()
+        .replace(/\s+/g, " ")
+        .slice(0, 96)
+    : "";
   // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
   const canSendRun = (freshContext: boolean) =>
     workflow?.canSendNow === true ||
@@ -269,6 +282,15 @@ export function QueuedRunsControl({
           count: items.length,
         })}
       </span>
+      <p className="self-end text-right text-xs text-muted-foreground">
+        {workflow?.isHeld
+          ? gt("Queue paused")
+          : activeRun === null
+            ? gt("Queued for the next turn")
+            : activePromptPreview === ""
+              ? gt("Queued behind the current turn")
+              : gt("Queued behind “{prompt}”", { prompt: activePromptPreview })}
+      </p>
       <ol className="flex flex-col items-end gap-3" id={queueListId}>
         {visibleItems.map((item, position) => {
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
@@ -376,7 +398,7 @@ export function QueuedRunsControl({
                       {/* The span keeps the tooltip, and its reason, on a disabled button. */}
                       <TooltipTrigger render={<span className="flex shrink-0" />}>
                         <Button
-                          size="icon-xs"
+                          size="xs"
                           variant="ghost-muted"
                           aria-label={gt("Edit queued message")}
                           disabled={
@@ -397,6 +419,7 @@ export function QueuedRunsControl({
                           }}
                         >
                           <PencilIcon />
+                          <T>Edit</T>
                         </Button>
                       </TooltipTrigger>
                       <TooltipPopup>
@@ -411,7 +434,7 @@ export function QueuedRunsControl({
                     <SharedTooltipTrigger
                       render={
                         <Button
-                          size="icon-xs"
+                          size="xs"
                           variant="ghost-muted"
                           aria-label={gt("Remove queued message")}
                           disabled={item.runId === null || busyRunId !== null}
@@ -427,6 +450,7 @@ export function QueuedRunsControl({
                       }
                     >
                       <XIcon />
+                      <T>Remove</T>
                     </SharedTooltipTrigger>
                   </>
                 )}

@@ -123,6 +123,7 @@ import { hasActiveTextSelection, resolveMessageLongPressTarget } from "./message
 import { useTouchLayout } from "../../touch/touchLayout";
 import { useLongPress } from "../../touch/useLongPress";
 import { tableRowQuote } from "./quoteReply";
+import type { ThreadNotificationTarget } from "../ThreadNotificationCoordinator.logic";
 import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
@@ -254,6 +255,8 @@ interface MessagesTimelineProps {
   canOperateThread?: boolean;
   onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
+  notificationTarget?: ThreadNotificationTarget | null;
+  notificationActivation?: string | undefined;
   citationHistory?: CitedHistory;
   onCiteAssistantText?: (
     citation: AssistantCitation,
@@ -387,6 +390,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   canOperateThread = false,
   onRespondToApproval,
   citationRequest = null,
+  notificationTarget = null,
+  notificationActivation,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
   onReplyToResponse,
@@ -1458,7 +1463,76 @@ const ConversationTimeline = memo(function ConversationTimeline({
       return true;
     },
   );
-  useImperativeHandle(navigationRef, () => ({ jump: jumpTimeline }), [jumpTimeline]);
+  const revealReply = useStableCallback((messageId: MessageId) => {
+    if (restoringThreadPosition || listRef.current?.getState().data !== rows) return false;
+    const index = rows.findIndex((row) => row.kind === "message" && row.message.id === messageId);
+    if (index < 0) return false;
+    jumpToRow(index, true);
+    return true;
+  });
+  useImperativeHandle(navigationRef, () => ({ jump: jumpTimeline, revealReply }), [
+    jumpTimeline,
+    revealReply,
+  ]);
+
+  const notificationApprovalIndex =
+    notificationTarget?.kind === "approval"
+      ? rows.findIndex(
+          (row) =>
+            (row.kind === "work" || row.kind === "work-live") &&
+            row.groupedEntries.some((entry) => {
+              const item = entry.projectedItem?.item;
+              return (
+                item?.type === "approval_request" && item.requestId === notificationTarget.requestId
+              );
+            }),
+        )
+      : -1;
+  const revealApproval = useStableCallback(() => {
+    const list = listRef.current;
+    if (notificationTarget?.kind !== "approval" || !list || list.getState().data !== rows)
+      return false;
+    if (notificationApprovalIndex >= 0) {
+      jumpToRow(notificationApprovalIndex, true);
+      return true;
+    }
+    const footerApproval = list
+      .getScrollableNode()
+      ?.querySelector<HTMLElement>(
+        `[data-thread-notification-approval="${CSS.escape(notificationTarget.requestId)}"]`,
+      );
+    if (!footerApproval) return false;
+    navigateTimeline();
+    void list.scrollToEnd({ animated: false });
+    return true;
+  });
+  const handledNotificationRef = useRef<string | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals a native or in-app notification target after restoring this conversation and loading its rows
+  useLayoutEffect(() => {
+    if (
+      !notificationTarget ||
+      !notificationActivation ||
+      !findListReady ||
+      listRef.current?.getState().data !== rows ||
+      restoringThreadPosition ||
+      handledNotificationRef.current === notificationActivation
+    )
+      return;
+    const handled =
+      notificationTarget.kind === "reply"
+        ? revealReply(notificationTarget.messageId)
+        : notificationTarget.kind === "approval" && revealApproval();
+    if (handled) handledNotificationRef.current = notificationActivation;
+  }, [
+    findListReady,
+    listRef,
+    notificationActivation,
+    notificationTarget,
+    restoringThreadPosition,
+    revealApproval,
+    revealReply,
+    rows,
+  ]);
 
   // Touch: the scrubber flies through the thread, and a long-press on a message opens its actions.
   const { touch } = useTouchLayout();

@@ -100,14 +100,19 @@ export function RecordingThreadCard(props: {
 
   const transcript =
     load.phase === "loading" ? (
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
         <Spinner className="size-3" />
         {gt("Reading the recording…")}
       </div>
     ) : load.phase === "failed" ? (
-      <p role="alert" className="text-xs text-destructive">
-        {load.message}
-      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p role="alert" className="text-xs text-destructive">
+          {load.message}
+        </p>
+        <Button type="button" size="xs" variant="outline" onClick={() => void read()}>
+          {gt("Retry transcript")}
+        </Button>
+      </div>
     ) : load.phase === "loaded" ? (
       <div className="max-h-72 overflow-y-auto rounded-lg bg-muted/40 p-3 text-xs leading-relaxed whitespace-pre-wrap text-foreground">
         {load.recording.transcript.trim() === ""
@@ -138,7 +143,9 @@ export function RecordingThreadCard(props: {
             <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
               {gt("Recording: {title}", { title: props.threadTitle })}
             </p>
-            {props.canOperate ? transcriptToggle(gt("Transcript")) : null}
+            {props.canOperate
+              ? transcriptToggle(transcriptOpen ? gt("Hide transcript") : gt("Open transcript"))
+              : null}
           </div>
           {transcriptOpen ? transcript : null}
         </div>
@@ -172,10 +179,10 @@ export function RecordingThreadCard(props: {
             ) : null}
           </div>
         </div>
-        {load.phase === "failed" || transcriptOpen ? transcript : null}
+        {load.phase === "loading" || load.phase === "failed" || transcriptOpen ? transcript : null}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {load.phase === "loaded"
-            ? transcriptToggle(transcriptOpen ? gt("Hide transcript") : gt("Show transcript"))
+            ? transcriptToggle(transcriptOpen ? gt("Hide transcript") : gt("Open transcript"))
             : null}
           {props.canOperate ? (
             <div className="ms-auto flex items-center gap-2">

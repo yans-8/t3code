@@ -177,6 +177,22 @@ function makeThread(overrides: Partial<Thread> = {}): Thread {
 }
 
 describe("buildThreadActionItems", () => {
+  it("includes archived titles for search without adding them to recent threads", () => {
+    const archived = makeThread({ archivedAt: "2026-03-01T00:00:00.000Z" });
+    const input = {
+      threads: [archived],
+      projectByKey: new Map(),
+      icon: null,
+      runThread: async () => {},
+    };
+    expect(buildThreadActionItems(input)).toHaveLength(0);
+    expect(buildThreadActionItems({ ...input, includeArchived: true })).toMatchObject([
+      {
+        title: archived.title,
+        threadRef: { environmentId: archived.environmentId, threadId: archived.id },
+      },
+    ]);
+  });
   it("keeps threads apart when two environments share a thread ID", async () => {
     const local = makeThread();
     const remote = makeThread({ environmentId: EnvironmentId.make("remote-copy") });
