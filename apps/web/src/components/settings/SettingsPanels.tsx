@@ -612,6 +612,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.showSourceControlControls !== DEFAULT_UNIFIED_SETTINGS.showSourceControlControls
       ? [gt("Source control controls")]
       : []),
+    ...(!Equal.equals(settings.threadMenuLayout, DEFAULT_UNIFIED_SETTINGS.threadMenuLayout)
+      ? [gt("Thread menu")]
+      : []),
     ...getChangedTypographySettingLabels(settings, messages),
     ...(settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed
       ? [gt("Default diff file state")]
@@ -789,6 +792,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       hideTerminalToggle: DEFAULT_UNIFIED_SETTINGS.hideTerminalToggle,
       hideCyberAccess: DEFAULT_UNIFIED_SETTINGS.hideCyberAccess,
       showSourceControlControls: DEFAULT_UNIFIED_SETTINGS.showSourceControlControls,
+      threadMenuLayout: DEFAULT_UNIFIED_SETTINGS.threadMenuLayout,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,

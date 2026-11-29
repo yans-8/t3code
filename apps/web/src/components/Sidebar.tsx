@@ -190,6 +190,7 @@ import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
   buildDraftActionMenuItems,
+  applyThreadMenuLayout,
   buildThreadActionMenuItems,
   buildMoveToFolderMenuItem,
   canMarkLatestRunUnread,
@@ -1044,6 +1045,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
+  const threadMenuLayout = useClientSettings((s) => s.threadMenuLayout);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
     settleThread,
@@ -3004,55 +3006,66 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) ?? null;
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildThreadActionMenuItems({
-              canOperate: readEnvironmentScope(
-                threadRef.environmentId,
-                AuthOrchestrationOperateScope,
+            [
+              ...applyThreadMenuLayout(
+                buildThreadActionMenuItems({
+                  canOperate: readEnvironmentScope(
+                    threadRef.environmentId,
+                    AuthOrchestrationOperateScope,
+                  ),
+                  canTriage: threadTriagePermitted(threadRef.environmentId),
+                  branch: thread.branch ?? null,
+                  // An archived project is not a filter choice.
+                  projectFilter:
+                    threadProjectGroup && !threadProjectGroup.archived
+                      ? {
+                          label: threadProjectGroup.displayName,
+                          isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
+                        }
+                      : null,
+                  isPinned,
+                  isSettled,
+                  autoSettleEnabled: thread.autoSettleDisabledAt == null,
+                  isSnoozed,
+                  canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+                  isRegeneratingTitle,
+                  isRunning: !threadRuntimeCanArchive(thread.runtime),
+                  hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+                  canShareWithGuest: appAtomRegistry.get(
+                    canShareWithGuestAtom(threadRef.environmentId),
+                  ),
+                  canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                  canOpenSessionMode: isListedThreadLineage(thread.lineage),
+                  canRename: !fromSearch,
+                  folderMenu: folderMenuFor([thread]),
+                  continueInNewThread:
+                    readEnvironmentSupportsFreshSessionFork(threadRef.environmentId) &&
+                    isListedThreadLineage(thread.lineage)
+                      ? {
+                          disabled:
+                            !threadRuntimeCanArchive(thread.runtime) ||
+                            thread.latestRun?.startedAt == null ||
+                            !isForkableRunStatus(thread.latestRun.status),
+                        }
+                      : null,
+                  supports: {
+                    settlement: configLoaded,
+                    autoSettleOptOut: supportsAutoSettleOptOut,
+                    snooze: configLoaded,
+                    pinning: configLoaded,
+                    titleRegeneration: configLoaded,
+                  },
+                  snoozePresets,
+                }),
+                threadMenuLayout,
               ),
-              canTriage: threadTriagePermitted(threadRef.environmentId),
-              branch: thread.branch ?? null,
-              // An archived project is not a filter choice.
-              projectFilter:
-                threadProjectGroup && !threadProjectGroup.archived
-                  ? {
-                      label: threadProjectGroup.displayName,
-                      isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
-                    }
-                  : null,
-              isPinned,
-              isSettled,
-              autoSettleEnabled: thread.autoSettleDisabledAt == null,
-              isSnoozed,
-              canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-              isRegeneratingTitle,
-              isRunning: !threadRuntimeCanArchive(thread.runtime),
-              hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
-              canShareWithGuest: appAtomRegistry.get(
-                canShareWithGuestAtom(threadRef.environmentId),
-              ),
-              canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-              canOpenSessionMode: isListedThreadLineage(thread.lineage),
-              canRename: !fromSearch,
-              folderMenu: folderMenuFor([thread]),
-              continueInNewThread:
-                readEnvironmentSupportsFreshSessionFork(threadRef.environmentId) &&
-                isListedThreadLineage(thread.lineage)
-                  ? {
-                      disabled:
-                        !threadRuntimeCanArchive(thread.runtime) ||
-                        thread.latestRun?.startedAt == null ||
-                        !isForkableRunStatus(thread.latestRun.status),
-                    }
-                  : null,
-              supports: {
-                settlement: configLoaded,
-                autoSettleOptOut: supportsAutoSettleOptOut,
-                snooze: configLoaded,
-                pinning: configLoaded,
-                titleRegeneration: configLoaded,
+              {
+                id: "customize-menu" as const,
+                label: m(msg("Customize menu…")),
+                icon: "settings",
+                separatorBefore: true,
               },
-              snoozePresets,
-            }),
+            ],
             position,
             source,
           ),
@@ -3082,6 +3095,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "customize-menu":
+            if (isMobile) setOpenMobile(false);
+            void router.navigate({
+              to: "/settings/appearance",
+              hash: "thread-menu-layout",
+              hashScrollIntoView: false,
+              state: { settingsTargetHighlight: true },
+            });
+            return;
           case "open-session-mode":
             if (isMobile) setOpenMobile(false);
             await openSessionMode(router, threadRef);

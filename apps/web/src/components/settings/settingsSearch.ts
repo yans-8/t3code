@@ -427,6 +427,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "thread-menu-layout",
+    title: msg("Thread menu"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg(
+        "right-click context menu sidebar thread actions rearrange reorder customize hide show archive delete rename pin settle snooze copy",
+      ),
+    ],
+  },
+  {
     id: "hide-thread-details",
     title: msg("Hide thread details"),
     to: "/settings/appearance",
