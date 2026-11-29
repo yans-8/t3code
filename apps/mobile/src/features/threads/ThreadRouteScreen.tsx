@@ -1059,6 +1059,7 @@ function ThreadRouteContent(
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
               onReturnToThread={props.onReturnToThread}
+              titleRegenerating={selectedThread.titleRegeneration != null}
             />
           )
         }
