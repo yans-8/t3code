@@ -4,7 +4,7 @@ import { View } from "react-native";
 import {
   normalizeProviderAccentColor,
   providerAccentForegroundColor,
-  providerInstanceInitials,
+  providerInstanceBadgeInitial,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useId, useState } from "react";
 import { resolveOfficialAcpRegistryIconUrl } from "@t3tools/contracts";
@@ -212,7 +212,7 @@ export function ProviderInstanceIcon(props: {
                 ...(accentColor ? { color: providerAccentForegroundColor(accentColor) } : {}),
               }}
             >
-              {providerInstanceInitials(props.displayName)}
+              {providerInstanceBadgeInitial(props.displayName)}
             </Text>
           </View>
         </View>
