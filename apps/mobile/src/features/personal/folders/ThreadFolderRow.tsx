@@ -18,11 +18,11 @@ import { deleteThreadFolder, renameThreadFolder } from "./threadFolderActions";
 const EMPTY_IDS: ReadonlyArray<string> = [];
 
 /** Folders the user left open, as a stable set keyed by its sorted ids. */
-export function useExpandedThreadFolderIds(): ReadonlySet<string> {
+export function useCollapsedThreadFolderIds(): ReadonlySet<string> {
   const key = useAtomValue(mobilePreferencesAtom, (preferences) =>
     [
       ...(AsyncResult.isSuccess(preferences)
-        ? (preferences.value.expandedThreadFolders ?? EMPTY_IDS)
+        ? (preferences.value.collapsedThreadFolders ?? EMPTY_IDS)
         : EMPTY_IDS),
     ]
       .sort()
@@ -37,11 +37,11 @@ function toggleThreadFolder(folderId: string): void {
     saveMobilePreferences,
     {
       transform: (current) => {
-        const open = current.expandedThreadFolders ?? EMPTY_IDS;
+        const collapsed = current.collapsedThreadFolders ?? EMPTY_IDS;
         return {
-          expandedThreadFolders: open.includes(folderId)
-            ? open.filter((id) => id !== folderId)
-            : [...open, folderId],
+          collapsedThreadFolders: collapsed.includes(folderId)
+            ? collapsed.filter((id) => id !== folderId)
+            : [...collapsed, folderId],
         };
       },
     },

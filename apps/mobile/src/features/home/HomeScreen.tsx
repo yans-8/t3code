@@ -104,7 +104,7 @@ import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
-import { ThreadFolderRow, useExpandedThreadFolderIds } from "../personal/folders/ThreadFolderRow";
+import { ThreadFolderRow, useCollapsedThreadFolderIds } from "../personal/folders/ThreadFolderRow";
 import { useThreadRowFolders } from "../personal/folders/threadRowMenu";
 import {
   homeThreadListItemsAreEqual,
@@ -469,7 +469,7 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
   const threadFolders = useThreadRowFolders();
-  const expandedFolderIds = useExpandedThreadFolderIds();
+  const collapsedFolderIds = useCollapsedThreadFolderIds();
   const foldersFiltered = v2ScopedProjectGroup !== null || props.selectedEnvironmentId !== null;
   // Searching lists matches flat; otherwise quiet filed threads sit in their folders.
   const homeItems = useMemo(
@@ -478,14 +478,14 @@ export function HomeScreen(props: HomeScreenProps) {
         ? threadListV2Items
         : withThreadListFolders(threadListV2Items, {
             folders: threadFolders,
-            expandedFolderIds,
+            collapsedFolderIds,
             canFile: (item) =>
               item.item.wokeAt === null && resolveThreadListV2Status(item.item.thread) === "ready",
             onlyNonEmpty: foldersFiltered,
             selectedThreadKey,
           }),
     [
-      expandedFolderIds,
+      collapsedFolderIds,
       foldersFiltered,
       hasSearchQuery,
       selectedThreadKey,

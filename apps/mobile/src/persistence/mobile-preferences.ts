@@ -207,7 +207,7 @@ export interface Preferences {
   /** Set once the desktop app's client settings were copied here, so it happens only once. */
   readonly hostClientSettingsCopiedAt?: string;
   /** Personal folders shown open in the thread list; the rest stay closed. */
-  readonly expandedThreadFolders?: readonly string[];
+  readonly collapsedThreadFolders?: readonly string[];
 }
 
 export class MobilePreferencesLoadError extends Schema.TaggedError<MobilePreferencesLoadError>()(
@@ -309,7 +309,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadMenuLayout?: ThreadMenuLayout;
     dayStartHour?: number;
     hostClientSettingsCopiedAt?: string;
-    expandedThreadFolders?: readonly string[];
+    collapsedThreadFolders?: readonly string[];
   } = {};
 
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
@@ -505,8 +505,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.hostClientSettingsCopiedAt === "string") {
     preferences.hostClientSettingsCopiedAt = parsed.hostClientSettingsCopiedAt;
   }
-  if (Array.isArray(parsed.expandedThreadFolders)) {
-    preferences.expandedThreadFolders = parsed.expandedThreadFolders.filter(
+  if (Array.isArray(parsed.collapsedThreadFolders)) {
+    preferences.collapsedThreadFolders = parsed.collapsedThreadFolders.filter(
       (id): id is string => typeof id === "string",
     );
   }

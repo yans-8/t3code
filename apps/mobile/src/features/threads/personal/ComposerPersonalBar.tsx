@@ -61,11 +61,16 @@ function QuickReplyChip(props: {
         props.onEdit();
       }}
       className={cn(
-        "min-h-11 justify-center rounded-full border px-4 active:opacity-70",
-        props.predicted ? "max-w-72 border-focus bg-card" : "border-border bg-card",
+        "min-h-11 justify-center border px-4 active:opacity-70",
+        props.predicted
+          ? "min-w-0 flex-1 rounded-xl border-focus bg-card py-2"
+          : "rounded-full border-border bg-card",
       )}
     >
-      <Text numberOfLines={1} className="font-t3-medium text-sm text-foreground">
+      <Text
+        numberOfLines={props.predicted ? undefined : 1}
+        className="font-t3-medium text-sm text-foreground"
+      >
         {props.label}
       </Text>
     </Pressable>
@@ -111,9 +116,7 @@ function AutoContinueCountdown(props: {
         <Text className="font-t3-medium text-sm text-foreground">
           {gt("Continuing in {seconds} s", { seconds: remaining })}
         </Text>
-        <Text numberOfLines={1} className="text-xs text-foreground-muted">
-          {props.text}
-        </Text>
+        <Text className="text-xs text-foreground-muted">{props.text}</Text>
       </View>
       <Pressable
         accessibilityRole="button"
@@ -287,6 +290,9 @@ export function ComposerPersonalBar(props: {
   };
 
   const showChips = settings.quickRepliesEnabled && ready && chips.length > 0;
+  const predictionLabel = predicted?.text.trim();
+  const hasPredictionChip = predictionLabel !== undefined && chips[0] === predictionLabel;
+  const quickReplyChips = hasPredictionChip ? chips.slice(1) : chips;
   if (previews.length === 0 && autoContinueOffer === null && !showChips) return null;
   return (
     <View className="gap-2 pb-2">
@@ -317,28 +323,36 @@ export function ComposerPersonalBar(props: {
           accessibilityLabel={gt("Quick replies")}
           className="flex-row flex-wrap items-center gap-2"
         >
-          {chips.map((chip, index) => (
+          {predicted !== null && hasPredictionChip ? (
+            <View className="w-full flex-row items-start gap-1">
+              <QuickReplyChip
+                label={predictionLabel}
+                predicted
+                onSend={() => sendChip(predictionLabel)}
+                onEdit={() => editChip(predictionLabel)}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Dismiss suggestion")}
+                className="size-11 items-center justify-center"
+                onPress={() => {
+                  settleOffer();
+                  dismissPromptSuggestion(props.environmentId, predicted.runId);
+                }}
+              >
+                <SymbolView name="xmark" size={12} tintColorClassName="accent-foreground-muted" />
+              </Pressable>
+            </View>
+          ) : null}
+          {quickReplyChips.map((chip) => (
             <QuickReplyChip
               key={chip}
               label={chip}
-              predicted={index === 0 && predicted !== null && chip === predicted.text.trim()}
+              predicted={false}
               onSend={() => sendChip(chip)}
               onEdit={() => editChip(chip)}
             />
           ))}
-          {predicted !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt("Dismiss suggestion")}
-              className="size-11 items-center justify-center"
-              onPress={() => {
-                settleOffer();
-                dismissPromptSuggestion(props.environmentId, predicted.runId);
-              }}
-            >
-              <SymbolView name="xmark" size={12} tintColorClassName="accent-foreground-muted" />
-            </Pressable>
-          ) : null}
         </View>
       ) : null}
     </View>

@@ -540,19 +540,20 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
     [onDeletePendingTask, pendingTask],
   );
 
-  const titleTextInset = props.project ? projectIconSize + 8 : 0;
+  const iconProject = PERSONAL_SHELL ? null : props.project;
+  const titleTextInset = iconProject ? projectIconSize + 8 : 0;
   const rowContent = (
     <>
       <View className="flex-row items-start gap-2">
-        {props.project ? (
+        {iconProject ? (
           <View className="justify-center" style={{ height: titleLineHeight }}>
             <ProjectFavicon
               environmentId={pendingTask.environmentId}
-              faviconPath={props.project.faviconPath}
-              projectIcon={props.project.projectIcon}
+              faviconPath={iconProject.faviconPath}
+              projectIcon={iconProject.projectIcon}
               size={projectIconSize}
-              projectTitle={props.project.title}
-              workspaceRoot={props.project.workspaceRoot}
+              projectTitle={iconProject.title}
+              workspaceRoot={iconProject.workspaceRoot}
             />
           </View>
         ) : null}
@@ -1423,19 +1424,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ? primaryAction.swipeHint
         : primaryAction.swipeSnoozeHint;
 
-  const titleTextInset = props.project ? projectIconSize + 8 : 0;
+  const iconProject = PERSONAL_SHELL ? null : props.project;
+  const titleTextInset = iconProject ? projectIconSize + 8 : 0;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
-        {props.project ? (
+        {iconProject ? (
           <View className="justify-center" style={{ height: titleLineHeight }}>
             <ProjectFavicon
               environmentId={thread.environmentId}
-              faviconPath={props.project.faviconPath}
-              projectIcon={props.project.projectIcon}
+              faviconPath={iconProject.faviconPath}
+              projectIcon={iconProject.projectIcon}
               size={projectIconSize}
-              projectTitle={props.project.title}
-              workspaceRoot={props.project.workspaceRoot}
+              projectTitle={iconProject.title}
+              workspaceRoot={iconProject.workspaceRoot}
             />
           </View>
         ) : null}
@@ -1736,15 +1738,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             sidebarPane && "px-3",
           )}
         >
-          {props.project ? (
+          {iconProject ? (
             <View className="opacity-40">
               <ProjectFavicon
                 environmentId={thread.environmentId}
-                faviconPath={props.project.faviconPath}
-                projectIcon={props.project.projectIcon}
+                faviconPath={iconProject.faviconPath}
+                projectIcon={iconProject.projectIcon}
                 size={projectIconSize}
-                projectTitle={props.project.title}
-                workspaceRoot={props.project.workspaceRoot}
+                projectTitle={iconProject.title}
+                workspaceRoot={iconProject.workspaceRoot}
               />
             </View>
           ) : null}

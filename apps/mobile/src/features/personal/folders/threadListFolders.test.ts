@@ -32,7 +32,7 @@ const shelf = {
 const keys = (items: ReadonlyArray<{ readonly key: string }>) => items.map((item) => item.key);
 const base = {
   folders: [clients, ops],
-  expandedFolderIds: new Set<string>(),
+  collapsedFolderIds: new Set<string>(),
   canFile: () => true,
   onlyNonEmpty: false,
   selectedThreadKey: null,
@@ -47,7 +47,10 @@ describe("withThreadListFolders", () => {
       shelf,
       row("snoozed", { snoozed: true, tags: [threadFolderTag("clients")] }),
     ];
-    const result = withThreadListFolders(items, base);
+    const result = withThreadListFolders(items, {
+      ...base,
+      collapsedFolderIds: new Set(["clients"]),
+    });
     expect(keys(result)).toEqual([
       "v2-thread:env:pinned",
       "personal-folder:clients",
@@ -59,11 +62,12 @@ describe("withThreadListFolders", () => {
     expect(result[1]).toMatchObject({ count: 1, expanded: false });
   });
 
-  it("shows an open folder's threads under it", () => {
-    const items = [row("a", { tags: [threadFolderTag("clients")] }), row("b")];
-    expect(
-      keys(withThreadListFolders(items, { ...base, expandedFolderIds: new Set(["clients"]) })),
-    ).toEqual([
+  it("shows folders expanded by default", () => {
+    const items = [
+      row("a", { tags: [threadFolderTag("clients")] }),
+      row("b", { tags: [threadFolderTag("ops")] }),
+    ];
+    expect(keys(withThreadListFolders(items, base))).toEqual([
       "personal-folder:clients",
       "v2-thread:env:a",
       "personal-folder:ops",

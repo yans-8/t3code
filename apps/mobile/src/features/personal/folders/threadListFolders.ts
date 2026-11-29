@@ -35,7 +35,7 @@ export function withThreadListFolders(
   items: ReadonlyArray<ThreadListV2ListItem>,
   input: {
     readonly folders: ReadonlyArray<ThreadFolder>;
-    readonly expandedFolderIds: ReadonlySet<string>;
+    readonly collapsedFolderIds: ReadonlySet<string>;
     readonly canFile: (item: ThreadListV2ThreadListItem) => boolean;
     readonly onlyNonEmpty: boolean;
     /** The thread open beside the list stays in place, so a closed folder cannot hide it. */
@@ -67,7 +67,7 @@ export function withThreadListFolders(
   const folderRows = input.folders.flatMap((folder): HomeThreadListItem[] => {
     const threads = filed.get(folder.id) ?? [];
     if (threads.length === 0 && input.onlyNonEmpty) return [];
-    const expanded = input.expandedFolderIds.has(folder.id);
+    const expanded = !input.collapsedFolderIds.has(folder.id);
     return [
       {
         type: "personal-folder",
