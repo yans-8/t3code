@@ -24,6 +24,7 @@ import { Fragment, useLayoutEffect, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -39,6 +40,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { UsageDefaultModel } from "./UsageDefaultModel";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { filterLimitPresentations } from "./usageLimitVisibility";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -399,6 +401,7 @@ export function UsageLimitsSection({
   readonly now: number;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
@@ -406,6 +409,12 @@ export function UsageLimitsSection({
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
+  const [defaultEnvironmentId, defaultEnvironment] =
+    [...selected].find(
+      ([id, presentation]) => id === primaryEnvironmentId && presentation.serverConfig,
+    ) ??
+    [...selected].find(([, presentation]) => presentation.serverConfig) ??
+    [];
   const scoped =
     hiddenDrivers.size === 0
       ? selected
@@ -415,11 +424,20 @@ export function UsageLimitsSection({
           (_, __, kind) => kind !== "agy" || !hiddenProviders.has("antigravity"),
         );
   return (
-    <UsageLimitsPooled
-      presentations={scoped}
-      now={now}
-      hiddenLimits={hiddenLimits}
-      onHiddenLimitsChange={onHiddenLimitsChange}
-    />
+    <div className="flex flex-col gap-4">
+      {defaultEnvironmentId && defaultEnvironment?.serverConfig ? (
+        <UsageDefaultModel
+          environmentId={defaultEnvironmentId}
+          providers={defaultEnvironment.serverConfig.providers}
+          environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
+        />
+      ) : null}
+      <UsageLimitsPooled
+        presentations={scoped}
+        now={now}
+        hiddenLimits={hiddenLimits}
+        onHiddenLimitsChange={onHiddenLimitsChange}
+      />
+    </div>
   );
 }

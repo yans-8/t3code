@@ -135,6 +135,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   modelPresets?: {
     current: ModelSelection | null;
     onApply: (preset: ModelPreset) => void;
+    instanceId?: ProviderInstanceId;
   };
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -330,7 +331,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(props.modelPresets
         ? {
             modelPresets: {
-              current: props.modelPresets.current,
+              ...props.modelPresets,
               onApply: (preset: ModelPreset) => {
                 if (props.disabled) return;
                 props.modelPresets?.onApply(preset);

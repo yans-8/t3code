@@ -395,6 +395,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     /** What saving stores; null when there is no single pick, such as while several are picked. */
     current: ModelSelection | null;
     onApply: (preset: ModelPreset) => void;
+    instanceId?: ProviderInstanceId;
   };
 }) {
   const gt = useGT();
@@ -419,6 +420,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const highlightedModelKeyRef = useRef<string | null>(null);
   const { favorites } = useEnvironmentModelPreferences(props.environmentId);
   const savedPresets = useEnvironmentModelPresets(props.environmentId);
+  const presetInstanceId = props.modelPresets?.instanceId;
+  const offeredPresets = presetInstanceId
+    ? savedPresets.filter((preset) => preset.modelSelection.instanceId === presetInstanceId)
+    : savedPresets;
   const presetsOffered = props.modelPresets !== undefined;
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
@@ -490,7 +495,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       });
       const hasReadyPreset =
         presetsOffered &&
-        savedPresets.some(
+        offeredPresets.some(
           (preset) =>
             resolveModelPresetState({
               preset,
@@ -535,7 +540,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const currentPresetSelection = props.modelPresets?.current ?? null;
   const presetStates: ReadonlyArray<{ preset: ModelPreset; state: ModelPresetState }> =
     presetsOffered
-      ? savedPresets.map((preset) => ({
+      ? offeredPresets.map((preset) => ({
           preset,
           state: resolveModelPresetState({
             preset,

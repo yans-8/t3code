@@ -41,6 +41,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   Menu,
   MenuCheckboxItem,
@@ -444,7 +445,7 @@ function SegmentTriggers({
               ...paceMark?.gappedTrack,
             }}
             aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
+            className="relative h-6 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border"
           />
         }
       >
@@ -593,6 +594,8 @@ function LegendRow({
   );
 }
 
+const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
+
 function PoolBar({
   pool,
   color,
@@ -629,7 +632,7 @@ function PoolBar({
               index={position + 1}
               showAccountName={pool.columns.length > 1 || accountCodes !== undefined}
               accountCode={accountCodes?.get(member.account.key)}
-              stacked={accountCodes !== undefined}
+              stacked={accountCodes !== undefined || pool.columns.length === 1}
             />
           ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
             <div
@@ -664,44 +667,113 @@ function PoolWindowCard({
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
-  readonly label?: string | null | undefined;
   readonly description?: string | undefined;
+  readonly label?: string | null | undefined;
   readonly accountCodes?: ReadonlyMap<string, string> | undefined;
 }) {
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
-        ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {pool.remainingPercent}%
-          </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span>
-              <T context="remaining usage percentage">left</T>
-            </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
-          </span>
-        </span>
-        {nextRefill && pool.columns.length > 1 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            <T context="usage limit refill">
-              <span className="font-medium text-foreground">
-                ↻ +<Var>{nextRefill.restoresPercent}</Var>%
-              </span>{" "}
-              in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
-            </T>
-          </span>
-        ) : null}
-      </div>
+    <LimitWindowRow
+      label={label === null ? null : (label ?? pool.label)}
+      description={description}
+      remaining={pool.remainingPercent}
+      pace={pool.pace}
+      detail={
+        nextRefill && pool.columns.length > 1 ? (
+          <T context="usage limit refill">
+            <span className="font-medium text-foreground">
+              ↻ +<Var>{nextRefill.restoresPercent}</Var>%
+            </span>{" "}
+            in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
+          </T>
+        ) : null
+      }
+    >
       <PoolBar pool={pool} color={color} now={now} accountCodes={accountCodes} />
-      {description ? (
-        <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
-      ) : null}
+    </LimitWindowRow>
+  );
+}
+
+function LimitWindowRow({
+  label,
+  description,
+  remaining,
+  pace,
+  detail,
+  children,
+}: {
+  readonly label: string | null;
+  readonly description?: string | undefined;
+  readonly remaining: number;
+  readonly pace?: Parameters<typeof PaceIcon>[0]["pace"] | null;
+  readonly detail?: ReactNode;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <div className="grid items-center gap-x-4 gap-y-1 border-t border-border/60 py-1.5 sm:grid-cols-[12rem_minmax(0,1fr)]">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+        {label && description ? (
+          <SharedTooltipTrigger
+            render={<span className="font-medium" tabIndex={0} />}
+            label={description}
+          >
+            {label}
+          </SharedTooltipTrigger>
+        ) : label ? (
+          <span className="font-medium">{label}</span>
+        ) : null}
+        <span className="font-semibold tabular-nums">{gt("{remaining}% left", { remaining })}</span>
+        {pace ? <PaceIcon pace={pace} /> : null}
+        {detail ? <span className="text-muted-foreground tabular-nums">{detail}</span> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function LimitCheckedTime({
+  checkedAt,
+  now,
+}: {
+  readonly checkedAt: string;
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const time = formatRelativeTimeLabel(checkedAt, now, m);
+  return (
+    <time dateTime={checkedAt} className="text-xs text-muted-foreground">
+      {gt("Checked {time}", { time })}
+    </time>
+  );
+}
+
+function LimitServiceHeading({
+  driver,
+  label,
+  checkedAt,
+  now,
+}: {
+  readonly driver: ProviderDriverKind;
+  readonly label: string;
+  readonly checkedAt?: string | undefined;
+  readonly now: number;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-1.5">
+      <h2 className="flex items-center gap-2 text-sm font-medium">
+        <ProviderInstanceIcon
+          driverKind={driver}
+          displayName={label}
+          indicatorBackground="var(--background)"
+          className="size-5"
+          iconClassName="size-4 text-foreground/80"
+        />
+        {label}
+      </h2>
+      {checkedAt ? <LimitCheckedTime checkedAt={checkedAt} now={now} /> : null}
     </div>
   );
 }
@@ -719,17 +791,16 @@ function PoolSection({
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const m = useMessages();
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-        <ProviderInstanceIcon
-          driverKind={pool.driver}
-          displayName={label}
-          indicatorBackground="var(--background)"
-          className="size-5"
-          iconClassName="size-4 text-foreground/80"
-        />
-        {label}
-      </h2>
+    <section>
+      <LimitServiceHeading
+        driver={pool.driver}
+        label={label}
+        checkedAt={pool.accounts
+          .map((account) => account.limits.checkedAt)
+          .sort()
+          .at(-1)}
+        now={now}
+      />
       {pool.windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
@@ -821,7 +892,7 @@ export function UsageLimitsPooled({
       })),
     };
     if (source.kind === "agy") {
-      const key = limitProviderKey(ProviderDriverKind.make("antigravity"));
+      const key = limitProviderKey(ANTIGRAVITY_DRIVER);
       const current = options.get(key);
       options.set(key, {
         key,
@@ -903,16 +974,7 @@ export function UsageLimitsPooled({
   const verdict = capacityVerdict([...capacity.values()], now);
 
   return (
-    <div className="flex flex-col gap-6">
-      {onHiddenLimitsChange && options.size > 0 ? (
-        <div className="flex justify-end">
-          <LimitVisibilityMenu
-            options={[...options.values()]}
-            hidden={hidden}
-            onChange={onHiddenLimitsChange}
-          />
-        </div>
-      ) : null}
+    <div className="flex flex-col gap-4">
       <CapacitySummary verdict={verdict} />
       {pools.length === 0 &&
       notices.length === 0 &&
@@ -925,56 +987,51 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       {quotaSources.map((source) => (
-        <section key={source.key} className="flex flex-col gap-3">
-          <h2 className="flex items-center gap-2 text-sm font-medium">
-            <ProviderInstanceIcon
-              driverKind={ProviderDriverKind.make("antigravity")}
-              displayName="Antigravity"
-              indicatorBackground="var(--background)"
-              className="size-5"
-              iconClassName="size-4 text-foreground/80"
-            />
-            {source.label}
-          </h2>
-          {source.kind === "agy" ? (
-            <p className="text-xs text-muted-foreground">
-              {gt(
-                "From the agy CLI's terminal sign-in, which can differ from T3 Code's Antigravity account. Checked {time}.",
-                { time: formatRelativeTimeLabel(source.checkedAt, now, m) },
-              )}
-            </p>
-          ) : null}
-          {source.quotaAccounts?.map((account) => (
-            <div key={account.id} className="space-y-2 rounded-xl border p-3 md:p-4">
-              <h3 className="text-sm font-medium">{account.label}</h3>
-              {account.windows.map((window) => {
-                const reset = formatResetsIn(window, now, m);
-                return (
-                  <div
-                    key={window.id}
-                    className="grid items-center gap-x-4 gap-y-1 text-sm text-muted-foreground sm:grid-cols-[minmax(5rem,auto)_minmax(6rem,1fr)_minmax(9rem,auto)]"
-                  >
-                    <span>{window.label}</span>
-                    <meter
-                      min={0}
-                      max={100}
-                      low={10}
-                      high={25}
-                      optimum={100}
-                      value={remainingPercent(window)}
-                      aria-label={gt("{group} {window} quota remaining", {
-                        group: account.label,
-                        window: window.label,
-                      })}
-                      className="h-2 w-full accent-primary"
-                    />
-                    <span className="tabular-nums sm:text-right">
-                      {gt("{remaining}% left", { remaining: remainingPercent(window) })}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
-                  </div>
-                );
-              })}
+        <section key={source.key}>
+          <LimitServiceHeading
+            driver={ANTIGRAVITY_DRIVER}
+            label={source.label}
+            checkedAt={source.checkedAt}
+            now={now}
+          />
+          {source.quotaAccounts.map((account) => (
+            <div key={account.id} className="border-t border-border/60 pt-1.5 pb-0.5">
+              <h3 className="text-xs font-medium">{account.label}</h3>
+              <div className="[&>div:first-child]:border-t-0">
+                {account.windows.map((window) => {
+                  const remaining = remainingPercent(window);
+                  const reset = formatResetsIn(window, now, m, "refill");
+                  return (
+                    <LimitWindowRow key={window.id} label={window.label} remaining={remaining}>
+                      <div
+                        role="meter"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={remaining}
+                        aria-label={gt("{group} {window} quota remaining", {
+                          group: account.label,
+                          window: window.label,
+                        })}
+                        className="relative flex h-6 min-w-0 items-center overflow-hidden rounded-md bg-muted"
+                      >
+                        <div
+                          aria-hidden
+                          className="absolute inset-y-0 left-0 rounded-md opacity-35"
+                          style={{
+                            width: `${remaining}%`,
+                            backgroundColor: barColor(ANTIGRAVITY_DRIVER),
+                          }}
+                        />
+                        {reset ? (
+                          <span className="pointer-events-none absolute end-2 rounded-sm bg-background/85 px-1.5 text-xs text-foreground tabular-nums">
+                            {reset}
+                          </span>
+                        ) : null}
+                      </div>
+                    </LimitWindowRow>
+                  );
+                })}
+              </div>
             </div>
           ))}
         </section>
@@ -997,40 +1054,65 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
-      {externalLinks.map((link) => (
-        <section
-          key={link.url}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            {link.url === CHATGPT_USAGE_URL ? (
-              <OpenAI className="size-5 shrink-0" aria-hidden="true" />
-            ) : null}
-            <div className="min-w-0 space-y-1">
-              <h2 className="text-sm font-medium">{link.label}</h2>
-              <p className="text-xs break-words text-muted-foreground">
-                {link.accounts.join(", ")}
-              </p>
-              {link.url === CHATGPT_USAGE_URL ? (
-                <p className="text-xs text-muted-foreground">
-                  <T>View usage in ChatGPT with your connected account.</T>
-                </p>
-              ) : link.message ? (
-                <p className="max-w-xl text-xs text-muted-foreground">{link.message}</p>
-              ) : null}
-            </div>
-          </div>
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            onClick={() => void ensureLocalApi().shell.openExternal(link.url)}
+      {externalLinks.map((link) => {
+        const checkedAt = [...visiblePresentations.values()]
+          .flatMap(({ serverConfig }) =>
+            providersWithLimits(serverConfig?.providers ?? []).flatMap((provider) =>
+              provider.usageLimits?.externalUsage?.url === link.url &&
+              provider.auth.status === "authenticated"
+                ? [provider.usageLimits.checkedAt]
+                : [],
+            ),
+          )
+          .sort()
+          .at(-1);
+        return (
+          <section
+            key={link.url}
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/60 pt-2"
           >
-            {gt("Manage usage")}
-            <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
-          </Button>
-        </section>
-      ))}
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {link.url === CHATGPT_USAGE_URL ? (
+                <OpenAI className="size-5 shrink-0" aria-hidden="true" />
+              ) : null}
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-sm font-medium">{link.label}</h2>
+                <p className="text-xs break-words text-muted-foreground">
+                  {link.accounts.join(", ")}
+                </p>
+                {link.url === CHATGPT_USAGE_URL ? (
+                  <p className="text-xs text-muted-foreground">
+                    <T>View usage in ChatGPT with your connected account.</T>
+                  </p>
+                ) : link.message ? (
+                  <p className="max-w-xl text-xs text-muted-foreground">{link.message}</p>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {checkedAt ? <LimitCheckedTime checkedAt={checkedAt} now={now} /> : null}
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                onClick={() => void ensureLocalApi().shell.openExternal(link.url)}
+              >
+                {gt("Manage usage")}
+                <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          </section>
+        );
+      })}
       <LimitNotices notices={notices} />
+      {onHiddenLimitsChange && options.size > 0 ? (
+        <div className="flex justify-end">
+          <LimitVisibilityMenu
+            options={[...options.values()]}
+            hidden={hidden}
+            onChange={onHiddenLimitsChange}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1105,7 +1187,7 @@ function CapacitySummary({ verdict }: { readonly verdict: ReturnType<typeof capa
         limits.length > 0 ? (
           <section
             key={label}
-            className="flex flex-col gap-2 rounded-lg border border-border/60 p-3"
+            className="flex flex-col gap-1 rounded-lg border border-border/60 px-3 py-2"
           >
             <h2 className={cn("text-sm font-medium", tone)}>{label}</h2>
             {limits.map((limit) => (

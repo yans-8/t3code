@@ -13140,6 +13140,10 @@
   "c6cf1b06e0433ca3": "设置进度",
   "e0167c02ca493094": "{step}，第 {number} 步，{summary}",
   "6389dee75a7cb536": "{step}，第 {number} 步",
+  "1864353bf57b127b": "Default account",
+  "a5bccf8f100fe06c": "Default model or preset",
+  "a8ffdaa68a0a8b4e": "Choose model or preset",
+  "061dcd1d6645ee29": "New-thread default",
   "5434b97f68b55d8f": "消耗偏快：用量消耗进度超过本周期的时间进度",
   "4e518c48e00f45a9": "与时间进度一致",
   "53e1b6487b5ddd6a": "消耗偏慢：本周期剩余时间内还有充足余量",
@@ -13173,7 +13177,6 @@
   "8bcab2ef61de6518": "上限 $0",
   "25512ec04f02e4c0": "No limits are visible. Use Visible limits to show them.",
   "f411a8cef140a5ea": "No provider on the selected environments reports subscription limits.",
-  "f8296740d496e281": "From the agy CLI's terminal sign-in, which can differ from T3 Code's Antigravity account. Checked {time}.",
   "8a4ed6ba206901c8": "{group} {window} quota remaining",
   "a16b48709357a5a7": "管理用量",
   "dd27413d5f60f5a7": "Visible limits",
@@ -13181,7 +13184,6 @@
   "da43393787e7fe23": "Spare to use",
   "653eaf37ca3c39db": "Watch",
   "d328b974b541603a": "{percent}% spare",
-  "a00e74aaa421c524": "剩余",
   "0e34c3076c08feb2": [
     {
       "t": "span",
