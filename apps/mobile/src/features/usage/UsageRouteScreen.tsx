@@ -132,7 +132,7 @@ function UsageScreen(props: {
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
-    !headerOnly,
+    !headerOnly && view !== "limits",
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(

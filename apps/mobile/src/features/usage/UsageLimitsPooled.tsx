@@ -505,6 +505,9 @@ export function UsageLimitsSection({
       {quotaSources.map((source) => (
         <View key={source.key} className="gap-3 rounded-[24px] bg-grouped-card p-4">
           <Text className="text-base font-t3-medium text-foreground">{source.label}</Text>
+          <Text className="text-sm text-foreground-muted">
+            {gt("Checked {time}", { time: new Date(source.checkedAt).toLocaleString() })}
+          </Text>
           {source.quotaAccounts?.map((account) => (
             <View key={account.id} className="gap-1">
               <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>

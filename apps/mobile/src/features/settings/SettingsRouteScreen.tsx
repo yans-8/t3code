@@ -271,7 +271,6 @@ function useSettingsIndexSections(): SettingsListSection[] {
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt("Providers")),
         serverPage("SettingsThreads", "text.bubble", gt("Threads")),
         page("SettingsScheduledTasks", "clock", gt("Scheduled tasks")),
-        // The personal shell's four tabs leave Usage out of the bar, so it lives here.
         ...(PERSONAL_SHELL ? [page("SettingsUsage", "chart.bar.xaxis", gt("Usage"))] : []),
       ],
     },
