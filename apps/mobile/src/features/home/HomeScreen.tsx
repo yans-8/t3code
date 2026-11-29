@@ -113,6 +113,7 @@ import {
 } from "../personal/folders/threadListFolders";
 import { resolveThreadListV2Status } from "../threads/threadListV2";
 import { ConversationSearchPanel } from "../personal/search/ConversationSearchPanel";
+import { StartMenuChip } from "../personal/playbooks/StartMenuChip";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -748,6 +749,12 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          leading={
+            <StartMenuChip
+              filteredProject={v2ScopedProjectGroup?.projectRefs[0] ?? null}
+              onNewThread={props.onStartNewTask}
+            />
+          }
         />
       ) : null}
       {hasSearchQuery ? <ConversationSearchPanel query={props.searchQuery} /> : null}

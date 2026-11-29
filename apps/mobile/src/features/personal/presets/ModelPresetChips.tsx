@@ -1,0 +1,200 @@
+import { useAtomValue } from "@effect/atom-react";
+import { moveModelPreset } from "@t3tools/client-runtime/personal/model-presets";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  MODEL_PRESET_NAME_MAX_LENGTH,
+  type EnvironmentId,
+  type ModelPreset,
+  type ModelSelection,
+  type ProjectId,
+} from "@t3tools/contracts";
+import type { MenuAction } from "@react-native-menu/menu";
+import * as Haptics from "expo-haptics";
+import { useGT } from "gt-react-native";
+import { Pressable, ScrollView } from "react-native";
+
+import { Chip } from "../../../components/ui/Chip";
+import * as Dialog from "../../../components/ui/Dialog";
+import { Menu } from "../../../components/ui/Menu";
+import { uuidv4 } from "../../../lib/uuid";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/server";
+import { modelPresetReadiness } from "../playbooks/playbookLaunch";
+
+function sameSelection(left: ModelSelection, right: ModelSelection | null): boolean {
+  return (
+    right !== null &&
+    left.instanceId === right.instanceId &&
+    left.model === right.model &&
+    JSON.stringify(left.options ?? []) === JSON.stringify(right.options ?? [])
+  );
+}
+
+/** Model presets live in each environment's server settings. */
+function writePresets(
+  environmentId: EnvironmentId,
+  next: (current: ReadonlyArray<ModelPreset>) => ReadonlyArray<ModelPreset>,
+): void {
+  const current =
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings.modelPresets ??
+    [];
+  void runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.updateSettings,
+    { environmentId, input: { patch: { modelPresets: [...next(current)] } } },
+    { reportFailure: true },
+  );
+}
+
+function promptPresetName(input: {
+  readonly title: string;
+  readonly initialValue: string;
+  readonly confirmText: string;
+  readonly onName: (name: string) => void;
+}) {
+  Dialog.prompt({
+    title: input.title,
+    initialValue: input.initialValue,
+    confirmText: input.confirmText,
+    onConfirm: (value) => {
+      const name = value.replace(/\s+/gu, " ").trim().slice(0, MODEL_PRESET_NAME_MAX_LENGTH);
+      if (name.length > 0) input.onName(name);
+    },
+  });
+}
+
+/**
+ * Named model picks at the top of the model sheet: tap applies one, long press renames,
+ * updates to the current pick, moves or deletes it, and "Save current" adds the current pick.
+ */
+export function ModelPresetChips(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly projectId: ProjectId | null;
+  readonly currentSelection: ModelSelection | null;
+  readonly onApply: (selection: ModelSelection) => void;
+}) {
+  const gt = useGT();
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const { environmentId, currentSelection } = props;
+  if (environmentId === null) return null;
+  const config = configs.get(environmentId);
+  const presets = config?.settings.modelPresets ?? [];
+
+  const saveCurrent = () => {
+    if (currentSelection === null) return;
+    promptPresetName({
+      title: gt("Save as preset"),
+      initialValue: "",
+      confirmText: gt("Save", { $context: "verb, save a model preset" }),
+      onName: (name) =>
+        writePresets(environmentId, (current) => [
+          ...current,
+          { id: uuidv4(), name, modelSelection: currentSelection },
+        ]),
+    });
+  };
+
+  const presetActions = (preset: ModelPreset, index: number): MenuAction[] => [
+    { id: "rename", title: gt("Rename preset"), image: "square.and.pencil" },
+    ...(currentSelection !== null && !sameSelection(preset.modelSelection, currentSelection)
+      ? [{ id: "update", title: gt("Update to the current model"), image: "arrow.clockwise" }]
+      : []),
+    ...(index > 0 ? [{ id: "move-up", title: gt("Move left"), image: "arrow.left" }] : []),
+    ...(index < presets.length - 1
+      ? [{ id: "move-down", title: gt("Move right"), image: "arrow.right" }]
+      : []),
+    {
+      id: "delete",
+      title: gt("Delete preset"),
+      image: "trash",
+      attributes: { destructive: true },
+    },
+  ];
+
+  const handlePresetAction = (preset: ModelPreset, event: string) => {
+    if (event === "rename") {
+      promptPresetName({
+        title: gt("Rename preset"),
+        initialValue: preset.name,
+        confirmText: gt("Rename", { $context: "verb, rename a model preset" }),
+        onName: (name) =>
+          writePresets(environmentId, (current) =>
+            current.map((candidate) =>
+              candidate.id === preset.id ? { ...candidate, name } : candidate,
+            ),
+          ),
+      });
+    }
+    if (event === "update" && currentSelection !== null) {
+      writePresets(environmentId, (current) =>
+        current.map((candidate) =>
+          candidate.id === preset.id
+            ? { ...candidate, modelSelection: currentSelection }
+            : candidate,
+        ),
+      );
+    }
+    if (event === "move-up" || event === "move-down") {
+      writePresets(environmentId, (current) =>
+        moveModelPreset(current, preset.id, event === "move-up" ? -1 : 1),
+      );
+    }
+    if (event === "delete") {
+      writePresets(environmentId, (current) =>
+        current.filter((candidate) => candidate.id !== preset.id),
+      );
+    }
+  };
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 8 }}
+    >
+      {presets.map((preset, index) => {
+        const readiness = modelPresetReadiness(config, preset, props.projectId);
+        return (
+          <Menu
+            key={preset.id}
+            actions={presetActions(preset, index)}
+            shouldOpenOnLongPress
+            onPressAction={({ nativeEvent }) => handlePresetAction(preset, nativeEvent.event)}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Use preset {name}: {summary}", {
+                name: preset.name,
+                summary: readiness.summary,
+              })}
+              accessibilityHint={readiness.reason ?? undefined}
+              disabled={!readiness.ready}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                props.onApply(preset.modelSelection);
+              }}
+              className="min-h-11 justify-center"
+              style={{ opacity: readiness.ready ? 1 : 0.45 }}
+            >
+              <Chip
+                label={preset.name}
+                icon="slider.horizontal.3"
+                selected={sameSelection(preset.modelSelection, currentSelection)}
+              />
+            </Pressable>
+          </Menu>
+        );
+      })}
+      {currentSelection !== null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Save the current model as a preset")}
+          onPress={saveCurrent}
+          className="min-h-11 justify-center"
+        >
+          <Chip label={gt("Save current")} icon="plus" />
+        </Pressable>
+      ) : null}
+    </ScrollView>
+  );
+}
