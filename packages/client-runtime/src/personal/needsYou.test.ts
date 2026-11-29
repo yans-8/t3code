@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   countOtherNeedsYou,
   createNextNeedsYouSession,
+  formatNeedsYouBadge,
   listNeedsYouThreads,
   resolveNeedsYouReason,
   needsYouSinceMs,
@@ -258,11 +259,28 @@ describe("createNextNeedsYouSession", () => {
     expect(moved.opened).toEqual(["env:a"]);
   });
 
+  it("treats opening a row of the queue as a Next session", () => {
+    const { session, opened, setQueue } = setup(true);
+    session.openEntry({ key: "env:b", ref: {} as never, sinceMs: 0 });
+    session.openKeyChanged("env:b");
+    setQueue(["env:a", "env:c"]);
+    session.queueChanged([{ key: "env:a" }, { key: "env:c" }]);
+    expect(opened).toEqual(["env:b", "env:a"]);
+  });
+
   it("says so when nothing else needs the user", () => {
     const { session, nothingCount, setQueue } = setup(true);
     setQueue(["env:a"]);
     session.openKeyChanged("env:a");
     session.goNext();
     expect(nothingCount()).toBe(1);
+  });
+});
+
+describe("formatNeedsYouBadge", () => {
+  it("hides at zero and caps at 9+", () => {
+    expect(formatNeedsYouBadge(0)).toBeNull();
+    expect(formatNeedsYouBadge(4)).toBe("4");
+    expect(formatNeedsYouBadge(12)).toBe("9+");
   });
 });

@@ -15,9 +15,3 @@ export function resolveActiveTouchTab(input: {
   if (pathname.startsWith("/session/")) return "session";
   return null;
 }
-
-/** "9+" past nine, so the badge stays one size. */
-export function formatTouchTabBadge(count: number): string | null {
-  if (count <= 0) return null;
-  return count > 9 ? "9+" : String(count);
-}

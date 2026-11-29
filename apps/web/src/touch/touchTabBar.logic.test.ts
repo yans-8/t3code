@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatTouchTabBadge, resolveActiveTouchTab } from "./touchTabBar.logic";
+import { resolveActiveTouchTab } from "./touchTabBar.logic";
 
 describe("resolveActiveTouchTab", () => {
   it("maps each tab's page", () => {
@@ -17,13 +17,5 @@ describe("resolveActiveTouchTab", () => {
   });
   it("lights Threads while its sheet is open over any page", () => {
     expect(resolveActiveTouchTab({ pathname: "/", threadsSheetOpen: true })).toBe("threads");
-  });
-});
-
-describe("formatTouchTabBadge", () => {
-  it("hides at zero and caps at 9+", () => {
-    expect(formatTouchTabBadge(0)).toBeNull();
-    expect(formatTouchTabBadge(4)).toBe("4");
-    expect(formatTouchTabBadge(12)).toBe("9+");
   });
 });

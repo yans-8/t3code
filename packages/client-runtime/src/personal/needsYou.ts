@@ -233,6 +233,11 @@ export function createNextNeedsYouSession(input: {
 
   return {
     goNext,
+    /** Opens one entry of the queue as a Next session, so acting there moves on to the next. */
+    openEntry: (entry: NeedsYouEntry) => {
+      sessionKey = entry.key;
+      input.open(entry);
+    },
     /** The client's queue changed; advances when the thread Next opened stopped needing the user. */
     queueChanged: (queue: ReadonlyArray<Pick<NeedsYouEntry, "key">>) => {
       if (!shouldAdvanceNextNeedsYou({ sessionKey, openKey, queue })) return;
@@ -247,4 +252,10 @@ export function createNextNeedsYouSession(input: {
     },
     openKey: () => openKey,
   };
+}
+
+/** A tab badge for the Needs you count: none at zero, "9+" past nine so it stays one size. */
+export function formatNeedsYouBadge(count: number): string | null {
+  if (count <= 0) return null;
+  return count > 9 ? "9+" : String(count);
 }

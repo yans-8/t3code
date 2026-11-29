@@ -6,7 +6,7 @@ import {
   openThreadTab,
   parseStoredThreadTabs,
   resolveThreadTabSwipe,
-} from "./openThreadTabs.logic";
+} from "./openThreadTabs.ts";
 
 describe("openThreadTab", () => {
   it("puts a newly opened thread at the left", () => {

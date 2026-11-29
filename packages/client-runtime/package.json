@@ -427,6 +427,10 @@
       "types": "./src/personal/needsYou.ts",
       "default": "./src/personal/needsYou.ts"
     },
+    "./personal/open-thread-tabs": {
+      "types": "./src/personal/openThreadTabs.ts",
+      "default": "./src/personal/openThreadTabs.ts"
+    },
     "./personal/stuck-threads": {
       "types": "./src/personal/stuckThreads.ts",
       "default": "./src/personal/stuckThreads.ts"

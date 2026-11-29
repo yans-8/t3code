@@ -1,3 +1,4 @@
+import { formatNeedsYouBadge } from "@t3tools/client-runtime/personal/needs-you";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useLocation, useParams, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -12,7 +13,7 @@ import {
 } from "../components/sessionMode/sessionModeNavigation";
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
-import { formatTouchTabBadge, resolveActiveTouchTab, type TouchTab } from "./touchTabBar.logic";
+import { resolveActiveTouchTab, type TouchTab } from "./touchTabBar.logic";
 import { useTextEntryFocused } from "./useTextEntryFocused";
 
 // The Session tab returns to the last session opened in this app run, else starts one.
@@ -71,7 +72,7 @@ export function TouchTabBar() {
       tab: "needs-you",
       label: gt("Needs you", { $context: "phone tab: threads waiting on the user" }),
       icon: BellDotIcon,
-      badge: formatTouchTabBadge(needsYouCount),
+      badge: formatNeedsYouBadge(needsYouCount),
     },
     { tab: "threads", label: gt("Threads", { $context: "phone tab" }), icon: ListIcon },
     {
