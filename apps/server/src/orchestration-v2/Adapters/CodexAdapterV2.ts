@@ -344,7 +344,7 @@ const CODEX_INITIALIZE_TIMEOUT = "30 seconds";
 const CodexThreadSampleResponse = Schema.Struct({ text: Schema.NullOr(Schema.String) });
 const decodeCodexThreadSampleResponse = Schema.decodeUnknownEffect(CodexThreadSampleResponse);
 export const CODEX_PROMPT_SUGGESTION_PROMPT =
-  "Predict the next message the user will send in this conversation. Reply with only that message, written as the user would type it, in under 20 words. Do not use tools. If there is no clear next step, reply with nothing.";
+  "Suggest a useful next message for the user only if it makes a decision or adds an instruction that is not already authorized or stated in the conversation. Do not suggest asking the assistant to finish work already requested, or repeat an action the user can take directly. If no useful message is needed, reply with nothing. Otherwise reply only with the message as the user would type it, under 20 words. Do not use tools.";
 const CODEX_CLIENT_CAPABILITIES = {
   experimentalApi: true,
   optOutNotificationMethods: ["turn/diff/updated"],

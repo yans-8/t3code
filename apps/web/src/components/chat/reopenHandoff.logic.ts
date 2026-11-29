@@ -36,7 +36,7 @@ function contentLines(text: string): ReadonlyArray<string> {
 export function leadOfMessage(text: string): string | null {
   for (const line of contentLines(text)) {
     const plain = plainLine(line);
-    if (!/[\p{L}\p{N}]/u.test(plain)) continue;
+    if (!/[\p{L}\p{N}]/u.test(plain) || /^(?:yes|no|okay|sure|right)[.!]?$/i.test(plain)) continue;
     const sentence = /^(.+?[.!?])(?:\s|$)/u.exec(plain)?.[1] ?? plain;
     return cap(sentence.replace(/:$/, ""));
   }
@@ -56,6 +56,18 @@ export function nextStepOfMessage(text: string): string | null {
     if (/[\p{L}\p{N}]/u.test(inline)) return cap(inline);
     const following = lines.slice(index + 1).find((line) => /[\p{L}\p{N}]/u.test(plainLine(line)));
     if (following !== undefined) return cap(plainLine(following));
+  }
+  // Surface explicit instructions to the user even when the reply has no "Next" heading.
+  for (const line of lines) {
+    const plain = plainLine(line);
+    const instruction =
+      /(?:^|[.!?]\s+)((?:please\s+)?(?:quit|restart|reopen)\b[^.!?]*[.!?]?)/i.exec(plain)?.[1];
+    if (instruction) return cap(instruction);
+    const required =
+      /(?:^|[.!?]\s+)([^.!?]*(?:requires|need to|must)\s+(?:you to\s+)?(?:quit|restart|reopen)\b[^.!?]*[.!?]?)/i.exec(
+        plain,
+      )?.[1];
+    if (required) return cap(required);
   }
   const paragraphs = stripCodeBlocks(text)
     .split(/\n\s*\n/)

@@ -65,16 +65,18 @@ export function ThreadReopenHandoff(props: {
         <dl className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
           {handoff.done !== null ? (
             <>
-              <dt className="text-muted-foreground">{gt("Done", { $context: "work finished" })}</dt>
+              <dt className="text-muted-foreground">{gt("Reply")}</dt>
               <dd className="min-w-0 truncate text-foreground">{handoff.done}</dd>
             </>
           ) : null}
-          <dt className="text-muted-foreground">
-            {gt("Waiting", { $context: "work waiting on the user" })}
-          </dt>
-          <dd className="min-w-0 truncate text-foreground">
-            {waiting.length > 0 ? waiting.join(" · ") : gt("Nothing waits on you")}
-          </dd>
+          {waiting.length > 0 ? (
+            <>
+              <dt className="text-muted-foreground">
+                {gt("Waiting", { $context: "work waiting on the user" })}
+              </dt>
+              <dd className="min-w-0 truncate text-foreground">{waiting.join(" · ")}</dd>
+            </>
+          ) : null}
           {handoff.next !== null ? (
             <>
               <dt className="text-muted-foreground">{gt("Next", { $context: "next step" })}</dt>

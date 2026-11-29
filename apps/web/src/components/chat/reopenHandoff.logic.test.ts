@@ -52,6 +52,13 @@ describe("nextStepOfMessage", () => {
     ).toBe("Want me to open a PR?");
   });
 
+  it("surfaces a restart instruction without a heading", () => {
+    expect(nextStepOfMessage("Built and staged.\n\nPlease quit and reopen T3 to install it.")).toBe(
+      "Please quit and reopen T3 to install it.",
+    );
+    expect(leadOfMessage("Yes.\n\nBuilt and staged.")).toBe("Built and staged.");
+  });
+
   it("is null when the message names no next step", () => {
     expect(nextStepOfMessage("All tests pass.")).toBeNull();
     expect(nextStepOfMessage("Should I continue?")).toBeNull();
