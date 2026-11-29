@@ -277,6 +277,53 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
   });
 }
 
+it("shows the bent arrow for existing forks and marked continuations", async () => {
+  const activeProject = project("lineage");
+  const source = threadShell(activeProject.id, 0);
+  const fork = threadShell(activeProject.id, 1);
+  const continuation = threadShell(activeProject.id, 2);
+  const lineage = {
+    parentThreadId: source.id,
+    rootThreadId: source.id,
+    relationshipToParent: "fork" as const,
+  };
+  const threadRef = scopeThreadRef(activeProject.environmentId, source.id);
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    source,
+    { ...fork, lineage },
+    { ...continuation, lineage: { ...lineage, continuation: true } },
+  ]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn().mockResolvedValue(null),
+    routeDraftId: null,
+    routeThreadRef: threadRef,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+
+  for (const [title, accessibleTitle] of [
+    [fork.title, "Forked thread: Thread 1"],
+    [continuation.title, "Continued thread: Thread 2"],
+  ] as const) {
+    const row = screen.getByRole("button", { name: new RegExp(accessibleTitle) });
+    await expect.element(row.getByText(title, { exact: true })).toBeVisible();
+    const marker = row.element().querySelector<SVGElement>("svg.lucide-forward");
+    await expect.element(marker).toBeVisible();
+  }
+  const sourceRow = screen.getByRole("button", { name: /^Thread 0/ });
+  await expect.element(sourceRow).toBeVisible();
+  expect(sourceRow.element().querySelector("svg.lucide-forward")).toBeNull();
+});
+
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {

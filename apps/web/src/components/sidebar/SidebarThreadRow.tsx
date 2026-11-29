@@ -1215,19 +1215,23 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       </span>
     ) : null;
 
+  const isContinuation = thread.lineage.continuation === true;
+  const isFork = thread.lineage.relationshipToParent === "fork" && !thread.lineage.sideChat;
   const accessibility = resolveSidebarRowAccessibility({
-    title: thread.lineage.continuation
+    title: isContinuation
       ? gt("Continued thread: {title}", { title: thread.title })
-      : thread.title,
+      : isFork
+        ? gt("Forked thread: {title}", { title: thread.title })
+        : thread.title,
     statusLabel: pendingSync ? gt("Pending") : (topStatus?.label ?? null),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
 
-  const continuationMarker = thread.lineage.continuation ? (
+  const lineageMarker = isFork ? (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0 text-muted-foreground" />}
-      label={gt("Continued thread")}
+      label={isContinuation ? gt("Continued thread") : gt("Forked thread")}
     >
       <ForwardIcon aria-hidden className="size-3.5" />
     </SharedTooltipTrigger>
@@ -1582,7 +1586,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 </span>
               )}
               {draftIndicator}
-              {continuationMarker}
+              {lineageMarker}
               {title}
               {multiline && !needsYou ? titleLineIcons : null}
               {pinIndicator}
@@ -1908,7 +1912,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {props.sweepAction !== null ? dragDestination : null}
             </div>
             <div className="mt-1 flex min-w-0 items-center gap-1.5">
-              {continuationMarker}
+              {lineageMarker}
               {title}
               {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
               {titleLineIcons}
