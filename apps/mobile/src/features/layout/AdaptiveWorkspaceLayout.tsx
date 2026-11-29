@@ -1,4 +1,5 @@
 import { useGT } from "gt-react-native";
+import { hidesEntryPoint } from "../personal/personal-shell";
 import {
   WorkspaceColumnsRendererContext,
   WorkspacePresentationHostContext,
@@ -531,7 +532,12 @@ function AdaptiveWorkspaceLayoutContent(
   };
   const handleOpenFilesCommand = () => {
     const activeThread = parseActiveThreadPath(pathname);
-    if (!layout.usesSplitView || !fileInspector.supported || activeThread === null) {
+    if (
+      !layout.usesSplitView ||
+      !fileInspector.supported ||
+      activeThread === null ||
+      hidesEntryPoint("files")
+    ) {
       return false;
     }
     showInspector();

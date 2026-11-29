@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { hidesEntryPoint } from "../personal/personal-shell";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
@@ -842,7 +843,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         showBadge: providerInstance.showBadge,
       })
     : null;
-  const pr = useThreadPr(thread);
+  const threadPr = useThreadPr(thread);
+  const pr = hidesEntryPoint("pullRequests") ? null : threadPr;
   const prBadgeLabel = pr ? resolveThreadPrBadgeAction(pr, m).accessibilityLabel : null;
   const handleOpenPullRequests = useCallback(() => {
     if (pr) onOpenThreadPullRequests(thread, pr);

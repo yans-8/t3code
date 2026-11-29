@@ -16,9 +16,20 @@ export type WorkspaceTab = NavigationTab;
 export type WorkspaceSearchTab = WorkspaceTab | "settings";
 export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 
+/** Tabs that are one page with no list search: they keep no query or search mode. */
+function isSinglePageTab(tab: WorkspaceSearchTab) {
+  return (
+    tab === "usage" ||
+    tab === "workflows" ||
+    tab === "needsYou" ||
+    tab === "session" ||
+    tab === "today"
+  );
+}
+
 /** Settings, Chats, pull requests and issues pair a list with a detail column; the others are one page. */
 export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false) {
-  return settingsOpen || (tab !== "usage" && tab !== "workflows");
+  return settingsOpen || !isSinglePageTab(tab);
 }
 
 export interface WorkspaceTabState {
@@ -56,6 +67,9 @@ export function initialWorkspaceTabsState(
       issues: emptyTab(),
       workflows: emptyTab(),
       usage: emptyTab(),
+      needsYou: emptyTab(),
+      session: emptyTab(),
+      today: emptyTab(),
       settings: emptyTab(),
     },
   };
@@ -82,7 +96,7 @@ export function workspaceTabsReducer(
           selectionRevision: state.selectionRevision + 1,
         };
   const tab = action.tab ?? state.selectedTab;
-  if (tab === "usage" || tab === "workflows") return state;
+  if (isSinglePageTab(tab)) return state;
   const current = state.tabs[tab];
   let next: WorkspaceTabState;
   switch (action.type) {

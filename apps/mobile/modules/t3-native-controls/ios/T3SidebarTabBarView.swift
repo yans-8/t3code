@@ -44,6 +44,8 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     didSet { if tabs != oldValue { updateItems() } }
   }
   var selectedTab = "threads" { didSet { updateSelection() } }
+  /** Badge text by tab, such as the Needs you count; a tab missing from it shows no badge. */
+  var badges: [String: String] = [:] { didSet { if badges != oldValue { updateBadges() } } }
   var selectedColor: UIColor = .systemBlue { didSet { tabBar.tintColor = selectedColor } }
   var compact = false {
     didSet {
@@ -112,11 +114,13 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     let labels = [
       "threads": "Chats", "pullRequests": "PRs", "issues": "Issues", "workflows": "Workflows",
       "usage": "Usage", "settings": "Settings",
+      "needsYou": "Needs you", "session": "Session", "today": "Today",
     ]
     let issueIcon = UIImage(named: "issue", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let symbols = [
       "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
       "usage": "chart.bar.xaxis", "settings": "gearshape",
+      "needsYou": "bell.badge", "session": "square.split.2x1", "today": "sun.max",
     ]
     for (tab, label) in labels {
       let icon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle")
@@ -124,6 +128,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       item.accessibilityLabel = label
       item.accessibilityIdentifier = "workspace-tab-\(tab)"
       if tab == "threads" { item.selectedImage = tabIcon(UIImage(systemName: "text.bubble.fill")) }
+      if tab == "needsYou" { item.selectedImage = tabIcon(UIImage(systemName: "bell.badge.fill")) }
       itemsByTab[tab] = item
     }
   }
@@ -134,7 +139,15 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       item.tag = index
       return item
     }
+    updateBadges()
     updateSelection()
+  }
+
+  private func updateBadges() {
+    for (tab, item) in itemsByTab {
+      let badge = badges[tab]
+      if item.badgeValue != badge { item.badgeValue = badge }
+    }
   }
 
   private func layoutCompose(alongside frame: CGRect) {
