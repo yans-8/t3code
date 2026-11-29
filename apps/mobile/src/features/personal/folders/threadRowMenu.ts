@@ -11,26 +11,21 @@ import {
 } from "@t3tools/client-runtime/state/thread-folders";
 import type { ThreadFolder, ThreadMenuLayout } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useMemo } from "react";
 
 import { m, type MessageResolver } from "../../../i18n/messages";
-import { mobilePreferencesAtom } from "../../../state/preferences";
+import { usePersonalClientSettings } from "../personalSettings";
 import { threadFoldersAtom } from "./threadFolderActions";
 
-const EMPTY_LAYOUT_KEY = JSON.stringify({ order: [], hidden: [] });
+const EMPTY_LAYOUT: ThreadMenuLayout = { order: [], hidden: [] };
 
 /**
  * Rows read these through string keys: the preference store and server configs hand out new
  * objects on unrelated writes, and every row would re-render for each one.
  */
 export function useThreadRowMenuLayout(): ThreadMenuLayout {
-  const key = useAtomValue(mobilePreferencesAtom, (preferences) =>
-    AsyncResult.isSuccess(preferences) && preferences.value.threadMenuLayout !== undefined
-      ? JSON.stringify(preferences.value.threadMenuLayout)
-      : EMPTY_LAYOUT_KEY,
-  );
+  const key = JSON.stringify(usePersonalClientSettings().threadMenuLayout ?? EMPTY_LAYOUT);
   return useMemo(() => JSON.parse(key) as ThreadMenuLayout, [key]);
 }
 

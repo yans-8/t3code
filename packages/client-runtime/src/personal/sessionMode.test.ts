@@ -313,12 +313,14 @@ describe("splitEmailFences", () => {
     expect(
       splitEmailFences('Draft:\n```email\n{"to": "x"}\n```\n```json\n{}\n```\n~~~email\nTo: y'),
     ).toEqual([
-      { kind: "markdown", text: "Draft:" },
-      { kind: "email", body: '{"to": "x"}' },
-      { kind: "markdown", text: "```json\n{}\n```" },
-      { kind: "email", body: "To: y" },
+      { kind: "markdown", text: "Draft:", line: 0 },
+      { kind: "email", body: '{"to": "x"}', line: 1 },
+      { kind: "markdown", text: "```json\n{}\n```", line: 4 },
+      { kind: "email", body: "To: y", line: 7 },
     ]);
-    expect(splitEmailFences("Only prose")).toEqual([{ kind: "markdown", text: "Only prose" }]);
+    expect(splitEmailFences("Only prose")).toEqual([
+      { kind: "markdown", text: "Only prose", line: 0 },
+    ]);
   });
 });
 

@@ -106,7 +106,6 @@ import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import { ThreadFolderRow, useExpandedThreadFolderIds } from "../personal/folders/ThreadFolderRow";
 import { useThreadRowFolders } from "../personal/folders/threadRowMenu";
-import { startDesktopClientSettingsCopy } from "../personal/personalSettings";
 import {
   homeThreadListItemsAreEqual,
   withThreadListFolders,
@@ -469,8 +468,6 @@ export function HomeScreen(props: HomeScreenProps) {
     onSelectThread(thread);
   };
   useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- copies the desktop app's thread menu order and day start once, when its host first connects; idempotent
-  useEffect(() => startDesktopClientSettingsCopy(), []);
   const threadFolders = useThreadRowFolders();
   const expandedFolderIds = useExpandedThreadFolderIds();
   const foldersFiltered = v2ScopedProjectGroup !== null || props.selectedEnvironmentId !== null;

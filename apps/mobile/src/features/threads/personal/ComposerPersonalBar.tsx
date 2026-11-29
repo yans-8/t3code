@@ -199,7 +199,7 @@ export function ComposerPersonalBar(props: {
   readonly onEdit: (text: string) => void;
 }) {
   const gt = useGT();
-  const settings = usePersonalThreadSettings(props.environmentId, props.serverConfig);
+  const settings = usePersonalThreadSettings();
   const draft = useComposerDraft(props.draftKey);
   const projection = useSelectedThreadProjection();
   const items = useSelectedThreadVisibleTurnItems();

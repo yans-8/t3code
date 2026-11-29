@@ -42,22 +42,42 @@ function hostEnvironment(): EnvironmentId | null {
 }
 
 async function importFrom(environmentId: EnvironmentId): Promise<boolean> {
+  return (await copyHostClientSettings(environmentId)) !== "unavailable";
+}
+
+export type HostClientSettingsCopy = "copied" | "none" | "unavailable";
+
+/** One read of the host's saved client settings, stored on this device. */
+async function copyHostClientSettings(
+  environmentId: EnvironmentId,
+): Promise<HostClientSettingsCopy> {
   const result = await runAtomCommand(
     appAtomRegistry,
     serverEnvironment.getHostClientSettings,
     { environmentId, input: {} },
     { reportFailure: false },
   );
-  if (result._tag !== "Success") return false;
+  if (result._tag !== "Success") return "unavailable";
   // The desktop app never saved settings there: keep what this device has.
-  if (result.value === null) return true;
+  if (result.value === null) return "none";
   const saved = await runAtomCommand(
     appAtomRegistry,
     saveMobilePreferences,
-    { hostClientSettings: pickPersonalHostClientSettings(result.value) },
+    {
+      hostClientSettings: pickPersonalHostClientSettings(result.value),
+      hostClientSettingsCopiedAt: new Date().toISOString(),
+    },
     { reportFailure: false },
   );
-  return saved._tag === "Success";
+  return saved._tag === "Success" ? "copied" : "unavailable";
+}
+
+/** Copies the host's settings again now, for the Copy from the desktop app button. */
+export function refreshHostClientSettings(): Promise<HostClientSettingsCopy> {
+  const environmentId = hostEnvironment();
+  return environmentId === null
+    ? Promise.resolve("unavailable")
+    : copyHostClientSettings(environmentId);
 }
 
 /**

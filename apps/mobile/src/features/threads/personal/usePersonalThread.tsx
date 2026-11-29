@@ -57,7 +57,7 @@ export function usePersonalThread(input: {
 }) {
   const gt = useGT();
   const registry = useContext(RegistryContext);
-  const settings = usePersonalThreadSettings(input.environmentId, input.serverConfig);
+  const settings = usePersonalThreadSettings();
   const readingKey = useReadingKey();
   const [actionTarget, setActionTarget] = useState<MessageActionTarget | null>(null);
   // Read once as the thread opens, before this visit's watermark lands, as on the desktop.

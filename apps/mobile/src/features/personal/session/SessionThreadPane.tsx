@@ -1,3 +1,4 @@
+import { parseEmailBlock } from "@t3tools/client-runtime/personal/email-cards";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AssistantMessageItem,
@@ -22,7 +23,6 @@ import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
 import { LaneComposer } from "./LaneComposer";
 import { LaneMarkdown } from "./LaneMarkdown";
 import type { SessionPinnedCardComponent } from "./SessionPinnedCard";
-import { parseLaneEmailDraft } from "./laneEmailCard.logic";
 import { useLaneSend } from "./useLaneSend";
 
 type TurnItem = OrchestrationV2ProjectedTurnItem;
@@ -46,7 +46,7 @@ export function useLaneArtifact(threadRef: ScopedThreadRef, kind: LaneArtifactKi
 /** The collapsed line for a pinned reply: its email's subject, else its first line of prose. */
 export function laneArtifactSummary(artifact: AssistantMessageItem): string | null {
   const subjects = splitEmailFences(artifact.text).flatMap((segment) =>
-    segment.kind === "email" ? [parseLaneEmailDraft(segment.body)?.subject ?? ""] : [],
+    segment.kind === "email" ? [parseEmailBlock(segment.body)?.subject ?? ""] : [],
   );
   return pinnedCardSummary(
     artifact.text,

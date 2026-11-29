@@ -19,6 +19,7 @@ export const PERSONAL_HOST_CLIENT_SETTING_KEYS = [
   "autoContinueEnabled",
   "readAloudButton",
   "voiceReadingSpeed",
+  "contextContinueSuggestionPercent",
   "chatJumpAcceleration",
   "dayStartHour",
   "endOfDayReminderTime",

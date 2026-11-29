@@ -19,6 +19,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/pre
 import { enqueueThreadOutboxMessage } from "../../../state/thread-outbox";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { buildSessionStartMessage, listSessionStartProjects } from "./sessionStart";
+import { usePersonalClientSetting } from "../host-client-settings";
 import { setSessionCoordinator } from "./sessionState";
 
 const RECENT_SESSION_LIMIT = 20;
@@ -36,9 +37,11 @@ export function SessionStartScreen() {
   const projects = useProjects();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
+  // A prompt edited on this phone, else the desktop app's (Yan's "start atlas in session mode").
+  const hostPrompt = usePersonalClientSetting("sessionModeStartPrompt");
   const storedPrompt = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.sessionModeStartPrompt ?? "")
-    : "";
+    ? (preferences.value.sessionModeStartPrompt ?? hostPrompt)
+    : hostPrompt;
   const [prompt, setPrompt] = useState<string | null>(null);
   const shownPrompt = prompt ?? storedPrompt;
   const coordinators = listSessionCoordinators(shells).slice(0, RECENT_SESSION_LIMIT);

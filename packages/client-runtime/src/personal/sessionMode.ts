@@ -265,35 +265,49 @@ export function hasEmailFence(text: string): boolean {
 
 /** A message cut into prose and its ```email fences, in order; an email card renders each fence. */
 export type EmailFenceSegment =
-  | { readonly kind: "markdown"; readonly text: string }
-  | { readonly kind: "email"; readonly body: string };
+  | { readonly kind: "markdown"; readonly text: string; readonly line: number }
+  | { readonly kind: "email"; readonly body: string; readonly line: number };
 
 export function splitEmailFences(text: string): ReadonlyArray<EmailFenceSegment> {
   const segments: EmailFenceSegment[] = [];
   let prose: string[] = [];
-  let open: { readonly marker: string; readonly email: boolean; lines: string[] } | null = null;
-  const flushProse = () => {
-    if (prose.join("").trim().length > 0)
-      segments.push({ kind: "markdown", text: prose.join("\n") });
+  let proseLine = 0;
+  let open: {
+    readonly marker: string;
+    readonly email: boolean;
+    readonly line: number;
+    lines: string[];
+  } | null = null;
+  const flushProse = (nextLine: number) => {
+    if (prose.join("").trim().length > 0) {
+      segments.push({ kind: "markdown", text: prose.join("\n"), line: proseLine });
+    }
     prose = [];
+    proseLine = nextLine;
   };
-  for (const line of text.split("\n")) {
+  text.split("\n").forEach((line, index) => {
     const fence = FENCE.exec(line);
     if (open === null) {
       if (fence) {
-        open = { marker: fence[1]!, email: fence[2]!.toLowerCase() === "email", lines: [] };
-        if (open.email) flushProse();
+        open = {
+          marker: fence[1]!,
+          email: fence[2]!.toLowerCase() === "email",
+          line: index,
+          lines: [],
+        };
+        if (open.email) flushProse(index);
         else prose.push(line);
       } else {
         prose.push(line);
       }
-      continue;
+      return;
     }
     const closes = fence !== null && fence[1]!.startsWith(open.marker) && fence[2] === "";
     if (open.email) {
       if (closes) {
-        segments.push({ kind: "email", body: open.lines.join("\n") });
+        segments.push({ kind: "email", body: open.lines.join("\n"), line: open.line });
         open = null;
+        proseLine = index + 1;
       } else {
         open.lines.push(line);
       }
@@ -301,10 +315,18 @@ export function splitEmailFences(text: string): ReadonlyArray<EmailFenceSegment>
       prose.push(line);
       if (closes) open = null;
     }
-  }
+  });
   // An unclosed fence (a reply still streaming) runs to the end of the text.
-  if (open?.email) segments.push({ kind: "email", body: open.lines.join("\n") });
-  else flushProse();
+  const unclosed = open as {
+    readonly email: boolean;
+    readonly line: number;
+    lines: string[];
+  } | null;
+  if (unclosed?.email) {
+    segments.push({ kind: "email", body: unclosed.lines.join("\n"), line: unclosed.line });
+  } else {
+    flushProse(0);
+  }
   return segments;
 }
 

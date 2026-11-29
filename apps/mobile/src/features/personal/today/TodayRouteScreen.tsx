@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useRoute } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { useEffect } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,7 +15,7 @@ import { useThreadListActions } from "../../home/useThreadListActions";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { useSelectWorkspaceTab } from "../../layout/workspace/useSelectWorkspaceTab";
 import { SettingsScreen } from "../../settings/components/SettingsScreen";
-import { startDesktopClientSettingsCopy, usePersonalClientSettings } from "../personalSettings";
+import { usePersonalClientSettings } from "../personalSettings";
 import { TodayEndOfDaySection } from "./TodayEndOfDaySection";
 import { TodayRecordingsSection } from "./TodayRecordingsSection";
 import { TodayTidySection } from "./TodayTidySection";
@@ -39,9 +38,6 @@ export function TodayRouteScreen() {
   const selectDetail = useSelectWorkspaceDetail();
   const selectTab = useSelectWorkspaceTab();
   const { archiveThread } = useThreadListActions();
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- copies the desktop app's menu order and day start once, when its host first connects; idempotent across mounts
-  useEffect(() => startDesktopClientSettingsCopy(), []);
 
   const openThread = (environmentId: string, threadId: string) =>
     selectDetail({ name: "Thread", params: { environmentId, threadId } });

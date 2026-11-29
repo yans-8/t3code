@@ -1,9 +1,18 @@
+import {
+  emailCardKey,
+  emailDraftsInMarkdown,
+  isAtlasDraft,
+  parseEmailBlock,
+  uniqueAtlasDrafts,
+} from "@t3tools/client-runtime/personal/email-cards";
 import { splitEmailFences } from "@t3tools/client-runtime/personal/session-mode";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import type { ComponentType } from "react";
+import { type ComponentType, useMemo } from "react";
 import { View } from "react-native";
 
-import { LaneEmailCard } from "./LaneEmailCard";
+import { scopedThreadKey } from "../../../lib/scopedEntities";
+import { EmailCard } from "../../threads/personal/EmailCard";
+import { PersonalThreadContext } from "../../threads/personal/PersonalThreadContext";
 import { LaneMarkdown } from "./LaneMarkdown";
 
 export interface SessionPinnedCardProps {
@@ -22,22 +31,53 @@ export interface SessionPinnedCardProps {
  */
 export type SessionPinnedCardComponent = ComponentType<SessionPinnedCardProps>;
 
-/** The default pinned reply: its prose as markdown and each email fence as a lane email card. */
+/**
+ * The default pinned reply: its prose as markdown and each email fence as the thread screen's
+ * email card, acting on the lane's own thread.
+ */
 export function SessionPinnedCard(props: SessionPinnedCardProps) {
+  const { send } = props;
+  const actions = useMemo(
+    () => ({
+      environmentId: props.threadRef.environmentId,
+      threadId: props.threadRef.threadId,
+      threadKey: scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId),
+      canOperate: send !== null,
+      send: async (text: string) => {
+        if (send === null) return false;
+        return send(text).then(
+          () => true,
+          () => false,
+        );
+      },
+      quoteIntoComposer: () => {},
+      openMessageActions: () => {},
+    }),
+    [props.threadRef.environmentId, props.threadRef.threadId, send],
+  );
+  const atlasDrafts = props.streaming ? [] : uniqueAtlasDrafts(emailDraftsInMarkdown(props.text));
+  const lastAtlasKey = atlasDrafts.length >= 2 ? emailCardKey(atlasDrafts.at(-1)!) : null;
   return (
-    <View>
-      {splitEmailFences(props.text).map((segment) =>
-        segment.kind === "markdown" ? (
-          <LaneMarkdown key={`markdown:${segment.line}`} markdown={segment.text} />
-        ) : (
-          <LaneEmailCard
-            key={`email:${segment.line}`}
-            source={segment.body}
-            streaming={props.streaming}
-            send={props.send}
-          />
-        ),
-      )}
-    </View>
+    <PersonalThreadContext.Provider value={actions}>
+      <View>
+        {splitEmailFences(props.text).map((segment) => {
+          if (segment.kind === "markdown") {
+            return <LaneMarkdown key={`markdown:${segment.line}`} markdown={segment.text} />;
+          }
+          const draft = parseEmailBlock(segment.body);
+          if (draft === null) return null;
+          return (
+            <EmailCard
+              key={`email:${segment.line}`}
+              draft={draft}
+              actionsHidden={props.streaming}
+              approveAllDrafts={
+                isAtlasDraft(draft) && emailCardKey(draft) === lastAtlasKey ? atlasDrafts : null
+              }
+            />
+          );
+        })}
+      </View>
+    </PersonalThreadContext.Provider>
   );
 }

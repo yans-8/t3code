@@ -1,24 +1,25 @@
+import type { NeedsYouEntry } from "@t3tools/client-runtime/personal/needs-you";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
 /**
- * The "Everything that needs me" lanes, oldest wait first. This is the merge seam for the shared
- * needs-you queue (client-runtime/personal, from the native Needs you work): replace the body
- * of this function with that queue. Until then it is a stub that takes only threads waiting on
- * an approval or an answer, without snoozes, plans, guest messages or stuck runs.
+ * The "Everything that needs me" lanes: the shared Needs you queue (oldest wait first, stuck
+ * threads included), as thread shells, without the coordinator itself.
  */
 export function listNeedsYouLaneShells(
   shells: ReadonlyArray<EnvironmentThreadShell>,
   exclude: ScopedThreadRef,
+  queue: ReadonlyArray<NeedsYouEntry>,
 ): EnvironmentThreadShell[] {
-  return shells
-    .filter(
-      (shell) =>
-        shell.archivedAt === null &&
-        shell.deletedAt === null &&
-        shell.settledOverride !== "settled" &&
-        (shell.hasPendingApprovals || shell.hasPendingUserInput) &&
-        !(shell.environmentId === exclude.environmentId && shell.id === exclude.threadId),
-    )
-    .sort((left, right) => left.updatedAt.localeCompare(right.updatedAt));
+  const byRef = new Map(shells.map((shell) => [`${shell.environmentId}\u0000${shell.id}`, shell]));
+  return queue.flatMap((entry) => {
+    if (
+      entry.ref.environmentId === exclude.environmentId &&
+      entry.ref.threadId === exclude.threadId
+    ) {
+      return [];
+    }
+    const shell = byRef.get(`${entry.ref.environmentId}\u0000${entry.ref.threadId}`);
+    return shell === undefined ? [] : [shell];
+  });
 }

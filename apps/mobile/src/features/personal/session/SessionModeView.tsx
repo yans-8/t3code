@@ -43,6 +43,7 @@ import { useEnvironmentShellReadiness } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
+import { useNeedsYouQueue } from "../needs-you-state";
 import { listNeedsYouLaneShells } from "./needsYouLanes";
 import { SessionCoordinatorPane, SessionLanePane } from "./SessionPanes";
 import { setSessionCoordinator } from "./sessionState";
@@ -68,13 +69,16 @@ const SHEET_TIMING = { duration: MOBILE_MOTION.enter, reduceMotion: ReduceMotion
 
 function useSessionLanes(coordinator: ScopedThreadRef, source: SessionLaneSource) {
   const shells = useThreadShells();
+  const needsYouQueue = useNeedsYouQueue();
   const toLane = (thread: (typeof shells)[number]): Lane => {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     return { key: scopedThreadKey(ref), ref, title: thread.title };
   };
   const sessionLanes = listSessionLaneThreads(shells, coordinator).map(toLane);
   const lanes =
-    source === "session" ? sessionLanes : listNeedsYouLaneShells(shells, coordinator).map(toLane);
+    source === "session"
+      ? sessionLanes
+      : listNeedsYouLaneShells(shells, coordinator, needsYouQueue).map(toLane);
   return { sessionLanes, lanes };
 }
 
