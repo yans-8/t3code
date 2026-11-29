@@ -4,10 +4,12 @@ import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/co
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
-import { CheckIcon, ExternalLinkIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
+import { useState } from "react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useClientSettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
 import { useProject, useQuietThreadShell, useThreadVisibleTurnItems } from "../../state/entities";
 import { newMessageId } from "../../lib/utils";
@@ -17,6 +19,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { formatShortTimestamp } from "../../timestampFormat";
+import { useTouchLayout } from "../../touch/touchLayout";
 import ChatMarkdown from "../ChatMarkdown";
 import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
@@ -26,7 +29,7 @@ import { resolveNeedsYouReason } from "../Sidebar.logic";
 import { useOpenThreadPage } from "../workflows/WorkflowThreadPane";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { type LaneArtifactKind, pickLaneArtifact } from "./sessionMode.logic";
+import { type LaneArtifactKind, pickLaneArtifact, pinnedCardSummary } from "./sessionMode.logic";
 
 const NO_HIDDEN_ITEMS: ReadonlySet<string> = new Set();
 
@@ -139,7 +142,11 @@ function EmbeddedSessionChat(props: {
 }
 
 /** The coordinator: the plate pinned on top, then its last exchange and composer. */
-export function SessionCoordinator(props: { readonly threadRef: ScopedThreadRef }) {
+export function SessionCoordinator(props: {
+  readonly threadRef: ScopedThreadRef;
+  /** Its size and edge: a column beside the lanes, or the whole phone sheet. */
+  readonly className: string;
+}) {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "plate");
@@ -155,7 +162,7 @@ export function SessionCoordinator(props: { readonly threadRef: ScopedThreadRef 
     <aside
       data-side-chat-pane={props.threadRef.threadId}
       aria-label={gt("Coordinator")}
-      className="flex min-h-0 w-[360px] shrink-0 flex-col border-e"
+      className={cn("flex min-h-0 flex-col", props.className)}
     >
       <div className="flex max-h-[55%] shrink-0 flex-col border-b">
         <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-muted-foreground text-xs">
@@ -185,30 +192,74 @@ export function SessionCoordinator(props: { readonly threadRef: ScopedThreadRef 
 export function SessionLane(props: {
   readonly threadRef: ScopedThreadRef;
   readonly onDone: () => void;
+  /** Its size: a column sharing the row, or a whole phone page. */
+  readonly className: string;
 }) {
   const gt = useGT();
+  const { touch, phone } = useTouchLayout();
   const openThreadPage = useOpenThreadPage();
   const shell = useQuietThreadShell(props.threadRef);
   const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "item");
   const needsYou = shell !== null && resolveNeedsYouReason(shell) !== null;
+  // On a phone the pinned card folds into the header line, to give the conversation room.
+  const [pinCollapsed, setPinCollapsed] = useState(false);
+  const collapsible = phone && artifact !== null;
+  const collapsed = collapsible && pinCollapsed;
+  const title = shell?.title ?? gt("Loading the thread…");
+  const summary = collapsed && artifact !== null ? pinnedCardSummary(artifact.text) : null;
+  const heading = (
+    <h2 className="min-w-0 flex-1 truncate text-start text-xs font-medium">
+      {title}
+      {summary === null ? null : (
+        <span className="font-normal text-muted-foreground"> · {summary}</span>
+      )}
+    </h2>
+  );
   return (
     <section
       data-side-chat-pane={props.threadRef.threadId}
       aria-label={shell?.title ?? gt("Lane")}
-      className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-e last:border-e-0"
+      className={cn("flex min-h-0 min-w-0 flex-col", props.className)}
     >
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b pe-1 ps-3">
-        {needsYou ? (
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-1 border-b pe-1",
+          touch ? "h-11" : "h-9 ps-3",
+          touch && !collapsible && "ps-3",
+        )}
+      >
+        {needsYou && !collapsible ? (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
         ) : null}
-        <h2 className="min-w-0 flex-1 truncate text-xs font-medium">
-          {shell?.title ?? gt("Loading the thread…")}
-        </h2>
+        {collapsible ? (
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")}
+            onClick={() => setPinCollapsed((value) => !value)}
+            className="flex h-11 min-w-0 flex-1 items-center gap-1.5 ps-3 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ChevronDownIcon
+              aria-hidden
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform",
+                collapsed && "-rotate-90",
+              )}
+            />
+            {needsYou ? (
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
+            ) : null}
+            {heading}
+          </button>
+        ) : (
+          heading
+        )}
         <SharedTooltipTrigger
           render={
             <Button
               variant="ghost"
-              size="icon-xs"
+              size={touch ? "icon-xl" : "icon-xs"}
+              className={touch ? "sm:size-11" : undefined}
               aria-label={gt("Open thread")}
               onClick={() => openThreadPage(props.threadRef)}
             >
@@ -218,16 +269,25 @@ export function SessionLane(props: {
           label={gt("Open thread")}
           side="bottom"
         />
-        <Button variant="ghost" size="xs" disabled={shell === null} onClick={props.onDone}>
+        <Button
+          variant="ghost"
+          size={touch ? "sm-touch" : "xs"}
+          className={touch ? "sm:h-11" : undefined}
+          disabled={shell === null}
+          onClick={props.onDone}
+        >
           <CheckIcon />
           <T>Done</T>
         </Button>
       </div>
-      {artifact === null ? null : (
+      {artifact === null || collapsed ? null : (
         <SessionPinnedMessage
           threadRef={props.threadRef}
           message={artifact}
-          className="max-h-[50%] shrink-0 overflow-y-auto border-b px-4 py-3"
+          className={cn(
+            "shrink-0 overflow-y-auto border-b px-4 py-3",
+            phone ? "max-h-[40dvh]" : "max-h-[50%]",
+          )}
         />
       )}
       <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />

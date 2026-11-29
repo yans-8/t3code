@@ -7,11 +7,12 @@ import {
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { InfoIcon, LogOutIcon } from "lucide-react";
+import { ChevronDownIcon, InfoIcon, LogOutIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { observeResize } from "~/lib/observeResize";
+import { cn } from "~/lib/utils";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { m } from "../../i18n/messages";
@@ -22,6 +23,7 @@ import {
   threadTriagePermitted,
   useOrchestrationCommand,
 } from "../../state/use-orchestration-command";
+import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason } from "../Sidebar.logic";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -32,12 +34,13 @@ import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SessionCoordinator, SessionLane } from "./SessionLane";
+import { SessionLanePager, SessionPlateSheet, useVerticalPull } from "./SessionLanePager";
 import {
   closedLaneUndo,
+  laneSlotCount,
   lanesThatLeft,
   listSessionLaneThreads,
   splitLanes,
-  visibleLaneCount,
 } from "./sessionMode.logic";
 import { exitSessionMode } from "./sessionModeNavigation";
 
@@ -47,17 +50,16 @@ interface Lane {
   readonly title: string;
 }
 
-/** Room the waiting-lane tabs take beside the lanes. */
-const TAB_STRIP_WIDTH_PX = 32;
-
 /**
  * Session mode: the coordinator thread with its plate on the left, and one lane per item it
- * opened to the right. Lanes that do not fit wait as tabs.
+ * opened to the right. Lanes that do not fit wait as tabs. On an iPad two lanes share the row;
+ * on a phone the lanes page one per screen and the plate comes down over them as a sheet.
  */
 export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRef }) {
   const { coordinatorRef } = props;
   const gt = useGT();
   const router = useRouter();
+  const { touch, phone, tablet } = useTouchLayout();
   const source = useClientSettings((settings) => settings.sessionLaneSource);
   const coordinatorKey = scopedThreadKey(coordinatorRef);
   const coordinator = useQuietThreadShell(coordinatorRef);
@@ -85,12 +87,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
       if (width !== undefined) setAreaWidth(width);
     });
   }, [areaNode]);
-  const fitAll = visibleLaneCount(areaWidth);
-  // The tabs show only when lanes overflow, and then take room from the lanes.
-  const laneSlots =
-    lanes.length > fitAll && areaWidth !== null
-      ? visibleLaneCount(areaWidth - TAB_STRIP_WIDTH_PX)
-      : fitAll;
+  const laneSlots = laneSlotCount(lanes.length, areaWidth, tablet ? "tablet" : "desktop");
   const [promotedKey, setPromotedKey] = useState<string | null>(null);
   const { visible, waiting } = splitLanes(lanes, laneSlots, promotedKey);
 
@@ -157,9 +154,115 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the user when a lane of this session closes, through the toast manager, which lives outside React
   useEffect(() => announceLanesThatLeft(trackedLanes), [trackedLanes]);
 
+  const [plateOpen, setPlateOpen] = useState(false);
+  const platePull = useVerticalPull("down", false, () => setPlateOpen(true));
+
   const laneCostLabel = gt(
     "Items still on the plate cost nothing. Each open lane is one agent session: one opening turn that reads the item's prepared work, plus one turn per reply.",
   );
+  const sourceToggle = (
+    <ToggleGroup
+      aria-label={gt("Lanes")}
+      className="shrink-0"
+      size={touch ? "lg" : undefined}
+      value={[source]}
+      onValueChange={(next) => {
+        const value = next[0];
+        if (value === "session" || value === "needs-you") {
+          setPromotedKey(null);
+          void updateClientSettings({ sessionLaneSource: value });
+        }
+      }}
+    >
+      <Toggle value="session">
+        <T>This session</T>
+      </Toggle>
+      <Toggle value="needs-you">
+        <T>Everything that needs me</T>
+      </Toggle>
+    </ToggleGroup>
+  );
+  const coordinatorPane = (className: string) =>
+    coordinator === null && snapshotLoaded ? (
+      <p className={cn("p-3 text-xs text-muted-foreground", className)}>
+        <T>This thread is no longer there.</T>
+      </p>
+    ) : (
+      <SessionCoordinator threadRef={coordinatorRef} className={className} />
+    );
+  const noLanes = (
+    <Empty className="min-h-0 flex-1 justify-center-safe">
+      <EmptyHeader>
+        {source === "session" ? (
+          <>
+            <EmptyTitle>{gt("No lanes open")}</EmptyTitle>
+            <EmptyDescription>
+              {phone
+                ? gt('Open the plate and ask the coordinator to open items, for example "do 3, 5".')
+                : gt('Ask the coordinator to open items, for example "do 3, 5".')}
+            </EmptyDescription>
+          </>
+        ) : (
+          <EmptyTitle>{gt("Nothing needs you")}</EmptyTitle>
+        )}
+      </EmptyHeader>
+    </Empty>
+  );
+  const exitSession = () => void exitSessionMode(router, coordinatorRef);
+
+  if (phone) {
+    return (
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+        {/* Pulling the top bar or the pager down brings the plate down. */}
+        <WorkspacePageHeader
+          electron={isElectron}
+          className="touch-none gap-1 border-b"
+          {...platePull.handlers}
+        >
+          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
+            <T>Session</T>
+          </h1>
+          <Button
+            className="shrink-0"
+            variant="outline"
+            size="sm-touch"
+            aria-expanded={plateOpen}
+            onClick={() => setPlateOpen(true)}
+          >
+            <T>Plate</T>
+            <ChevronDownIcon />
+          </Button>
+          <Button
+            className="shrink-0"
+            variant="ghost"
+            size="icon-xl"
+            aria-label={gt("Exit session mode")}
+            onClick={exitSession}
+          >
+            <LogOutIcon />
+          </Button>
+        </WorkspacePageHeader>
+        <SessionLanePager
+          key={source}
+          lanes={lanes}
+          onDone={(ref) => void closeLane(ref)}
+          empty={noLanes}
+          pullHandlers={platePull.handlers}
+        />
+        <SessionPlateSheet
+          open={plateOpen}
+          onOpenChange={setPlateOpen}
+          toolbar={
+            <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-3 py-1.5">
+              {sourceToggle}
+            </div>
+          }
+        >
+          {coordinatorPane("min-h-0 flex-1")}
+        </SessionPlateSheet>
+      </SidebarInset>
+    );
+  }
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -172,25 +275,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
             {coordinator.title}
           </span>
         ) : null}
-        <ToggleGroup
-          aria-label={gt("Lanes")}
-          className="shrink-0"
-          value={[source]}
-          onValueChange={(next) => {
-            const value = next[0];
-            if (value === "session" || value === "needs-you") {
-              setPromotedKey(null);
-              void updateClientSettings({ sessionLaneSource: value });
-            }
-          }}
-        >
-          <Toggle value="session">
-            <T>This session</T>
-          </Toggle>
-          <Toggle value="needs-you">
-            <T>Everything that needs me</T>
-          </Toggle>
-        </ToggleGroup>
+        {sourceToggle}
         <SharedTooltipTrigger
           render={
             <Button variant="ghost" size="icon-xs" aria-label={laneCostLabel}>
@@ -206,57 +291,42 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
           </span>
         ) : null}
         <Button
-          className="ms-auto shrink-0"
+          className={cn("ms-auto shrink-0", touch && "sm:h-11")}
           variant="outline"
-          size="xs"
-          onClick={() => void exitSessionMode(router, coordinatorRef)}
+          size={touch ? "sm-touch" : "xs"}
+          onClick={exitSession}
         >
           <LogOutIcon />
           <T>Exit session mode</T>
         </Button>
       </WorkspacePageHeader>
       <div className="flex min-h-0 min-w-0 flex-1">
-        {coordinator === null && snapshotLoaded ? (
-          <p className="w-[360px] shrink-0 border-e p-3 text-xs text-muted-foreground">
-            <T>This thread is no longer there.</T>
-          </p>
-        ) : (
-          <SessionCoordinator threadRef={coordinatorRef} />
-        )}
+        {/* An iPad gives the plate a little less, so two lanes fit beside it in portrait. */}
+        {coordinatorPane(tablet ? "w-[300px] shrink-0 border-e" : "w-[360px] shrink-0 border-e")}
         <div ref={setAreaNode} className="flex min-h-0 min-w-0 flex-1">
-          {visible.length === 0 ? (
-            <Empty className="min-h-0 flex-1 justify-center-safe">
-              <EmptyHeader>
-                {source === "session" ? (
-                  <>
-                    <EmptyTitle>{gt("No lanes open")}</EmptyTitle>
-                    <EmptyDescription>
-                      {gt('Ask the coordinator to open items, for example "do 3, 5".')}
-                    </EmptyDescription>
-                  </>
-                ) : (
-                  <EmptyTitle>{gt("Nothing needs you")}</EmptyTitle>
-                )}
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            visible.map((lane) => (
-              <SessionLane
-                key={lane.key}
-                threadRef={lane.ref}
-                onDone={() => void closeLane(lane.ref)}
-              />
-            ))
-          )}
+          {visible.length === 0
+            ? noLanes
+            : visible.map((lane) => (
+                <SessionLane
+                  key={lane.key}
+                  threadRef={lane.ref}
+                  onDone={() => void closeLane(lane.ref)}
+                  className="flex-1 basis-0 border-e last:border-e-0"
+                />
+              ))}
           {waiting.length > 0 ? (
             <nav
               aria-label={gt("Waiting lanes")}
-              className="flex w-8 shrink-0 flex-col gap-1 overflow-y-auto border-s py-1"
+              className={cn(
+                "flex shrink-0 flex-col gap-1 overflow-y-auto border-s py-1",
+                touch ? "w-11" : "w-8",
+              )}
             >
               {waiting.map((lane) => (
                 <WaitingLaneTab
                   key={lane.key}
                   threadRef={lane.ref}
+                  touch={touch}
                   onSelect={() => setPromotedKey(lane.key)}
                 />
               ))}
@@ -270,6 +340,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
 
 function WaitingLaneTab(props: {
   readonly threadRef: ScopedThreadRef;
+  readonly touch: boolean;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
@@ -283,7 +354,11 @@ function WaitingLaneTab(props: {
           type="button"
           aria-label={title}
           onClick={props.onSelect}
-          className="flex w-full cursor-pointer flex-col items-center gap-1.5 py-2 text-muted-foreground text-xs hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className={cn(
+            "flex w-full cursor-pointer flex-col items-center gap-1.5 py-2 text-muted-foreground text-xs hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+            // A 44pt finger target across, and tall enough to aim at.
+            props.touch && "min-h-24 py-3",
+          )}
         />
       }
       label={title}

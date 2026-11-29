@@ -5,9 +5,20 @@ import {
   sessionThreadTag,
 } from "@t3tools/contracts";
 
-const MAX_VISIBLE_LANES = 3;
-/** Narrower than this, a lane's composer and email card stop fitting. */
-const LANE_MIN_WIDTH_PX = 340;
+import { findEmailDrafts } from "../chat/EmailCard.logic";
+
+/** Side-by-side lanes: Mac and web with a mouse, or an iPad. A phone pages one lane at a time. */
+export type SessionLaneFit = "desktop" | "tablet";
+
+const LANE_FIT: Record<
+  SessionLaneFit,
+  { readonly maxVisible: number; readonly minWidthPx: number; readonly tabStripWidthPx: number }
+> = {
+  // Narrower than 340px, a lane's composer and email card stop fitting a mouse layout.
+  desktop: { maxVisible: 3, minWidthPx: 340, tabStripWidthPx: 32 },
+  // Two lanes beside the plate on an iPad, even in portrait; tabs are 44pt finger targets.
+  tablet: { maxVisible: 2, minWidthPx: 230, tabStripWidthPx: 44 },
+};
 
 type LaneThread = Pick<
   EnvironmentThreadShell,
@@ -40,9 +51,60 @@ export function listSessionLaneThreads<T extends LaneThread>(
 }
 
 /** How many lanes fit side by side; all of them before the width is known. */
-export function visibleLaneCount(widthPx: number | null): number {
-  if (widthPx === null) return MAX_VISIBLE_LANES;
-  return Math.min(MAX_VISIBLE_LANES, Math.max(1, Math.floor(widthPx / LANE_MIN_WIDTH_PX)));
+export function visibleLaneCount(widthPx: number | null, fit: SessionLaneFit = "desktop"): number {
+  const { maxVisible, minWidthPx } = LANE_FIT[fit];
+  if (widthPx === null) return maxVisible;
+  return Math.min(maxVisible, Math.max(1, Math.floor(widthPx / minWidthPx)));
+}
+
+/** Lane slots in an area: the tabs show only when lanes overflow, and then take room. */
+export function laneSlotCount(
+  laneCount: number,
+  areaWidthPx: number | null,
+  fit: SessionLaneFit,
+): number {
+  const fitAll = visibleLaneCount(areaWidthPx, fit);
+  if (laneCount <= fitAll || areaWidthPx === null) return fitAll;
+  return visibleLaneCount(areaWidthPx - LANE_FIT[fit].tabStripWidthPx, fit);
+}
+
+/** The phone pager's place: the lane shown, and its index when it was last seen. */
+export interface LanePagerPosition {
+  readonly key: string | null;
+  readonly index: number;
+}
+
+/**
+ * The lane the phone pager shows. It follows its lane when others open or close; when its own
+ * lane closes, the neighbor that slid into its place, or the new last lane.
+ */
+export function resolvePagerIndex(
+  keys: ReadonlyArray<string>,
+  position: LanePagerPosition,
+): number {
+  if (keys.length === 0) return 0;
+  const found = position.key === null ? -1 : keys.indexOf(position.key);
+  if (found !== -1) return found;
+  return Math.min(Math.max(0, position.index), keys.length - 1);
+}
+
+/** The page a horizontal scroller rests nearest; `scrollLeft` is negative right to left. */
+export function pageIndexFromScroll(scrollLeft: number, pageWidth: number, count: number): number {
+  if (pageWidth <= 0 || count === 0) return 0;
+  return Math.min(count - 1, Math.max(0, Math.round(Math.abs(scrollLeft) / pageWidth)));
+}
+
+/** Pages that render their chat: the one shown and its neighbors, so a swipe lands on a live lane. */
+export function isPageMounted(index: number, current: number): boolean {
+  return Math.abs(index - current) <= 1;
+}
+
+/** How far a pull must travel, in px, to open or dismiss the plate sheet. */
+const PLATE_PULL_COMMIT_PX = 48;
+
+/** Whether a vertical pull of `deltaY` px (down is positive) commits in `direction`. */
+export function pullCommits(deltaY: number, direction: "down" | "up"): boolean {
+  return (direction === "down" ? deltaY : -deltaY) >= PLATE_PULL_COMMIT_PX;
 }
 
 /**
@@ -150,4 +212,28 @@ export function pickLaneArtifact(
     if (newestReply === null) newestReply = item;
   }
   return kind === "item" ? newestReply : null;
+}
+
+const MARKDOWN_LINE_MARKERS = /^\s{0,3}(#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)+/;
+const MARKDOWN_INLINE_MARKERS = /\*\*|__|`/g;
+
+/**
+ * One line that stands for a pinned card when it is collapsed: the email's subject, else the
+ * first line of prose with its markdown markers and table pipes taken out.
+ */
+export function pinnedCardSummary(text: string): string | null {
+  const subject = findEmailDrafts(text).findLast((draft) => draft.subject.trim().length > 0);
+  if (subject) return subject.subject.trim();
+  for (const line of scanMarkdown(text).proseLines) {
+    if (TABLE_SEPARATOR.test(line) && line.includes("-")) continue;
+    const plain = line
+      .replace(MARKDOWN_LINE_MARKERS, "")
+      .replace(MARKDOWN_INLINE_MARKERS, "")
+      .split("|")
+      .map((cell) => cell.trim())
+      .filter((cell) => cell.length > 0)
+      .join(" · ");
+    if (plain.length > 0) return plain;
+  }
+  return null;
 }
