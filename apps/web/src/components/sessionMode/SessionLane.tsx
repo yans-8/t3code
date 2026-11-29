@@ -23,13 +23,18 @@ import { useTouchLayout } from "../../touch/touchLayout";
 import ChatMarkdown from "../ChatMarkdown";
 import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
+import { findEmailDrafts } from "../chat/EmailCard.logic";
 import { QuoteReplySourceContext } from "../chat/quoteReply";
 import type { TimelineWindow } from "../chat/timelineWindow";
 import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
 import { useOpenThreadPage } from "../workflows/WorkflowThreadPane";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { type LaneArtifactKind, pickLaneArtifact, pinnedCardSummary } from "./sessionMode.logic";
+import {
+  type LaneArtifactKind,
+  pickLaneArtifact,
+  pinnedCardSummary,
+} from "@t3tools/client-runtime/personal/session-mode";
 
 const NO_HIDDEN_ITEMS: ReadonlySet<string> = new Set();
 
@@ -206,7 +211,14 @@ export function SessionLane(props: {
   const collapsible = phone && artifact !== null;
   const collapsed = collapsible && pinCollapsed;
   const title = shell?.title ?? gt("Loading the thread…");
-  const summary = collapsed && artifact !== null ? pinnedCardSummary(artifact.text) : null;
+  const summary =
+    collapsed && artifact !== null
+      ? pinnedCardSummary(
+          artifact.text,
+          findEmailDrafts(artifact.text).findLast((draft) => draft.subject.trim().length > 0)
+            ?.subject ?? null,
+        )
+      : null;
   const heading = (
     <h2 className="min-w-0 flex-1 truncate text-start text-xs font-medium">
       {title}

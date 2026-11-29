@@ -1,22 +1,19 @@
-import { useGT } from "gt-react-native";
+import { SessionModeView } from "./SessionModeView";
+import { SessionStartScreen } from "./SessionStartScreen";
+import { useSessionCoordinator } from "./sessionState";
 
-import { EmptyState } from "../../../components/ui/EmptyState";
-import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
-import { NativeStackScreenOptions } from "../../../native/StackHeader";
-
-/** Placeholder for the Session tab; the session-mode build replaces this screen. */
+/**
+ * The Session tab: the open session's plate and lanes, or, with none open, the recent sessions
+ * and a way to start one.
+ */
 export function SessionRouteScreen() {
-  const gt = useGT();
-  return (
-    <>
-      <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
-      <ScreenScrollView contentInsetAdjustmentBehavior="automatic">
-        <EmptyState
-          variant="plain"
-          title={gt("Session", { $context: "navigation tab, session mode" })}
-          detail={gt("Session mode arrives in a later build.")}
-        />
-      </ScreenScrollView>
-    </>
+  const coordinator = useSessionCoordinator();
+  return coordinator === null ? (
+    <SessionStartScreen />
+  ) : (
+    <SessionModeView
+      key={`${coordinator.environmentId}:${coordinator.threadId}`}
+      coordinator={coordinator}
+    />
   );
 }

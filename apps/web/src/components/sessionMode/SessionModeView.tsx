@@ -42,7 +42,7 @@ import {
   lanesThatLeft,
   listSessionLaneThreads,
   splitLanes,
-} from "./sessionMode.logic";
+} from "@t3tools/client-runtime/personal/session-mode";
 import { exitSessionMode } from "./sessionModeNavigation";
 
 interface Lane {

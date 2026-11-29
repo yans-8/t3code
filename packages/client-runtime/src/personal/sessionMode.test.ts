@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "../environment/index.ts";
 import {
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
@@ -14,15 +14,18 @@ import {
   isPageMounted,
   laneSlotCount,
   lanesThatLeft,
+  listSessionCoordinators,
   listSessionLaneThreads,
   pageIndexFromScroll,
   pickLaneArtifact,
   pinnedCardSummary,
   pullCommits,
   resolvePagerIndex,
+  splitEmailFences,
   splitLanes,
   visibleLaneCount,
-} from "./sessionMode.logic";
+  windowLastExchange,
+} from "./sessionMode.ts";
 
 const ENV = "env-a" as EnvironmentId;
 const coordinator = scopeThreadRef(ENV, "coord" as ThreadId);
@@ -141,18 +144,16 @@ describe("phone pager", () => {
 });
 
 describe("pinnedCardSummary", () => {
-  it("uses the email's subject", () => {
-    expect(
-      pinnedCardSummary('Draft:\n\n```email\n{"to": "a@b.c", "subject": "Re: Mailers"}\n```'),
-    ).toBe("Re: Mailers");
-    expect(pinnedCardSummary("```email\nTo: a@b.c\nSubject: Samples\n\nHi\n```")).toBe("Samples");
+  it("uses the email's subject when the caller found one", () => {
+    expect(pinnedCardSummary("```email\nTo: a@b.c\n```", "  Re: Mailers ")).toBe("Re: Mailers");
+    expect(pinnedCardSummary("Intro line\n\n```email\n{}\n```", "")).toBe("Intro line");
   });
 
   it("falls back to the first line of prose without markdown", () => {
-    expect(pinnedCardSummary("## **Acme** · mailers\n\nMore")).toBe("Acme · mailers");
-    expect(pinnedCardSummary("\n- `Nudge` Tatiana")).toBe("Nudge Tatiana");
-    expect(pinnedCardSummary("| # | Item |\n| --- | --- |\n| 1 | Acme |")).toBe("# · Item");
-    expect(pinnedCardSummary("```json\n{}\n```")).toBeNull();
+    expect(pinnedCardSummary("## **Acme** · mailers\n\nMore", null)).toBe("Acme · mailers");
+    expect(pinnedCardSummary("\n- `Nudge` Tatiana", null)).toBe("Nudge Tatiana");
+    expect(pinnedCardSummary("| # | Item |\n| --- | --- |\n| 1 | Acme |", null)).toBe("# · Item");
+    expect(pinnedCardSummary("```json\n{}\n```", null)).toBeNull();
   });
 });
 
@@ -254,5 +255,100 @@ describe("pickLaneArtifact", () => {
         "item",
       ),
     ).toBe(answer.item);
+  });
+});
+
+describe("listSessionCoordinators", () => {
+  const shell = (
+    id: string,
+    overrides: Partial<{
+      environmentId: EnvironmentId;
+      updatedAt: string;
+      archivedAt: string | null;
+      deletedAt: string | null;
+      settledOverride: "settled" | "active" | null;
+      tags: ReadonlyArray<string>;
+    }> = {},
+  ) => ({
+    ...thread(id, { ...overrides, tags: overrides.tags ?? [] }),
+    updatedAt: overrides.updatedAt ?? "2026-11-28T12:00:00.000Z",
+  });
+
+  it("lists threads that lanes name as their session, newest activity first", () => {
+    const summaries = listSessionCoordinators([
+      shell("old-coord", { updatedAt: "2026-11-20T09:00:00.000Z" }),
+      shell("old-lane", {
+        tags: [sessionThreadTag("old-coord")],
+        settledOverride: "settled",
+        updatedAt: "2026-11-21T09:00:00.000Z",
+      }),
+      shell("new-coord", { updatedAt: "2026-11-27T09:00:00.000Z" }),
+      shell("new-lane", {
+        tags: ["atlas:1", sessionThreadTag("new-coord")],
+        updatedAt: "2026-11-28T09:00:00.000Z",
+      }),
+      shell("plain"),
+      shell("archived-coord", { archivedAt: "2026-11-28T10:00:00.000Z" }),
+      shell("archived-lane", { tags: [sessionThreadTag("archived-coord")] }),
+      shell("other-env-lane", {
+        environmentId: "env-b" as EnvironmentId,
+        tags: [sessionThreadTag("plain")],
+      }),
+    ]);
+    expect(
+      summaries.map((summary) => [
+        summary.thread.id,
+        summary.openLaneCount,
+        summary.lastActivityAt,
+      ]),
+    ).toEqual([
+      ["new-coord", 1, "2026-11-28T09:00:00.000Z"],
+      ["old-coord", 0, "2026-11-21T09:00:00.000Z"],
+    ]);
+  });
+});
+
+describe("splitEmailFences", () => {
+  it("cuts prose from email fences and keeps other fences in the prose", () => {
+    expect(
+      splitEmailFences('Draft:\n```email\n{"to": "x"}\n```\n```json\n{}\n```\n~~~email\nTo: y'),
+    ).toEqual([
+      { kind: "markdown", text: "Draft:" },
+      { kind: "email", body: '{"to": "x"}' },
+      { kind: "markdown", text: "```json\n{}\n```" },
+      { kind: "email", body: "To: y" },
+    ]);
+    expect(splitEmailFences("Only prose")).toEqual([{ kind: "markdown", text: "Only prose" }]);
+  });
+});
+
+describe("windowLastExchange", () => {
+  type Entry = { readonly id: string; readonly role: "user" | "assistant" | "work" };
+  const entries: Entry[] = [
+    { id: "u1", role: "user" },
+    { id: "a1", role: "assistant" },
+    { id: "w1", role: "work" },
+    { id: "u2", role: "user" },
+    { id: "a2", role: "assistant" },
+    { id: "pin", role: "assistant" },
+  ];
+  const window = (expanded: boolean, list: ReadonlyArray<Entry> = entries) =>
+    windowLastExchange(list, {
+      id: (entry) => entry.id,
+      isMessage: (entry) => entry.role !== "work",
+      isUserMessage: (entry) => entry.role === "user",
+      hiddenIds: new Set(["pin"]),
+      expanded,
+    });
+
+  it("keeps the last exchange and counts the earlier messages", () => {
+    const cut = window(false);
+    expect(cut.entries.map((entry) => entry.id)).toEqual(["u2", "a2"]);
+    expect(cut.earlierCount).toBe(2);
+  });
+
+  it("keeps everything but the hidden entries when expanded or with nothing earlier", () => {
+    expect(window(true).entries.map((entry) => entry.id)).toEqual(["u1", "a1", "w1", "u2", "a2"]);
+    expect(window(false, entries.slice(0, 3)).earlierCount).toBe(0);
   });
 });

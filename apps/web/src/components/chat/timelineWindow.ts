@@ -1,3 +1,5 @@
+import { windowLastExchange } from "@t3tools/client-runtime/personal/session-mode";
+
 import type { TimelineEntry } from "../../session-logic";
 
 /** A timeline cut to its last exchange, with some entries shown elsewhere left out. */
@@ -22,16 +24,11 @@ export function windowTimelineEntries(
   window: TimelineWindow,
   expanded: boolean,
 ): WindowedTimeline {
-  const visible =
-    window.hiddenItemIds.size === 0
-      ? entries
-      : entries.filter((entry) => !window.hiddenItemIds.has(entry.id));
-  if (expanded) return { entries: visible, earlierCount: 0 };
-  const start = visible.findLastIndex(
-    (entry) => entry.kind === "message" && entry.message.role === "user",
-  );
-  if (start <= 0) return { entries: visible, earlierCount: 0 };
-  const earlierCount = visible.slice(0, start).filter((entry) => entry.kind === "message").length;
-  if (earlierCount === 0) return { entries: visible, earlierCount: 0 };
-  return { entries: visible.slice(start), earlierCount };
+  return windowLastExchange(entries, {
+    id: (entry) => entry.id,
+    isMessage: (entry) => entry.kind === "message",
+    isUserMessage: (entry) => entry.kind === "message" && entry.message.role === "user",
+    hiddenIds: window.hiddenItemIds,
+    expanded,
+  });
 }

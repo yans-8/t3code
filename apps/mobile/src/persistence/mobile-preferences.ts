@@ -178,6 +178,10 @@ export interface Preferences {
   readonly workingShelfEnabled?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
+  /** Session mode: the first message of a new coordinator thread. */
+  readonly sessionModeStartPrompt?: string;
+  /** Session mode lanes: this session's tagged threads, or every thread that needs the user. */
+  readonly sessionLaneSource?: "session" | "needs-you";
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
   readonly modelFavorites?: ReadonlyArray<{
@@ -277,6 +281,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     toolCallVisibility?: ToolCallVisibility;
     workingShelfEnabled?: boolean;
     workflowQuestionKind?: string;
+    sessionModeStartPrompt?: string;
+    sessionLaneSource?: "session" | "needs-you";
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
     modelFavorites?: Preferences["modelFavorites"];
@@ -433,6 +439,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.workflowQuestionKind === "string") {
     preferences.workflowQuestionKind = parsed.workflowQuestionKind;
+  }
+  if (typeof parsed.sessionModeStartPrompt === "string") {
+    preferences.sessionModeStartPrompt = parsed.sessionModeStartPrompt.slice(0, 4000);
+  }
+  if (parsed.sessionLaneSource === "session" || parsed.sessionLaneSource === "needs-you") {
+    preferences.sessionLaneSource = parsed.sessionLaneSource;
   }
   if (typeof parsed.useLastProjectForNewThreads === "boolean") {
     preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;
