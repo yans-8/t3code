@@ -347,7 +347,10 @@ private final class LiveAppleSpeechAnalyzer {
 
   init(locale: String, prewarm: Bool) {
     self.locale = locale
-    let transcriber = AppleSpeechEngine.makeTranscriber(for: Locale(identifier: locale))
+    let transcriber = AppleSpeechEngine.makeTranscriber(
+      for: Locale(identifier: locale),
+      reportingOptions: [.volatileResults, .fastResults]
+    )
     let analyzer = SpeechAnalyzer(modules: [transcriber])
     self.transcriber = transcriber
     self.analyzer = analyzer

@@ -32,11 +32,14 @@ enum AppleSpeechEngine {
     }
   }
 
-  static func makeTranscriber(for locale: Locale) -> SpeechTranscriber {
+  static func makeTranscriber(
+    for locale: Locale,
+    reportingOptions: Set<SpeechTranscriber.ReportingOption> = [.volatileResults]
+  ) -> SpeechTranscriber {
     SpeechTranscriber(
       locale: locale,
       transcriptionOptions: [],
-      reportingOptions: [.volatileResults],
+      reportingOptions: reportingOptions,
       attributeOptions: []
     )
   }
