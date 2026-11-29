@@ -32,13 +32,6 @@ export function ThreadReopenHandoff(props: {
       : []),
   ];
   const running = [
-    ...(handoff.queued > 0
-      ? [
-          gt("{count, plural, one {{count} queued message} other {{count} queued messages}}", {
-            count: handoff.queued,
-          }),
-        ]
-      : []),
     ...(handoff.running.run ? [gt("a run", { $context: "something still running" })] : []),
     ...(handoff.running.subagents > 0
       ? [
