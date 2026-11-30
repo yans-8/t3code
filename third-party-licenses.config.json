@@ -1,6 +1,13 @@
 {
   "customNotices": [
     {
+      "bundles": ["desktop", "web"],
+      "license": "CC-BY-4.0",
+      "name": "Twemoji artwork by Twitter, Inc. and other contributors",
+      "sourceUrl": "https://github.com/jdecked/twemoji/tree/b6b55fef1e8636b540a6d016a4729ca8cdf2e60b",
+      "noticeFile": "apps/web/src/components/sidebar/thread-title-illustrations/LICENSE.twemoji"
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",
