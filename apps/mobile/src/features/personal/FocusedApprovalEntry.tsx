@@ -63,22 +63,47 @@ export function FocusedApprovalEntry({ origin, originTitle, captureReturn }: Pro
         <SymbolView name="chevron.right" size={12} tintColorClassName="accent-foreground-muted" />
       </Pressable>
       {target ? (
-        <PaneSheet isOpen={open} detents={[1]} onDismiss={finished} onNativeDismiss={finished}>
-          <View className="border-b border-border px-3 pt-3">
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setOpen(false)}
-              className="min-h-[44px] flex-row items-center gap-2 py-1 active:opacity-70"
-            >
-              <SymbolView name="chevron.left" size={14} tintColorClassName="accent-foreground" />
-              <AppText className="min-w-0 flex-1 font-t3-semibold text-base text-foreground">
-                {gt("Return to {thread}", { thread: originTitle })}
-              </AppText>
-            </Pressable>
-          </View>
-          <FocusedApprovalContent target={target} />
-        </PaneSheet>
+        <FocusedApprovalSheet
+          target={target}
+          originTitle={originTitle}
+          open={open}
+          onClose={() => setOpen(false)}
+          onFinished={finished}
+        />
       ) : null}
     </>
+  );
+}
+
+export function FocusedApprovalSheet({
+  target,
+  originTitle,
+  open,
+  onClose,
+  onFinished,
+}: {
+  readonly target: FocusedApprovalTarget;
+  readonly originTitle: string;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly onFinished: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <PaneSheet isOpen={open} detents={[1]} onDismiss={onFinished} onNativeDismiss={onFinished}>
+      <View className="border-b border-border px-3 pt-3">
+        <Pressable
+          accessibilityRole="button"
+          onPress={onClose}
+          className="min-h-[44px] flex-row items-center gap-2 py-1 active:opacity-70"
+        >
+          <SymbolView name="chevron.left" size={14} tintColorClassName="accent-foreground" />
+          <AppText className="min-w-0 flex-1 font-t3-semibold text-base text-foreground">
+            {gt("Return to {thread}", { thread: originTitle })}
+          </AppText>
+        </Pressable>
+      </View>
+      <FocusedApprovalContent target={target} />
+    </PaneSheet>
   );
 }

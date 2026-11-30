@@ -110,3 +110,17 @@ it("distinguishes a matching delivered receipt from earlier, ambiguous and faile
     ),
   ).toHaveLength(1);
 });
+
+it("separates pending confirmations from a decision and an ambiguous send", () => {
+  expect(discoverFocusedApprovals([mail()], runId, null)[0]?.reviewState).toBeUndefined();
+  expect(discoverFocusedApprovals([mail(), command("v1", "")], runId, null)[0]?.reviewState).toBe(
+    "pending",
+  );
+  expect(
+    discoverFocusedApprovals(
+      [mail(), command("v1", JSON.stringify({ state: "held" }))],
+      runId,
+      null,
+    )[0]?.reviewState,
+  ).toBe("check");
+});

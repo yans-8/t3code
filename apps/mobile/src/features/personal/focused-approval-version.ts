@@ -14,6 +14,7 @@ import type { OrchestrationV2ProjectedTurnItem, RunId, ScopedThreadRef } from "@
 type Rows = readonly OrchestrationV2ProjectedTurnItem[];
 
 interface Approval {
+  readonly reviewState?: "pending" | "check";
   readonly messageId: string;
   readonly draft: AtlasEmailDraft;
   readonly sourceText: string;
@@ -77,8 +78,13 @@ export function discoverFocusedApprovals(
       }
     }
   }
-  return [...latest.values()].filter(({ draft }) => {
-    if (ambiguous.has(JSON.stringify([draft.taskId, draft.code]))) return true;
+  const result: Approval[] = [];
+  for (const approval of latest.values()) {
+    const { draft } = approval;
+    if (ambiguous.has(JSON.stringify([draft.taskId, draft.code]))) {
+      result.push({ ...approval, reviewState: "check" });
+      continue;
+    }
     const command = rows.findLast(
       ({ visibility, item }) =>
         visibility === "local" &&
@@ -87,6 +93,14 @@ export function discoverFocusedApprovals(
     )?.item;
     const outcome =
       command?.type === "command_execution" ? readAtlasCommandOutcome(command, draft) : null;
-    return outcome?.state !== "sent" && outcome?.state !== "scheduled";
-  });
+    if (outcome?.state === "sent" || outcome?.state === "scheduled") continue;
+    result.push(
+      outcome
+        ? { ...approval, reviewState: "check" }
+        : command
+          ? { ...approval, reviewState: "pending" }
+          : approval,
+    );
+  }
+  return result;
 }

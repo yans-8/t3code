@@ -59,15 +59,23 @@ function normalizeThreadDeepLink(value: string): string | null {
   }
 
   const parts = value.split("/");
-  if (parts.length !== 4 || parts[0] !== "" || parts[1] !== "threads") {
+  const exact =
+    parts.length === 7 &&
+    parts[4] === "activity" &&
+    (parts[5] === "run" || parts[5] === "request") &&
+    Boolean(parts[6]);
+  if ((!exact && parts.length !== 4) || parts[0] !== "" || parts[1] !== "threads") {
     return null;
   }
 
   try {
-    return encodeThreadDeepLink({
+    const path = encodeThreadDeepLink({
       environmentId: decodeURIComponent(parts[2] ?? ""),
       threadId: decodeURIComponent(parts[3] ?? ""),
     });
+    return path && exact
+      ? path + "/activity/" + parts[5] + "/" + encodeURIComponent(decodeURIComponent(parts[6]!))
+      : path;
   } catch {
     return null;
   }
@@ -110,7 +118,27 @@ export function routeAgentNotificationResponseOnce(input: {
   }
   const deepLink = extractAgentNotificationDeepLink(input.response);
   if (deepLink) {
-    input.navigate(deepLink);
+    // Older hosts name only a thread. The delivery time and notification category
+    // let the phone resolve an unambiguous historical source, never a newer request.
+    const notification = (
+      input.response as {
+        notification?: {
+          date?: number;
+          request?: { content?: { body?: string } };
+        };
+      }
+    )?.notification;
+    const text = notification?.request?.content?.body;
+    // Expo's iOS record carries fractional seconds; Android uses milliseconds.
+    const rawDate = notification?.date;
+    const at =
+      typeof rawDate === "number" ? Math.floor(rawDate < 1e11 ? rawDate * 1000 : rawDate) : null;
+    const category = typeof text === "string" && /^(Done|Approval|Input): /.exec(text)?.[1];
+    input.navigate(
+      !deepLink.includes("/activity/") && category && at && Number.isSafeInteger(at) && at > 0
+        ? deepLink + "/activity/legacy-" + category.toLowerCase() + "/" + at
+        : deepLink,
+    );
   }
   if (responseId) {
     input.handledResponseIds.add(responseId);

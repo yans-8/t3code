@@ -439,7 +439,10 @@ export function EmailCard(props: {
           </Text>
         ) : null}
         {!collapsible && stateLabel ? (
-          <Text className="border-b border-border-subtle px-3 py-2 text-xs font-t3-medium text-foreground-secondary">
+          <Text
+            accessibilityLiveRegion="polite"
+            className="border-b border-border-subtle px-3 py-2 text-xs font-t3-medium text-foreground-secondary"
+          >
             {stateLabel}
           </Text>
         ) : null}

@@ -17,13 +17,29 @@ import { PendingUserInputCard } from "../../threads/PendingUserInputCard";
 import { ProposedPlanCard } from "../../threads/ProposedPlanCard";
 import { LaneMarkdown } from "./LaneMarkdown";
 
-function RequestControls({ shell }: { readonly shell: EnvironmentThreadShell }) {
+export function RequestControls({
+  shell,
+  requestId,
+}: {
+  readonly shell: EnvironmentThreadShell;
+  readonly requestId?: string;
+}) {
   const ref = scopeThreadRef(shell.environmentId, shell.id);
   const pending = useAtomValue(environmentThreadDetails.pendingRequestsAtom(ref));
-  const requests = useScopedThreadRequests(shell, pending);
+  const requests = useScopedThreadRequests(
+    shell,
+    pending && requestId
+      ? {
+          approvals: pending.approvals.filter((item) => item.requestId === requestId),
+          userInputs: pending.userInputs.filter((item) => item.requestId === requestId),
+        }
+      : pending,
+  );
   const project = useProject(scopeProjectRef(shell.environmentId, shell.projectId));
   const workspaceRoot = shell.worktreePath ?? project?.workspaceRoot ?? null;
-  const canOperate = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
+  const status = useAtomValue(environmentThreadDetails.statusAtom(ref));
+  const hasPermission = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
+  const canOperate = hasPermission && (!requestId || status === "live");
   const [collapsed, setCollapsed] = useState(false);
   const progress = useSharedValue(1);
   const coverage = useSharedValue(0);
@@ -31,9 +47,10 @@ function RequestControls({ shell }: { readonly shell: EnvironmentThreadShell }) 
   const maxHeight = useDerivedValue(() => height * 0.65);
   const input = requests.activePendingUserInput;
   const rows = useAtomValue(environmentThreadDetails.timelineVisibleTurnItemsAtom(ref));
-  const plan = shell.hasActionableProposedPlan
-    ? rows.findLast((row) => row.item.type === "proposed_plan")?.item
-    : null;
+  const plan =
+    !requestId && shell.hasActionableProposedPlan
+      ? rows.findLast((row) => row.item.type === "proposed_plan")?.item
+      : null;
   return (
     <>
       {requests.activePendingApprovals.map((approval) => (

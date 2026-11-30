@@ -13,15 +13,17 @@ export function NeedsYouSidebarSection() {
   const gt = useGT();
   const queue = useNeedsYouQueue();
   const openKey = useOpenThreadKey();
-  if (queue.length === 0) return null;
+
   return (
-    <View className="pb-2">
-      <View className="flex-row items-baseline gap-2 px-5 pb-1 pt-2">
-        <Text className="font-t3-bold text-sm text-foreground">
-          {gt("Needs you", { $context: "sidebar section of threads waiting on the user" })}
-        </Text>
-        <Text className="text-sm text-foreground-muted">{String(queue.length)}</Text>
-      </View>
+    <View className={queue.length > 0 ? "pb-2" : undefined}>
+      {queue.length > 0 ? (
+        <View className="flex-row items-baseline gap-2 px-5 pb-1 pt-2">
+          <Text className="font-t3-bold text-sm text-foreground">
+            {gt("Needs you", { $context: "sidebar section of threads waiting on the user" })}
+          </Text>
+          <Text className="text-sm text-foreground-muted">{String(queue.length)}</Text>
+        </View>
+      ) : null}
       <NeedsYouList
         compact
         surface="drawer"
@@ -29,7 +31,7 @@ export function NeedsYouSidebarSection() {
         selectedKey={openKey}
         onOpen={openNeedsYouEntry}
       />
-      <View className="mx-5 mt-1 h-px bg-border-subtle" />
+      {queue.length > 0 ? <View className="mx-5 mt-1 h-px bg-border-subtle" /> : null}
     </View>
   );
 }

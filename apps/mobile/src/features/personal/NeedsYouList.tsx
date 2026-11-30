@@ -34,12 +34,15 @@ import {
   resolveThreadListV2SnoozePresets,
 } from "../threads/threadListV2";
 import { dismissStuckThread, type NeedsYouEntry, useStuckThread } from "./needs-you-state";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { FocusedApprovalSheet } from "./FocusedApprovalEntry";
+import { useQueueMailApprovals, type FocusedApprovalTarget } from "./focused-approval-target";
 import { useRestartStuckThread } from "./useRestartStuckThread";
 
 /** Finger-sized, like every control on the phone layout. */
 const TOUCH_TARGET = 44;
 
-export function partitionNeedsYouQueue(queue: ReadonlyArray<NeedsYouEntry>): {
+function partitionNeedsYouQueue(queue: ReadonlyArray<NeedsYouEntry>): {
   readonly blocking: ReadonlyArray<NeedsYouEntry>;
   readonly completions: ReadonlyArray<NeedsYouEntry>;
 } {
@@ -85,8 +88,69 @@ export function NeedsYouList(props: {
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const { restart, restartingKeys } = useRestartStuckThread();
   const surface = props.surface ?? "screen";
-  const { blocking, completions } = partitionNeedsYouQueue(hasList ? visible : props.queue);
-  const showSections = blocking.length > 0 && completions.length > 0;
+  const approvals = useQueueMailApprovals();
+  const [target, setTarget] = useState<FocusedApprovalTarget | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const entries = hasList ? visible : props.queue;
+  const keys = new Set(entries.map((entry) => entry.key));
+  const mail = approvals.filter((approval) => keys.has(scopedThreadKey(approval.ref)));
+  const mailKeys = new Set(mail.map((approval) => scopedThreadKey(approval.ref)));
+  const { blocking, completions } = partitionNeedsYouQueue(
+    entries.filter(
+      (entry) => (!entry.reviewCompletion && !entry.heldReason) || !mailKeys.has(entry.key),
+    ),
+  );
+  const renderMail = (approval: FocusedApprovalTarget) => (
+    <Pressable
+      key={JSON.stringify([scopedThreadKey(approval.ref), approval.draft.taskId])}
+      accessibilityRole="button"
+      className="min-h-[44px] justify-center gap-0.5 px-5 py-2 active:opacity-70"
+      onPress={() => {
+        setTarget(approval);
+        setSheetOpen(true);
+      }}
+    >
+      <Text className="font-t3-semibold text-base text-foreground">
+        {approval.reviewState === "pending"
+          ? gt("Awaiting send confirmation")
+          : approval.reviewState === "check"
+            ? gt("Review send status")
+            : gt("Approve email to {recipient}", { recipient: approval.draft.to.join(", ") })}
+      </Text>
+      <Text className="text-sm text-foreground-muted">
+        {approval.threadTitle} · {approval.draft.subject}
+      </Text>
+    </Pressable>
+  );
+  const pending = mail.filter((approval) => approval.reviewState === "pending");
+  const decisions = mail.filter((approval) => approval.reviewState !== "pending");
+  const oldest =
+    entries.find(
+      (entry) =>
+        blocking.includes(entry) ||
+        decisions.some((item) => scopedThreadKey(item.ref) === entry.key),
+    ) ?? completions[0];
+  const openOldest = () => {
+    if (!oldest) return;
+    void Haptics.selectionAsync();
+    const first = decisions.find((item) => scopedThreadKey(item.ref) === oldest.key);
+    if (first) {
+      setTarget(first);
+      setSheetOpen(true);
+    } else props.onOpen(oldest);
+  };
+  const sheet = target ? (
+    <FocusedApprovalSheet
+      target={target}
+      originTitle={gt("Needs you")}
+      open={sheetOpen}
+      onClose={() => setSheetOpen(false)}
+      onFinished={() => {
+        setSheetOpen(false);
+        setTarget(null);
+      }}
+    />
+  ) : null;
 
   const markRead = (thread: EnvironmentThreadShell, sinceMs: number) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -137,32 +201,39 @@ export function NeedsYouList(props: {
       </Fragment>
     ));
 
-  if (!showSections) {
-    return (
-      <View>
-        {renderGroup(blocking.length > 0 ? blocking : completions)}
-        {reveal}
-      </View>
-    );
-  }
-
+  const heading = (title: string, count: number) => (
+    <View className="flex-row items-baseline gap-2 px-5 pb-1 pt-2">
+      <Text
+        accessibilityRole="header"
+        className="font-t3-semibold text-xs uppercase tracking-wide text-foreground-muted"
+      >
+        {title}
+      </Text>
+      <Text className="text-xs text-foreground-muted">{String(count)}</Text>
+    </View>
+  );
   return (
     <View>
-      <View className="flex-row items-baseline gap-2 px-5 pb-1 pt-2">
-        <Text className="font-t3-semibold text-xs uppercase tracking-wide text-foreground-muted">
-          {gt("Waiting on you")}
-        </Text>
-        <Text className="text-xs text-foreground-muted">{String(blocking.length)}</Text>
-      </View>
+      {oldest && !props.compact ? (
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-[44px] items-end justify-center px-5"
+          onPress={openOldest}
+        >
+          <Text textRole="footnote">{gt("Open oldest")}</Text>
+        </Pressable>
+      ) : null}
+      {decisions.length + blocking.length > 0
+        ? heading(gt("Waiting on you"), decisions.length + blocking.length)
+        : null}
+      {decisions.map(renderMail)}
       {renderGroup(blocking)}
-      <View className="mt-3 flex-row items-baseline gap-2 px-5 pb-1 pt-2">
-        <Text className="font-t3-semibold text-xs uppercase tracking-wide text-foreground-muted">
-          {gt("Finished runs")}
-        </Text>
-        <Text className="text-xs text-foreground-muted">{String(completions.length)}</Text>
-      </View>
+      {pending.length > 0 ? heading(gt("Awaiting confirmation"), pending.length) : null}
+      {pending.map(renderMail)}
+      {completions.length > 0 ? heading(gt("Finished runs"), completions.length) : null}
       {renderGroup(completions)}
       {reveal}
+      {sheet}
     </View>
   );
 }

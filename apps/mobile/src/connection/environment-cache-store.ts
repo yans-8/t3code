@@ -18,6 +18,7 @@ import {
   attachProjectFaviconDatabase,
   projectFaviconDatabaseCache,
 } from "../lib/projectFaviconDatabaseCache";
+import { rememberShellSnapshotTime } from "./shell-snapshot-time";
 import { decodeStoredShellSnapshot } from "./shell-cache-decoding";
 
 const SERVER_CONFIG_CACHE_SCHEMA_VERSION = 1;
@@ -108,14 +109,15 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
         cacheKey: "snapshot",
         operation: "load-shell",
         decode: decodeStoredShellSnapshot,
-        select: (stored) =>
-          stored.environmentId === environmentId
-            ? Option.some(
-                stored.origin === undefined
-                  ? stored.snapshot
-                  : { ...stored.snapshot, origin: stored.origin },
-              )
-            : Option.none(),
+        select: (stored) => {
+          if (stored.environmentId !== environmentId) return Option.none();
+          rememberShellSnapshotTime(environmentId, stored.origin?.snapshotAt);
+          return Option.some(
+            stored.origin === undefined
+              ? stored.snapshot
+              : { ...stored.snapshot, origin: stored.origin },
+          );
+        },
       }).pipe(
         Effect.zipWith(
           Effect.promise(() => projectFaviconDatabaseCache.hydrate()),
@@ -141,6 +143,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
             payload,
           )
           .pipe(Effect.mapError(mapDatabaseError("save-shell")));
+        rememberShellSnapshotTime(environmentId, origin?.snapshotAt);
       },
     ),
     loadThread: Effect.fn("MobileEnvironmentCache.loadThread")((environmentId, threadId) =>

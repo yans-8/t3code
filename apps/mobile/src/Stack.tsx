@@ -1,3 +1,4 @@
+import { NotificationActivityScreen } from "./features/agent-awareness/NotificationActivityScreen";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -169,6 +170,7 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 // Resolved in the rendered Navigator's screenOptions so each header title follows the UI language;
 // route options stay plain objects because registerPresentedRoutes reads them at load.
 const ROUTE_TITLES: Readonly<Record<string, string>> = {
+  NotificationActivity: msg("Review notification"),
   Settings: msg("Settings"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
@@ -752,6 +754,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: `${THREAD_LINKING_PREFIX}/terminal`,
       options: pageRoute({ header: "solid" }),
     }),
+    NotificationActivity: createNativeStackScreen({
+      screen: NotificationActivityScreen,
+      linking: `${THREAD_LINKING_PREFIX}/activity/:kind/:id`,
+      options: modalRoute({ header: "glass" }),
+    }),
     ThreadInspectorFullscreen: createNativeStackScreen({
       screen: FullscreenThreadRouteScreen,
       options: modalRoute({ header: "glass", itemStyle: "editor", duoMinimize: "onScrollUp" }),
@@ -816,6 +823,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     WorkflowStep: createNativeStackScreen({
       screen: WorkflowStepSheet,
+      linking: { path: "workflows/:environmentId/:runId/steps/:step" },
       options: sheetRoute({ detent: 0.6, androidMaxDetent: 0.95 }),
     }),
     ThreadBackgroundWork: createNativeStackScreen({

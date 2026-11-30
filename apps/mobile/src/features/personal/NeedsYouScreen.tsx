@@ -3,14 +3,19 @@ import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, type ScrollViewInstance, View } from "react-native";
+import { type ScrollViewInstance, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useThreadShells } from "../../state/entities";
+import { composerDraftsAtom } from "../../state/use-composer-drafts";
+import { shellSnapshotTimeAtom } from "../../connection/shell-snapshot-time";
+import type { WorkspaceEnvironment } from "../../state/workspaceModel";
+import { Button } from "../../components/ui/Button";
 import { environmentCatalog } from "../../connection/catalog";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
@@ -24,8 +29,56 @@ import {
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
-import { NeedsYouList, partitionNeedsYouQueue } from "./NeedsYouList";
-import { bumpNeedsYouSnoozeClock, openNeedsYouEntry, useNeedsYouQueue } from "./needs-you-state";
+import { NeedsYouList } from "./NeedsYouList";
+import {
+  bumpNeedsYouSnoozeClock,
+  openNeedsYouEntry,
+  openThreadDetail,
+  useNeedsYouQueue,
+} from "./needs-you-state";
+
+function HostAvailability({ host }: { readonly host: WorkspaceEnvironment }) {
+  const gt = useGT();
+  const snapshot = useAtomValue(shellSnapshotTimeAtom(host.environmentId));
+  const drafts = useAtomValue(composerDraftsAtom);
+  const saved = useThreadShells().filter((shell) => {
+    if (shell.environmentId !== host.environmentId) return false;
+    const draft = drafts[scopedThreadKey(scopeThreadRef(host.environmentId, shell.id))];
+    return draft && (draft.text.trim() || draft.attachments.length);
+  });
+  const retry = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
+  const state =
+    host.connectionState === "connected"
+      ? gt("Syncing…")
+      : host.connectionState === "connecting" || host.connectionState === "reconnecting"
+        ? gt("Reconnecting…")
+        : gt("Not connected");
+  return (
+    <View className="gap-1">
+      <Text textRole="footnote" className="text-foreground">
+        {host.environmentLabel} · {state}
+      </Text>
+      {snapshot !== null ? (
+        <Text textRole="footnote">
+          {gt("Last snapshot {time}", { time: new Date(snapshot).toLocaleString() })}
+        </Text>
+      ) : null}
+      {host.connectionState !== "connected" ? (
+        <Button
+          label={gt("Retry {environment}", { environment: host.environmentLabel })}
+          onPress={() => void retry(host.environmentId)}
+        />
+      ) : null}
+      {saved.map((shell) => (
+        <Button
+          key={shell.id}
+          label={gt("Open saved draft · {thread}", { thread: shell.title })}
+          onPress={() => openThreadDetail(scopeThreadRef(host.environmentId, shell.id))}
+        />
+      ))}
+    </View>
+  );
+}
 
 /**
  * The phone's home tab: every thread waiting on the user, oldest first. Opening one starts Next,
@@ -78,9 +131,6 @@ export function NeedsYouScreen() {
     setRefreshing(false);
   };
 
-  const { blocking, completions } = partitionNeedsYouQueue(queue);
-  const oldestEntry = blocking[0] ?? completions[0] ?? null;
-
   const isSyncingOrConnecting =
     workspaceState.isLoadingConnections ||
     workspaceState.hasConnectingEnvironment ||
@@ -89,46 +139,58 @@ export function NeedsYouScreen() {
   const isOfflineOrDisconnected =
     workspaceState.networkStatus === "offline" || !workspaceState.hasReadyEnvironment;
 
-  const emptyContent = isSyncingOrConnecting ? (
-    <View className="items-center px-8 py-12">
-      <AppActivityIndicator />
-      <Text textRole="title" className="mt-4 text-center font-t3-bold text-foreground">
-        {workspaceState.hasConnectingEnvironment ? gt("Reconnecting…") : gt("Syncing…")}
-      </Text>
-      <Text
-        textRole="body"
-        className="mt-2 text-center font-sans leading-normal text-foreground-muted"
-      >
-        {gt("Checking threads across your environments.")}
-      </Text>
-    </View>
-  ) : isOfflineOrDisconnected ? (
-    !workspaceState.hasConnections ? (
-      <EmptyState
-        variant="plain"
-        title={gt("No environments connected")}
-        detail={gt("Add an environment to see threads waiting on you.")}
-        actionLabel={gt("Add environment")}
-        onAction={() => openSettings(navigation, "SettingsEnvironmentNew")}
+  const pendingHosts = environments.filter(
+    (host) => host.isEnabled && host.connectionState !== "connected",
+  );
+  const showStatus =
+    isSyncingOrConnecting || pendingHosts.length > 0 || workspaceState.networkStatus === "offline";
+  const availability = showStatus ? (
+    <View className="gap-2 px-5 py-3">
+      {(pendingHosts.length ? pendingHosts : environments.filter((host) => host.isEnabled)).map(
+        (host) => (
+          <HostAvailability key={host.environmentId} host={host} />
+        ),
+      )}
+      {environments.length === 0 && isSyncingOrConnecting ? (
+        <Text textRole="footnote">{gt("Loading environments…")}</Text>
+      ) : null}
+      <Button
+        label={gt("Open saved threads and drafts")}
+        tone="secondary"
+        onPress={() => workspace?.dispatch({ type: "select", tab: "threads" })}
       />
+    </View>
+  ) : null;
+  const emptyContent =
+    isOfflineOrDisconnected && !workspaceState.isLoadingConnections ? (
+      !workspaceState.hasConnections ? (
+        <EmptyState
+          variant="plain"
+          title={gt("No environments connected")}
+          detail={gt("Add an environment to see threads waiting on you.")}
+          actionLabel={gt("Add environment")}
+          onAction={() => openSettings(navigation, "SettingsEnvironmentNew")}
+        />
+      ) : (
+        <EmptyState
+          variant="plain"
+          title={
+            workspaceState.networkStatus === "offline" ? gt("You are offline") : gt("Not connected")
+          }
+          detail={workspaceState.connectionError ?? gt("Reconnect to see threads waiting on you.")}
+          actionLabel={gt("Environments")}
+          onAction={() => openSettings(navigation, "SettingsEnvironments")}
+        />
+      )
+    ) : isSyncingOrConnecting ? (
+      <AppActivityIndicator />
     ) : (
       <EmptyState
         variant="plain"
-        title={
-          workspaceState.networkStatus === "offline" ? gt("You are offline") : gt("Not connected")
-        }
-        detail={workspaceState.connectionError ?? gt("Reconnect to see threads waiting on you.")}
-        actionLabel={gt("Environments")}
-        onAction={() => openSettings(navigation, "SettingsEnvironments")}
+        title={gt("Nothing needs you")}
+        detail={gt("Threads that wait on an approval, an answer or a restart show up here.")}
       />
-    )
-  ) : (
-    <EmptyState
-      variant="plain"
-      title={gt("Nothing needs you")}
-      detail={gt("Threads that wait on an approval, an answer or a restart show up here.")}
-    />
-  );
+    );
 
   return (
     <>
@@ -150,42 +212,9 @@ export function NeedsYouScreen() {
             }
           }}
         >
-          {queue.length === 0 ? (
-            emptyContent
-          ) : (
-            <>
-              <View className="flex-row items-center justify-between gap-3 px-5 pb-1 pt-2">
-                <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
-                  {gt(
-                    "{count, plural, one {# thread waits on you} other {# threads wait on you}}, oldest first",
-                    { count: queue.length },
-                  )}
-                </Text>
-                {oldestEntry !== null ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt("Open oldest thread waiting on you")}
-                    hitSlop={8}
-                    className="flex-row items-center gap-1 rounded-full bg-subtle px-2.5 py-1 active:opacity-60"
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      openNeedsYouEntry(oldestEntry);
-                    }}
-                  >
-                    <Text className="font-t3-medium text-xs text-foreground">
-                      {gt("Open oldest")}
-                    </Text>
-                    <SymbolView
-                      name="chevron.right"
-                      size={11}
-                      tintColorClassName="accent-foreground-muted"
-                    />
-                  </Pressable>
-                ) : null}
-              </View>
-              <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} />
-            </>
-          )}
+          {availability}
+          {queue.length === 0 ? emptyContent : null}
+          <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} />
         </View>
       </ScreenScrollView>
       <ThreadUndoNotice visible />

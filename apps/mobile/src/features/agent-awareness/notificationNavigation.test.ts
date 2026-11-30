@@ -177,3 +177,32 @@ describe("routeAgentNotificationResponseOnce", () => {
     expect(navigations).toEqual(["/threads/env/thread"]);
   });
 });
+
+it("retains the exact run or request but rejects unrelated paths", () => {
+  for (const kind of ["request", "run"]) {
+    const path = "/threads/studio/acme/activity/" + kind + "/revision%2F2";
+    expect(extractAgentNotificationDeepLink(responseWithData({ deepLink: path }))).toBe(path);
+  }
+  expect(
+    extractAgentNotificationDeepLink(
+      responseWithData({ deepLink: "/threads/studio/acme/activity/admin/1" }),
+    ),
+  ).toBeNull();
+});
+
+it("carries a legacy alert's delivery time without inventing a request ID", () => {
+  const navigate = vi.fn();
+  routeAgentNotificationResponseOnce({
+    handledResponseIds: new Set(),
+    response: {
+      notification: {
+        date: 1700000000.25,
+        request: {
+          content: { body: "Done: Acme", data: { deepLink: "/threads/studio/acme" } },
+        },
+      },
+    },
+    navigate,
+  });
+  expect(navigate).toHaveBeenCalledWith("/threads/studio/acme/activity/legacy-done/1700000000250");
+});

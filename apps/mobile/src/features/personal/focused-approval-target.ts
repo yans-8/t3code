@@ -78,9 +78,10 @@ const requests = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
   }),
 });
 
-const targets = Atom.family((originKey: string) =>
-  Atom.make((get): FocusedApprovalTarget | null => {
-    if (!originKey) return null;
+const targets = Atom.family((originKey: string | null) =>
+  Atom.make((get): readonly FocusedApprovalTarget[] => {
+    if (originKey === "") return [];
+    const result: FocusedApprovalTarget[] = [];
     const holds = get(emailHoldsAtom);
     for (const entry of get(needsYouQueueAtom)) {
       if (entry.key === originKey) continue;
@@ -110,13 +111,27 @@ const targets = Atom.family((originKey: string) =>
         const key = emailCardKey(approval.draft);
         const action = states && typeof states === "object" ? Reflect.get(states, key) : null;
         if (action === "skipped" || action === "edit-sent") continue;
-        return { ...approval, ref: entry.ref, threadTitle: shell.title };
+        const reviewState =
+          approval.reviewState ??
+          (held?.task === approval.draft.taskId ? "check" : undefined) ??
+          (action === "approved" || action === "sent" ? "pending" : undefined);
+        result.push({
+          ...approval,
+          ...(reviewState ? { reviewState } : {}),
+          ref: entry.ref,
+          threadTitle: shell.title,
+        });
+        if (originKey !== null) return result;
       }
     }
-    return null;
+    return result;
   }).pipe(Atom.setIdleTTL(0)),
 );
 
 export function useFocusedApprovalTarget(originRef: ScopedThreadRef | null) {
-  return useAtomValue(targets(originRef ? scopedThreadKey(originRef) : ""));
+  return useAtomValue(targets(originRef ? scopedThreadKey(originRef) : ""))[0] ?? null;
+}
+
+export function useQueueMailApprovals() {
+  return useAtomValue(targets(null));
 }
