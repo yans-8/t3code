@@ -3,6 +3,7 @@ import * as NodeBuffer from "node:buffer";
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
+import * as NodeZlib from "node:zlib";
 
 import { type LinkPreview, previewableLinkSource } from "@t3tools/contracts";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
@@ -11,6 +12,10 @@ import { parse } from "parse5";
 import { isLocalAddress, resolveHostAddresses } from "../publicAddresses.ts";
 
 const HTML_LIMIT = 160 * 1024;
+const AMAZON_PRODUCT_HTML_LIMIT = 768 * 1024;
+const isAmazonProduct = (url: URL) =>
+  /^(?:www\.)?amazon\.com$/i.test(url.hostname) &&
+  /\/(?:dp|gp\/product)\/[a-z0-9]{10}(?:\/|$)/i.test(url.pathname);
 const IMAGE_LIMIT = 384 * 1024;
 const RASTER_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 const IPV6_GLOBAL = new NodeNet.BlockList();
@@ -36,7 +41,6 @@ async function download(
   kind: "html" | "image",
   signal: AbortSignal,
 ): Promise<PublicDownload | null> {
-  const limit = kind === "html" ? HTML_LIMIT : IMAGE_LIMIT;
   for (let redirects = 0; redirects <= 3; redirects++) {
     if (previewableLinkSource(url.href) !== "web" || url.port || signal.aborted) return null;
     const addresses = await resolveHostAddresses(url.hostname.replace(/^\[|\]$/g, ""));
@@ -56,6 +60,7 @@ async function download(
           headers: {
             Accept: kind === "html" ? "text/html,application/xhtml+xml" : RASTER_TYPES.join(","),
             "User-Agent": "T3 Code Link Preview",
+            "Accept-Encoding": "gzip, br, deflate",
           },
           lookup: (_host, options, callback) =>
             options.all
@@ -82,9 +87,29 @@ async function download(
       response.destroy();
       return null;
     }
+    const encoding = response.headers["content-encoding"]?.toLowerCase().trim();
+    const decoder =
+      encoding === "gzip"
+        ? NodeZlib.createGunzip()
+        : encoding === "br"
+          ? NodeZlib.createBrotliDecompress()
+          : encoding === "deflate"
+            ? NodeZlib.createInflate()
+            : undefined;
+    if (encoding && encoding !== "identity" && !decoder) {
+      response.destroy();
+      return null;
+    }
+    const body = decoder ? response.compose(decoder) : response;
+    const limit =
+      kind === "image"
+        ? IMAGE_LIMIT
+        : isAmazonProduct(url)
+          ? AMAZON_PRODUCT_HTML_LIMIT
+          : HTML_LIMIT;
     const chunks: NodeBuffer.Buffer[] = [];
     let length = 0;
-    for await (const chunk of response as AsyncIterable<NodeBuffer.Buffer>) {
+    for await (const chunk of body as AsyncIterable<NodeBuffer.Buffer>) {
       const available = limit - length;
       if (chunk.length > available && kind === "image") return null;
       chunks.push(chunk.subarray(0, available));
@@ -96,7 +121,7 @@ async function download(
   return null;
 }
 
-function metadata(html: string) {
+function metadata(html: string, amazonProduct: boolean) {
   const document = parse(html);
   const root = document.childNodes.find((node) => node.nodeName === "html" && "childNodes" in node);
   const head =
@@ -118,6 +143,27 @@ function metadata(html: string) {
       if (key && value && !fields.has(key)) fields.set(key, value);
     }
   }
+  let image =
+    fields.get("og:image:secure_url") ??
+    fields.get("og:image") ??
+    fields.get("og:image:url") ??
+    fields.get("twitter:image");
+  if (image === undefined && amazonProduct) {
+    type HtmlNode = (typeof document.childNodes)[number];
+    const remaining: HtmlNode[] = [...document.childNodes];
+    while (remaining.length > 0) {
+      const node = remaining.pop()!;
+      if (
+        node.nodeName === "img" &&
+        "attrs" in node &&
+        node.attrs.some((attr) => attr.name === "id" && attr.value === "landingImage")
+      ) {
+        image = node.attrs.find((attr) => attr.name === "src")?.value;
+        break;
+      }
+      if ("childNodes" in node) remaining.push(...node.childNodes);
+    }
+  }
   return {
     title: fields.get("og:title") ?? fields.get("twitter:title") ?? title,
     siteName: fields.get("og:site_name"),
@@ -125,11 +171,7 @@ function metadata(html: string) {
       fields.get("og:description") ??
       fields.get("twitter:description") ??
       fields.get("description"),
-    image:
-      fields.get("og:image:secure_url") ??
-      fields.get("og:image") ??
-      fields.get("og:image:url") ??
-      fields.get("twitter:image"),
+    image,
     imageAlt: fields.get("og:image:alt") ?? fields.get("twitter:image:alt"),
   };
 }
@@ -205,15 +247,21 @@ export async function readPublicLinkPreview(
     (fallback.siteName === "Instagram" && page.url.pathname.startsWith("/accounts/login"))
   )
     return fallback;
-  const fields = metadata(page.bytes.toString("utf8"));
+  const amazonProduct = isAmazonProduct(page.url);
+  const fields = metadata(page.bytes.toString("utf8"), amazonProduct);
+  if (amazonProduct && /^(?:amazon\.com|robot check)$/i.test(fields.title?.trim() ?? "")) {
+    return fallback;
+  }
   const image = fields.image
     ? await thumbnail(page.url, fields.image, fields.imageAlt, signal).catch(() => undefined)
     : undefined;
+  const title = clip(fields.title, 200) || fallback.title;
+  const summary = clip(fields.summary, 300);
   return {
     ...fallback,
-    title: clip(fields.title, 200) || fallback.title,
+    title,
     siteName: clip(fields.siteName, 80) || fallback.title,
-    summary: clip(fields.summary, 300) || null,
+    summary: summary && summary !== title ? summary : null,
     ...(image ? { thumbnail: image } : {}),
   };
 }
