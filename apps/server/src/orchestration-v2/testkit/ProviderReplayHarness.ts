@@ -292,6 +292,7 @@ export function layerWithRegistry<Error>(
       SqlClient.SqlClient,
       MigrationError | PlatformError.PlatformError | SqlError
     >;
+    readonly titleDriftFixtureKey?: string;
     readonly runEffectWorker?: boolean;
     readonly runContinuationWorker?: boolean;
     readonly recoverOnStartup?: boolean;
@@ -316,9 +317,25 @@ export function layerWithRegistry<Error>(
   | ThreadCommandExecutor.ThreadCommandExecutor,
   Error | MigrationError | PlatformError.PlatformError | SqlError
 > {
+  const { titleDriftFixtureKey } = options;
   const layerServerConfig = Layer.effect(
     ServerConfig.ServerConfig,
-    makeReplayServerConfig(scenario.name).pipe(Effect.orDie),
+    makeReplayServerConfig(scenario.name).pipe(
+      Effect.tap((config) =>
+        titleDriftFixtureKey === undefined
+          ? Effect.void
+          : Effect.gen(function* () {
+              const fs = yield* FileSystem.FileSystem;
+              const path = yield* Path.Path;
+              yield* fs.writeFileString(
+                path.join(config.baseDir, "jev-title-drift.key"),
+                titleDriftFixtureKey,
+                { mode: 0o600 },
+              );
+            }),
+      ),
+      Effect.orDie,
+    ),
   ).pipe(Layer.provide(NodeServices.layer));
   // A thread without a worktree would otherwise fall back to process.cwd(), so checkpoints
   // would run git against the checkout running the tests and race its other users.
@@ -560,6 +577,7 @@ export function layerWithRegistry<Error>(
         layerProviderSessionManagerProvided,
         layerProviderSwitchServiceProvided,
         layerRunExecutionServiceProvided,
+        layerServerConfig,
         layerServerSettings,
         TaskFolderStore.layer.pipe(Layer.provide(layerDatabase)),
         ThreadForkService.layer,

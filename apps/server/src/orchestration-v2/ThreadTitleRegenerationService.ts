@@ -39,7 +39,10 @@ export class ThreadTitleRegenerationService extends Context.Service<
       readonly requestId: CommandId;
       readonly kind:
         | { readonly type: "initial"; readonly messageId: MessageId }
-        | { readonly type: "regenerate" };
+        | {
+            readonly type: "regenerate";
+            readonly confirmedPrompts?: ReadonlyArray<string> | undefined;
+          };
     }) => Effect.Effect<
       void,
       | OrchestratorV2Error
@@ -159,13 +162,17 @@ const make = Effect.gen(function* () {
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
     "ThreadTitleRegenerationService.execute",
   )(function* (input) {
+    const confirmedPrompts =
+      input.kind.type === "regenerate" ? input.kind.confirmedPrompts : undefined;
     const outcome: Outcome | { readonly status: "stale" } = yield* Effect.gen(function* () {
       const projection = yield* threads.getThreadRecords(
         input.threadId,
-        ["messages"],
+        confirmedPrompts === undefined ? ["messages"] : [],
         input.kind.type === "initial"
           ? { messageIds: [input.kind.messageId] }
-          : { messageRoles: ["user", "assistant"] },
+          : confirmedPrompts === undefined
+            ? { messageRoles: ["user", "assistant"] }
+            : {},
       );
       if (projection.thread.titleRegeneration?.requestId !== input.requestId) {
         return { status: "stale" as const };
@@ -192,20 +199,27 @@ const make = Effect.gen(function* () {
                 message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
                 attachments: message.attachments,
               };
+      } else if (confirmedPrompts !== undefined) {
+        context = formatThreadTitleContext(
+          confirmedPrompts.map((text) => ({ role: "user", text })),
+        );
       } else {
         context = formatThreadTitleContext(
           projection.messages.filter((message) => !message.streaming),
         );
       }
       // A deleted source should not cost the fork its title.
-      const inherited = yield* forkSource(projection.thread).pipe(
-        Effect.catchTags({
-          OrchestratorProjectionError: (error) =>
-            isProjectionStoreThreadNotFoundError(error.cause)
-              ? Effect.undefined
-              : Effect.fail(error),
-        }),
-      );
+      const inherited =
+        confirmedPrompts === undefined
+          ? yield* forkSource(projection.thread).pipe(
+              Effect.catchTags({
+                OrchestratorProjectionError: (error) =>
+                  isProjectionStoreThreadNotFoundError(error.cause)
+                    ? Effect.undefined
+                    : Effect.fail(error),
+              }),
+            )
+          : undefined;
       if (
         context.message.length === 0 &&
         context.attachments.length === 0 &&

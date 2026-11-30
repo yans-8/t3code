@@ -231,6 +231,7 @@ import {
   checkThreadTitleDrift,
   loadJevTitleDriftKey,
   titleDriftPrompt,
+  TITLE_DRIFT_PROMPT_LIMIT,
 } from "./ThreadTitleDrift.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -751,7 +752,10 @@ function pendingThreadTitleGenerationEffect(
   threadId: ThreadId,
   kind:
     | { readonly type: "initial"; readonly messageId: MessageId }
-    | { readonly type: "regenerate" },
+    | {
+        readonly type: "regenerate";
+        readonly confirmedPrompts?: ReadonlyArray<string> | undefined;
+      },
 ): PendingOrchestrationEffectV2 {
   return {
     id: `effect:${commandId}:thread-title.generate`,
@@ -5653,7 +5657,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ...thread,
                 ...(command.title === undefined
                   ? {}
-                  : { title: command.title, titleRenamed: false }),
+                  : { title: command.title, titleRenamed: false, titleDrift: false }),
                 ...(command.outcome === undefined
                   ? {}
                   : {
@@ -17233,7 +17237,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { thread, runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
       latestRunLimit: 8,
     });
-    if (thread.archivedAt || thread.deletedAt || thread.titleRegeneration) return;
+    if (thread.archivedAt || thread.deletedAt || thread.titleRenamed || thread.titleRegeneration)
+      return;
     const completed = runs.filter((candidate) => candidate.status === "completed");
     if (completed.at(-1)?.id !== run.id || completed.length < 2) return;
 
@@ -17242,24 +17247,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       messageRoles: ["user"],
     });
     // A completed run can contain multiple user prompts, including steers sent mid-reply.
-    const prompts = messages.flatMap((message) => {
-      const text = titleDriftPrompt(message);
-      return text === undefined ? [] : [{ runId: message.runId, text }];
-    });
+    const prompts = messages
+      .flatMap((message) => {
+        const text = titleDriftPrompt(message);
+        return text === undefined ? [] : [{ id: message.id, runId: message.runId, text }];
+      })
+      .slice(-TITLE_DRIFT_PROMPT_LIMIT);
     const latest = prompts.at(-1);
-    const previous = prompts.at(-2);
     if (
       !latest ||
       latest.runId !== run.id ||
-      !previous ||
-      previous.text.toLowerCase() === latest.text.toLowerCase()
+      !prompts.slice(0, -1).some(({ text }) => text.toLowerCase() !== latest.text.toLowerCase())
     )
       return;
-    const drift = yield* checkThreadTitleDrift({
+
+    const confirmedPrompts = prompts.map(({ text }) => text);
+    const decision = yield* checkThreadTitleDrift({
       apiKey: jevTitleDriftKey,
       title: thread.title,
-      previous: previous.text,
-      latest: latest.text,
+      prompts: confirmedPrompts,
+    });
+    const drift = decision.choice === "yes" && decision.probabilities.yes >= 0.65;
+    yield* Effect.annotateCurrentSpan({
+      threadId,
+      runId: run.id,
+      messageIds: prompts.map(({ id }) => id).join(","),
+      choice: decision.choice,
+      yesProbability: decision.probabilities.yes,
     });
 
     yield* threadDispatch.withLock(
@@ -17274,22 +17288,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           current.archivedAt ||
           current.deletedAt ||
           current.title !== thread.title ||
+          current.titleRenamed ||
           current.titleRegeneration ||
           current.lastTitleRegeneration?.requestId !== thread.lastTitleRegeneration?.requestId ||
-          currentRuns.findLast((candidate) => candidate.status === "completed")?.id !== run.id ||
-          (current.titleDrift === true) === drift
+          currentRuns.findLast((candidate) => candidate.status === "completed")?.id !== run.id
         )
           return;
-        const commandId = CommandId.make(`command:title-drift:${run.id}`);
-        yield* eventSink.write({
+        // A failed or unchanged automatic attempt leaves the hint available for manual regeneration.
+        const alreadyAttempted =
+          current.titleDrift === true &&
+          current.lastTitleRegeneration?.requestId.startsWith("command:auto-title:");
+        const regenerate = drift && !alreadyAttempted;
+        if (!regenerate && (current.titleDrift === true) === drift) return;
+
+        const commandId = CommandId.make(
+          `command:${regenerate ? "auto-title" : "title-drift"}:${run.id}`,
+        );
+        const now = yield* DateTime.now;
+        yield* eventSink.writeWithEffects({
           commandId,
+          effects: regenerate
+            ? [
+                pendingThreadTitleGenerationEffect(commandId, threadId, {
+                  type: "regenerate",
+                  confirmedPrompts,
+                }),
+              ]
+            : [],
           events: [
             {
               type: "thread.metadata-updated",
               id: yield* idAllocator.allocate.event({ threadId, commandId }),
               threadId,
-              occurredAt: current.updatedAt,
-              payload: { ...current, titleDrift: drift },
+              occurredAt: now,
+              payload: {
+                ...current,
+                titleDrift: drift,
+                ...(regenerate
+                  ? { titleRegeneration: { requestId: commandId, startedAt: now } }
+                  : {}),
+              },
             },
           ],
         });

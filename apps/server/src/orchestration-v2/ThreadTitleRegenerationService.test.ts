@@ -20,6 +20,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 
@@ -54,6 +55,7 @@ const adapter = {
 
 function makeHarness(
   options: {
+    readonly titleDriftFixtureKey?: string;
     readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
   } = {},
 ) {
@@ -62,7 +64,13 @@ function makeHarness(
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-title-regeneration" },
     layerRegistry,
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      ...(options.titleDriftFixtureKey === undefined
+        ? {}
+        : { titleDriftFixtureKey: options.titleDriftFixtureKey }),
+    },
   );
   const layerServerSettings = ServerSettings.layerTest({});
   const layerThreadManagement = ThreadManagement.layer.pipe(
@@ -179,6 +187,7 @@ function recordRun(input: {
   readonly user: string;
   readonly assistant: string;
   readonly status?: "completed" | "rolled_back";
+  readonly publishCompletion?: boolean;
 }) {
   return Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
@@ -205,6 +214,23 @@ function recordRun(input: {
         updatedAt: now,
       },
     });
+    const run = {
+      id: input.runId,
+      threadId: input.threadId,
+      ordinal: input.ordinal,
+      providerInstanceId: modelSelection.instanceId,
+      modelSelection,
+      providerThreadId,
+      userMessageId: MessageId.make(`${input.runId}:user`),
+      rootNodeId: null,
+      activeAttemptId: null,
+      status: input.status ?? "completed",
+      requestedAt: now,
+      startedAt: now,
+      completedAt: now,
+      checkpointId: null,
+      contextHandoffId: null,
+    } as const;
     yield* eventSink.write({
       events: [
         {
@@ -213,23 +239,7 @@ function recordRun(input: {
           threadId: input.threadId,
           runId: input.runId,
           occurredAt: now,
-          payload: {
-            id: input.runId,
-            threadId: input.threadId,
-            ordinal: input.ordinal,
-            providerInstanceId: modelSelection.instanceId,
-            modelSelection,
-            providerThreadId,
-            userMessageId: MessageId.make(`${input.runId}:user`),
-            rootNodeId: null,
-            activeAttemptId: null,
-            status: input.status ?? "completed",
-            requestedAt: now,
-            startedAt: now,
-            completedAt: now,
-            checkpointId: null,
-            contextHandoffId: null,
-          },
+          payload: run,
         },
         {
           id: EventId.make(`${input.runId}:provider-thread`),
@@ -256,6 +266,18 @@ function recordRun(input: {
         },
         message("user", input.user),
         message("assistant", input.assistant),
+        ...(input.publishCompletion
+          ? [
+              {
+                id: EventId.make(`${input.runId}:completed`),
+                type: "run.updated" as const,
+                threadId: input.threadId,
+                runId: input.runId,
+                occurredAt: now,
+                payload: run,
+              },
+            ]
+          : []),
       ],
     });
   });
@@ -533,6 +555,73 @@ describe("ThreadTitleRegenerationService", () => {
           }).pipe(Effect.provide(harness.layer));
         }
       }),
+  );
+
+  it.effect("queues a confirmed title change and titles only the captured requests", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness({ titleDriftFixtureKey: "fixture-key" });
+      const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        Response.json({
+          answers: { sustained_topic_change: { choice: "yes", probabilities: { yes: 0.95 } } },
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = yield* createThread({ command: "auto:create", thread: "auto:thread" });
+        const prompts = [
+          "What is included in the annual developer account membership?",
+          "Find outdoor apparel deals for the upcoming seasonal sale.",
+          "Include some men's options and help me use the card credit.",
+        ];
+        const afterSequence = yield* eventSink.latestSequence();
+        for (const [index, user] of prompts.entries()) {
+          yield* recordRun({
+            threadId,
+            runId: RunId.make(`auto:run:${index + 1}`),
+            ordinal: index + 1,
+            user,
+            assistant: "Here is the reply.",
+            publishCompletion: index === 2,
+          });
+        }
+
+        const requestId = CommandId.make("command:auto-title:auto:run:3");
+        yield* eventSink.stream({ threadId, afterSequence }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "thread.metadata-updated" &&
+              event.payload.titleRegeneration?.requestId === requestId,
+          ),
+          Stream.runHead,
+        );
+        const [effect] = yield* outbox.listByCommandId(requestId);
+        assert.isTrue(effect?.request.type === "thread-title.generate");
+        if (effect?.request.type !== "thread-title.generate") return;
+
+        yield* recordRun({
+          threadId,
+          runId: RunId.make("auto:run:4"),
+          ordinal: 4,
+          user: "Can you explain how the conversation title changes automatically?",
+          assistant: "Here is the explanation.",
+        });
+        yield* service.execute({ threadId, requestId, kind: effect.request.kind });
+        const projection = yield* threads.getThreadProjection(threadId);
+        assert.equal(projection.thread.title, "Generated title");
+        assert.equal(projection.thread.titleDrift, false);
+        assert.equal(projection.thread.lastTitleRegeneration?.status, "renamed");
+        const titleInput = harness.generateThreadTitle.mock.calls[0]?.[0];
+        assert.include(titleInput?.message, prompts[2]);
+        assert.notInclude(titleInput?.message, "changes automatically");
+        assert.equal(fetch.mock.calls.length, 1);
+      }).pipe(
+        Effect.provide(harness.layer),
+        Effect.ensuring(Effect.sync(() => fetch.mockRestore())),
+      );
+    }),
   );
 
   it.effect("arms and clears the regeneration marker through metadata commands", () =>
