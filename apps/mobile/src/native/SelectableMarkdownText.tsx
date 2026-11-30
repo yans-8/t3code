@@ -129,7 +129,7 @@ function chatTableLabelColors(appearance: keyof typeof CHAT_TABLE_LABEL_COLORS, 
 
   const hue = (185 + (column - CHAT_TABLE_LABEL_COLORS.light.length) * 137.508) % 360;
   const saturation = appearance === "dark" ? "76%" : "73%";
-  const lightness = appearance === "dark" ? "75%" : "29%";
+  const lightness = appearance === "dark" ? "77%" : "23%";
   return {
     color: `hsl(${hue}, ${saturation}, ${lightness})`,
     backgroundColor: `hsla(${hue}, ${saturation}, ${lightness}, 0.16)`,
