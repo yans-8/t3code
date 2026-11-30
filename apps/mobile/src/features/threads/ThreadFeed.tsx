@@ -79,7 +79,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type OrchestrationV2ProjectedTurnItem,
-  type RunId,
+  RunId,
   type ScheduledTaskId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -287,6 +287,12 @@ import {
   type ThreadFeedRow,
 } from "./pending-thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
+import {
+  readThreadReadingMark,
+  rememberThreadReadingMark,
+  readExpandedKeys,
+  rememberExpandedKeys,
+} from "./personal/threadReadingMark";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
@@ -3276,21 +3282,47 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const disclosureSettleFrameRef = useRef<number | null>(null);
   const disclosureSettleSecondFrameRef = useRef<number | null>(null);
   const reduceMotion = useReduceMotionEnabled();
+  const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
+  const savedPage = useRef<"initial" | "requested" | "finished">("initial");
+  const [readingMark] = useState(() => readThreadReadingMark(feedThreadKey));
   const [interactionState, setInteractionState] = useState<{
     readonly copiedRowId: string | null;
     readonly expandedWorkGroups: Record<string, boolean>;
     readonly expandedWorkRows: Record<string, boolean>;
     readonly expandedTurnIds: ReadonlySet<RunId>;
     readonly revealedMessageId: MessageId | null;
-  }>({
+  }>(() => ({
     copiedRowId: null,
-    expandedWorkGroups: {},
-    expandedWorkRows: {},
-    expandedTurnIds: new Set(),
+    expandedWorkGroups: Object.fromEntries(
+      readExpandedKeys(feedThreadKey, "groups").map((id) => [id, true]),
+    ),
+    expandedWorkRows: Object.fromEntries(
+      readExpandedKeys(feedThreadKey, "rows").map((id) => [id, true]),
+    ),
+    expandedTurnIds: new Set(readExpandedKeys(feedThreadKey, "turns").map((id) => RunId.make(id))),
     revealedMessageId: null,
-  });
+  }));
   const { copiedRowId, expandedWorkGroups, expandedWorkRows, expandedTurnIds, revealedMessageId } =
     interactionState;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persist disclosure changes for reopening the saved reading passage
+  useEffect(() => {
+    rememberExpandedKeys(
+      feedThreadKey,
+      "groups",
+      Object.keys(expandedWorkGroups).filter((key) => expandedWorkGroups[key]),
+    );
+    rememberExpandedKeys(
+      feedThreadKey,
+      "rows",
+      Object.keys(expandedWorkRows).filter((key) => expandedWorkRows[key]),
+    );
+    rememberExpandedKeys(feedThreadKey, "turns", [...expandedTurnIds]);
+  }, [feedThreadKey, expandedWorkGroups, expandedWorkRows, expandedTurnIds]);
+  function savePassage() {
+    savedPage.current = "finished";
+    const list = listRef.current;
+    if (list) rememberThreadReadingMark(feedThreadKey, list.getState());
+  }
   const markdownLinkRequest = useRef<AbortController | null>(null);
   const onInlinePlaybackStart = () => {
     markdownLinkRequest.current?.abort();
@@ -3903,7 +3935,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     headerMaterialVisibleRef.current = visible;
     onHeaderMaterialVisibilityChange?.(visible);
   };
-  const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
+
   const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
   const [landedListKey, setLandedListKey] = useState<string | null>(null);
   // LegendList reports ready, and shows its rows, while rows measured during its initial scroll can
@@ -4009,6 +4041,46 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  const initialPassageIndex =
+    readingMark && !jumpToMessageId
+      ? groupedFeed.findIndex((row) => row.id === readingMark.row)
+      : -1;
+  const needsSavedPage =
+    !!readingMark?.through &&
+    initialPassageIndex < 0 &&
+    !jumpToMessageId &&
+    props.contentPresentation.kind === "ready" &&
+    props.historyControls?.hasMoreHistory === true;
+  const fetchSavedPage = useEffectEvent(() => {
+    if (
+      !readingMark?.through ||
+      savedPage.current !== "initial" ||
+      props.historyControls?.loading ||
+      props.historyControls?.error
+    )
+      return;
+    savedPage.current = "requested";
+    props.historyControls?.onLoadThrough(readingMark.through);
+  });
+  const historyLoading = props.historyControls?.loading;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- load the saved passage once if it predates the initial page, on opening the conversation
+  useEffect(() => {
+    if (needsSavedPage && !historyLoading) fetchSavedPage();
+  }, [needsSavedPage, historyLoading]);
+  const restoreSavedPage = useEffectEvent(() => {
+    const list = listRef.current;
+    if (!list || !readingMark || savedPage.current !== "requested") return;
+    savedPage.current = "finished";
+    void list.scrollToIndex({
+      index: initialPassageIndex,
+      viewOffset: -readingMark.inset,
+      animated: false,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a saved row loaded after mount must be positioned once after the page has committed
+  useEffect(() => {
+    if (initialPassageIndex >= 0) restoreSavedPage();
+  }, [initialPassageIndex]);
   const starredMessages = useStarredMessages(props.environmentId, props.threadId);
   const pinnedItemId = usePinnedReply(scopedThreadKey(props.environmentId, props.threadId));
   const pinnedMessage =
@@ -4512,7 +4584,17 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             scrollToOverflowEnabled
             estimatedItemSize={180}
             alignItemsAtEnd
-            initialScrollAtEnd
+            initialScrollAtEnd={initialPassageIndex < 0}
+            {...(readingMark && initialPassageIndex >= 0
+              ? {
+                  initialScrollIndex: {
+                    index: initialPassageIndex,
+                    viewOffset: -readingMark.inset,
+                  },
+                }
+              : {})}
+            onScrollEndDrag={savePassage}
+            onMomentumScrollEnd={savePassage}
             onReady={() => {
               setLoadedListKey(feedThreadKey);
               reportMetrics(true);
