@@ -248,6 +248,7 @@ export const make = Effect.gen(function* () {
       voiceReading: true,
       webPush: true,
       hostClientSettings: true,
+      playbookSettingsMutation: true,
       recordings: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,

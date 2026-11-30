@@ -14,6 +14,8 @@ import {
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
   type ModelSelection,
+  type Playbook,
+  type PlaybookMutation,
   type ProjectId,
   type ProjectScopedServerSettingKey,
   ProjectSettingsOverrides,
@@ -383,6 +385,45 @@ function patchedIdleCompaction(
   return globalIdleCompaction(current) === "off" ? "off" : "onReturn";
 }
 
+function applyPlaybookMutation(
+  current: ReadonlyArray<Playbook>,
+  mutation: PlaybookMutation,
+): ReadonlyArray<Playbook> {
+  const index = current.findIndex((playbook) => playbook.id === mutation.id);
+  const previous = current[index];
+  if (mutation.kind === "save") {
+    if (!previous && !mutation.create) return current;
+    const playbook: Playbook = {
+      id: mutation.id,
+      name: mutation.name,
+      message: mutation.message,
+      send: mutation.send,
+      ...(mutation.project === null ? {} : { project: mutation.project }),
+      ...(previous?.presetId === undefined ? {} : { presetId: previous.presetId }),
+    };
+    return previous
+      ? current.map((entry, position) => (position === index ? playbook : entry))
+      : [...current, playbook];
+  }
+  if (!previous) return current;
+  switch (mutation.kind) {
+    case "set-send":
+      return current.map((entry, position) =>
+        position === index ? { ...entry, send: mutation.send } : entry,
+      );
+    case "remove":
+      return current.filter((entry) => entry.id !== mutation.id);
+    case "move": {
+      const neighbor = current[index + mutation.direction];
+      if (neighbor === undefined) return current;
+      const next = [...current];
+      next[index] = neighbor;
+      next[index + mutation.direction] = previous;
+      return next;
+    }
+  }
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
@@ -395,6 +436,7 @@ export function applyServerSettingsPatch(
     setModelsHidden,
     setProviderModelOrder,
     renameModelPreset,
+    playbookMutation,
     providerModelPreferences,
     automaticGitFetchInterval,
     providerHealthRefreshInterval,
@@ -513,6 +555,10 @@ export function applyServerSettingsPatch(
               ? { ...preset, name: renameModelPreset.name }
               : preset,
           ),
+    playbooks:
+      playbookMutation === undefined
+        ? next.playbooks
+        : applyPlaybookMutation(next.playbooks, playbookMutation),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

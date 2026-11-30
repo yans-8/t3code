@@ -192,6 +192,59 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect(
+    "saves a playbook by ID on the latest settings and retries creation without duplicates",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const original = { id: "review", name: "Review", message: "Review these", send: false };
+        const addedFromMac = { ...original, id: "weekly", name: "Weekly" };
+        yield* service.updateSettings({ playbooks: [original] });
+        const patch = yield* decodeServerSettingsPatch({
+          playbookMutation: {
+            kind: "save",
+            create: false,
+            id: original.id,
+            name: "Atlas review",
+            message: "Review this batch",
+            send: false,
+            project: null,
+          },
+        });
+        yield* service.updateSettings({
+          playbooks: [addedFromMac, { ...original, presetId: "preset-from-mac" }],
+        });
+        const expected = [
+          addedFromMac,
+          {
+            ...original,
+            name: "Atlas review",
+            message: "Review this batch",
+            presetId: "preset-from-mac",
+          },
+        ];
+        assert.deepEqual((yield* service.updateSettings(patch)).playbooks, expected);
+        assert.deepEqual(
+          (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath)))
+            .playbooks,
+          expected,
+        );
+
+        yield* service.updateSettings({ playbooks: [addedFromMac] });
+        assert.deepEqual((yield* service.updateSettings(patch)).playbooks, [addedFromMac]);
+        const create = yield* decodeServerSettingsPatch({
+          playbookMutation: { ...patch.playbookMutation, create: true },
+        });
+        yield* service.updateSettings(create);
+        assert.deepEqual((yield* service.updateSettings(create)).playbooks, [
+          addedFromMac,
+          { ...original, name: "Atlas review", message: "Review this batch" },
+        ]);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

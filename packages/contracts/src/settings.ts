@@ -496,6 +496,25 @@ export const Playbook = Schema.Struct({
 });
 export type Playbook = typeof Playbook.Type;
 export const Playbooks = Schema.Array(Playbook);
+export const PlaybookMutation = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("save"),
+    create: Schema.Boolean,
+    id: Playbook.fields.id,
+    name: Playbook.fields.name,
+    message: Schema.String.check(Schema.isMaxLength(PLAYBOOK_MESSAGE_MAX_LENGTH)),
+    send: Schema.Boolean,
+    project: Schema.NullOr(ScopedProjectRef),
+  }),
+  Schema.Struct({ kind: Schema.Literal("set-send"), id: Playbook.fields.id, send: Schema.Boolean }),
+  Schema.Struct({
+    kind: Schema.Literal("move"),
+    id: Playbook.fields.id,
+    direction: Schema.Literals([-1, 1]),
+  }),
+  Schema.Struct({ kind: Schema.Literal("remove"), id: Playbook.fields.id }),
+]);
+export type PlaybookMutation = typeof PlaybookMutation.Type;
 
 export const VoiceShortcutMode = Schema.Literals(["auto", "hold", "toggle"]);
 export type VoiceShortcutMode = typeof VoiceShortcutMode.Type;
@@ -2103,6 +2122,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({ id: ModelPreset.fields.id, name: ModelPreset.fields.name }),
   ),
   playbooks: Schema.optionalKey(Playbooks),
+  playbookMutation: Schema.optionalKey(PlaybookMutation),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(
     Schema.Struct({
