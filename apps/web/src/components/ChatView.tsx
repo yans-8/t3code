@@ -4128,7 +4128,12 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
-              className="group/conversation relative flex min-h-0 flex-1 flex-col bg-background"
+              className={cn(
+                "group/conversation relative flex min-h-0 flex-1 flex-col bg-background",
+                composerDocked &&
+                  showScrollToBottom &&
+                  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-3 after:bg-linear-to-b after:from-transparent after:to-background",
+              )}
             >
               {recordingId !== null && activeThreadRef !== null ? (
                 <RecordingThreadCard
@@ -4278,7 +4283,7 @@ export default function ChatView(props: ChatViewProps) {
                 isDraftHeroState
                   ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
                   : composerDocked
-                    ? "group/conversation relative z-20 max-h-[75%] shrink-0 overflow-y-auto overscroll-contain border-t border-border/60 bg-background"
+                    ? "group/conversation relative z-20 max-h-[75%] shrink-0 overflow-y-auto overscroll-contain bg-background"
                     : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
               )}
             >

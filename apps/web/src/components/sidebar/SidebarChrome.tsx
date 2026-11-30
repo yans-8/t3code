@@ -1,6 +1,5 @@
 import {
   ArrowLeftIcon,
-  ArrowRightIcon,
   BrushCleaningIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
@@ -10,16 +9,8 @@ import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
-import { useAtomValue } from "@effect/atom-react";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTouchLayout } from "../../touch/touchLayout";
-import { shortcutLabelForCommand } from "../../keybindings";
-import {
-  navigateHistory,
-  useCanNavigateHistory,
-  type HistoryDirection,
-} from "../../navigationHistory";
-import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
@@ -30,7 +21,6 @@ import {
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
 import {
   SidebarFooter,
   SidebarMenu,
@@ -78,28 +68,13 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       )}
     >
       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
-      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
-        <SidebarTrigger
-          variant={backdropVariant ? "media-navigation" : "ghost"}
-          className="relative top-auto translate-y-0"
-          aria-label={gt("Toggle main sidebar")}
-        />
-      </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
-        <div className="flex shrink-0 items-center gap-1">
-          {compactTitlebar ? null : <SidebarBrand onBackdrop={backdropVariant !== null} />}
-          {isElectron ? (
-            <div
-              className={cn(
-                "hidden items-center md:flex",
-                compactTitlebar && "ml-[var(--workspace-titlebar-content-left)]",
-              )}
-            >
-              <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
-              <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
-            </div>
-          ) : null}
-        </div>
+      <div
+        className={cn(
+          "relative z-10 flex h-8 min-w-0 flex-1 items-center gap-x-2 overflow-hidden py-0.5",
+          compactTitlebar && "ms-[var(--workspace-titlebar-content-left)]",
+        )}
+      >
+        {compactTitlebar ? null : <SidebarBrand onBackdrop={backdropVariant !== null} />}
         {pillLabel ? (
           <div className="ml-1 flex h-7 items-center">
             <Badge data-environment-identification="pill" size="sm" variant="secondary">
@@ -107,6 +82,13 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             </Badge>
           </div>
         ) : null}
+      </div>
+      <div className="relative z-10 flex shrink-0 items-center md:hidden">
+        <SidebarTrigger
+          variant={backdropVariant ? "media-navigation" : "ghost"}
+          className="relative top-auto translate-y-0"
+          aria-label={gt("Toggle main sidebar")}
+        />
       </div>
     </div>
   );
@@ -135,53 +117,9 @@ export function SidebarBrandWidthProbe({
         {isElectron && isMacPlatform(navigator.platform) ? null : (
           <SidebarBrandMark onBackdrop={false} />
         )}
-        {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
+        <div className="w-[var(--workspace-titlebar-control-size)]" />
       </div>
     </div>
-  );
-}
-
-function HistoryNavigationButton({
-  direction,
-  onBackdrop,
-}: {
-  direction: HistoryDirection;
-  onBackdrop: boolean;
-}) {
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const enabled = useCanNavigateHistory(direction);
-  const gt = useGT();
-  const label = direction === "back" ? gt("Go back") : gt("Go forward");
-  const shortcutLabel = shortcutLabelForCommand(
-    keybindings,
-    direction === "back" ? "navigation.back" : "navigation.forward",
-  );
-  const Icon = direction === "back" ? ArrowLeftIcon : ArrowRightIcon;
-  return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          aria-label={label}
-          className={cn(
-            "[-webkit-app-region:no-drag]",
-            onBackdrop && "relative top-auto translate-y-0",
-          )}
-          disabled={!enabled}
-          onClick={() => navigateHistory(direction)}
-          size="icon-sm"
-          variant={onBackdrop ? "media-navigation" : "ghost"}
-        />
-      }
-      label={
-        <>
-          {label}
-          {shortcutLabel ? ` (${shortcutLabel})` : ""}
-        </>
-      }
-      side="bottom"
-    >
-      <Icon className="size-3.5" />
-    </SharedTooltipTrigger>
   );
 }
 

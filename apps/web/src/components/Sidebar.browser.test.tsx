@@ -718,7 +718,14 @@ describe("sidebar hover actions", () => {
       regenerate.element().compareDocumentPosition(archive.element()) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    await userEvent.hover(screen.getByText("Thread 0").first());
+    const title = screen.getByText("Thread 0").first();
+    const titleViewport = title.element().closest("[data-sidebar-title]")!;
+    const idleTitleRight = titleViewport.getBoundingClientRect().right;
+    expect(getComputedStyle(regenerate.element().parentElement!).position).toBe("absolute");
+
+    await userEvent.hover(title);
+    expect(getComputedStyle(regenerate.element().parentElement!).position).toBe("relative");
+    expect(titleViewport.getBoundingClientRect().right).toBeLessThan(idleTitleRight);
     expect(getComputedStyle(regenerate.element().parentElement!).backgroundColor).toBe(
       "rgba(0, 0, 0, 0)",
     );

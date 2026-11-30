@@ -1013,7 +1013,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       ? gt("Title may be out of date")
       : null;
   const titleAction = (
-    <span className="relative grid h-6 w-6 shrink-0 place-items-center">
+    <span
+      className={cn(
+        "relative grid h-6 w-6 shrink-0 place-items-center",
+        !titleDriftLabel &&
+          !isRegeneratingTitle &&
+          "absolute end-2.5 group-any-hover/sidebar-row:relative group-any-hover/sidebar-row:end-auto group-has-[:focus-visible]/sidebar-row:relative group-has-[:focus-visible]/sidebar-row:end-auto",
+      )}
+    >
       {isRegeneratingTitle ? (
         <ThreadTitleRegeneratingSpinner />
       ) : (
@@ -1727,8 +1734,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span
                   className={cn(
-                    "relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
-                    variantAction === "settle" && hasHoverActions && "min-w-12",
+                    "relative ml-auto flex h-6 shrink-0 items-center justify-end",
+                    titleDriftLabel || isRegeneratingTitle
+                      ? variantAction === "settle" && hasHoverActions
+                        ? "min-w-12"
+                        : "min-w-8"
+                      : hasHoverActions &&
+                          "group-any-hover/sidebar-row:min-w-6 group-has-[:focus-visible]/sidebar-row:min-w-6",
                     props.sweepAction !== null && "hidden",
                     jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                   )}

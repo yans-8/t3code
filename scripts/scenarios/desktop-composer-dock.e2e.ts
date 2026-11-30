@@ -48,5 +48,23 @@ test(
     expect(bounds.transcriptBottom).toBeLessThanOrEqual(bounds.dockTop + 1);
     expect(bounds.controlsBottom).toBeLessThanOrEqual(bounds.editorTop + 1);
     await app.screenshot("desktop-composer-dock");
+
+    const toggle = screen.getByRole("button", { name: "Toggle main sidebar", exact: true });
+    await expect(toggle).toBeVisible();
+    const togglePosition = await browser.evaluate(() => {
+      const control = document.querySelector("[data-sidebar-control] button");
+      const sidebar = document.querySelector("[data-app-sidebar]");
+      if (!control || !sidebar) throw new Error("Missing sidebar or toggle");
+      const sidebarEdge = sidebar.getBoundingClientRect().right;
+      const controlEdge = control.getBoundingClientRect().right;
+      return sidebarEdge - controlEdge;
+    });
+    expect(togglePosition).toBeGreaterThanOrEqual(0);
+    expect(togglePosition).toBeLessThan(24);
+
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
   },
 );
