@@ -17,7 +17,7 @@ import { useIsFocused } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Linking, Pressable, ScrollView, View } from "react-native";
+import { Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text, AppTextInput as TextInput } from "../../../components/ui/AppText";
@@ -114,10 +114,12 @@ function CardButton(props: {
 }
 
 function Field(props: { readonly label: string; readonly children: ReactNode }) {
+  const { fontScale, width } = useWindowDimensions();
+  const stack = fontScale >= 1.5 || width < 350;
   return (
-    <View className="flex-row gap-3">
-      <Text className="w-14 text-xs text-foreground-muted">{props.label}</Text>
-      <Text selectable className="min-w-0 flex-1 text-xs text-foreground">
+    <View className={stack ? "gap-0.5 py-0.5" : "flex-row gap-3"}>
+      <Text className={cn("text-xs text-foreground-muted", !stack && "w-14")}>{props.label}</Text>
+      <Text selectable className={cn("min-w-0 text-xs text-foreground", !stack && "flex-1")}>
         {props.children}
       </Text>
     </View>
@@ -505,7 +507,11 @@ export function EmailCard(props: {
           ) : null}
           <Field label={gt("Subject", { $context: "email subject field" })}>{draft.subject}</Field>
         </View>
-        <Text selectable className="px-3 pb-2.5 pt-2 text-sm text-foreground">
+        <Text
+          selectable
+          accessibilityLabel={draft.body}
+          className="px-3 pb-2.5 pt-2 text-sm text-foreground"
+        >
           {previous && previous.body !== draft.body
             ? (
                 diffWordsWithSpace(previous.body, draft.body, { timeout: 20 }) ?? [
