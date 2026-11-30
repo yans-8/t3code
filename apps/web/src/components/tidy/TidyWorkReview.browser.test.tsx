@@ -10,9 +10,11 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { openTidyDialog, TidyDialogHost } from "./TidyDialog";
 import { TidyWorkReview } from "./TidyWorkReview";
 
 const { archive, switchAccount, current } = vi.hoisted(() => ({
@@ -50,6 +52,7 @@ const rows = [
   shell("Coaching notes"),
   shell("Pickup"),
   shell("Another completed task"),
+  shell("Unrelated thread"),
 ];
 
 const conversation = new Map([
@@ -63,6 +66,7 @@ const conversation = new Map([
   ["Coaching notes", ["Add a calendar block", "Added the calendar block."]],
   ["Pickup", ["Check for pickup details", "Verified the listing. The pickup remains open."]],
   ["Another completed task", ["Update the notes", "Updated the notes."]],
+  ["Unrelated thread", ["Update unrelated notes", "Updated the unrelated notes."]],
 ]);
 
 const provider = {
@@ -82,6 +86,9 @@ const provider = {
 
 vi.mock(import("../../state/entities"), async (load) => ({
   ...(await load()),
+  useQuietThreadShells: () => rows,
+  useProjects: () => [],
+  useDelegatedUnderParent: () => new Set<string>(),
   readThreadShell: ({ threadId }) => current.get(threadId) ?? null,
   useThreadProjection: ((ref: { threadId: ThreadId }) => {
     const [request, reply] = conversation.get(ref.threadId)!;
@@ -118,8 +125,33 @@ vi.mock(import("../../state/use-orchestration-command"), async (load) => ({
 
 it("previews work and applies only current rows selected for explicit approval", async () => {
   for (const row of rows) current.set(row.id, row);
-  await using screen = await render(<TidyWorkReview threads={rows} onNavigate={() => {}} />);
-  await screen.getByRole("button", { name: "Preview work" }).click();
+  await using screen = await render(
+    <TidyWorkReview
+      threads={rows}
+      describeThread={() => "Project"}
+      onNavigate={() => {}}
+      onPreviewChange={() => {}}
+    />,
+  );
+  const preview = screen.getByRole("button", { name: "Preview selected threads" });
+  await expect.element(preview).toBeDisabled();
+  await screen.getByRole("textbox", { name: "Search threads" }).fill("shipping");
+  await screen.getByRole("checkbox", { name: "Choose Shipping estimates" }).click();
+  await screen.getByRole("textbox", { name: "Search threads" }).clear();
+  for (const title of ["Coaching notes", "Pickup", "Another completed task"]) {
+    await screen.getByRole("checkbox", { name: `Choose ${title}` }).click();
+  }
+
+  await preview.click();
+  await expect.element(screen.getByText("Unrelated thread")).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("textbox", { name: "Search threads" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Back to selection" }).click();
+  await expect
+    .element(screen.getByRole("checkbox", { name: "Choose Shipping estimates" }))
+    .toBeChecked();
+  await preview.click();
   await expect.element(screen.getByText(/Switch to Yan · 6\.2 Sol/)).toBeVisible();
   await expect.element(screen.getByText("Archive completed work").first()).toBeVisible();
   await expect.element(screen.getByText("Waiting on a dependency")).toBeVisible();
@@ -147,4 +179,43 @@ it("previews work and applies only current rows selected for explicit approval",
     environmentId,
     input: { threadId: rows[0]!.id, modelSelection: { instanceId: destination, model } },
   });
+});
+
+it("opens a wide Tidy dialog and gives the selected threads their own review screen", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1440, 900);
+  await using _restoreViewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(
+    <>
+      <button onClick={openTidyDialog}>Open Tidy</button>
+      <TidyDialogHost />
+    </>,
+  );
+  await screen.getByRole("button", { name: "Open Tidy" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tidy threads" });
+  await expect.element(dialog).toBeVisible();
+  expect(dialog.element().getBoundingClientRect().width).toBeGreaterThan(900);
+
+  await dialog.getByRole("button", { name: "Archive idle threads" }).click();
+  await expect.element(dialog.getByRole("heading", { name: "Suggested to archive" })).toBeVisible();
+  await expect
+    .element(dialog.getByRole("textbox", { name: "Search threads" }))
+    .not.toBeInTheDocument();
+  await dialog.getByRole("button", { name: "Review work" }).click();
+  await dialog.getByRole("checkbox", { name: "Choose Shipping estimates" }).click();
+  await dialog.getByRole("button", { name: "Preview selected threads" }).click();
+
+  const previewDialog = page.getByRole("dialog", { name: "Review proposed changes" });
+  await expect
+    .element(previewDialog.getByText("Shipping estimates", { exact: true }))
+    .toBeVisible();
+  await expect.element(previewDialog.getByText("Unrelated thread")).not.toBeInTheDocument();
+  await expect
+    .element(previewDialog.getByRole("group", { name: "Tidy actions" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(previewDialog.getByRole("button", { name: "Approve 0 selected" }))
+    .toBeDisabled();
 });
