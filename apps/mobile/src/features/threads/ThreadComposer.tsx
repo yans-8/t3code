@@ -53,6 +53,7 @@ import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
+  captureComposerDraftInsertion,
   getComposerDraftSnapshot,
   commitComposerDictation,
   composerContextImportsAtom,
@@ -192,7 +193,7 @@ export interface ThreadComposerProps {
   readonly hidden: boolean;
   readonly editorRef?: RefObject<ComposerEditorHandle | null>;
   readonly onChangeDraftMessage: (value: string) => void;
-  readonly onPickDraftMedia: () => Promise<void>;
+  readonly onPickDraftMedia: (source?: "camera") => Promise<void>;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
@@ -298,6 +299,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const settingsRoutePresentedRef = useRef(false);
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
     editorRef: inputRef,
+    captureSelectionRestore: () => {
+      const { text, start, end } = captureComposerDraftInsertion(composerDraftKey);
+      const editor = inputRef.current;
+      return () => {
+        if (
+          editor === inputRef.current &&
+          getComposerDraftSnapshot(composerDraftKey).text === text
+        ) {
+          editor?.setSelection({ start, end });
+        }
+      };
+    },
     onPresent: () => {
       if (settingsRoutePresentedRef.current) return;
       settingsRoutePresentedRef.current = true;
@@ -1032,6 +1045,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 supportsFiles={props.serverConfig !== null}
                 showsGallery={usesCompactMedia}
                 onPickMedia={props.onPickDraftMedia}
+                onPickCamera={() => props.onPickDraftMedia("camera")}
                 onPickFiles={props.onPickDraftFiles}
               />
               <Animated.View

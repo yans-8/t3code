@@ -1,8 +1,9 @@
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import type { ComponentProps, ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { THREAD_WORK_ROW_MIN_HEIGHT, type deriveThreadWorkLogSizing } from "../../lib/layout";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 
 export function WorkLogBlock({
   children,
@@ -14,7 +15,19 @@ export function WorkLogBlock({
   continues?: boolean | undefined;
 }) {
   return (
-    <View className={continues || layout === "group-header" ? "-mx-1 px-1" : "-mx-1 mb-1 px-1"}>
+    <View
+      className={cn(
+        PERSONAL_SHELL ? "-me-1 pe-1 ps-2" : "-mx-1 px-1",
+        !continues && layout !== "group-header" && "mb-1",
+      )}
+    >
+      {PERSONAL_SHELL ? (
+        <View
+          pointerEvents="none"
+          className="absolute inset-y-0 start-0 bg-border"
+          style={{ width: StyleSheet.hairlineWidth }}
+        />
+      ) : null}
       {children}
     </View>
   );
@@ -37,7 +50,14 @@ export function WorkLogPressable({
   rowSizing?: ReturnType<typeof deriveThreadWorkLogSizing>;
 }) {
   return (
-    <Pressable {...props} hitSlop={4} className="rounded-md px-0.5 py-0 active:bg-subtle">
+    <Pressable
+      {...props}
+      hitSlop={4}
+      className={cn(
+        "rounded-md px-0.5 py-0",
+        PERSONAL_SHELL ? "active:bg-row-hover" : "active:bg-subtle",
+      )}
+    >
       <View
         className="flex-row items-center gap-1.5"
         style={{ minHeight: rowSizing?.estimatedRowHeight ?? THREAD_WORK_ROW_MIN_HEIGHT }}

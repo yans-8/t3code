@@ -12,6 +12,7 @@ import Animated, {
 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { useAdaptiveWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { useSidebarWorkspaceTabs } from "../features/layout/workspace/useSystemWorkspaceTabBar";
 import { useAndroidFloatingTabs } from "../features/settings/appearance/AppearancePreferencesProvider";
@@ -176,7 +177,8 @@ export function ComposerSurface(props: {
   readonly tone?: "warning";
   readonly solid?: boolean;
 }) {
-  const colors = useUniwindTheme();
+  const { themeAppearance, themeVariables: colors } = useAppearancePreferences();
+  const hasSolidIOSDock = props.solid && Platform.OS === "ios";
   const targetBorderRadius =
     typeof props.style.borderRadius === "number" ? props.style.borderRadius : 0;
   const shouldAnimate = props.animateLayout !== false && Platform.OS !== "android";
@@ -200,7 +202,9 @@ export function ComposerSurface(props: {
     <Animated.View
       className={
         props.solid
-          ? "border border-input-border bg-card-alt"
+          ? hasSolidIOSDock
+            ? "border border-composer-border bg-composer-surface"
+            : "border border-input-border bg-card-alt"
           : Platform.OS === "android"
             ? undefined
             : "shadow-[0_6px_28px] shadow-adaptive-black-a15-a35"
@@ -208,9 +212,18 @@ export function ComposerSurface(props: {
       layout={layoutTransition}
       style={[
         animatedShapeStyle,
-        {
-          overflow: "hidden",
-        },
+        hasSolidIOSDock
+          ? {
+              boxShadow: [
+                {
+                  offsetX: 0,
+                  offsetY: 3,
+                  blurRadius: 14,
+                  color: themeAppearance === "dark" ? "#00000040" : "#1b35551a",
+                },
+              ],
+            }
+          : { overflow: "hidden" },
       ]}
     >
       {props.solid ? null : (
@@ -231,7 +244,7 @@ export function ComposerSurface(props: {
         collapsable={false}
         className={props.tone === "warning" ? "bg-warning" : undefined}
         layout={layoutTransition}
-        style={[props.style, animatedShapeStyle]}
+        style={[props.style, animatedShapeStyle, hasSolidIOSDock && { overflow: "hidden" }]}
       >
         {props.children}
       </Animated.View>

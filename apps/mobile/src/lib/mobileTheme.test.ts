@@ -298,6 +298,28 @@ describe("mobile themes", () => {
     }
   });
 
+  it("keeps iOS Standard text readable on each work surface", () => {
+    for (const appearance of ["light", "dark"] as const) {
+      const colors = getMobileThemeRuntimeVariables(DEFAULT_MOBILE_THEME_ID, appearance, "ios");
+      for (const [foreground, background] of [
+        ["--color-foreground", "--color-screen"],
+        ["--color-foreground-muted", "--color-screen"],
+        ["--color-drawer-foreground-muted", "--color-drawer"],
+        ["--color-user-bubble-foreground", "--color-user-bubble"],
+        ["--color-placeholder", "--color-composer-surface"],
+        ["--color-foreground", "--color-composer-surface"],
+        ["--color-foreground-muted", "--color-sheet-solid"],
+        ["--color-prominent-action-foreground", "--color-prominent-action"],
+        ["--color-md-link", "--color-screen"],
+      ] as const) {
+        expect(
+          contrastRatio(colors[foreground], colors[background]),
+          `${appearance}: ${foreground} on ${background}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("keeps the default user bubble readable in both appearances", () => {
     for (const appearance of ["light", "dark"] as const) {
       const variables = readDefaultMobileThemeVariables(appearance);

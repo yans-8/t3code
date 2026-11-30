@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { resolveThreadTitlePresentation } from "@t3tools/shared/threadTitleIcon";
 import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
 import { setSessionCoordinator } from "../personal/session/sessionState";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
@@ -52,6 +53,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
+import { THREAD_TITLE_MARK_SIZE, ThreadTitleMark } from "../../components/ThreadTitleMark";
 import { ProviderInstanceIcon, providerInstanceNameLabel } from "../../components/ProviderIcon";
 import { useNowAfter } from "../../lib/clock";
 import { cn } from "../../lib/cn";
@@ -1559,7 +1561,29 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           : primaryAction.swipeSnoozeHint;
 
   const iconProject = PERSONAL_SHELL ? null : props.project;
-  const titleTextInset = iconProject ? projectIconSize + 8 : 0;
+  const titlePresentation = PERSONAL_SHELL
+    ? resolveThreadTitlePresentation(thread.title, thread.source)
+    : null;
+  const titleMark = titlePresentation ? (
+    <ThreadTitleMark
+      mark={titlePresentation.mark}
+      color={
+        theme[
+          selected
+            ? "--color-thread-selected-foreground-muted"
+            : sidebarPane
+              ? "--color-drawer-foreground-muted"
+              : "--color-foreground-muted"
+        ]
+      }
+    />
+  ) : null;
+  const displayTitle = titlePresentation?.displayTitle ?? thread.title;
+  const titleTextInset = titleMark
+    ? THREAD_TITLE_MARK_SIZE + 8
+    : iconProject
+      ? projectIconSize + 8
+      : 0;
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
   const hasMetaRow =
@@ -1578,6 +1602,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               projectTitle={iconProject.title}
               workspaceRoot={iconProject.workspaceRoot}
             />
+          </View>
+        ) : null}
+        {titleMark ? (
+          <View className="justify-center" style={{ height: titleLineHeight }}>
+            {titleMark}
           </View>
         ) : null}
         {lineageMarker}
@@ -1602,7 +1631,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               : undefined
           }
         >
-          {thread.title}
+          {displayTitle}
         </Text>
         <View className="flex-row items-center gap-1.5" style={{ minHeight: titleLineHeight }}>
           {!hasMetaRow && providerInstance ? (
@@ -1936,6 +1965,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               />
             </View>
           ) : null}
+          {titleMark}
           {lineageMarker}
           <View className="min-w-0 flex-1">
             <Text
@@ -1948,7 +1978,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               )}
               numberOfLines={1}
             >
-              {thread.title}
+              {displayTitle}
             </Text>
             {providerNameLabel ? (
               <Text

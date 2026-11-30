@@ -5,6 +5,7 @@ import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-yo
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { resolveThreadTitlePresentation } from "@t3tools/shared/threadTitleIcon";
 import * as Haptics from "expo-haptics";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import ReanimatedSwipeable, {
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { RelativeTime } from "../../components/RelativeTime";
+import { ThreadTitleMark } from "../../components/ThreadTitleMark";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -393,16 +395,17 @@ function NeedsYouRow(props: {
   const surfaceColor =
     props.surface === "drawer" ? colors["--color-drawer"] : colors["--color-screen"];
 
-  const leadingIndicator = isStuck ? (
+  const { displayTitle, mark } = resolveThreadTitlePresentation(thread.title, thread.source);
+  const statusIndicator = isStuck ? (
     <SymbolView
       name="exclamationmark.circle"
-      size={16}
+      size={12}
       tintColorClassName="accent-danger-foreground"
     />
   ) : isCompletion ? (
-    <SymbolView name="checkmark.circle" size={16} tintColorClassName="accent-primary" />
+    <SymbolView name="checkmark.circle" size={12} tintColorClassName="accent-primary" />
   ) : (
-    <View className="size-2.5 shrink-0 rounded-full bg-warning-foreground" />
+    <View className="size-2 shrink-0 rounded-full bg-warning-foreground" />
   );
 
   const row = (
@@ -414,7 +417,6 @@ function NeedsYouRow(props: {
       }
       style={{ minHeight: props.compact ? 56 : 68 }}
     >
-      <View className="w-4 shrink-0 items-center justify-center">{leadingIndicator}</View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${thread.title}, ${reasonText}`}
@@ -427,8 +429,8 @@ function NeedsYouRow(props: {
               ? gt("Opens the thread. Swipe left to snooze.")
               : gt("Opens the thread.")
         }
-        className="min-w-0 flex-1 gap-0.5 py-1 active:opacity-70"
-        style={{ minHeight: TOUCH_TARGET, justifyContent: "center" }}
+        className="min-w-0 flex-1 flex-row items-center gap-3 py-1 active:opacity-70"
+        style={{ minHeight: TOUCH_TARGET }}
         onLongPress={props.onPeek}
         accessibilityActions={[{ name: "longpress", label: gt("Preview thread") }]}
         onAccessibilityAction={(event) => {
@@ -436,25 +438,40 @@ function NeedsYouRow(props: {
         }}
         onPress={props.onOpen}
       >
-        <Text className="font-t3-medium text-base text-foreground" numberOfLines={1}>
-          {thread.title}
-        </Text>
-        <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-          <Text
-            className={
-              isStuck
-                ? "font-t3-medium text-sm text-danger-foreground"
-                : isCompletion
-                  ? "text-sm text-foreground-muted"
-                  : "font-t3-medium text-sm text-warning-foreground"
-            }
-          >
-            {reasonText}
+        <ThreadTitleMark
+          mark={mark}
+          color={
+            colors[
+              props.surface === "drawer"
+                ? "--color-drawer-foreground-muted"
+                : "--color-foreground-muted"
+            ]
+          }
+        />
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text className="font-t3-medium text-base text-foreground" numberOfLines={1}>
+            {displayTitle}
           </Text>
-          {projectName ? ` · ${projectName}` : ""}
-          {" · "}
-          <RelativeTime timestamp={sinceIso} />
-        </Text>
+          <View className="flex-row items-center gap-1.5">
+            <View className="w-3 shrink-0 items-center justify-center">{statusIndicator}</View>
+            <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
+              <Text
+                className={
+                  isStuck
+                    ? "font-t3-medium text-sm text-danger-foreground"
+                    : isCompletion
+                      ? "text-sm text-foreground-muted"
+                      : "font-t3-medium text-sm text-warning-foreground"
+                }
+              >
+                {reasonText}
+              </Text>
+              {projectName ? ` · ${projectName}` : ""}
+              {" · "}
+              <RelativeTime timestamp={sinceIso} />
+            </Text>
+          </View>
+        </View>
       </Pressable>
       {stuck !== null ? (
         <View className="flex-row items-center gap-1.5">

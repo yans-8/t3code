@@ -25,6 +25,8 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 export type ComposerCommandItem =
   | {
@@ -94,21 +96,46 @@ interface ComposerCommandPopoverProps {
   readonly onSelect: (item: ComposerCommandItem) => void;
 }
 
+const POPOVER_RADIUS = 16;
+
 function PopoverSurface(props: { readonly children: React.ReactNode; readonly style?: ViewStyle }) {
+  const { themeAppearance, themeVariables } = useAppearancePreferences();
   const baseStyle: ViewStyle = {
-    borderRadius: 16,
+    borderRadius: POPOVER_RADIUS,
     overflow: "hidden",
     ...props.style,
   };
-
-  return (
+  const surface = (
     <GlassSurface
-      glassEffectStyle="clear"
+      chrome={PERSONAL_SHELL ? "none" : "default"}
+      className={PERSONAL_SHELL ? "border border-border-subtle" : undefined}
+      glassEffectStyle={PERSONAL_SHELL ? "regular" : "clear"}
+      fallbackColor={PERSONAL_SHELL ? themeVariables["--color-sheet-solid"] : undefined}
       tintColorClassName="accent-glass-surface"
       style={baseStyle}
     >
       {props.children}
     </GlassSurface>
+  );
+
+  return PERSONAL_SHELL ? (
+    <View
+      style={{
+        borderRadius: POPOVER_RADIUS,
+        boxShadow: [
+          {
+            offsetX: 0,
+            offsetY: 6,
+            blurRadius: 22,
+            color: themeAppearance === "dark" ? "#00000070" : "#1b355533",
+          },
+        ],
+      }}
+    >
+      {surface}
+    </View>
+  ) : (
+    surface
   );
 }
 
@@ -195,7 +222,12 @@ const CommandRow = memo(function CommandRow(props: {
     <Pressable
       accessibilityRole="button"
       onPress={props.onPress}
-      className="flex-row items-center gap-2.5 border-border px-3.5 py-2.5 active:opacity-60"
+      className={cn(
+        "flex-row items-center gap-2.5 px-3.5 py-2.5",
+        PERSONAL_SHELL
+          ? "min-h-11 border-separator active:bg-row-hover"
+          : "border-border active:opacity-60",
+      )}
       style={{ borderBottomWidth: props.isLast ? 0 : StyleSheet.hairlineWidth }}
     >
       {props.item.type === "path" ? (

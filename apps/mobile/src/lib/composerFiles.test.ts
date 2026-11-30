@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   documentUri: "file:///documents",
   pickFile: vi.fn(),
   pickMedia: vi.fn(),
+  takePhoto: vi.fn(),
+  cameraPermission: vi.fn(),
   pickGallery: vi.fn(),
   copy: vi.fn(),
   delete: vi.fn(),
@@ -89,7 +91,11 @@ vi.mock("expo-file-system", () => {
 vi.mock("../native/composerAttachmentGallery", () => ({
   getComposerAttachmentGallery: () => ({ pickAttachmentGallery: mocks.pickGallery }),
 }));
-vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: mocks.pickMedia }));
+vi.mock("expo-image-picker", () => ({
+  launchImageLibraryAsync: mocks.pickMedia,
+  launchCameraAsync: mocks.takePhoto,
+  requestCameraPermissionsAsync: mocks.cameraPermission,
+}));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: mocks.pickFile }));
 vi.mock("expo-image-manipulator", () => ({
   SaveFormat: { JPEG: "jpeg", PNG: "png", WEBP: "webp" },
@@ -383,6 +389,32 @@ describe("composer file attachments", () => {
       width: 1920,
       height: 1080,
     };
+
+    it("persists a photo from the camera using the draft attachment path", async () => {
+      mocks.cameraPermission.mockResolvedValue({ granted: true });
+      mocks.takePhoto.mockResolvedValue({ canceled: false, assets: [image] });
+      const result = await pickComposerMedia({
+        existingCount: 0,
+        source: "camera",
+        showGallery: true,
+      });
+
+      expect(result.error).toBeNull();
+      expect(result.attachments).toEqual([
+        expect.objectContaining({ type: "image", name: "photo.png" }),
+      ]);
+      expect(mocks.pickGallery).not.toHaveBeenCalled();
+      expect(mocks.pickMedia).not.toHaveBeenCalled();
+    });
+
+    it("leaves the draft unchanged when camera permission is denied", async () => {
+      mocks.cameraPermission.mockResolvedValue({ granted: false });
+      const result = await pickComposerMedia({ existingCount: 0, source: "camera" });
+
+      expect(result.attachments).toEqual([]);
+      expect(result.error).toContain("camera access");
+      expect(mocks.takePhoto).not.toHaveBeenCalled();
+    });
 
     it("keeps gallery selection order and caption while cleaning temporary copies", async () => {
       mocks.pickGallery.mockResolvedValue({ assets: [video, image], caption: "  Review these  " });

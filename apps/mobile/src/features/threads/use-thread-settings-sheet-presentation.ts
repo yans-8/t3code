@@ -18,12 +18,13 @@ const NATIVE_DISMISSAL_ECHO_WINDOW_MS = 150;
 /** Blur/focus costs two keyboard animations; inputView overrides also replay show when removed. */
 export function useThreadSettingsSheetPresentation(input: {
   readonly editorRef: RefObject<ComposerEditorHandle | null>;
+  readonly captureSelectionRestore: () => () => void;
   /** Runs on the frame the sheet becomes visible, after the keyboard started leaving. */
   readonly onPresent: () => void;
 }) {
   // Destructured so the compiler keys memoized handlers on the stable editor ref, not on
   // the fresh input object: the finishTransitioning listener re-subscribes on every change.
-  const { editorRef, onPresent } = input;
+  const { editorRef, captureSelectionRestore, onPresent } = input;
   const [phase, setPhase] = useState<PresentationPhase>("closed");
   const isActiveRef = useRef(false);
   // Written by the editor's focus handlers; read when restoring focus after dismissal.
@@ -31,6 +32,7 @@ export function useThreadSettingsSheetPresentation(input: {
   const openingIdRef = useRef(0);
   const focusRestoreIdRef = useRef(0);
   const restoreFocusAfterDismissRef = useRef(false);
+  const restoreSelectionRef = useRef<(() => void) | null>(null);
   const restorePendingRef = useRef(false);
   const lastStackTransitionFinishedAtRef = useRef(0);
   const dismissRestoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,6 +54,9 @@ export function useThreadSettingsSheetPresentation(input: {
     restorePendingRef.current = false;
     restoreFocusAfterDismissRef.current =
       phase === "restoring" || isEditorFocusedRef.current || KeyboardController.isVisible();
+    if (isEditorFocusedRef.current) {
+      restoreSelectionRef.current = captureSelectionRestore();
+    }
     setPhase("opening");
 
     const openingId = openingIdRef.current + 1;
@@ -86,6 +91,8 @@ export function useThreadSettingsSheetPresentation(input: {
         return;
       }
       if (isEditorFocusedRef.current || attemptsRemaining <= 0) {
+        if (isEditorFocusedRef.current) restoreSelectionRef.current?.();
+        restoreSelectionRef.current = null;
         setPhase("closed");
         return;
       }
@@ -113,6 +120,7 @@ export function useThreadSettingsSheetPresentation(input: {
     isActiveRef.current = false;
 
     if (!restoreFocusAfterDismissRef.current) {
+      restoreSelectionRef.current = null;
       setPhase("closed");
       return;
     }
@@ -147,6 +155,7 @@ export function useThreadSettingsSheetPresentation(input: {
     openingIdRef.current += 1;
     focusRestoreIdRef.current += 1;
     restorePendingRef.current = false;
+    restoreSelectionRef.current = null;
     clearDismissRestoreTimer();
   };
 

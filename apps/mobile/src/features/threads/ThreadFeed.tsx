@@ -190,7 +190,12 @@ import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
-import Animated, { FadeIn, FadeInDown, type SharedValue } from "react-native-reanimated";
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  ReduceMotion,
+  type SharedValue,
+} from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -382,6 +387,8 @@ const TURN_FOLD_HEIGHT = 42;
 const FEED_PADDING_TOP = 12;
 const VIEWED_IMAGE_GAP = 8;
 const USER_BUBBLE_HORIZONTAL_PADDING = 3.5 * 3.5;
+const PROMPT_ENTERING = FadeInDown.duration(220).reduceMotion(ReduceMotion.System);
+const REPLY_ENTERING = FadeIn.duration(220).reduceMotion(ReduceMotion.System);
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
 // Virtualization remounts old rows; only newly created content should replay an entrance.
 const FRESH_ENTRY_WINDOW_MS = 3_000;
@@ -1689,7 +1696,10 @@ function AgentMessageFoldHeader(props: {
       }
       accessibilityState={{ expanded: props.expanded }}
       hitSlop={4}
-      className="min-h-10 flex-row items-center gap-1.5 px-3.5 py-2"
+      className={cn(
+        "min-h-10 flex-row items-center gap-1.5 px-3.5 py-2",
+        PERSONAL_SHELL && "rounded-[20px] active:bg-row-hover",
+      )}
       onPress={() => {
         void Haptics.selectionAsync();
         props.onToggle();
@@ -2451,9 +2461,9 @@ function renderFeedEntry(
           // A prompt sits close to its own response; the answer's margin separates turns.
           className={cn(
             "items-end",
-            props.userMessageGrouping.groupedWithNext ? "mb-1" : promptPanel ? "mb-3" : "mb-2",
+            props.userMessageGrouping.groupedWithNext ? "mb-1" : promptPanel ? "mb-4" : "mb-2",
           )}
-          {...(enterAnimated ? { entering: FadeInDown.duration(220) } : {})}
+          {...(enterAnimated ? { entering: PROMPT_ENTERING } : {})}
         >
           {presentation.attribution === "t3code" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
@@ -2513,7 +2523,7 @@ function renderFeedEntry(
               className={cn(
                 "min-w-0",
                 promptPanel
-                  ? "w-full rounded-xl border-s-[3px] border-s-focus/60"
+                  ? "w-full rounded-[14px] border border-border-subtle border-s-[2px] border-s-focus/55"
                   : "rounded-[20px]",
               )}
               style={{
@@ -2759,12 +2769,15 @@ function renderFeedEntry(
     return (
       <Animated.View
         className={cn(
+          "px-1",
           showAssistantMeta && !(message.runId && props.failedRunIds.has(message.runId))
-            ? "mb-5 px-1"
-            : "mb-1 px-1",
+            ? PERSONAL_SHELL
+              ? "mb-6"
+              : "mb-5"
+            : "mb-1",
           hasWideBlock && "w-full",
         )}
-        {...(enterAnimated ? { entering: FadeIn.duration(220) } : {})}
+        {...(enterAnimated ? { entering: REPLY_ENTERING } : {})}
       >
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
@@ -2793,8 +2806,9 @@ function renderFeedEntry(
           <View
             className={cn(
               "mt-1 flex-row items-center gap-2",
-              PERSONAL_SHELL && "mt-3 border-t border-border-subtle",
+              PERSONAL_SHELL && "mt-3 border-separator pt-1",
             )}
+            style={PERSONAL_SHELL ? { borderTopWidth: StyleSheet.hairlineWidth } : undefined}
           >
             {PERSONAL_SHELL &&
             message.projectedItem &&
@@ -4635,7 +4649,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             drawDistance={500}
             {...(retainedMediaRowId ? { alwaysRender: { keys: [retainedMediaRowId] } } : {})}
             keyboardShouldPersistTaps="always"
-            keyboardDismissMode="none"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
             // Android scrolls a tapped selectable message into view when it takes focus, which reads
             // as a user scroll and drops end following before the keyboard closes.
             scrollsChildToFocus={false}

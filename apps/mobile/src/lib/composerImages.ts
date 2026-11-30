@@ -440,6 +440,7 @@ export function hasComposerAttachmentGallery(): boolean {
 
 export async function pickComposerMedia(input: {
   readonly existingCount: number;
+  readonly source?: "camera";
   readonly maxVideoBytes?: number;
   readonly showGallery?: boolean;
   readonly acceptSelection?: () => boolean;
@@ -460,7 +461,8 @@ export async function pickComposerMedia(input: {
     };
   }
 
-  const gallery = input.showGallery ? getComposerAttachmentGallery() : null;
+  const gallery =
+    input.showGallery && input.source !== "camera" ? getComposerAttachmentGallery() : null;
   const usingGallery = gallery !== null;
   const allowsVideos = input.maxVideoBytes !== undefined;
   const endHandoff = beginForegroundHandoff();
@@ -475,21 +477,43 @@ export async function pickComposerMedia(input: {
       caption = result.caption?.trim();
     } else {
       const imagePicker = await loadImagePicker();
-      const result = await imagePicker.launchImageLibraryAsync({
-        mediaTypes: allowsVideos ? ["images", "videos"] : ["images"],
-        allowsMultipleSelection: true,
-        selectionLimit: remainingSlots,
-        // Avoid decoding all full-size photos to base64 across the bridge.
-        base64: false,
-        quality: 1,
-        shouldDownloadFromNetwork: true,
-      });
+      if (input.source === "camera") {
+        const permission = await imagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          return {
+            attachments: [],
+            error: m(msg("Allow camera access in Settings to take a photo.")),
+          };
+        }
+      }
+      const result =
+        input.source === "camera"
+          ? await imagePicker.launchCameraAsync({
+              mediaTypes: ["images"],
+              base64: false,
+              quality: 1,
+            })
+          : await imagePicker.launchImageLibraryAsync({
+              mediaTypes: allowsVideos ? ["images", "videos"] : ["images"],
+              allowsMultipleSelection: true,
+              selectionLimit: remainingSlots,
+              // Avoid decoding all full-size photos to base64 across the bridge.
+              base64: false,
+              quality: 1,
+              shouldDownloadFromNetwork: true,
+            });
       assets = result.canceled ? [] : result.assets;
     }
   } catch (error) {
     return {
       attachments: [],
-      error: errorDisplayMessage(error, m) ?? m(msg("Could not open the photo library.")),
+      error:
+        errorDisplayMessage(error, m) ??
+        m(
+          input.source === "camera"
+            ? msg("Could not open the camera.")
+            : msg("Could not open the photo library."),
+        ),
     };
   } finally {
     endHandoff();

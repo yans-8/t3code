@@ -309,7 +309,7 @@ export interface ThreadDetailScreenProps {
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onOpenConnectionEditor: () => void;
   readonly onChangeDraftMessage: (value: string) => void;
-  readonly onPickDraftMedia: () => Promise<void>;
+  readonly onPickDraftMedia: (source?: "camera") => Promise<void>;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
@@ -1600,6 +1600,28 @@ function ThreadDetailBody(
   };
 
   const showScrollToEndButton = !props.draftMode && contentPresentationKind === "ready" && !isAtEnd;
+  const latestReply = props.selectedThreadFeed.findLast(
+    (entry) => entry.type === "message" && entry.message.role === "assistant",
+  );
+  const replyMarker =
+    latestReply?.type === "message" ? `${latestReply.id}:${latestReply.message.updatedAt}` : null;
+  const [readReply, setReadReply] = useState(() => ({
+    threadId: props.selectedThread.id,
+    marker: replyMarker,
+  }));
+  // Followed replies and a newly opened transcript start with no jump notification.
+  if (
+    readReply.threadId !== props.selectedThread.id ||
+    (isAtEnd && readReply.marker !== replyMarker)
+  ) {
+    setReadReply({ threadId: props.selectedThread.id, marker: replyMarker });
+  }
+  const showJumpToNewReply =
+    Platform.OS === "ios" &&
+    showScrollToEndButton &&
+    readReply.threadId === props.selectedThread.id &&
+    replyMarker !== null &&
+    readReply.marker !== replyMarker;
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
 
@@ -1825,6 +1847,17 @@ function ThreadDetailBody(
                 pushes the resting content floor up by the same amount. */}
               <View onLayout={handleComposerOverlayLayout} className="w-full">
                 <View className="w-full self-center" style={{ maxWidth: contentMaxWidth }}>
+                  {showJumpToNewReply ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      className="mb-2 min-h-11 max-w-[90%] self-center justify-center rounded-full border border-border bg-glass-fallback px-4 active:opacity-70"
+                      onPress={handleScrollToEnd}
+                    >
+                      <AppText className="text-center font-t3-medium text-sm text-foreground">
+                        {gt("Jump to new reply")}
+                      </AppText>
+                    </Pressable>
+                  ) : null}
                   <FloatingWorkingControl
                     colorScheme={isDarkMode ? "dark" : "light"}
                     status={floatingStatus}
@@ -1844,7 +1877,7 @@ function ThreadDetailBody(
                         ? { count: browserTabCount, onPress: () => openBrowserPreview() }
                         : null
                     }
-                    showScrollToEnd={showScrollToEndButton}
+                    showScrollToEnd={showScrollToEndButton && !showJumpToNewReply}
                     onScrollToEnd={handleScrollToEnd}
                     agents={agentsSegment}
                     onOpenAgents={() => {
