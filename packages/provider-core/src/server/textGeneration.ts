@@ -127,7 +127,13 @@ export interface ProjectContextGenerationInput {
 }
 export interface ProjectContextGenerationResult {
   edits: ReadonlyArray<{ before: string; after: string }>;
-  updates?: ReadonlyArray<{ text: string; belongsInSourceProject: boolean }> | undefined;
+  updates?:
+    | ReadonlyArray<{
+        text: string;
+        belongsInSourceProject: boolean;
+        destination?: string | null;
+      }>
+    | undefined;
 }
 export interface ProviderTextGeneration {
   readonly generateProjectContext?: (

@@ -1082,7 +1082,7 @@ export function useThreadActions() {
           stackedThreadToast({
             type: "warning",
             timeout: 0,
-            title: m(msg("Choose where to save project updates")),
+            title: m(msg("Review project updates")),
             actionProps: { children: m(msg("Review updates")), onClick: openReview },
           }),
         );

@@ -8390,7 +8390,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
-  it.effect.each(["single project", "multiple projects"] as const)(
+  it.effect.each(["single project", "multiple projects", "new project"] as const)(
     "saves context before archiving the continuation source for %s",
     (mode) =>
       Effect.gen(function* () {
@@ -8414,6 +8414,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const otherProjectId = ProjectId.make(`continue-save-other-project-${mode}`);
         const otherRoot = path.join(dir, "other");
         const otherContextPath = path.join(otherRoot, "CONTEXT.md");
+        const proposedProject = ProjectId.make("new:Device Lab");
+        const createdRoot = path.join(dir, "device-lab");
+        let projectCreations = 0;
+        const managedFolders = Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: dir,
+          createNamedProject: ({ name }) =>
+            Effect.gen(function* () {
+              assert.equal(name, "Device Lab");
+              projectCreations++;
+              yield* fs.makeDirectory(createdRoot);
+              return { projectId: proposedProject, workspaceRoot: createdRoot };
+            }).pipe(Effect.orDie),
+        });
         if (mode === "multiple projects") {
           yield* seedProject({
             projectId: otherProjectId,
@@ -8442,13 +8455,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
                   : "Remember the project decision.",
               },
             ],
-            ...(mode === "multiple projects" && reviewProjectDestinations
+            ...(mode !== "single project" && reviewProjectDestinations
               ? {
                   updates: [
                     { text: "Remember the project decision.", belongsInSourceProject: true },
                     {
                       text: "The other project needs a weekly review.",
                       belongsInSourceProject: false,
+                      destination: mode === "new project" ? proposedProject : otherProjectId,
                     },
                   ],
                 }
@@ -8503,16 +8517,47 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             },
           ],
         });
-        const result = yield* management.continueInNewThread({
-          threadId,
-          targetThreadId,
-          commandId: CommandId.make(`continue-save-${mode}`),
-          reviewProjectDestinations: true,
-          byOwnAgent: false,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        if (mode === "multiple projects") {
+        const result = yield* management
+          .continueInNewThread({
+            threadId,
+            targetThreadId,
+            commandId: CommandId.make(`continue-save-${mode}`),
+            reviewProjectDestinations: true,
+            byOwnAgent: false,
+            createdBy: "user",
+            creationSource: "web",
+          })
+          .pipe(Effect.provide(managedFolders));
+        if (mode === "new project") {
+          assert.deepEqual(result.contextReview?.recommendedDestinations, [
+            projectId,
+            proposedProject,
+          ]);
+          assert.isTrue(
+            result.contextReview?.destinations.find(
+              ({ projectId }) => projectId === proposedProject,
+            )?.createProject,
+          );
+          assert.equal(projectCreations, 0);
+          assert.isFalse(result.sourceArchived);
+          const saved = yield* management
+            .continueInNewThread({
+              threadId,
+              targetThreadId,
+              commandId: CommandId.make("continue-save-new-project"),
+              contextDestinations: [projectId, proposedProject],
+              byOwnAgent: false,
+              createdBy: "user",
+              creationSource: "web",
+            })
+            .pipe(Effect.provide(managedFolders));
+          assert.isTrue(saved.sourceArchived);
+          assert.equal(projectCreations, 1);
+          assert.equal(
+            yield* fs.readFileString(path.join(createdRoot, "CONTEXT.md")),
+            "The other project needs a weekly review.\n",
+          );
+        } else if (mode === "multiple projects") {
           assert.deepEqual(result.contextReview?.updates, [
             "Remember the project decision.",
             "The other project needs a weekly review.",

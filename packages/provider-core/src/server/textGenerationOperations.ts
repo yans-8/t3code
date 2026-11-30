@@ -29,6 +29,7 @@ const RoutedProjectContextOutput = Schema.Struct({
     Schema.Struct({
       text: Schema.String,
       belongsInSourceProject: Schema.Boolean,
+      destination: Schema.NullOr(Schema.String),
     }),
   ),
 });

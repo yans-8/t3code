@@ -4815,11 +4815,13 @@ export class OrchestrationV2SearchThreadError extends Schema.TaggedError<Orchest
 
 export const ContinuationContextReview = Schema.Struct({
   updates: Schema.Array(Schema.String),
+  recommendedDestinations: Schema.optionalKey(Schema.Array(Schema.NullOr(ProjectId))),
   destinations: Schema.Array(
     Schema.Struct({
       projectId: ProjectId,
       title: Schema.String,
       path: Schema.String,
+      createProject: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
 });

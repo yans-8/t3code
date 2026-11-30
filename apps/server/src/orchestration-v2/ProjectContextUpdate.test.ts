@@ -23,6 +23,43 @@ describe("project context update", () => {
     ).resolves.toMatchObject({ status: "not_configured", path: null });
   });
 
+  it("groups a long review into project decisions and removes exact duplicates", async () => {
+    const t3 = { id: "t3", title: "T3", path: "/workspace/t3/CONTEXT.md" };
+    const t3Notes = Array.from({ length: 100 }, (_, index) => ({
+      text: `T3 update ${index + 1}.`,
+      destination: t3.id,
+      belongsInSourceProject: false,
+    }));
+    const result = await updateProjectContext({
+      path: null,
+      sourceProject: {
+        id: "workspace",
+        title: "Workspace",
+        root: "/workspace",
+        destinations: [t3],
+      },
+      conversation: "Previously: " + "Review notes. ".repeat(16_000) + "\n\nLatest: Device Lab.",
+      generate: async (prompt) => ({
+        edits: [],
+        updates: prompt.includes("Latest:")
+          ? [
+              t3Notes[0]!,
+              {
+                text: "Device Lab needs an iOS host.",
+                destination: "new:Device Lab",
+                belongsInSourceProject: false,
+              },
+            ]
+          : t3Notes,
+      }),
+    });
+    expect(result).toMatchObject({
+      status: "failed",
+      updates: [t3Notes.map(({ text }) => text).join("\n\n"), "Device Lab needs an iOS host."],
+      recommendedDestinations: ["t3", "new:Device Lab"],
+    });
+  });
+
   it("writes a proposed update and reports the file timestamp", async () => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
     try {

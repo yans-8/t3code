@@ -25,12 +25,17 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
   const gt = useGT();
   const { review, save } = request;
   const [choices, setChoices] = useState<ReadonlyArray<ProjectId | null>>(
-    () => request.lockedChoices ?? review.updates.map(() => null),
+    () =>
+      request.lockedChoices ??
+      review.updates.map((_, index) => review.recommendedDestinations?.[index] ?? null),
   );
   const [saving, setSaving] = useState(false);
   const [attempted, setAttempted] = useState(request.lockedChoices !== null);
   const [error, setError] = useState<string | null>(null);
   const assigned = choices.filter((choice) => choice !== null);
+  const createsProject = review.destinations.some(
+    (destination) => destination.createProject && assigned.includes(destination.projectId),
+  );
   const close = () => useContextReview.setState({ request: null });
   const submit = async () => {
     setAttempted(true);
@@ -52,10 +57,10 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
-            <T>Choose where to save project updates</T>
+            <T>Review project updates</T>
           </DialogTitle>
           <DialogDescription>
-            <T>The original thread stays open until these updates are saved.</T>
+            <T>Review the suggested projects before saving and archiving the original thread.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -66,7 +71,7 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
               );
               return (
                 <li className="space-y-2 py-3 first:pt-0 last:pb-0" key={update}>
-                  <p className="text-sm wrap-break-word">{update}</p>
+                  <p className="text-sm wrap-break-word whitespace-pre-line">{update}</p>
                   <Select
                     modal={false}
                     value={selected?.projectId ?? null}
@@ -88,7 +93,11 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
                           <span className="flex min-w-0 flex-col">
                             <span>{destination.title}</span>
                             <span className="truncate text-xs text-muted-foreground">
-                              {destination.path}
+                              {destination.createProject ? (
+                                <T>Create a new project</T>
+                              ) : (
+                                destination.path
+                              )}
                             </span>
                           </span>
                         </SelectItem>
@@ -96,7 +105,13 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
                     </SelectPopup>
                   </Select>
                   {selected && (
-                    <p className="text-xs text-muted-foreground wrap-break-word">{selected.path}</p>
+                    <p className="text-xs text-muted-foreground wrap-break-word">
+                      {selected.createProject ? (
+                        <T>T3 will create this project and save its context.</T>
+                      ) : (
+                        selected.path
+                      )}
+                    </p>
                   )}
                 </li>
               );
@@ -116,7 +131,15 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
             disabled={saving || assigned.length !== choices.length}
             onClick={() => void submit()}
           >
-            {saving ? <T>Saving…</T> : attempted ? <T>Retry save</T> : <T>Save and archive</T>}
+            {saving ? (
+              <T>Saving…</T>
+            ) : attempted ? (
+              <T>Retry save</T>
+            ) : createsProject ? (
+              <T>Create, save and archive</T>
+            ) : (
+              <T>Save and archive</T>
+            )}
           </Button>
         </DialogFooter>
       </DialogPopup>

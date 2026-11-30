@@ -52,3 +52,43 @@ it("requires a project for each update and retries with the same assignments", a
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   expect(save.mock.calls).toEqual([[[atlas, t3]], [[atlas, t3]]]);
 });
+
+it("preselects existing destinations and clearly identifies new projects before approval", async () => {
+  using cleanup = new DisposableStack();
+  const styles = document.createElement("style");
+  styles.textContent = appCss;
+  document.head.append(styles);
+  cleanup.defer(() => styles.remove());
+  const atlas = ProjectId.make("atlas");
+  const proposedProject = ProjectId.make("new:Device Lab");
+  const save = vi.fn().mockResolvedValue(null);
+  await using _screen = await render(<ContinuationContextDialog />);
+  await act(() =>
+    openContinuationContextReview({
+      targetThreadId: ThreadId.make("routed-continuation"),
+      review: {
+        updates: ["Save the Atlas decision.", "Save the Device Lab requirements."],
+        recommendedDestinations: [atlas, proposedProject],
+        destinations: [
+          { projectId: atlas, title: "Atlas", path: "/workspace/atlas/CONTEXT.md" },
+          { projectId: proposedProject, title: "Device Lab", path: "", createProject: true },
+        ],
+      },
+      lockedChoices: null,
+      save,
+    }),
+  );
+
+  await expect
+    .element(page.getByRole("combobox", { name: "Project for update 1" }))
+    .toHaveTextContent("Atlas");
+  await expect
+    .element(page.getByText("T3 will create this project and save its context."))
+    .toBeVisible();
+  const approve = page.getByRole("button", { name: "Create, save and archive" });
+  await expect.element(approve).toBeEnabled();
+  expect(save).not.toHaveBeenCalled();
+  await approve.click();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  expect(save.mock.calls).toEqual([[[atlas, proposedProject]]]);
+});

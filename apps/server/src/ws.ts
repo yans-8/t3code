@@ -2134,6 +2134,7 @@ export const layerWsRpc = (
                 creationSource: "web",
               })
               .pipe(
+                Effect.provideService(ManagedProjectFolders.ManagedProjectFolders, managedFolders),
                 Effect.mapError(
                   (cause) =>
                     new OrchestrationV2DispatchCommandError({

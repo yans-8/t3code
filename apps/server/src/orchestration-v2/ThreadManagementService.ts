@@ -1,6 +1,7 @@
 // @effect-diagnostics runEffectInsideEffect:off -- the filesystem helper invokes a dependency-free generator callback.
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import {
   defaultProjectContextPath,
   updateProjectContext,
@@ -1439,6 +1440,7 @@ const make = Effect.gen(function* () {
       readonly review: ContinuationContextReview;
       readonly generate: Parameters<typeof updateProjectContext>[0]["generate"];
       readonly savedPaths: Set<string>;
+      readonly createdProjects: Map<ProjectId, string>;
       assignments?: ReadonlyArray<ProjectId>;
       saving?: boolean;
     }
@@ -1447,6 +1449,9 @@ const make = Effect.gen(function* () {
   const continueInNewThread: ThreadManagementServiceShape["continueInNewThread"] = Effect.fn(
     "ThreadManagementService.continueInNewThread",
   )(function* (input) {
+    const managedProjects = yield* Effect.serviceOption(
+      ManagedProjectFolders.ManagedProjectFolders,
+    );
     const records = yield* orchestrator.getThreadRecords(input.threadId, [
       "messages",
       "runs",
@@ -1497,6 +1502,7 @@ const make = Effect.gen(function* () {
     });
     const pendingReview = continuationReviews.get(input.targetThreadId);
     let contextReview: ContinuationContextReview | undefined;
+    let reviewDestinations: ContinuationContextReview["destinations"] = [];
     let mergeApprovedContext: Parameters<typeof updateProjectContext>[0]["generate"] | undefined;
     let contextUpdate: ProjectContextOutcome;
     if (input.contextDestinations !== undefined) {
@@ -1519,16 +1525,22 @@ const make = Effect.gen(function* () {
           cause: "The context review is unavailable or has changed.",
         });
       }
-      const updatesByPath = new Map<string, string[]>();
+      const approvedDestinations = new Map(
+        approved.destinations.map((destination) => [destination.projectId, destination]),
+      );
+      const updatesByDestination = new Map<
+        ProjectId,
+        { destination: ContinuationContextReview["destinations"][number]; updates: string[] }
+      >();
       for (const [index, projectId] of assignments.entries()) {
-        const path = paths.get(projectId);
+        const destination = approvedDestinations.get(projectId);
         const update = approved.updates[index];
         if (
-          !path ||
           update === undefined ||
-          !approved.destinations.some(
-            (destination) => destination.projectId === projectId && destination.path === path,
-          )
+          !destination ||
+          (destination.createProject
+            ? Option.isNone(managedProjects) || input.byOwnAgent
+            : paths.get(projectId) !== destination.path)
         ) {
           return yield* new Orchestrator.OrchestratorCommandRejectedError({
             commandId: input.commandId,
@@ -1536,14 +1548,39 @@ const make = Effect.gen(function* () {
             cause: "A destination has changed since the context review.",
           });
         }
-        const updates = updatesByPath.get(path) ?? [];
-        updates.push(update);
-        updatesByPath.set(path, updates);
+        const group = updatesByDestination.get(projectId);
+        if (group) group.updates.push(update);
+        else updatesByDestination.set(projectId, { destination, updates: [update] });
       }
       pendingReview.assignments = assignments;
       pendingReview.saving = true;
       contextUpdate = yield* Effect.tryPromise({
         try: async (): Promise<ProjectContextOutcome> => {
+          const updatesByPath = new Map<string, string[]>();
+          for (const [projectId, { destination, updates }] of updatesByDestination) {
+            let path = destination.path;
+            if (destination.createProject && Option.isSome(managedProjects)) {
+              const createdPath = pendingReview.createdProjects.get(projectId);
+              if (createdPath) {
+                path = createdPath;
+              } else {
+                const existing = destinations.filter(
+                  ({ title }) => title.toLowerCase() === destination.title.toLowerCase(),
+                );
+                if (existing.length > 0) {
+                  throw new Error(
+                    "A project with the proposed name already exists. Reopen the review to route these updates.",
+                  );
+                }
+                const result = await Effect.runPromise(
+                  managedProjects.value.createNamedProject({ name: destination.title }),
+                );
+                path = defaultProjectContextPath(result.workspaceRoot);
+                pendingReview.createdProjects.set(projectId, path);
+              }
+            }
+            updatesByPath.set(path, [...(updatesByPath.get(path) ?? []), ...updates]);
+          }
           let updated = false;
           for (const [path, updates] of updatesByPath) {
             if (pendingReview.savedPaths.has(path)) continue;
@@ -1613,7 +1650,7 @@ const make = Effect.gen(function* () {
             "The original project is unavailable. Choose a project context file to save the review.",
         };
       } else {
-        // Include inherited conversations, bounded by each fork's source run.
+        // Carry unresolved history across forks, up to an already-archived continuation source.
         let current = records;
         let throughOrdinal = Infinity;
         const segments: Array<string> = [];
@@ -1648,6 +1685,8 @@ const make = Effect.gen(function* () {
             "runs",
             "turnItems",
           ]);
+          if (current.thread.lineage.continuation === true && parent.thread.archivedAt !== null)
+            break;
           const source = parent.runs.find((run) => run.id === origin.runId);
           if (!source) {
             historyProblem = "The source conversation history is incomplete.";
@@ -1693,6 +1732,7 @@ const make = Effect.gen(function* () {
             "Apply only the approved updates to this destination document. Replace superseded facts where needed. Preserve all other content.\n\n" +
               prompt,
           );
+        if (input.reviewProjectDestinations) reviewDestinations = yield* readDestinations;
         contextUpdate = yield* Effect.tryPromise({
           try: async () => {
             if (historyProblem) throw new Error(historyProblem);
@@ -1702,8 +1742,14 @@ const make = Effect.gen(function* () {
               ...(input.reviewProjectDestinations
                 ? {
                     sourceProject: {
+                      id: records.thread.projectId,
                       title: project.value.title,
                       root: project.value.workspaceRoot,
+                      destinations: reviewDestinations.map(({ projectId, title, path }) => ({
+                        id: projectId,
+                        title,
+                        path,
+                      })),
                     },
                   }
                 : {}),
@@ -1743,11 +1789,28 @@ const make = Effect.gen(function* () {
         creationSource: input.creationSource,
       })).sequence;
     if (contextUpdate.status === "failed" && contextUpdate.updates && mergeApprovedContext) {
-      contextReview = { updates: contextUpdate.updates, destinations: yield* readDestinations };
+      const destinations = new Map(
+        reviewDestinations.map((destination) => [destination.projectId, destination]),
+      );
+      const recommendedDestinations = contextUpdate.recommendedDestinations?.map((id) => {
+        if (id === null) return null;
+        const projectId = ProjectId.make(id);
+        if (destinations.has(projectId)) return projectId;
+        if (!id.startsWith("new:") || Option.isNone(managedProjects)) return null;
+        const title = id.slice(4);
+        destinations.set(projectId, { projectId, title, path: "", createProject: true });
+        return projectId;
+      });
+      contextReview = {
+        updates: contextUpdate.updates,
+        destinations: [...destinations.values()],
+        ...(recommendedDestinations === undefined ? {} : { recommendedDestinations }),
+      };
       continuationReviews.set(input.targetThreadId, {
         review: contextReview,
         generate: mergeApprovedContext,
         savedPaths: new Set(),
+        createdProjects: new Map(),
       });
     }
     const sourceArchived =
