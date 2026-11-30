@@ -1601,6 +1601,22 @@ const make = Effect.gen(function* () {
         });
       }
     }
+    // A summary needs no checkpoint boundary, so the latest ended run counts as stable here.
+    const sequence =
+      retry?.snapshotSequence ??
+      (yield* dispatch({
+        type: "thread.fork",
+        commandId: input.commandId,
+        sourceThreadId: input.threadId,
+        targetThreadId: input.targetThreadId,
+        sourcePoint:
+          sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
+        freshSession: true,
+        continuation: true,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        createdBy: input.createdBy,
+        creationSource: input.creationSource,
+      })).sequence;
     const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
     const configuredPath =
       settings.projectSettingsOverrides[records.thread.projectId]?.projectContextPath ?? null;
@@ -1881,22 +1897,6 @@ const make = Effect.gen(function* () {
         );
       }
     }
-    // A summary needs no checkpoint boundary, so the latest ended run counts as stable here.
-    const sequence =
-      retry?.snapshotSequence ??
-      (yield* dispatch({
-        type: "thread.fork",
-        commandId: input.commandId,
-        sourceThreadId: input.threadId,
-        targetThreadId: input.targetThreadId,
-        sourcePoint:
-          sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
-        freshSession: true,
-        continuation: true,
-        ...(input.title === undefined ? {} : { title: input.title }),
-        createdBy: input.createdBy,
-        creationSource: input.creationSource,
-      })).sequence;
     let savePlan = pendingReview;
     if (contextUpdate.status === "failed" && contextUpdate.updates && mergeProjectContext) {
       const destinations = new Map(

@@ -42,7 +42,7 @@ import { projectContextPathForRoot } from "../lib/projectContextPath";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
-import { threadEnvironment } from "../state/threads";
+import { environmentThreadShells, threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { refreshArchivedThreadsForEnvironment } from "../lib/archivedThreadsState";
@@ -938,8 +938,8 @@ export function useThreadActions() {
   };
 
   /**
-   * Forks the thread into a new one that starts a fresh session from a summary, opens it, then
-   * archives the source after reviewing its context. Defaults to the latest ended run.
+   * Opens the fork as soon as it exists. The host saves project context and archives the
+   * source while the new thread is open.
    */
   const continueInNewThread = async (source: ScopedThreadRef, runId?: RunId) => {
     const permissionFailure = threadOperationFailure(source);
@@ -967,10 +967,28 @@ export function useThreadActions() {
     const continueSession =
       (openCoordinator !== null && scopedThreadKey(openCoordinator) === scopedThreadKey(source)) ||
       readThreadShell(source)?.source.tags?.includes(SESSION_COORDINATOR_TAG) === true;
-    const openContinuedSession = () => settlePromise(() => openSessionMode(router, target));
+    const requestingRouteHref = router.state.location.href;
+    let navigation: Promise<unknown> | undefined;
+    const openTarget = () => {
+      if (navigation || router.state.location.href !== requestingRouteHref) return;
+      navigation = settlePromise(() =>
+        continueSession
+          ? openSessionMode(router, target, target)
+          : router.navigate({
+              to: "/$environmentId/$threadId",
+              params: buildThreadRouteParams(target),
+            }),
+      );
+    };
+    const unsubscribe = appAtomRegistry.subscribe(
+      environmentThreadShells.threadShellAtom(target),
+      (shell) => {
+        if (shell !== null) openTarget();
+      },
+    );
     const progressToast = toastManager.add({
       type: "loading",
-      title: m(msg("Saving context and preparing a new thread")),
+      title: m(msg("Saving project context")),
       timeout: 0,
     });
     const result = await continueInNewThreadMutation({
@@ -981,26 +999,23 @@ export function useThreadActions() {
         runId: sourceRunId,
         reviewProjectDestinations: true,
       },
+    }).finally(() => {
+      unsubscribe();
+      toastManager.close(progressToast);
     });
-    toastManager.close(progressToast);
     if (result._tag === "Failure") return result;
-    if (continueSession && result.value.sourceArchived) await openContinuedSession();
-    else if (!continueSession && (await waitForThreadShell(target))) {
-      await settlePromise(() =>
-        router.navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(target),
-        }),
-      );
-    } else if (!continueSession) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: m(msg("The new thread did not reach this client")),
-          description: m(msg("Reconnect and open it from the sidebar.")),
-        }),
-      );
+    if (!navigation && router.state.location.href === requestingRouteHref) {
+      if (await waitForThreadShell(target)) openTarget();
+      else
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("The new thread did not reach this client")),
+            description: m(msg("Reconnect and open it from the sidebar.")),
+          }),
+        );
     }
+    await navigation;
     const reportContextRetryError = (description?: string) =>
       toastManager.add(
         stackedThreadToast({
@@ -1050,7 +1065,6 @@ export function useThreadActions() {
         },
       });
       if (retry._tag === "Success") {
-        if (retry.value.sourceArchived && continueSession) await openContinuedSession();
         showContextResult(retry.value);
       } else
         reportContextRetryError(
@@ -1087,7 +1101,6 @@ export function useThreadActions() {
                 return saved.value.contextUpdate.error ?? m(msg("Could not save project context."));
               }
               toastManager.close(reviewToast);
-              if (saved.value.sourceArchived && continueSession) await openContinuedSession();
               showContextResult(saved.value, true);
               return null;
             },
@@ -1100,7 +1113,6 @@ export function useThreadActions() {
             actionProps: { children: m(msg("Review updates")), onClick: openReview },
           }),
         );
-        openReview();
         return;
       }
       const date = contextUpdate.updatedAt
@@ -1131,6 +1143,7 @@ export function useThreadActions() {
                 .join(" · "),
           ...(failed
             ? {
+                timeout: 0,
                 actionProps: {
                   children: canConfigureDefault
                     ? m(msg("Use project CONTEXT.md"))

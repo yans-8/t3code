@@ -8379,6 +8379,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             typeof providerInstance.textGeneration.generateProjectContext
           >;
         };
+        const contextSaveStarted = yield* Deferred.make<void>();
+        const releaseContextSave = yield* Deferred.make<void>();
         generator.generateProjectContext = ({ prompt, reviewProjectDestinations }) =>
           Effect.succeed({
             edits: [
@@ -8401,7 +8403,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
                   ],
                 }
               : {}),
-          });
+          }).pipe(
+            Effect.tap(() =>
+              Deferred.succeed(contextSaveStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(releaseContextSave)),
+              ),
+            ),
+          );
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             delete generator.generateProjectContext;
@@ -8484,7 +8492,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             },
           ],
         });
-        const result = yield* management
+        const continuation = yield* management
           .continueInNewThread({
             threadId,
             targetThreadId,
@@ -8494,7 +8502,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             createdBy: "user",
             creationSource: "web",
           })
-          .pipe(Effect.provide(managedFolders));
+          .pipe(Effect.provide(managedFolders), Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(contextSaveStarted);
+        const forkShell = yield* orchestrator.getThreadShell(targetThreadId);
+        assert.isTrue(forkShell?.lineage.continuation);
+        assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+        assert.equal(yield* fs.readFileString(contextPath), "Existing facts\n");
+        yield* Deferred.succeed(releaseContextSave, undefined);
+        const result = yield* Fiber.join(continuation);
         if (mode !== "single project") {
           // Context failures and review steps leave the source session intact.
           assert.deepEqual((yield* orchestrator.getThreadProjection(laneId)).thread.tags, laneTags);
