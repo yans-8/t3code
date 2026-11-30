@@ -4,9 +4,14 @@
   "scripts": [
     {
       "name": "Dev",
-      "command": "vp run dev",
+      "command": "node scripts/setup-worktree.ts --install && pnpm exec vp run dev",
       "icon": "play",
       "stopOnSettle": true
+    },
+    {
+      "name": "Prepare iOS Client",
+      "command": "node scripts/setup-worktree.ts --install && pnpm exec vp run mobile:install ios --prepare",
+      "icon": "configure"
     },
     {
       "name": "Setup Worktree",

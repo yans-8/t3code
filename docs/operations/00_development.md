@@ -36,6 +36,12 @@ src auth login --web && src auth setup-git
 
 With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still merge on GitHub, and numbers can differ between forges—use the GitHub number in text that reaches GitHub.
 
+## Worktree dependencies and iOS builds
+
+New T3 worktrees link the main checkout’s environment files without installing dependencies. The **Dev** and **Prepare iOS Client** project actions install on demand with the frozen lockfile. For other commands that need dependencies, first run `node scripts/setup-worktree.ts --install`.
+
+Use **Prepare iOS Client** before opening a device session. It reuses the artifact for the current native fingerprint when available and uses temporary Xcode build output for a cache miss.
+
 ## Running dev servers
 
 - `vp run dev` (server + web), `vp run dev:desktop` (Electron), `vp run dev:server`, `vp run dev:web`. See [apps/mobile/README.md](../../apps/mobile/README.md) for mobile.
