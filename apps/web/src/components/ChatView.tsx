@@ -1829,6 +1829,7 @@ export default function ChatView(props: ChatViewProps) {
     backgroundSubmissionPending,
     hasWorktreeSetupCard: worktreeSetup !== null,
   });
+  const composerDocked = !touchLayout.touch && !isDraftHeroState;
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
@@ -2397,7 +2398,7 @@ export default function ChatView(props: ChatViewProps) {
     attachComposerOverlay: attachFollowComposerOverlay,
   } = useTimelineFollow({
     legendListRef,
-    composerTimelineInset,
+    composerTimelineInset: composerDocked ? 0 : composerTimelineInset,
     routeThreadKey,
     activeThreadKey,
     isServerThread,
@@ -2565,6 +2566,7 @@ export default function ChatView(props: ChatViewProps) {
       composerReservedHeightRef.current = reservedHeight;
       setComposerReservedHeight(reservedHeight);
     }
+    if (composerDocked) return;
     const mainSurface = composerOverlayElement?.querySelector<HTMLElement>(
       '[data-chat-composer-main-surface="true"]',
     );
@@ -3625,23 +3627,26 @@ export default function ChatView(props: ChatViewProps) {
   const [seenReply, setSeenReply] = useState<{
     readonly threadKey: string;
     readonly messageId: MessageId | null;
+    readonly pending: number;
   } | null>(null);
-  if (
-    activeThreadShell !== null &&
-    activeThreadKey === routeThreadKey &&
-    (seenReply?.threadKey !== routeThreadKey ||
-      (finishedReplyId !== null &&
-        timelineLiveFollowEnabled &&
-        !scrollLocked &&
-        seenReply.messageId !== finishedReplyId))
-  ) {
-    setSeenReply({ threadKey: routeThreadKey, messageId: finishedReplyId });
+  if (activeThreadShell !== null && activeThreadKey === routeThreadKey) {
+    if (seenReply?.threadKey !== routeThreadKey) {
+      setSeenReply({ threadKey: routeThreadKey, messageId: finishedReplyId, pending: 0 });
+    } else if (finishedReplyId !== null && seenReply.messageId !== finishedReplyId) {
+      setSeenReply({
+        threadKey: routeThreadKey,
+        messageId: finishedReplyId,
+        pending: timelineLiveFollowEnabled && !scrollLocked ? 0 : seenReply.pending + 1,
+      });
+    } else if (seenReply.pending > 0 && timelineLiveFollowEnabled && !scrollLocked) {
+      setSeenReply({ ...seenReply, pending: 0 });
+    }
   }
   const unseenReplyId =
     seenReply?.threadKey === routeThreadKey &&
     activeThreadKey === routeThreadKey &&
-    finishedReplyId !== seenReply.messageId
-      ? finishedReplyId
+    seenReply.pending > 0
+      ? seenReply.messageId
       : null;
   const handledQuestionNotification = useRef<string | undefined>(undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the actual pending question when a notification opens the conversation
@@ -3743,6 +3748,34 @@ export default function ChatView(props: ChatViewProps) {
   const reopenReplyToReveal =
     reopenShows && showScrollToBottom ? (finishedReplyId ?? reopenReply?.messageId ?? null) : null;
   const replyToReveal = unseenReplyId ?? reopenReplyToReveal;
+  const timelineScrollControls = !isThreadFindActive &&
+    !isDraftHeroState &&
+    timelineEntries.length > 0 && (
+      <TimelineScrollControls
+        bottom={composerDocked ? undefined : scrollToEndClearance + 4}
+        summary={scrollToEndSummary}
+        newReply={replyToReveal !== null}
+        newReplyCount={unseenReplyId ? seenReply?.pending : undefined}
+        showScrollToEnd={showScrollToBottom}
+        locked={scrollLocked}
+        lockShortcutLabel={scrollLockShortcutLabel}
+        onToggleLock={toggleScrollLock}
+        onScrollToEnd={() => {
+          if (replyToReveal !== null) {
+            setSeenReply({ threadKey: routeThreadKey, messageId: replyToReveal, pending: 0 });
+            if (unseenReplyId === null) {
+              setReopenCapture({
+                threadKey: routeThreadKey,
+                runId: null,
+                returningAnotherDay: false,
+              });
+            }
+            if (timelineNavigationRef.current?.revealReply?.(replyToReveal)) return;
+          }
+          jumpToEnd(true);
+        }}
+      />
+    );
   const openReopenReply =
     reopenReply && reopenHandoff
       ? (selectedExcerpt?: string) => {
@@ -4210,13 +4243,14 @@ export default function ChatView(props: ChatViewProps) {
                   anchorMessageId={timelineAnchorMessageId}
                   onAnchorReady={onTimelineAnchorReadyStable}
                   onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
-                  contentInsetEndAdjustment={composerTimelineInset}
+                  contentInsetEndAdjustment={composerDocked ? 0 : composerTimelineInset}
+                  dockedComposerHeight={composerDocked ? composerTimelineInset : 0}
                   liveFollowEnabled={timelineLiveFollowEnabled}
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
                   hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
-                  emptyPlaceholderInset={composerReservedHeight}
+                  emptyPlaceholderInset={composerDocked ? 0 : composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
                     ? {}
@@ -4224,32 +4258,7 @@ export default function ChatView(props: ChatViewProps) {
                   timelineWindow={timelineWindow}
                 />
               </WorkspaceMutationIdContext>
-
-              {!isThreadFindActive && !isDraftHeroState && timelineEntries.length > 0 && (
-                <TimelineScrollControls
-                  bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
-                  newReply={replyToReveal !== null}
-                  showScrollToEnd={showScrollToBottom}
-                  locked={scrollLocked}
-                  lockShortcutLabel={scrollLockShortcutLabel}
-                  onToggleLock={toggleScrollLock}
-                  onScrollToEnd={() => {
-                    if (replyToReveal !== null) {
-                      setSeenReply({ threadKey: routeThreadKey, messageId: replyToReveal });
-                      if (unseenReplyId === null) {
-                        setReopenCapture({
-                          threadKey: routeThreadKey,
-                          runId: null,
-                          returningAnotherDay: false,
-                        });
-                      }
-                      if (timelineNavigationRef.current?.revealReply?.(replyToReveal)) return;
-                    }
-                    jumpToEnd(true);
-                  }}
-                />
-              )}
+              {composerDocked ? null : timelineScrollControls}
             </div>
 
             <div
@@ -4260,16 +4269,20 @@ export default function ChatView(props: ChatViewProps) {
               )}
               ref={(overlay: HTMLDivElement | null) => {
                 setComposerOverlayElement(overlay);
-                attachFollowComposerOverlay(overlay);
+                attachFollowComposerOverlay(composerDocked ? null : overlay);
               }}
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
-              className={
+              className={cn(
+                "scrollbar-gutter-both",
                 isDraftHeroState
                   ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
-                  : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
-              }
+                  : composerDocked
+                    ? "group/conversation relative z-20 max-h-[75%] shrink-0 overflow-y-auto overscroll-contain border-t border-border/60 bg-background"
+                    : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2",
+              )}
             >
+              {composerDocked ? timelineScrollControls : null}
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
                   data-chat-composer-stack="true"

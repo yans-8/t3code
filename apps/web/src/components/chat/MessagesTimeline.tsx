@@ -350,6 +350,7 @@ interface MessagesTimelineProps {
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
   contentInsetEndAdjustment: number;
+  dockedComposerHeight?: number;
   onIsAtEndChange: (isAtEnd: boolean) => void;
   /** Disable while reading history to prevent LegendList re-pinning near the bottom. */
   liveFollowEnabled: boolean;
@@ -458,6 +459,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onAnchorReady,
   onAnchorSizeChanged,
   contentInsetEndAdjustment: composerInsetEnd,
+  dockedComposerHeight = 0,
   onIsAtEndChange,
   liveFollowEnabled,
   onViewportAttach,
@@ -470,7 +472,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
 }: MessagesTimelineProps) {
   const gt = useGT();
   const canvas = useChatCanvas();
-  const contentInsetEndAdjustment = resolveTimelineEndInset(composerInsetEnd, canvas);
+  const contentInsetEndAdjustment = Math.max(
+    0,
+    resolveTimelineEndInset(composerInsetEnd, canvas) - dockedComposerHeight,
+  );
   const listIdentityKey = displayThreadKey ?? routeThreadKey;
   // Snapshot restore positions on identity changes; ongoing scroll writes must not move them.
   // Find open at the opening is part of the snapshot: opening find later
@@ -1092,6 +1097,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
 
   const handleScroll = () => {
+    const scroller = listRef.current?.getScrollableNode();
+    scroller?.toggleAttribute("data-scrolled", scroller.scrollTop > 1);
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
     const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
     if (isAtEnd !== undefined && !citationPositioning) {
@@ -1743,7 +1750,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 !liveFollowEnabled ||
                 fullscreenAppRowId !== null
                   ? false
-                  : isWorking &&
+                  : touch &&
+                      isWorking &&
                       !hasExpandedWork &&
                       !syncing &&
                       !prefersReducedMotion &&

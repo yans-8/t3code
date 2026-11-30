@@ -27,7 +27,7 @@ export function WorkspaceFileDropOverlay() {
  * what waits at the end of the timeline, which is out of view while it shows.
  */
 export function ScrollToEndButton(props: {
-  readonly bottom: number;
+  readonly bottom: number | undefined;
   readonly summary: string | null;
   readonly onScrollToEnd: () => void;
 }) {
@@ -44,6 +44,7 @@ export function ScrollToEndButton(props: {
 function ScrollToEndPill(props: {
   readonly summary: string | null;
   readonly newReply?: boolean;
+  readonly newReplyCount?: number | undefined;
   readonly onScrollToEnd: () => void;
 }) {
   return (
@@ -57,6 +58,9 @@ function ScrollToEndPill(props: {
     >
       <ChevronDownIcon className="size-3.5" />
       {props.newReply ? <T>Jump to new reply</T> : <T>Scroll to end</T>}
+      {props.newReply && (props.newReplyCount ?? 0) > 1 ? (
+        <span className="font-semibold tabular-nums">{props.newReplyCount}</span>
+      ) : null}
       {props.summary === null ? null : (
         <span className="text-muted-foreground">
           <span aria-hidden>· </span>
@@ -73,10 +77,11 @@ function ScrollToEndPill(props: {
  * its position against new content; scrolling to the end also unlocks it.
  */
 export function TimelineScrollControls(props: {
-  readonly bottom: number;
+  readonly bottom: number | undefined;
   readonly summary: string | null;
   readonly showScrollToEnd: boolean;
   readonly newReply?: boolean;
+  readonly newReplyCount?: number | undefined;
   readonly locked: boolean;
   readonly lockShortcutLabel: string | null;
   readonly onToggleLock: () => void;
@@ -94,13 +99,19 @@ export function TimelineScrollControls(props: {
   const showScrollToEnd = props.showScrollToEnd || props.locked || props.newReply;
   return (
     <div
-      className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center gap-1.5 py-1.5"
+      className={cn(
+        "pointer-events-none z-30 flex shrink-0 justify-center gap-1.5 py-1",
+        props.bottom === undefined
+          ? "chat-composer-lane relative"
+          : "chat-scroll-to-bottom absolute",
+      )}
       style={{ bottom: props.bottom }}
     >
       {showScrollToEnd ? (
         <ScrollToEndPill
           summary={props.summary}
           newReply={props.newReply ?? false}
+          newReplyCount={props.newReplyCount}
           onScrollToEnd={props.onScrollToEnd}
         />
       ) : null}

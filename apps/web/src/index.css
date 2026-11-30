@@ -2192,6 +2192,10 @@ code {
   color: color-mix(in srgb, var(--contrast-foreground) 72%, transparent);
 }
 
+.messages-timeline-scroll.topbar-scroll-fade:not([data-scrolled]) {
+  mask-image: none;
+}
+
 .messages-timeline-scroll.topbar-scroll-fade {
   --chat-code-header-inset: var(--workspace-titlebar-scroll-fade-height);
 }
@@ -2316,12 +2320,13 @@ code {
 }
 
 .chat-markdown thead th {
-  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
+  border-bottom: 1px solid var(--contrast-border);
   padding-block: 0.55rem;
   font-weight: 600;
 }
 
 .chat-markdown tbody td {
+  line-height: 1.55;
   border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
 }
 
