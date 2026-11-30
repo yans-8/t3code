@@ -123,6 +123,19 @@ const CHAT_TABLE_LABEL_COLORS = {
   dark: ["#93baff", "#78dcb0", "#ffa1a7", "#d4aaff", "#f6c577"],
 } as const;
 
+function chatTableLabelColors(appearance: keyof typeof CHAT_TABLE_LABEL_COLORS, column: number) {
+  const preset = CHAT_TABLE_LABEL_COLORS[appearance][column];
+  if (preset) return { color: preset, backgroundColor: themeColorWithAlpha(preset, 0.16) };
+
+  const hue = (185 + (column - CHAT_TABLE_LABEL_COLORS.light.length) * 137.508) % 360;
+  const saturation = appearance === "dark" ? "76%" : "73%";
+  const lightness = appearance === "dark" ? "75%" : "29%";
+  return {
+    color: `hsl(${hue}, ${saturation}, ${lightness})`,
+    backgroundColor: `hsla(${hue}, ${saturation}, ${lightness}, 0.16)`,
+  };
+}
+
 function ChatTable({
   table,
   definitions,
@@ -136,15 +149,10 @@ function ChatTable({
   const gt = useGT();
   const { textStyle } = textProps;
   const { themeAppearance } = useAppearancePreferences();
-  const colors = CHAT_TABLE_LABEL_COLORS[themeAppearance];
-  const labels = table.headers.map((header, index) => {
-    const color = colors[index % colors.length]!;
-    return {
-      text: header || gt("Column {n}", { n: index + 1 }),
-      color,
-      backgroundColor: themeColorWithAlpha(color, 0.16),
-    };
-  });
+  const labels = table.headers.map((header, index) => ({
+    text: header || gt("Column {n}", { n: index + 1 }),
+    ...chatTableLabelColors(themeAppearance, index),
+  }));
   return (
     <View style={{ marginBottom: 8 }}>
       <Pressable
@@ -187,29 +195,28 @@ function ChatTable({
                   key={column}
                   style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
                 >
-                  <Text
-                    style={{
-                      color: label.color,
-                      backgroundColor: label.backgroundColor,
-                      borderRadius: 5,
-                      overflow: "hidden",
-                      paddingHorizontal: 7,
-                      paddingVertical: 2,
-                      maxWidth: "35%",
-                      fontSize: textStyle.fontSize * 0.8,
-                      fontWeight: "700",
-                    }}
-                  >
-                    {label.text}
-                  </Text>
+                  <View style={{ width: "30%", maxWidth: 140, alignItems: "flex-start" }}>
+                    <Text
+                      style={{
+                        color: label.color,
+                        backgroundColor: label.backgroundColor,
+                        borderRadius: 5,
+                        overflow: "hidden",
+                        paddingHorizontal: 7,
+                        fontSize: textStyle.fontSize * 0.8,
+                        lineHeight: textStyle.lineHeight,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {label.text}
+                    </Text>
+                  </View>
                   {value ? (
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <MobileEnrichedMarkdownText
                         {...textProps}
-                        markdown={withReferenceDefinitions(
-                          column === 0 ? `#### ${value}` : value,
-                          definitions,
-                        )}
+                        chatTableCell={column === 0 ? "primary" : "value"}
+                        markdown={withReferenceDefinitions(value, definitions)}
                       />
                     </View>
                   ) : null}

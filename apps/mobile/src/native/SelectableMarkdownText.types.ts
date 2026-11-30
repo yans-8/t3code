@@ -78,6 +78,7 @@ export interface SelectableMarkdownTextProps {
   readonly models?: ReadonlyArray<SelectableMarkdownModel>;
   readonly preserveSoftBreaks?: boolean;
   readonly chatTables?: boolean;
+  readonly chatTableCell?: "primary" | "value";
   readonly collapseLongCodeBlocks?: boolean;
   readonly onLinkPress?: (href: string) => void;
   readonly onCiteText?: (text: string) => void;

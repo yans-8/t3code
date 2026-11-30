@@ -14,7 +14,9 @@ vi.mock("react-native", () => ({
   Text: ({ children, style }: { children: ReactNode; style: { color?: string } }) => (
     <span data-color={style.color}>{children}</span>
   ),
-  View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  View: ({ children, style }: { children: ReactNode; style?: { width?: string } }) => (
+    <div data-width={style?.width}>{children}</div>
+  ),
 }));
 vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
 vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
@@ -25,7 +27,13 @@ vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
 vi.mock("../lib/mobileTheme", () => ({ themeColorWithAlpha: () => "#abc" }));
 vi.mock("../lib/useUniwindTheme", () => ({ useUniwindTheme: () => ({}) }));
 vi.mock("./EnrichedMarkdownText", () => ({
-  MobileEnrichedMarkdownText: ({ markdown }: { markdown: string }) => <pre>{markdown}</pre>,
+  MobileEnrichedMarkdownText: ({
+    markdown,
+    chatTableCell,
+  }: {
+    markdown: string;
+    chatTableCell?: string;
+  }) => <pre data-cell={chatTableCell}>{markdown}</pre>,
 }));
 
 it("toggles only the selected iPhone chat table and keeps links in both views", () => {
@@ -33,7 +41,8 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
   const container = document.createElement("div");
   const root = createRoot(container);
   const first = "| Category | Why |\n| --- | --- |\n| Playback | [IINA][player] |";
-  const second = "| App | Size |\n| --- | --- |\n| VLC | 141 MB |";
+  const second =
+    "| App | Size | Use | Last used | Owner | Status | Notes |\n| --- | --- | --- | --- | --- | --- | --- |\n| VLC | 141 MB | Video | Nov 18 | Yan | Remove | Duplicate |";
   const definition = "[player]: https://iina.io";
   try {
     act(() =>
@@ -51,7 +60,7 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
     );
     const buttons = () => [...container.querySelectorAll("button")];
     expect(buttons().map((button) => button.textContent)).toEqual(["View grid", "View grid"]);
-    expect(container.textContent).toContain("#### Playback");
+    expect(container.querySelector('pre[data-cell="primary"]')?.textContent).toBe("Playback");
     expect(container.textContent).toContain("[IINA][player]");
     const labels = [...container.querySelectorAll("span[data-color]")];
     expect(
@@ -59,6 +68,14 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
     ).toBe("#93baff");
     expect(labels.find((label) => label.textContent === "Why")?.getAttribute("data-color")).toBe(
       "#78dcb0",
+    );
+    const wideTableLabels = labels.filter((label) =>
+      ["App", "Size", "Use", "Last used", "Owner", "Status", "Notes"].includes(label.textContent!),
+    );
+    expect(wideTableLabels).toHaveLength(7);
+    expect(new Set(wideTableLabels.map((label) => label.getAttribute("data-color"))).size).toBe(7);
+    expect(wideTableLabels.every((label) => label.parentElement?.dataset.width === "30%")).toBe(
+      true,
     );
     expect(container.textContent).toContain(definition);
 
@@ -72,7 +89,7 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
     expect(container.textContent).toContain("Between");
 
     act(() => buttons()[0]!.click());
-    expect(container.textContent).toContain("#### Playback");
+    expect(container.querySelector('pre[data-cell="primary"]')?.textContent).toBe("Playback");
     expect(container.textContent).not.toContain(first);
   } finally {
     act(() => root.unmount());
