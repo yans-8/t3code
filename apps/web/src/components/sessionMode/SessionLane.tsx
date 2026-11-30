@@ -28,6 +28,7 @@ import type { TimelineWindow } from "../chat/timelineWindow";
 import { resolveNeedsYouReason } from "../Sidebar.logic";
 import { useOpenThreadPage } from "../workflows/WorkflowThreadPane";
 import { Button } from "../ui/button";
+import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SessionResizeHandle } from "./SessionResizeHandle";
 import { type LaneArtifactKind, pickLaneArtifact, pinnedCardSummary } from "./sessionMode.logic";
@@ -349,14 +350,19 @@ export function SessionLane(props: {
         </Button>
       </div>
       {artifact === null || collapsed ? null : (
-        <SessionPinnedMessage
-          threadRef={props.threadRef}
-          message={artifact}
-          className={cn(
-            "shrink-0 overflow-y-auto border-b px-4 py-3",
-            phone ? "max-h-[40dvh]" : "max-h-[50%]",
-          )}
-        />
+        <div
+          className={cn("flex min-h-0 shrink-0 flex-col", phone ? "max-h-[40dvh]" : "max-h-[50%]")}
+        >
+          <ScrollArea className="flex h-auto flex-auto flex-col">
+            <div className="chat-composer-lane py-3">
+              <SessionPinnedMessage
+                threadRef={props.threadRef}
+                message={artifact}
+                className="chat-content-lane overflow-x-clip"
+              />
+            </div>
+          </ScrollArea>
+        </div>
       )}
       {artifact !== null && !collapsed ? (
         <SessionResizeHandle

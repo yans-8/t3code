@@ -11,7 +11,7 @@ import { T3_HOME } from "../e2e.config.ts";
 import { environmentId, makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "Session Mode separates General, Plate, and task conversations",
+  "Session Mode keeps its lane rail beside an aligned draft and conversation",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const origin = app.baseUrl ?? "";
@@ -47,8 +47,10 @@ test(
     await t3.open(`/session/${await runPromise(environmentId(origin))}/${coordinator.threadId}`);
     await expect(screen.getByRole("table")).toBeVisible();
     await expect(screen.getByRole("tab", "General")).toBeVisible();
+    const navigation = screen.getByRole("tablist", "Session lanes");
+    await expect(navigation).toHaveAttribute("aria-orientation", "vertical");
     await expect(screen.getByRole("heading", "Open lanes")).toBeHidden();
-    await app.screenshot("session-plate-tabs");
+    await app.screenshot("session-plate-rail");
 
     await runPromise(
       makeState(T3_HOME).cli([
@@ -74,7 +76,29 @@ test(
     await screen.getByRole("tab", "Baby purchases").tap();
     await expect(screen.getByText("Check the second bundle")).toBeVisible();
     await screen.getByRole("textbox").fill("Compare the bundles");
-    await app.screenshot("session-lane-tabs");
+    await expect(screen.getByRole("button", "Approve")).toBeVisible();
+    const checkAlignment = async () => {
+      const alignment = await browser.evaluate(() => {
+        const card = document.querySelector('[role="tabpanel"] [data-email-card]');
+        const composer = document.querySelector('[role="tabpanel"] [data-chat-composer-stack]');
+        const viewport = card?.closest('[data-slot="scroll-area-viewport"]');
+        if (!card || !composer || !viewport)
+          throw new Error("The lane draft and composer must both be visible");
+        const draftBounds = card.getBoundingClientRect();
+        const chatBounds = composer.getBoundingClientRect();
+        return {
+          edgeDifference: Math.max(
+            Math.abs(draftBounds.left - chatBounds.left),
+            Math.abs(draftBounds.right - chatBounds.right),
+          ),
+          scrollRange: viewport.scrollHeight - viewport.clientHeight,
+        };
+      });
+      expect(alignment.edgeDifference).toBeLessThan(1);
+      return alignment.scrollRange;
+    };
+    expect(await checkAlignment()).toBe(0);
+    await app.screenshot("session-draft-and-chat");
 
     const activeTab = browser.locator('[role="tab"][aria-selected="true"]');
     await browser.keyboard.press("Control+Tab");
@@ -88,5 +112,19 @@ test(
     await expect(screen.getByRole("table")).toBeVisible();
     await browser.keyboard.press("Control+Tab");
     await expect(activeTab).toHaveText("Baby purchases");
+    await browser.keyboard.press("ArrowUp");
+    await expect(activeTab).toHaveText("Plate");
+    await browser.keyboard.press("ArrowDown");
+    await expect(activeTab).toHaveText("Baby purchases");
+
+    await browser.setViewport({ width: 900, height: 800 });
+    await checkAlignment();
+    await browser.setViewport({ width: 700, height: 460 });
+    await expect(navigation).toHaveAttribute("aria-orientation", "horizontal");
+    expect(await checkAlignment()).toBeGreaterThan(0);
+    await browser.keyboard.press("ArrowLeft");
+    await expect(activeTab).toHaveText("Plate");
+    await browser.keyboard.press("ArrowRight");
+    await expect(screen.getByRole("textbox")).toHaveText("Compare the bundles");
   },
 );

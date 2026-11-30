@@ -16,6 +16,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } f
 
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { m } from "../../i18n/messages";
@@ -61,6 +62,7 @@ export function SessionModeView(props: {
   const gt = useGT();
   const router = useRouter();
   const { touch, phone } = useTouchLayout();
+  const verticalTabs = useMediaQuery("md");
   const source = useClientSettings((settings) => settings.sessionLaneSource);
   const coordinatorKey = scopedThreadKey(coordinatorRef);
   const coordinator = useQuietThreadShell(coordinatorRef);
@@ -165,13 +167,13 @@ export function SessionModeView(props: {
     props.onSelectPane(tab.key === PLATE_TAB ? undefined : tab.key);
     if (focus) tabListRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals the active tab in the scrollable strip, including notification deep links
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals the active tab in the navigation, including notification deep links
   useLayoutEffect(() => {
     tabListRef.current?.querySelectorAll('[role="tab"]')[activeTabIndex]?.scrollIntoView({
       block: "nearest",
-      inline: "nearest",
+      inline: verticalTabs ? "start" : "nearest",
     });
-  }, [activeTabIndex, tabListRef]);
+  }, [activeTabIndex, tabListRef, verticalTabs]);
 
   const { unsettleThread, unarchiveThread } = useThreadActions();
   const settleThread = useOrchestrationCommand(
@@ -352,6 +354,60 @@ export function SessionModeView(props: {
     );
   }
 
+  const tabButtons = tabs.map((tab, index) => (
+    <SharedTooltipTrigger
+      key={tab.key}
+      label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+      side={verticalTabs ? "right" : "bottom"}
+      render={
+        <button
+          type="button"
+          role="tab"
+          id={`${tabId}-${index}`}
+          aria-selected={tab.key === activePane}
+          aria-controls={`${tabId}-panel`}
+          aria-label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+          tabIndex={tab.key === activePane ? 0 : -1}
+          onClick={() => selectTab(index)}
+          onKeyDown={(event) => {
+            const rtl = !verticalTabs && getComputedStyle(event.currentTarget).direction === "rtl";
+            const forward = verticalTabs ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight";
+            const backward = verticalTabs ? "ArrowUp" : rtl ? "ArrowRight" : "ArrowLeft";
+            const next =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? tabs.length - 1
+                  : event.key === forward
+                    ? (index + 1) % tabs.length
+                    : event.key === backward
+                      ? (index + tabs.length - 1) % tabs.length
+                      : null;
+            if (next === null) return;
+            event.preventDefault();
+            selectTab(next, true);
+          }}
+          className={cn(
+            "flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:max-w-60 md:w-full",
+            tab.key === activePane && "bg-accent font-semibold text-accent-foreground",
+            touch && "min-h-11",
+          )}
+        />
+      }
+    >
+      {tab.status !== null ? (
+        <span
+          aria-hidden
+          className={cn(
+            "size-1.5 shrink-0 rounded-full bg-muted-foreground",
+            tab.attention && "bg-primary",
+          )}
+        />
+      ) : null}
+      <span className="min-w-0 max-md:truncate md:line-clamp-2">{tab.title}</span>
+    </SharedTooltipTrigger>
+  ));
+
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="border-b">
@@ -394,87 +450,44 @@ export function SessionModeView(props: {
           )
         }
       />
-      <div
-        ref={tabListRef}
-        role="tablist"
-        aria-label={gt("Session lanes")}
-        className="flex min-w-0 shrink-0 items-stretch overflow-x-auto border-b px-2"
-      >
-        {tabs.map((tab, index) => (
-          <SharedTooltipTrigger
-            key={tab.key}
-            label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
-            side="bottom"
-            render={
-              <button
-                type="button"
-                role="tab"
-                id={`${tabId}-${index}`}
-                aria-selected={tab.key === activePane}
-                aria-controls={`${tabId}-panel`}
-                aria-label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
-                tabIndex={tab.key === activePane ? 0 : -1}
-                onClick={() => selectTab(index)}
-                onKeyDown={(event) => {
-                  const direction = getComputedStyle(event.currentTarget).direction;
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? tabs.length - 1
-                        : event.key === "ArrowRight" || event.key === "ArrowLeft"
-                          ? (index +
-                              tabs.length +
-                              ((event.key === "ArrowRight") !== (direction === "rtl") ? 1 : -1)) %
-                            tabs.length
-                          : null;
-                  if (next === null) return;
-                  event.preventDefault();
-                  selectTab(next, true);
-                }}
-                className={cn(
-                  "flex h-9 max-w-60 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 border-transparent px-3 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-                  tab.key === activePane && "border-primary font-semibold text-foreground",
-                  touch && "h-11",
-                )}
-              />
-            }
-          >
-            {tab.status !== null ? (
-              <span
-                aria-hidden
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full bg-muted-foreground",
-                  tab.attention && "bg-primary",
-                )}
-              />
-            ) : null}
-            <span className="truncate">{tab.title}</span>
-          </SharedTooltipTrigger>
-        ))}
-      </div>
-      <div
-        id={`${tabId}-panel`}
-        aria-labelledby={`${tabId}-${activeTabIndex}`}
-        role="tabpanel"
-        className="flex min-h-0 min-w-0 flex-1"
-      >
-        {activeLane ? (
-          <SessionLane
-            key={activeLane.key}
-            threadRef={activeLane.ref}
-            onDone={() => void closeLane(activeLane.ref)}
-            resizeStorageKey={`${sessionLayoutKey}:item:${activeLane.key}`}
-            className="min-w-0 flex-1"
-          />
-        ) : (
-          <SessionCoordinator
-            key={activePane}
-            threadRef={coordinatorRef}
-            view={activePane === coordinatorKey ? "general" : "plate"}
-            className="min-w-0 flex-1"
-          />
-        )}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
+        <div
+          ref={tabListRef}
+          role="tablist"
+          aria-label={gt("Session lanes")}
+          aria-orientation={verticalTabs ? "vertical" : "horizontal"}
+          className="flex min-w-0 shrink-0 gap-1 overflow-x-auto border-b px-2 py-1.5 md:w-48 md:flex-col md:overflow-hidden md:border-e md:border-b-0 lg:w-60"
+        >
+          <div className="flex shrink-0 gap-1 md:flex-col md:border-b md:pb-1.5">
+            {tabButtons.slice(0, 2)}
+          </div>
+          <div className="flex gap-1 md:min-h-0 md:flex-col md:overflow-y-auto">
+            {tabButtons.slice(2)}
+          </div>
+        </div>
+        <div
+          id={`${tabId}-panel`}
+          aria-labelledby={`${tabId}-${activeTabIndex}`}
+          role="tabpanel"
+          className="flex min-h-0 min-w-0 flex-1"
+        >
+          {activeLane ? (
+            <SessionLane
+              key={activeLane.key}
+              threadRef={activeLane.ref}
+              onDone={() => void closeLane(activeLane.ref)}
+              resizeStorageKey={`${sessionLayoutKey}:item:${activeLane.key}`}
+              className="min-w-0 flex-1"
+            />
+          ) : (
+            <SessionCoordinator
+              key={activePane}
+              threadRef={coordinatorRef}
+              view={activePane === coordinatorKey ? "general" : "plate"}
+              className="min-w-0 flex-1"
+            />
+          )}
+        </div>
       </div>
     </SidebarInset>
   );
