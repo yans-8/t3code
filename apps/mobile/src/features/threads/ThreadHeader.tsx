@@ -8,6 +8,7 @@ import { useThreadListActions } from "../home/useThreadListActions";
 import { useThreadHeaderMenu } from "./useThreadHeaderMenu";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { resolveThreadTitleText } from "@t3tools/shared/threadTitleIcon";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
@@ -151,10 +152,12 @@ export function ThreadHeader(props: {
     ) : null;
 
   const thread = props.thread;
+  const title =
+    PERSONAL_SHELL && thread ? resolveThreadTitleText(props.title, thread.source) : props.title;
   return (
     <>
       <AppBar
-        title={props.title}
+        title={title}
         titleContent={
           props.titleRegenerating ? (
             <View className="min-w-0 flex-row items-center gap-2">
@@ -162,7 +165,7 @@ export function ThreadHeader(props: {
                 numberOfLines={1}
                 className="min-w-0 shrink font-t3-medium text-lg text-foreground"
               >
-                {props.title}
+                {title}
               </Text>
               <AppActivityIndicator size="small" accessibilityLabel={gt("Regenerating title")} />
             </View>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveThreadTitlePresentation } from "./threadTitleIcon.ts";
+import { resolveThreadTitlePresentation, resolveThreadTitleText } from "./threadTitleIcon.ts";
 
 describe("resolveThreadTitlePresentation", () => {
   it("uses the Mac's title subject and action detail consistently", () => {
@@ -33,15 +33,26 @@ describe("resolveThreadTitlePresentation", () => {
         lastTitleRegeneration: { status: "renamed" },
       }),
     ).toEqual({ displayTitle: "Research", mark: { kind: "emoji", emoji: "👩🏽‍💻" } });
-    for (const provenance of [
-      {},
-      { lastTitleRegeneration: { status: "unchanged" } },
-      { lastTitleRegeneration: { status: "failed" } },
-    ] as const) {
-      expect(resolveThreadTitlePresentation("🇯🇵 Session", provenance)).toEqual({
-        displayTitle: "Session",
-        mark: { kind: "emoji", emoji: "🇯🇵" },
+    expect(resolveThreadTitlePresentation("🇯🇵 Session", {})).toEqual({
+      displayTitle: "Session",
+      mark: { kind: "emoji", emoji: "🇯🇵" },
+    });
+    expect(resolveThreadTitleText("🇯🇵 Session", {})).toBe("🇯🇵 Session");
+  });
+
+  it("matches the Mac for titles with an unchanged or failed regeneration", () => {
+    for (const status of ["unchanged", "failed"] as const) {
+      const provenance = { lastTitleRegeneration: { status } };
+      expect(resolveThreadTitlePresentation("📱 iPhone compatibility", provenance)).toMatchObject({
+        displayTitle: "iPhone compatibility",
+        mark: { kind: "svg", subject: "mobile" },
       });
+      expect(resolveThreadTitleText("📱 iPhone compatibility", provenance)).toBe(
+        "iPhone compatibility",
+      );
+      expect(
+        resolveThreadTitleText("📱 iPhone compatibility", { ...provenance, titleRenamed: true }),
+      ).toBe("📱 iPhone compatibility");
     }
   });
 

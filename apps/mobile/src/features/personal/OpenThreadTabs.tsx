@@ -7,6 +7,7 @@ import {
   pruneOpenThreadTabs,
   resolveThreadTabSwipe,
 } from "@t3tools/client-runtime/personal/open-thread-tabs";
+import { resolveThreadTitleText } from "@t3tools/shared/threadTitleIcon";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { StackActions } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
@@ -48,17 +49,17 @@ function useOpenThreadTabs(): {
     ? parseStoredThreadTabs(preferences.value.openThreadTabs)
     : NO_TABS;
   const shells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
-  const titleByKey = new Map<string, string>();
+  const shellByKey = new Map<string, (typeof shells)[number]>();
   const activeKeys = new Set<string>();
   for (const shell of shells) {
     if (shell.archivedAt !== null) continue;
     const key = `${shell.environmentId}:${shell.id}`;
-    titleByKey.set(key, shell.title);
+    shellByKey.set(key, shell);
     activeKeys.add(key);
   }
   const tabs = stored.flatMap((key) => {
-    const title = titleByKey.get(key);
-    return title === undefined ? [] : [{ key, title }];
+    const shell = shellByKey.get(key);
+    return shell ? [{ key, title: resolveThreadTitleText(shell.title, shell.source) }] : [];
   });
   return { tabs, stored, activeKeys, shellsLoaded: shells.length > 0 };
 }

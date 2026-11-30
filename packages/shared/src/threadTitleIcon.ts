@@ -75,18 +75,21 @@ interface ThreadTitleProvenance {
     | undefined;
 }
 
+function preservesEmoji(provenance: ThreadTitleProvenance): boolean {
+  return provenance.titleRenamed === true || provenance.lastTitleRegeneration == null;
+}
+
+export function resolveThreadTitleText(title: string, provenance: ThreadTitleProvenance): string {
+  return preservesEmoji(provenance) ? title : title.replace(leadingEmoji, "") || title;
+}
+
 export function resolveThreadTitlePresentation(
   title: string,
   provenance: ThreadTitleProvenance,
 ): { readonly displayTitle: string; readonly mark: ThreadTitleMark } {
   const prefix = leadingEmoji.exec(title);
   const displayTitle = prefix ? title.slice(prefix[0].length) || title : title;
-  // A failed or unchanged attempt gives no evidence that the leading emoji was generated.
-  if (
-    prefix?.[1] &&
-    displayTitle !== title &&
-    (provenance.titleRenamed === true || provenance.lastTitleRegeneration?.status !== "renamed")
-  ) {
+  if (prefix?.[1] && displayTitle !== title && preservesEmoji(provenance)) {
     return { displayTitle, mark: { kind: "emoji", emoji: prefix[1] } };
   }
 
