@@ -275,6 +275,14 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
   const workspace = useWorkspaceTabs();
   const [run, setRun] = useState<SearchRun | null>(null);
   const [previewEntry, setPreviewEntry] = useState<SearchEntry | null>(null);
+  const startingEntry = useRef<SearchEntry | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel an in-flight draft creation when navigation unmounts the search panel.
+  useEffect(
+    () => () => {
+      startingEntry.current = null;
+    },
+    [],
+  );
   const nowMs = useNowMinuteMs();
   const query = searchableConversationQuery(props.query);
   const connectedEnvironmentIds = useMemo(
@@ -356,6 +364,19 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
     environmentId: EnvironmentId,
     projectId: ProjectId,
   ) => {
+    if (startingEntry.current) return;
+    startingEntry.current = entry;
+    try {
+      await waitForComposerDraftsLoaded();
+    } catch {
+      if (startingEntry.current === entry) {
+        startingEntry.current = null;
+        Dialog.alert(gt("Could not start the thread"), gt("Drafts could not be loaded."));
+      }
+      return;
+    }
+    if (startingEntry.current !== entry) return;
+    startingEntry.current = null;
     const project = appAtomRegistry
       .get(environmentProjects.projectsAtom)
       .find(
@@ -366,12 +387,6 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
       );
     if (project === undefined) {
       Dialog.alert(gt("Add a project first"), gt("Add a project to start a new thread."));
-      return;
-    }
-    try {
-      await waitForComposerDraftsLoaded();
-    } catch {
-      Dialog.alert(gt("Could not start the thread"), gt("Drafts could not be loaded."));
       return;
     }
     const { result } = entry;
@@ -537,7 +552,10 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
       {previewEntry !== null ? (
         <ConversationPreviewSheet
           entry={previewEntry}
-          onClose={() => setPreviewEntry(null)}
+          onClose={() => {
+            startingEntry.current = null;
+            setPreviewEntry(null);
+          }}
           onContinueInT3={continueInNewThread}
         />
       ) : null}
