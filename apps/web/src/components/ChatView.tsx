@@ -3775,6 +3775,7 @@ export default function ChatView(props: ChatViewProps) {
         {reopenHandoff === null || reopenKey === null ? null : (
           <ThreadReopenHandoff
             handoff={reopenHandoff}
+            replyAlreadyInView={!showScrollToBottom}
             resultDate={
               reopenCapture?.returningAnotherDay && activeThreadShell?.latestRun?.completedAt
                 ? formatDayAwareTimestamp(activeThreadShell.latestRun.completedAt, timestampFormat)

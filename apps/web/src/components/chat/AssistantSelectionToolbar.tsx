@@ -4,7 +4,6 @@ import {
   type AssistantCitation,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { useGT } from "gt-react";
 import { QuoteIcon, ReplyIcon } from "lucide-react";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -200,11 +199,7 @@ export function AssistantSelectionToolbar({
   };
   const { quote } = selection;
   const reply = () => {
-    if (quote === null) return;
-    const reference = tooLong
-      ? quote
-      : `${quote.trimEnd()}\n\n${serializeAssistantCitation(selection.citation)}\n\n`;
-    if (!insertQuoteReply(composerRef, reference)) return;
+    if (quote === null || !insertQuoteReply(composerRef, quote)) return;
     window.getSelection()?.removeAllRanges();
     dismiss();
   };

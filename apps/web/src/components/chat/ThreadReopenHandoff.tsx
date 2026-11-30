@@ -11,6 +11,7 @@ export function ThreadReopenHandoff(props: {
   readonly handoff: ReopenHandoff;
   readonly onDismiss: () => void;
   readonly resultDate?: string | undefined;
+  readonly replyAlreadyInView?: boolean | undefined;
   readonly onOpenReply?: ((excerpt?: string) => void) | undefined;
 }) {
   const gt = useGT();
@@ -66,7 +67,7 @@ export function ThreadReopenHandoff(props: {
               <span className="font-semibold">
                 {gt("Latest reply · {date}", { date: props.resultDate })}
               </span>
-              <span>{previousResult}</span>
+              {props.replyAlreadyInView ? null : <span>{previousResult}</span>}
               {props.onOpenReply && (
                 <Button
                   size="xs"
