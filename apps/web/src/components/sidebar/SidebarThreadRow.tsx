@@ -1,3 +1,4 @@
+import "./SidebarThreadRow.css";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -1340,6 +1341,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     />
   ) : (
     <span
+      data-sidebar-title
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 flex-1 text-start text-sm transition-opacity motion-reduce:transition-none",
@@ -1372,7 +1374,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       )}
       dir={textDirection(thread.title)}
     >
-      {thread.title}
+      <span data-title-text>{thread.title}</span>
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
       ) : null}
@@ -1673,6 +1675,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 data-sidebar-row={threadKey}
                 data-sidebar-parent={props.navigationParent}
                 aria-label={accessibility.label}
+                data-sidebar-thread-surface
                 aria-current={accessibility.current}
                 data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
                 aria-busy={isRegeneratingTitle || undefined}
@@ -1882,6 +1885,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
+              data-sidebar-thread-surface
               aria-current={accessibility.current}
               data-testid="sidebar-row-card"
               aria-busy={isRegeneratingTitle || undefined}
@@ -2226,6 +2230,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             role="option"
             tabIndex={-1}
             aria-selected={props.isHighlighted}
+            data-sidebar-thread-surface
             aria-current={accessibility.current}
             aria-describedby={`${props.resultId}-pr`}
             aria-label={accessibility.label}
@@ -2273,7 +2278,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
             <span
+              data-sidebar-title
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
+              dir={textDirection(thread.title)}
               className={cn(
                 "min-w-0 flex-1 truncate",
                 props.isSettled ? "font-normal" : "font-medium",
@@ -2284,7 +2291,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
-              {thread.title}
+              <span data-title-text>{thread.title}</span>
               {isRegeneratingTitle ? (
                 <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
               ) : null}

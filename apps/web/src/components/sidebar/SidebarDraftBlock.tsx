@@ -154,6 +154,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         tabIndex={0}
         data-sidebar-row={`draft:${draftId}`}
         aria-label={accessibility.label}
+        data-sidebar-thread-surface
         aria-current={accessibility.current}
         data-testid="sidebar-draft-row"
         className={cn(

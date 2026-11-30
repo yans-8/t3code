@@ -26,6 +26,7 @@ const CLOSE_GRACE_MS = 100;
 
 interface SharedTooltipContent {
   readonly render: () => ReactNode;
+  readonly delay?: number;
   /** Comparable key that changes whenever `render()` output changes while open. */
   readonly contentKey?: unknown;
   readonly side?: "top" | "bottom" | "left" | "right";
@@ -122,7 +123,7 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
         const next = pending.current;
         pending.current = null;
         if (next) commit(next);
-      }, OPEN_DELAY_MS);
+      }, content.delay ?? OPEN_DELAY_MS);
     };
     const hover: SharedTooltipApi["hover"] = (anchor, content, onHover) => {
       hovered.current.set(anchor, { content, onHover });
@@ -343,6 +344,7 @@ export function SharedTooltipTrigger({
   sideOffset,
   variant,
   className,
+  delay,
   disabled = false,
 }: {
   render: ReactElement;
@@ -353,6 +355,7 @@ export function SharedTooltipTrigger({
   sideOffset?: SharedTooltipContent["sideOffset"];
   variant?: SharedTooltipContent["variant"];
   className?: SharedTooltipContent["className"];
+  delay?: number;
   disabled?: boolean | undefined;
 }) {
   const inactive = disabled === true || renderedDisabled(render);
@@ -360,6 +363,7 @@ export function SharedTooltipTrigger({
     {
       render: () => label,
       contentKey: label,
+      ...(delay === undefined ? {} : { delay }),
       side,
       ...(align ? { align } : {}),
       ...(sideOffset === undefined ? {} : { sideOffset }),
@@ -371,7 +375,9 @@ export function SharedTooltipTrigger({
   if (tooltip) return withSharedTooltip(render, tooltip, children);
   return (
     <Tooltip disabled={inactive}>
-      <TooltipTrigger render={render}>{children}</TooltipTrigger>
+      <TooltipTrigger render={render} {...(delay === undefined ? {} : { delay })}>
+        {children}
+      </TooltipTrigger>
       <TooltipPopup
         side={side}
         {...(align ? { align } : {})}

@@ -1,0 +1,55 @@
+[data-sidebar-thread-surface] {
+  position: relative;
+  transition:
+    background-color 90ms ease-out,
+    color 90ms ease-out,
+    opacity 90ms ease-out;
+}
+
+[data-sidebar-thread-surface]:active {
+  background-color: var(--sidebar-row-selected);
+  transition-duration: 0ms;
+}
+
+[data-sidebar-thread-surface][aria-current="page"]::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--primary) 62%, transparent);
+}
+
+/* The ink keeps its intrinsic width. The viewport clips it exactly at the
+   status slot, so only an overflowing title needs a fade. */
+[data-sidebar-title] {
+  container-type: inline-size;
+  text-overflow: clip;
+}
+
+[data-sidebar-title] > [data-title-text] {
+  display: block;
+  width: max-content;
+  --overflow-fade: clamp(0px, (100% - 100cqi) * 9999, 18px);
+  mask-image: linear-gradient(
+    to right,
+    black calc(100cqi - var(--overflow-fade)),
+    transparent 100cqi
+  );
+}
+
+[data-sidebar-title]:dir(rtl) > [data-title-text] {
+  mask-image: linear-gradient(
+    to left,
+    black calc(100cqi - var(--overflow-fade)),
+    transparent 100cqi
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sidebar-thread-surface] {
+    transition: none;
+  }
+}
