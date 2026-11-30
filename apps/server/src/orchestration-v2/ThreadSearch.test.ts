@@ -27,6 +27,7 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { EXACT_PHRASE_GAP } from "@t3tools/shared/paletteSearch";
 
+import { searchCombined } from "../conversationSearch/ConversationSearch.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { rebuildMessageSearch } from "./messageSearchIndex.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -172,6 +173,50 @@ const quote = serializeAssistantCitation({
   prefix: "beacon01",
   suffix: "harbor",
 });
+
+it.effect("Mac apps finds the live cleanup thread and preserves history results", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const search = yield* ThreadSearch.ThreadSearch;
+    const project = ProjectId.make("project:personal");
+    const threadId = ThreadId.make("thread:cleanup");
+    const environmentId = EnvironmentId.make("environment:local");
+    const url = `t3-thread://v2/${environmentId}/${threadId}`;
+    const archived = {
+      title: "Software inventory from last month",
+      source: "Codex",
+      id: "codex:history",
+      date: null,
+      url: null,
+      snippet: "Apps to keep on the laptop",
+    };
+    yield* createProject(project);
+    yield* projections.apply(thread(threadId, project, { title: "Stacked Chat Table Rows" }));
+    yield* projections.apply(
+      message(
+        threadId,
+        "mac-apps",
+        "user",
+        "Can you review all the apps on my Mac and figure out which ones to delete similar to the exercise with my iPhone",
+      ),
+    );
+
+    const query = { query: "Mac apps" };
+    const combined = yield* searchCombined(query, environmentId, search.searchThreads, () =>
+      Effect.succeed({ results: [archived] }),
+    );
+    assert.deepEqual(
+      combined.results.map((result) => result.title),
+      ["Stacked Chat Table Rows", archived.title],
+    );
+    assert.strictEqual(combined.results[0]?.url, url);
+
+    const withStaleCopy = yield* searchCombined(query, environmentId, search.searchThreads, () =>
+      Effect.succeed({ results: [{ ...archived, url, title: "Old title" }, archived] }),
+    );
+    assert.deepEqual(withStaleCopy, combined);
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect.each([true, false])(
   "ThreadSearch excludes bootstrap text before the hit and candidate limits (indexed: %s)",

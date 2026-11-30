@@ -1,6 +1,6 @@
 # Search all conversations
 
-T3 Code can search your past conversations in other tools (Claude Code, Codex, or anything else you keep transcripts of) from the command palette. T3 Code does not index those tools itself: you point it at a search program on the host, and it lists what that program finds.
+Search all conversations combines live T3 Code matches with results from a search program on the host. A program can search indexed transcripts from T3 Code, Claude Code, Codex, or other tools. Recent T3 Code messages can appear before the program has indexed them.
 
 ## Set it up
 
@@ -11,7 +11,7 @@ Choosing the program and running a search both need a connection that can run ta
 
 ## Search
 
-- Type in the command palette (`Cmd/Ctrl+K`) and choose **Search all conversations for “…”** at the end of the results, or open **Search all conversations** and type there.
+- On Mac, type in the command palette (`Cmd+K`) and choose **Search all conversations for “…”**, or open **Search all conversations** and type there. On iPhone, enter the query in Threads search and submit it with the keyboard’s Search key or **Search all conversations**.
 - The program runs only when you press `Enter` or click the search row, never while you type, because each search may cost time or money in the tools it calls.
 - Choose a result to open it: a T3 Code thread opens in the app, a web link opens in your browser (following **Settings → Browser**), and the desktop app opens Codex thread links (`codex://threads/<id>`) in Codex. A result with no link copies its ID; a link T3 Code cannot open is copied instead.
 
@@ -37,4 +37,4 @@ T3 Code runs the program with the query as its only argument, without a shell, f
 - Only `title` is needed; without it, the snippet or ID is used. A bare array of results is accepted too.
 - `source` names the tool, `date` is an ISO 8601 date, and `snippet` is the matching text.
 - `url` may be `http(s)`, a `t3-thread://` link, or another app's link. `file:`, `data:` and `javascript:` links are dropped.
-- Results keep the program's order; the first 50 are shown and long fields are shortened.
+- The server mixes ranked live and indexed matches, collapses duplicate T3 Code links, and returns up to 50 results. Long fields from the program are shortened.

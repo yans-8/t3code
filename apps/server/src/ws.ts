@@ -2925,7 +2925,15 @@ export const layerWsRpc = (
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
-        [WS_METHODS.serverSearchConversations]: (input) => conversationSearch.search(input),
+        [WS_METHODS.serverSearchConversations]: (input) =>
+          Effect.flatMap(serverEnvironment.getDescriptor, ({ environmentId }) =>
+            ConversationSearch.searchCombined(
+              input,
+              environmentId,
+              threadSearch.searchThreads,
+              conversationSearch.search,
+            ),
+          ),
         [WS_METHODS.linkPreviewFetch]: (input) =>
           linkPreview.fetch(
             input,
