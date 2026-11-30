@@ -94,7 +94,11 @@ export function EffortGlyph(props: { count: number; filled: number; size?: Compo
 export function FastBolt(props: { ultra: boolean }) {
   if (!props.ultra) {
     return (
-      <ZapIcon aria-hidden="true" data-composer-control-icon className="size-3 fill-current" />
+      <ZapIcon
+        aria-hidden="true"
+        data-composer-control-icon
+        className="size-3 shrink-0 fill-current"
+      />
     );
   }
   return (

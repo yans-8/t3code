@@ -48,6 +48,7 @@ import { render } from "../../../test/render";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ComposerModelPicker } from "./ComposerFooterControls";
+import { describeComposerEffort } from "./ComposerModelEffort";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex_work");
@@ -315,6 +316,18 @@ it("remembers accounts by provider and applies the same named slot to the chosen
   presetStore.set([fast, build, sonnet]);
   const apply = vi.fn();
 
+  const effort = describeComposerEffort(
+    {
+      provider: ProviderDriverKind.make("codex"),
+      instanceId,
+      model: fast.modelSelection.model,
+      models: original.models,
+      modelOptions: fast.modelSelection.options,
+      onModelOptionsChange: () => {},
+    },
+    "label",
+    "sm",
+  );
   await using screen = await render(
     <ProviderModelPicker
       environmentId={environmentId}
@@ -327,6 +340,8 @@ it("remembers accounts by provider and applies the same named slot to the chosen
         new Map(withAccounts.map((entry) => [entry.instanceId, entry.models]))
       }
       triggerAriaLabel="Choose model"
+      triggerSuffix={effort.suffix}
+      presetTriggerSuffix={effort.speedSuffix}
       keybindings={compileResolvedKeybindingsConfig([
         { key: "alt+1", command: "modelPicker.jump.1", when: "modelPickerOpen" },
       ])}
@@ -335,6 +350,10 @@ it("remembers accounts by provider and applies the same named slot to the chosen
     />,
   );
   const trigger = screen.getByRole("button", { name: /Choose model/ });
+  expect(
+    trigger.element().querySelector("[data-chat-provider-model-picker-label]")?.textContent,
+  ).toBe("Quick");
+  expect(trigger.element().querySelector(".lucide-zap")).not.toBeNull();
   const provider = page.getByRole("combobox", { name: "Preset provider" });
   const account = page.getByRole("combobox", { name: "Preset account" });
   const choose = async (control: typeof provider, name: string) => {
