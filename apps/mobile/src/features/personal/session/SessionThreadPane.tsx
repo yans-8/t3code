@@ -3,6 +3,7 @@ import { PersonalThreadContext } from "../../threads/personal/PersonalThreadCont
 import { MessageMoreButton } from "../../threads/personal/MessageMoreButton";
 import {
   readSessionPassage,
+  restoredSessionOffset,
   saveSessionPassage,
   visibleSessionAnchor,
 } from "./sessionReadingPosition";
@@ -361,7 +362,7 @@ export function SessionThreadBody(props: {
                   const anchor = restoreAnchor.current;
                   if (anchor?.id === entry.item.id) {
                     scrollRef.current?.scrollTo({
-                      y: y + Math.min(anchor.inset, Math.max(0, height - 1)),
+                      y: restoredSessionOffset({ y, height }, anchor.inset),
                       animated: false,
                     });
                   }

@@ -2916,6 +2916,78 @@ describe("mobile composer drafts", () => {
     );
   });
 
+  it("returns to lane B, its visible sentence and unsent correction after an offline event and cold start", async () => {
+    const coordinator = { environmentId: "environment-1", threadId: "coordinator" };
+    const coordinatorKey = "environment-1:coordinator";
+    const laneKey = "environment-1:lane-b";
+    const correction = "Keep the recipient and use the April attachment.";
+    const marks = new Map<string, string>();
+    vi.doMock("../features/threads/personal/deviceMarks", () => ({
+      readDeviceMark: (key: string) => JSON.parse(marks.get(key) ?? "null"),
+      writeDeviceMark: (key: string, value: unknown) => marks.set(key, JSON.stringify(value)),
+    }));
+    vi.doMock("./preferences", async () => {
+      const { AsyncResult, Atom } = await import("effect/reactivity");
+      return {
+        mobilePreferencesAtom: Atom.make(
+          AsyncResult.success({ activeSessionCoordinator: coordinator }),
+        ),
+      };
+    });
+    try {
+      const initial = await import("../features/personal/session/sessionReadingPosition");
+      const sentences = [
+        "We checked the draft.",
+        "The attachment has changed.",
+        "Keep the recipient list.",
+      ];
+      const lineHeight = 20;
+      const initialRows = new Map([
+        ["intro", { y: 0, height: 80 }],
+        ["proposal", { y: 80, height: 60 }],
+      ]);
+      const offset = 103;
+      initial.saveLanePosition(coordinatorKey, "session", { key: laneKey, index: 1 });
+      initial.saveSessionPassage(laneKey, {
+        offset,
+        followingEnd: false,
+        expanded: true,
+        anchor: initial.visibleSessionAnchor(initialRows, offset),
+      });
+      setComposerDraftText(laneKey, correction);
+      await flushComposerDrafts();
+      vi.resetModules();
+      const reading = await import("../features/personal/session/sessionReadingPosition");
+      const { sessionCoordinatorAtom } = await import("../features/personal/session/sessionState");
+      const { appAtomRegistry: registry } = await import("./atom-registry");
+      const drafts = await import("./use-composer-drafts");
+      await drafts.waitForComposerDraftsLoaded();
+      const session = registry.get(sessionCoordinatorAtom)!;
+      expect(session).toEqual(coordinator);
+      const position = reading.lanePosition(
+        session.environmentId + ":" + session.threadId,
+        "session",
+      );
+      const { resolvePagerIndex } = await import("@t3tools/client-runtime/personal/session-mode");
+      const lanes = ["environment-1:lane-c", laneKey, "environment-1:lane-a"];
+      const selected = lanes[resolvePagerIndex(lanes, position)]!;
+      expect(selected).toBe(laneKey);
+      const resumedRows = new Map([
+        ["intro", { y: 0, height: 180 }],
+        ["proposal", { y: 180, height: 60 }],
+        ["new-event", { y: 240, height: 40 }],
+      ]);
+      const anchor = reading.readSessionPassage(selected)!.anchor!;
+      const row = resumedRows.get(anchor.id)!;
+      const y = reading.restoredSessionOffset(row, anchor.inset);
+      expect(sentences[Math.floor((y - row.y) / lineHeight)]).toBe("The attachment has changed.");
+      expect(drafts.getComposerDraftSnapshot(selected).text).toBe(correction);
+    } finally {
+      vi.doUnmock("../features/threads/personal/deviceMarks");
+      vi.doUnmock("./preferences");
+    }
+  });
+
   it("hydrates persisted drafts before a cold-start sweep deletes their files", async () => {
     const file = {
       id: "file-cold-start",

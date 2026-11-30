@@ -20,7 +20,7 @@ const sessionCoordinatorOverrideAtom = Atom.make<CoordinatorOverride>({ set: fal
  * The coordinator of the session the Session tab shows, or null for the session list.
  * Hydrates from persisted mobile preferences on cold launch until explicitly changed.
  */
-const sessionCoordinatorAtom = Atom.make((get): ScopedThreadRef | null => {
+export const sessionCoordinatorAtom = Atom.make((get): ScopedThreadRef | null => {
   const override = get(sessionCoordinatorOverrideAtom);
   if (override.set) return override.value;
   const preferences = get(mobilePreferencesAtom);

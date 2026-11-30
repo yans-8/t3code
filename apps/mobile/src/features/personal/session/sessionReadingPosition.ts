@@ -76,3 +76,7 @@ export function visibleSessionAnchor(
   }
   return next;
 }
+
+export function restoredSessionOffset(row: { y: number; height: number }, inset: number): number {
+  return Math.max(0, row.y + Math.min(inset, Math.max(0, row.height - 1)));
+}
