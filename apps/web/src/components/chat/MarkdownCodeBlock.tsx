@@ -49,6 +49,7 @@ export function MarkdownCodeBlockFrame({
   title,
   actions,
   headerProps,
+  stickyHeader = false,
   children,
 }: {
   as?: React.ElementType;
@@ -59,13 +60,18 @@ export function MarkdownCodeBlockFrame({
   title?: React.ReactNode;
   actions?: React.ReactNode;
   headerProps?: React.HTMLAttributes<HTMLDivElement>;
+  stickyHeader?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <Wrapper
       dir="ltr"
-      className="chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32"
+      className={cn(
+        "chat-markdown-codeblock my-[0.65rem] rounded-lg border border-border/70 bg-secondary text-start leading-snug dark:border-transparent",
+        stickyHeader ? "isolate overflow-clip" : "overflow-hidden dark:bg-input/32",
+      )}
       data-language={language}
+      data-sticky-code-block={stickyHeader ? "" : undefined}
       data-wrap={wrapped ? "true" : "false"}
     >
       <div
@@ -220,6 +226,7 @@ export function MarkdownCodeBlock({
       theme={theme}
       wrapped={wrapped}
       headerProps={THREAD_FIND_IGNORE_PROPS}
+      stickyHeader
       actions={
         <span
           className="flex items-center gap-0.5"

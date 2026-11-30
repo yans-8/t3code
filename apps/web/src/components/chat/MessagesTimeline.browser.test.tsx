@@ -250,6 +250,48 @@ function renderTimeline(entries: ReadonlyArray<Entry>, props: Partial<TimelinePr
   );
 }
 
+it("keeps the code actions at the top of the visible block and copies the entire fence", async () => {
+  const code = Array.from({ length: 160 }, (_, i) => `Line ${i + 1} of the research brief`).join(
+    "\n",
+  );
+  const tail = Array.from({ length: 50 }, () => "Following paragraph.").join("\n\n");
+  const props = { ...baseProps(), liveFollowEnabled: false, topFadeEnabled: true };
+  await using screen = await renderTimeline(
+    [message(["```text", code, "```", "", tail].join("\n"), { role: "assistant" })],
+    props,
+  );
+  const viewport = props.listRef.current!.getScrollableNode()!;
+  const block = screen.container.querySelector<HTMLElement>(".chat-markdown-codeblock")!;
+  const toolbar = block.querySelector<HTMLElement>("[role=toolbar]")!;
+  const top = () => viewport.getBoundingClientRect().top;
+  const fadeHeight = 1.5 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const offset = () => viewport.scrollTop + block.getBoundingClientRect().top - top();
+  viewport.scrollTop = offset() + 600;
+  await vi.waitFor(() => {
+    expect(block.getBoundingClientRect().top).toBeLessThan(top() - 300);
+    expect(toolbar.getBoundingClientRect().top).toBeGreaterThanOrEqual(top() + fadeHeight);
+    expect(toolbar.getBoundingClientRect().top).toBeLessThan(top() + 50);
+  });
+
+  using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  const scrollTop = viewport.scrollTop;
+  await screen.getByRole("button", { name: "Copy code" }).click();
+  await vi.waitFor(() => expect(write).toHaveBeenCalledWith(code));
+  expect(viewport.scrollTop).toBe(scrollTop);
+
+  const wrap = toolbar.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
+  const previousWrap = block.dataset.wrap;
+  await click(wrap);
+  expect(block.dataset.wrap).not.toBe(previousWrap);
+  expect(viewport.scrollTop).toBe(scrollTop);
+
+  viewport.scrollTop = offset() + block.getBoundingClientRect().height + 100;
+  await vi.waitFor(() => {
+    expect(block.getBoundingClientRect().bottom).toBeLessThan(top());
+    expect(toolbar.getBoundingClientRect().bottom).toBeLessThan(top());
+  });
+});
+
 async function click(element: HTMLElement) {
   await act(async () => element.click());
 }

@@ -2192,6 +2192,23 @@ code {
   color: color-mix(in srgb, var(--contrast-foreground) 72%, transparent);
 }
 
+.messages-timeline-scroll.topbar-scroll-fade {
+  --chat-code-header-inset: var(--workspace-titlebar-scroll-fade-height);
+}
+
+[data-sticky-code-block] {
+  @variant dark {
+    background-color: color-mix(in srgb, var(--input) 32%, var(--background));
+  }
+}
+
+[data-sticky-code-block] > .chat-markdown-codeblock-header {
+  position: sticky;
+  top: var(--chat-code-header-inset, 0px);
+  z-index: 1;
+  background-color: inherit;
+}
+
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock pre {
   margin: 0;
   border: none;
