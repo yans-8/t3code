@@ -139,3 +139,46 @@ it("finishForSend latches during preparing and returns the committed transcript"
     session.dispose();
   }
 });
+
+it("offers recovered words only on return to their owner and appends to the latest typing once", async () => {
+  using _original = setup();
+  const { saveInterruptedWords } = await import("./interruptedWords");
+  const words = "Recheck the November adjustments before updating row 47.";
+  const drafts: Record<string, string> = { ember: "Initial correction.", acme: "Unrelated." };
+  const latest: { current: ReturnType<typeof useVoiceInputController> | null } = { current: null };
+  function Probe({ owner }: { owner: string }) {
+    const controller = useVoiceInputController({
+      ownerKey: owner,
+      label: owner,
+      readDraftMessage: () => drafts[owner] ?? null,
+      selection: { start: 0, end: 0 },
+      onChangeDraftMessage: (next) => {
+        drafts[owner] = next;
+      },
+      onChangeSelection: () => {},
+    });
+    useEffect(() => {
+      latest.current = controller;
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    saveInterruptedWords("ember", words);
+    act(() => root.render(<Probe owner="acme" />));
+    expect(latest.current!.recovered).toBe("");
+    drafts.ember = "Updated correction.";
+    act(() => root.render(<Probe owner="ember" />));
+    expect(latest.current!.recovered).toBe(words);
+    const insert = latest.current!.insertRecovered;
+    act(() => {
+      insert();
+      insert();
+    });
+    expect(drafts.ember).toBe("Updated correction. " + words);
+    expect(drafts.acme).toBe("Unrelated.");
+    expect(latest.current!.recovered).toBe("");
+  } finally {
+    act(() => root.unmount());
+  }
+});
