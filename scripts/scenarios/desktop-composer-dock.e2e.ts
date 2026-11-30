@@ -16,6 +16,7 @@ test(
     });
     await browser.setViewport({ width: 1120, height: 680 });
     await t3.open(thread);
+    await expect(browser.locator('svg[data-thread-title-icon="deals"]')).toBeVisible();
     await browser.locator("[data-markdown-details-summary]").tap();
     await browser.locator("[data-scroll-lock]").tap();
     const composer = screen.getByRole("textbox", /Message/);

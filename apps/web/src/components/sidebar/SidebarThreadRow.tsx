@@ -137,6 +137,7 @@ import {
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useThreadShell } from "../../state/entities";
+import { ThreadTitleIcon, titleWithoutEmoji } from "./threadTitleIcon";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -1381,9 +1382,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       )}
       dir={textDirection(thread.title)}
     >
-      <span data-title-text>{thread.title}</span>
+      <span data-title-text>{titleWithoutEmoji(thread.title)}</span>
       {isRegeneratingTitle ? (
-        <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+        <ActivityShimmerOverlay className="truncate">
+          {titleWithoutEmoji(thread.title)}
+        </ActivityShimmerOverlay>
       ) : null}
     </span>
   );
@@ -1722,6 +1725,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               )}
               {draftIndicator}
               {lineageMarker}
+              <ThreadTitleIcon
+                title={thread.title}
+                preserveEmoji={
+                  thread.source.titleRenamed === true || thread.source.lastTitleRegeneration == null
+                }
+              />
               {title}
               {sessionShortcut}
               {multiline && !needsYou ? titleLineIcons : null}
@@ -2082,6 +2091,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             >
               {sessionDisclosure}
               {lineageMarker}
+              <ThreadTitleIcon
+                title={thread.title}
+                preserveEmoji={
+                  thread.source.titleRenamed === true || thread.source.lastTitleRegeneration == null
+                }
+              />
               {title}
               {sessionShortcut}
               {titleLineIcons}
@@ -2289,6 +2304,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         ) : null}
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
+            <ThreadTitleIcon
+              title={thread.title}
+              preserveEmoji={
+                thread.source.titleRenamed === true || thread.source.lastTitleRegeneration == null
+              }
+            />
             <span
               data-sidebar-title
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
@@ -2303,9 +2324,11 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
-              <span data-title-text>{thread.title}</span>
+              <span data-title-text>{titleWithoutEmoji(thread.title)}</span>
               {isRegeneratingTitle ? (
-                <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
+                <ActivityShimmerOverlay className="truncate">
+                  {titleWithoutEmoji(thread.title)}
+                </ActivityShimmerOverlay>
               ) : null}
             </span>
             <span id={`${props.resultId}-pr`} className="contents">

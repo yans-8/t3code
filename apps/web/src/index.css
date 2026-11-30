@@ -196,7 +196,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-composer: 0 2px 4px rgb(18 35 60 / 5%), 0 8px 24px -12px rgb(18 35 60 / 25%);
   --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
@@ -1144,7 +1144,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 :root {
   color-scheme: light;
   --radius: 0.5rem;
-  --background: #f8fafb;
+  --background: #fafbfd;
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
   --toolbar-foreground: var(--foreground);
@@ -1198,12 +1198,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --update-foreground: var(--primary);
   /* Keep every sidebar primitive on the same light surface hierarchy, including
      portaled mobile sheets and settings navigation outside the app sidebar. */
-  --sidebar: #f0f3f5;
+  --sidebar: #eaf0f6;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: var(--secondary-label);
   --sidebar-control-surface: var(--accent);
   --sidebar-row-hover: var(--accent);
-  --sidebar-row-active: #dbe6f3;
+  --sidebar-row-active: #d6e4f7;
   --sidebar-row-selected: #e2ebf5;
   --sidebar-border: var(--border);
   --sidebar-stage-fade: var(--sidebar);
@@ -1216,7 +1216,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant dark {
     color-scheme: dark;
-    --background: #111418;
+    --background: #202c3b;
     --surface-raised: #1c2128;
     --foreground: #e7ebf0;
     --card: #171b20;
@@ -1224,7 +1224,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --primary: oklch(0.571 0.21 264);
     --secondary: #1c2128;
     --secondary-foreground: #bec7d1;
-    --secondary-label: #9ca8b7;
+    --secondary-label: #adbbcd;
     --accent: #212a35;
     --message-surface: #202934;
     --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
@@ -1239,8 +1239,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);
-    --sidebar: #0d1014;
-    --sidebar-row-active: #26364a;
+    --sidebar: #182433;
+    --sidebar-row-active: #304764;
     --sidebar-row-selected: #202b39;
     --terminal-cursor: rgb(180 203 255);
     --terminal-selection-background: rgb(180 203 255 / 25%);
@@ -1874,7 +1874,8 @@ code {
 }
 
 .chat-markdown :is(h1, h2, h3) {
-  letter-spacing: -0.012em;
+  font-weight: 650;
+  letter-spacing: -0.024em;
 }
 
 :is(.chat-markdown, .composer-tiptap) h1 {
@@ -2323,6 +2324,11 @@ code {
   border-bottom: 1px solid var(--contrast-border);
   padding-block: 0.55rem;
   font-weight: 600;
+  color: var(--contrast-muted-foreground);
+}
+
+.chat-markdown tbody td:first-child {
+  font-weight: 550;
 }
 
 .chat-markdown tbody td {

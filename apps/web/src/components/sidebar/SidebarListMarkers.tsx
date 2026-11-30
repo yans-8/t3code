@@ -131,7 +131,7 @@ export function SidebarSectionHeader(props: {
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
       className={cn(
-        "relative mx-0.5 h-8",
+        "relative mx-0.5 min-h-8 pt-1",
         shelf !== "settled" &&
           "before:pointer-events-none before:absolute before:inset-x-2.5 before:top-0 before:h-px before:bg-sidebar-border/55 first:before:hidden",
         props.className,
