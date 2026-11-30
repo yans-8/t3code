@@ -360,6 +360,23 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     ...awarenessInput,
     pendingSubagentRequest: input.pendingSubagentRequest,
   });
+  // The existing relay carries the route through to APNs. Keep the request or run
+  // identity on the link so a delayed alert cannot silently open a newer decision.
+  const requestId =
+    input.thread.value.pendingRuntimeRequest?.id ?? input.pendingSubagentRequest?.requestId;
+  const target =
+    state?.phase === "waiting_for_approval" || state?.phase === "waiting_for_input"
+      ? requestId && ["request", requestId]
+      : state?.phase === "completed" && input.thread.value.latestRunId
+        ? ["run", input.thread.value.latestRunId]
+        : null;
+  const linkedState =
+    state && target
+      ? {
+          ...state,
+          deepLink: state.deepLink + "/activity/" + target.map(encodeURIComponent).join("/"),
+        }
+      : state;
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
@@ -367,7 +384,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     projectId: input.thread.value.projectId,
     state: snoozedCompletion(input.thread.value, state)
       ? null
-      : sanitizeRelayAgentActivityState(state),
+      : sanitizeRelayAgentActivityState(linkedState),
     subagentWait: childDrivesWait ? input.pendingSubagentRequest : null,
     reason: "snapshot",
   };
