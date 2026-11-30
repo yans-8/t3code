@@ -16,6 +16,7 @@ import { scopedThreadKey } from "../../../lib/scopedEntities";
 import {
   getComposerDraftSnapshot,
   setComposerDraftText,
+  submitComposerDraftText,
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
 import {
@@ -79,14 +80,9 @@ export function LaneComposer({
     const clean = payload.trim();
     if (sendFn === null || clean.length === 0) return;
     setSending(true);
-    setComposerDraftText(draftKey, "");
-    const sent = await settlePromise(() => sendFn(clean));
+    const sent = await settlePromise(() => submitComposerDraftText(draftKey, clean, sendFn));
     setSending(false);
     if (AsyncResult.isFailure(sent)) {
-      // Restore failed text only if the user has not already started typing something new.
-      if (getComposerDraftSnapshot(draftKey).text.length === 0) {
-        setComposerDraftText(draftKey, clean);
-      }
       Dialog.alert(
         gt("Could not send"),
         errorDisplayMessage(squashAtomCommandFailure(sent), m) ??

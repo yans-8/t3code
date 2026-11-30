@@ -8,12 +8,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { workspaceConnections } from "../../state/workspace";
-import {
-  personalClientSettingsAtom,
-  rawHostClientSettingsAtom,
-  refreshHostClientSettings,
-  type HostClientSettingsCopy,
-} from "./host-client-settings";
+import { personalClientSettingsAtom } from "./host-client-settings";
 
 /**
  * The personal settings this phone uses: phone-local edits over the synced desktop values.
@@ -85,17 +80,4 @@ export function readConnectedServerConfigs(): ReadonlyArray<{
   });
 }
 
-/**
- * Copies the desktop app's settings again and makes its menu order and day start this phone's,
- * replacing any edits made here.
- */
-export async function copyDesktopClientSettings(): Promise<HostClientSettingsCopy> {
-  const outcome = await refreshHostClientSettings();
-  if (outcome !== "copied") return outcome;
-  const host = appAtomRegistry.get(rawHostClientSettingsAtom);
-  await savePersonalClientSettings({
-    threadMenuLayout: host.threadMenuLayout,
-    dayStartHour: host.dayStartHour,
-  });
-  return outcome;
-}
+export { copyDesktopClientSettings } from "./host-client-settings";

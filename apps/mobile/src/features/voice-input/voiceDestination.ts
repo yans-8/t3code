@@ -139,41 +139,59 @@ export function runSpeech<A, E>(
   );
 }
 function environmentTranscriber(
-  prepared: PreparedConnection,
-  canSend: () => boolean,
+  readConnection: () => PreparedConnection | null,
+  grantIsCurrent: () => boolean,
   cloud?: CloudDestination,
 ) {
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
+  const onAuthorizedConnection = async <A>(
+    run: (prepared: PreparedConnection, canSend: () => boolean) => Promise<A>,
+  ): Promise<A> => {
+    const unavailable = () =>
+      new VoiceTranscriptionError({
+        code: "unavailable",
+        message: m(msg("Reconnect to your transcription computer, then try again.")),
+      });
+    const connection = readConnection();
+    if (!connection) throw unavailable();
+    try {
+      return await run(connection, () => grantIsCurrent() && readConnection() === connection);
+    } catch (error) {
+      if (grantIsCurrent() && readConnection() !== connection) throw unavailable();
+      throw error;
+    }
+  };
   return createEnvironmentTranscriber({
-    canSend,
-    prepare: async (signal) => {
-      if (provider) {
-        await runSpeech(requireCloudSpeechKey(prepared, provider), signal, canSend);
-        return "auto";
-      }
-      const status = await runSpeech(getEnvironmentSpeechStatus(prepared), signal, canSend);
-      if (!status.supported)
-        throw new VoiceTranscriptionError({ code: "unavailable", message: status.reason });
-      if (status.state === "missing-model")
-        throw new VoiceTranscriptionError({
-          code: "unavailable",
-          message: m(
-            msg(
-              "Install a transcription model for this environment in Settings → Voice, then try again.",
+    canSend: grantIsCurrent,
+    prepare: (signal) =>
+      onAuthorizedConnection(async (prepared, canSend) => {
+        if (provider) {
+          await runSpeech(requireCloudSpeechKey(prepared, provider), signal, canSend);
+          return "auto";
+        }
+        const status = await runSpeech(getEnvironmentSpeechStatus(prepared), signal, canSend);
+        if (!status.supported)
+          throw new VoiceTranscriptionError({ code: "unavailable", message: status.reason });
+        if (status.state === "missing-model")
+          throw new VoiceTranscriptionError({
+            code: "unavailable",
+            message: m(
+              msg(
+                "Install a transcription model for this environment in Settings → Voice, then try again.",
+              ),
             ),
-          ),
-        });
-      return status.languages
-        ? effectiveSpeechLanguage(
-            {
-              languages: status.languages,
-              supportsLanguageDetection: status.supportsLanguageDetection ?? false,
-            },
-            "auto",
-          )
-        : "auto";
-    },
+          });
+        return status.languages
+          ? effectiveSpeechLanguage(
+              {
+                languages: status.languages,
+                supportsLanguageDetection: status.supportsLanguageDetection ?? false,
+              },
+              "auto",
+            )
+          : "auto";
+      }),
     decode: (uri) => {
       if (!native?.decodeRecording)
         throw new VoiceTranscriptionError({
@@ -182,28 +200,31 @@ function environmentTranscriber(
         });
       return native.decodeRecording(uri);
     },
-    upload: async (pcm, signal) =>
-      (
-        await runSpeech(
-          provider
-            ? transcribeCloudPcm(
-                prepared,
-                provider,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-                model,
-              )
-            : transcribeEnvironmentPcm(
-                prepared,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-              ),
-          signal,
-          canSend,
-        )
-      ).text,
+    upload: (pcm, signal) =>
+      onAuthorizedConnection(
+        async (prepared, canSend) =>
+          (
+            await runSpeech(
+              provider
+                ? transcribeCloudPcm(
+                    prepared,
+                    provider,
+                    pcm,
+                    DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+                    canSend,
+                    model,
+                  )
+                : transcribeEnvironmentPcm(
+                    prepared,
+                    pcm,
+                    DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+                    canSend,
+                  ),
+              signal,
+              canSend,
+            )
+          ).text,
+      ),
   });
 }
 
@@ -259,8 +280,8 @@ export const voiceRouteAtom = Atom.make((get) => {
     transcriber:
       connection &&
       environmentTranscriber(
-        connection,
-        () => registry.get(voiceGrantAtom) === grant && registry.get(connectionAtom) === connection,
+        () => registry.get(connectionAtom),
+        () => registry.get(voiceGrantAtom) === grant,
         cloud,
       ),
   };

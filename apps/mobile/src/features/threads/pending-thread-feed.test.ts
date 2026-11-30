@@ -234,6 +234,7 @@ describe("pending timeline messages", () => {
   it("holds the run's rows after a sent message until the run shows", () => {
     const appendTurn = createPendingTurnAppender();
     const sent = appendPendingThreadMessages([], [], [pending("sent")]);
+    expect(appendTurn(sent, { zen: false, deliveryBlocked: true })).toBe(sent);
     const held = appendTurn(sent, { zen: false });
     expect(held.map((entry) => [entry.id, "label" in entry ? entry.label : null])).toEqual([
       ["sent", null],

@@ -1,6 +1,7 @@
 import { threadFolderTag } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { threadJumpTarget } from "../../keyboard/threadKeyboardShortcuts";
 import type { ThreadListV2ListItem } from "../../threads/threadListV2";
 import { withThreadListFolders } from "./threadListFolders";
 
@@ -60,6 +61,12 @@ describe("withThreadListFolders", () => {
       "v2-thread:env:snoozed",
     ]);
     expect(result[1]).toMatchObject({ count: 1, expanded: false });
+    expect(threadJumpTarget(result, "thread.jump.2")).toMatchObject({
+      item: { thread: { id: "b" } },
+    });
+    expect(threadJumpTarget(result, "thread.jump.3")).toMatchObject({
+      item: { thread: { id: "snoozed" } },
+    });
   });
 
   it("shows folders expanded by default", () => {
@@ -76,6 +83,9 @@ describe("withThreadListFolders", () => {
     ]);
     expect(result[1]).toMatchObject({ folderId: "clients" });
     expect(result[3]).toMatchObject({ folderId: "ops" });
+    expect(threadJumpTarget(result, "thread.jump.2")).toMatchObject({
+      item: { thread: { id: "b" } },
+    });
   });
 
   it("leaves threads that need the user and the open thread in place", () => {

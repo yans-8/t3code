@@ -413,6 +413,7 @@ describe("composer file attachments", () => {
 
       expect(result.attachments).toEqual([]);
       expect(result.error).toContain("camera access");
+      expect(result.cameraPermissionDenied).toBe(true);
       expect(mocks.takePhoto).not.toHaveBeenCalled();
     });
 

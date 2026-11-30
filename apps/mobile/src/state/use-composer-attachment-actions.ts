@@ -3,6 +3,7 @@ import * as Dialog from "../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-react-native";
 import { useRef } from "react";
+import { Linking } from "react-native";
 import { m } from "../i18n/messages";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type ServerConfig } from "@t3tools/contracts";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
@@ -83,6 +84,22 @@ export function useComposerAttachmentActions(props: {
         ...(source ? { source } : {}),
         acceptSelection: () => !signal.aborted,
       });
+      if (result.cameraPermissionDenied) {
+        if (!signal.aborted) {
+          Dialog.alert(m(msg("Camera access needed")), result.error ?? undefined, [
+            { text: m(msg("Cancel")), style: "cancel" },
+            {
+              text: m(msg("Open Settings")),
+              onPress: () => {
+                void Linking.openSettings().catch(() => {
+                  Dialog.alert(m(msg("Camera access needed")), result.error ?? undefined);
+                });
+              },
+            },
+          ]);
+        }
+        return;
+      }
       report(
         m(msg("Could not attach photo or video")),
         result.error,

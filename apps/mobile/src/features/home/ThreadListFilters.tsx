@@ -1,12 +1,17 @@
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import { Pressable, ScrollView } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import {
+  findAppBarMenuItem,
+  menuActionsFromAppBarItems,
+} from "../../components/ui/menuActionItems";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type {
-  HomeListFilterMenuEnvironment,
-  HomeListFilterMenuProject,
+import {
+  buildHomeListFilterMenuItems,
+  type HomeListFilterMenuEnvironment,
+  type HomeListFilterMenuProject,
 } from "./home-list-filter-menu";
 
 export function ThreadListFilters(props: {
@@ -22,12 +27,41 @@ export function ThreadListFilters(props: {
   readonly leading?: ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const { fontScale } = useWindowDimensions();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
   const selectedProject = props.projects.find(
     (project) => project.key === props.selectedProjectKey,
   );
+  const hasFilters = props.selectedEnvironmentId !== null || props.selectedProjectKey !== null;
+  const resetFilters = () => {
+    props.onEnvironmentChange(null);
+    props.onProjectChange(null);
+  };
+  if (fontScale >= 1.5) {
+    const items = buildHomeListFilterMenuItems(props, m);
+    if (hasFilters) {
+      items.push({ id: "reset", title: gt("Reset thread filters"), onPress: resetFilters });
+    }
+    return (
+      <View
+        className="flex-row flex-wrap items-center gap-2 px-5 pb-2.5 pt-0.5"
+        style={{ marginHorizontal: -props.gutter }}
+      >
+        {props.leading}
+        <ListFilterMenu
+          label={gt("Filter threads")}
+          accessibilityLabel={gt("Filter threads")}
+          active={hasFilters}
+          icon
+          actions={menuActionsFromAppBarItems(items)}
+          onSelect={(id) => findAppBarMenuItem(items, id)?.onPress()}
+        />
+      </View>
+    );
+  }
   return (
     <ScrollView
       horizontal
@@ -91,16 +125,13 @@ export function ThreadListFilters(props: {
           }
         }}
       />
-      {props.selectedEnvironmentId !== null || props.selectedProjectKey !== null ? (
+      {hasFilters ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Reset thread filters")}
           hitSlop={6}
           className="h-8 w-8 items-center justify-center"
-          onPress={() => {
-            props.onEnvironmentChange(null);
-            props.onProjectChange(null);
-          }}
+          onPress={resetFilters}
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />
         </Pressable>

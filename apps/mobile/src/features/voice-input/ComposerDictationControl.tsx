@@ -539,6 +539,7 @@ export function ComposerDictationStartAction(props: {
   const gestureActiveRef = useRef(false);
   const lastGestureEndedAtRef = useRef(0);
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
+  const showRetry = props.state.phase === "error" && props.state.errorAction === "retry";
   const hasHoldGesture = props.onTouchRecordingStart !== undefined;
   const panEnabled = hasHoldGesture && !openSettings && props.disabled !== true;
   const holdTranslationX = props.holdTranslationX;
@@ -685,7 +686,13 @@ export function ComposerDictationStartAction(props: {
       prominent={props.prominent}
       active={props.active}
       cancelArmed={props.cancelArmed}
-      accessibilityLabel={openSettings ? gt("Open microphone settings") : gt("Start dictation")}
+      accessibilityLabel={
+        openSettings
+          ? gt("Open microphone settings")
+          : showRetry
+            ? gt("Retry dictation")
+            : gt("Start dictation")
+      }
       disabled={props.disabled}
       icon="mic"
       onPress={() => {

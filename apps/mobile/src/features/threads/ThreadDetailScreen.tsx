@@ -1527,10 +1527,15 @@ function ThreadDetailBody(
     return messageId;
   };
 
-  const handleEditPendingMessage = async (message: QueuedThreadMessage) => {
+  const handleEditPendingMessage = async (
+    message: QueuedThreadMessage,
+    mergeWithExistingDraft = false,
+  ) => {
     if (pendingMessageEditBlocked) return;
     const scope = threadScope.current.signal;
-    const edited = await settlePromise(() => editPendingThreadMessage(message));
+    const edited = await settlePromise(() =>
+      editPendingThreadMessage(message, mergeWithExistingDraft),
+    );
     if (AsyncResult.isFailure(edited)) {
       const error = squashAtomCommandFailure(edited);
       Dialog.alert(
@@ -1539,9 +1544,20 @@ function ThreadDetailBody(
       );
       return;
     }
+    if (scope.aborted) return;
+    if (edited.value === "merge-required") {
+      Dialog.confirm({
+        title: gt("Merge with your draft?"),
+        message: gt("The pending message will move into your current draft and use its settings."),
+        confirmText: gt("Merge"),
+        onConfirm: () => {
+          if (!scope.aborted) void handleEditPendingMessage(message, true);
+        },
+      });
+      return;
+    }
     if (
       edited.value &&
-      !scope.aborted &&
       selectedThreadKey === scopedThreadKey(message.environmentId, message.threadId)
     ) {
       composerEditorRef.current?.focus();
@@ -1720,6 +1736,13 @@ function ThreadDetailBody(
                           }
                           queuedMessages={props.queuedMessages}
                           dispatchingMessageId={props.dispatchingMessageId}
+                          pendingMessageDeliveryBlock={
+                            props.connectionStateLabel !== "connected"
+                              ? "offline"
+                              : props.canOperateThread
+                                ? null
+                                : "read-only"
+                          }
                           // A native subagent has no composer to edit a pending message in;
                           // Cancel on the edit banner would discard it.
                           onEditPendingMessage={

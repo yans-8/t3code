@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { moveModelPreset } from "@t3tools/client-runtime/personal/model-presets";
-import { movePlaybook, replacePlaybook } from "@t3tools/client-runtime/personal/playbooks";
 import {
   isThreadMenuSlotHidden,
   resolveThreadMenuSlotOrder,
@@ -12,9 +11,11 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   MODEL_PRESET_NAME_MAX_LENGTH,
   PLAYBOOK_NAME_MAX_LENGTH,
+  PLAYBOOK_MESSAGE_MAX_LENGTH,
   type EnvironmentId,
   type ModelPreset,
   type Playbook,
+  type PlaybookMutation,
   type ProjectId,
   type ServerSettingsPatch,
   type ThreadMenuLayout,
@@ -24,7 +25,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView as RNScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -61,6 +62,7 @@ import {
 import { mergePhoneThreadMenuOrder } from "../host-client-settings.logic";
 import { PERSONAL_SHELL } from "../personal-shell";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
+import { writePlaybookMutation, type PlaybookSaveTarget } from "../playbooks/savePlaybook";
 import { renameModelPreset } from "../presets/renameModelPreset";
 import {
   copyDesktopClientSettings,
@@ -445,44 +447,59 @@ function PlaybookEditorSheet(props: {
     readonly environmentId: EnvironmentId;
     readonly projectId: ProjectId;
   } | null;
-  readonly onSave: (playbook: Playbook) => void;
+  readonly targets: ReadonlyArray<PlaybookSaveTarget>;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
   const projects = useAtomValue(environmentProjects.projectsAtom);
+  const [id] = useState(() => props.editing?.id ?? uuidv4());
   const [name, setName] = useState(props.editing?.name ?? "");
   const [message, setMessage] = useState(props.editing?.message ?? "");
   const [send, setSend] = useState(props.editing?.send ?? false);
-  const [projectKey, setProjectKey] = useState<string>(() => {
-    const initial = props.editing ? props.editing.project : props.defaultProject;
-    return initial ? `${initial.environmentId}:${initial.projectId}` : "";
-  });
+  const [project, setProject] = useState(() =>
+    props.editing ? (props.editing.project ?? null) : props.defaultProject,
+  );
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [lastFailure, setLastFailure] = useState<{
+    readonly draft: string;
+    readonly failures: Awaited<ReturnType<typeof writePlaybookMutation>>;
+  } | null>(null);
 
   const cleanName = name.replace(/\s+/gu, " ").trim().slice(0, PLAYBOOK_NAME_MAX_LENGTH);
-  const canSave = cleanName.length > 0;
+  const canSave = cleanName.length > 0 && !saving && props.targets.length > 0;
 
-  const submit = () => {
-    if (!canSave) return;
-    const pickedProject = projects.find(
-      (project) => `${project.environmentId}:${project.id}` === projectKey,
-    );
-    const playbook: Playbook = {
-      ...(props.editing ?? { id: uuidv4() }),
+  const submit = async () => {
+    if (!canSave || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    const mutation = {
+      kind: "save",
+      create: props.editing === null,
+      id,
       name: cleanName,
       message,
       send,
-      project:
-        pickedProject === undefined
-          ? undefined
-          : { environmentId: pickedProject.environmentId, projectId: pickedProject.id },
-    };
-    props.onSave(playbook);
-    props.onClose();
+      project,
+    } satisfies PlaybookMutation;
+    const draft = JSON.stringify(mutation);
+    const targets =
+      lastFailure?.draft === draft
+        ? lastFailure.failures.map(({ target }) => target)
+        : props.targets;
+    const failures = await writePlaybookMutation(targets, mutation).catch(() =>
+      targets.map((target) => ({ target, message: gt("An error occurred.") })),
+    );
+    savingRef.current = false;
+    setSaving(false);
+    if (failures.length === 0) props.onClose();
+    else setLastFailure({ draft, failures });
   };
 
   return (
     <Sheet
       title={props.editing === null ? gt("New playbook") : gt("Edit playbook")}
+      dismissDisabled={saving}
       onClose={props.onClose}
     >
       <RNScrollView
@@ -495,6 +512,7 @@ function PlaybookEditorSheet(props: {
             {gt("Name")}
           </Text>
           <AppTextInput
+            editable={!saving}
             value={name}
             onChangeText={setName}
             placeholder={gt("Playbook name")}
@@ -507,6 +525,8 @@ function PlaybookEditorSheet(props: {
             {gt("First message")}
           </Text>
           <AppTextInput
+            editable={!saving}
+            maxLength={PLAYBOOK_MESSAGE_MAX_LENGTH}
             value={message}
             onChangeText={setMessage}
             placeholder={gt("Message to fill or send when starting this playbook")}
@@ -520,6 +540,7 @@ function PlaybookEditorSheet(props: {
           <SettingsSwitchRow
             label={gt("Send right away")}
             subtitle={gt("Start the turn immediately instead of filling the composer.")}
+            disabled={saving}
             value={send}
             onValueChange={setSend}
           />
@@ -527,30 +548,55 @@ function PlaybookEditorSheet(props: {
         <ListSection title={gt("Project")}>
           <SelectionRow
             title={gt("Current project")}
-            selected={projectKey === ""}
+            disabled={saving}
+            selected={project === null}
             isFirst
             isLast={projects.length === 0}
-            onPress={() => setProjectKey("")}
+            onPress={() => setProject(null)}
           />
-          {projects.map((project, index) => {
-            const key = `${project.environmentId}:${project.id}`;
+          {projects.map((candidate, index) => {
+            const key = `${candidate.environmentId}:${candidate.id}`;
             return (
               <SelectionRow
                 key={key}
-                title={project.title}
-                selected={projectKey === key}
+                title={candidate.title}
+                disabled={saving}
+                selected={
+                  project?.environmentId === candidate.environmentId &&
+                  project.projectId === candidate.id
+                }
                 isLast={index === projects.length - 1}
-                onPress={() => setProjectKey(key)}
+                onPress={() =>
+                  setProject({ environmentId: candidate.environmentId, projectId: candidate.id })
+                }
               />
             );
           })}
         </ListSection>
+        {lastFailure ? (
+          <View accessibilityLiveRegion="polite" className="gap-1">
+            <Text className="font-t3-medium text-danger-foreground">
+              {gt("Could not save playbook")}
+            </Text>
+            {lastFailure.failures.map(({ target, message: detail }) => (
+              <Text key={target.environmentId} className="text-foreground">
+                {gt("{host} couldn’t save the change. {detail}", { host: target.label, detail })}
+              </Text>
+            ))}
+          </View>
+        ) : null}
         <Button
           tone="primary"
           fullWidth
-          label={gt("Save", { $context: "verb, save a playbook" })}
+          label={
+            saving
+              ? gt("Saving…")
+              : lastFailure
+                ? gt("Retry")
+                : gt("Save", { $context: "verb, save a playbook" })
+          }
           disabled={!canSave}
-          onPress={submit}
+          onPress={() => void submit()}
         />
       </RNScrollView>
     </Sheet>
@@ -562,7 +608,12 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
   const projects = useAtomValue(environmentProjects.projectsAtom);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const [editorState, setEditorState] = useState<
-    { readonly open: false } | { readonly open: true; readonly editing: Playbook | null }
+    | { readonly open: false }
+    | {
+        readonly open: true;
+        readonly editing: Playbook | null;
+        readonly targets: ReadonlyArray<PlaybookSaveTarget>;
+      }
   >({ open: false });
   const seen = new Set<string>();
   const playbooks: Playbook[] = [];
@@ -573,12 +624,22 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
       playbooks.push(playbook);
     }
   }
-  // Playbooks are a server setting each environment keeps; an edit goes to every copy.
-  const write = (next: (current: ReadonlyArray<Playbook>) => ReadonlyArray<Playbook>) => {
-    for (const target of props.targets) {
-      writeServerSettings(target.environmentId, {
-        playbooks: [...next(target.config.settings.playbooks)],
-      });
+  const targetsFor = (id: string | null) =>
+    props.targets.filter(
+      (host) =>
+        id === null || host.config.settings.playbooks.some((playbook) => playbook.id === id),
+    );
+  const write = async (mutation: PlaybookMutation) => {
+    const failures = await writePlaybookMutation(targetsFor(mutation.id), mutation);
+    if (failures.length > 0) {
+      Dialog.alert(
+        gt("Could not save playbook"),
+        failures
+          .map(({ target, message: detail }) =>
+            gt("{host} couldn’t save the change. {detail}", { host: target.label, detail }),
+          )
+          .join("\n"),
+      );
     }
   };
   const projectTitle = (playbook: Playbook) =>
@@ -638,15 +699,17 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
               ]}
               onAction={(id) => {
                 if (id === "edit") {
-                  setEditorState({ open: true, editing: playbook });
+                  setEditorState({
+                    open: true,
+                    editing: playbook,
+                    targets: targetsFor(playbook.id),
+                  });
                 }
                 if (id === "send") {
-                  write((current) =>
-                    replacePlaybook(current, { ...playbook, send: !playbook.send }),
-                  );
+                  void write({ kind: "set-send", id: playbook.id, send: !playbook.send });
                 }
                 if (id === "up" || id === "down") {
-                  write((current) => movePlaybook(current, playbook.id, id === "up" ? -1 : 1));
+                  void write({ kind: "move", id: playbook.id, direction: id === "up" ? -1 : 1 });
                 }
                 if (id === "delete") {
                   Dialog.confirm({
@@ -657,9 +720,7 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
                     confirmText: gt("Delete", { $context: "verb, delete the playbook" }),
                     destructive: true,
                     onConfirm: () => {
-                      write((current) =>
-                        current.filter((candidate) => candidate.id !== playbook.id),
-                      );
+                      void write({ kind: "remove", id: playbook.id });
                     },
                   });
                 }
@@ -672,20 +733,14 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
           icon="plus"
           label={gt("New playbook")}
           disabled={props.targets.length === 0}
-          onPress={() => setEditorState({ open: true, editing: null })}
+          onPress={() => setEditorState({ open: true, editing: null, targets: targetsFor(null) })}
         />
       </SettingsSection>
       {editorState.open ? (
         <PlaybookEditorSheet
           editing={editorState.editing}
           defaultProject={defaultProject}
-          onSave={(saved) => {
-            if (editorState.editing === null) {
-              write((current) => [...current, saved]);
-            } else {
-              write((current) => replacePlaybook(current, saved));
-            }
-          }}
+          targets={editorState.targets}
           onClose={() => setEditorState({ open: false })}
         />
       ) : null}
@@ -890,6 +945,11 @@ export function SettingsPersonalRouteScreen() {
       );
     } else if (outcome === "none") {
       Dialog.alert(gt("Nothing to sync"), gt("None of your connected Macs have saved settings."));
+    } else if (outcome === "write-failed") {
+      Dialog.alert(
+        gt("Could not sync desktop settings"),
+        gt("Settings could not be saved on this phone. Try again."),
+      );
     }
   };
 

@@ -522,7 +522,6 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     onSelectThread(thread);
   };
-  useThreadJumpShortcuts(threadListV2Items, selectThread, props.onSelectPendingTask);
   const collapsedFolderIds = useCollapsedThreadFolderIds();
   const foldersFiltered = v2ScopedProjectGroup !== null || props.selectedEnvironmentId !== null;
   // Searching lists matches flat; otherwise filed threads retain their folder while working.
@@ -547,6 +546,7 @@ export function HomeScreen(props: HomeScreenProps) {
       threadListV2Items,
     ],
   );
+  useThreadJumpShortcuts(homeItems, selectThread, props.onSelectPendingTask);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
     if (swipeEnabled) activateVisibleRows(homeItems);

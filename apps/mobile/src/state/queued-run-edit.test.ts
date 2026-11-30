@@ -31,6 +31,7 @@ import {
 } from "./queued-run-edit";
 import { threadComposerErrorsAtom } from "./thread-composer-error";
 import {
+  composerDraftsAtom,
   flushComposerDrafts,
   getComposerDraftSnapshot,
   setComposerDraftText,
@@ -211,7 +212,7 @@ describe("beginQueuedRunEdit", () => {
     );
   });
 
-  it("ends a changed edit when its run starts, without the thread's composer mounted", () => {
+  it("preserves a changed edit separately if its run starts with another draft present", () => {
     const threadKey = "env-exit:thread-exit";
     const runId = RunId.make("run-1");
     const runs = Atom.make<ReadonlyArray<{ readonly id: RunId; readonly status: string }> | null>([
@@ -225,8 +226,15 @@ describe("beginQueuedRunEdit", () => {
 
     expect(getQueuedRunEdit(threadKey)).toBeNull();
     expect(getComposerDraftSnapshot(threadKey).text).toBe("other work");
+    expect(Object.entries(appAtomRegistry.get(composerDraftsAtom))).toContainEqual([
+      expect.stringMatching(/^new-task:recovered-reply-/),
+      expect.objectContaining({
+        text: "changed",
+        project: expect.objectContaining({ environmentId: "env-exit" }),
+      }),
+    ]);
     expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBe(
-      "That message already started, so the edit was discarded.",
+      "That message already started. Your edit is saved separately in Unsent.",
     );
   });
 
@@ -262,7 +270,7 @@ describe("beginQueuedRunEdit", () => {
 
     expect(getQueuedRunEdit(threadKey)).toBeNull();
     expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBe(
-      "That message already started, so the edit was discarded.",
+      "That message already started. Your edit is saved separately in Unsent.",
     );
   });
 });

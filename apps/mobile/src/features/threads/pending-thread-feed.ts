@@ -200,7 +200,7 @@ export function createPendingTurnAppender() {
   let activity: Extract<ThreadFeedEntry, { readonly type: "thinking" }> | null = null;
   return (
     feed: ReadonlyArray<PendingThreadFeedEntry>,
-    options: { readonly zen: boolean },
+    options: { readonly zen: boolean; readonly deliveryBlocked?: boolean },
     resolve: MessageResolver = m,
   ): ReadonlyArray<PendingThreadFeedEntry | PendingFoldFeedEntry> => {
     const last = feed.at(-1);
@@ -209,6 +209,7 @@ export function createPendingTurnAppender() {
       last.message.role !== "user" ||
       last.pendingMessage === undefined ||
       last.pendingMessage.creation !== undefined ||
+      (options.deliveryBlocked && !last.acknowledged) ||
       isCompactionCommandMessage(last.message) ||
       feed.some(
         (entry) =>

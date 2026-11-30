@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentPresentations } from "../../state/presentation";
 import {
   chooseVoiceDestination,
   pendingCloudVoiceChoice,
@@ -257,5 +258,51 @@ it("a late cloud key save cannot override a newer destination choice", () => {
     expect(grant?.destination).toEqual({ kind: "cloud", environmentId: host, provider: "xai" });
   } finally {
     appAtomRegistry.reset();
+  }
+});
+
+it("retries audio on the same authorized host after its connection returns", async () => {
+  const host = EnvironmentId.make("retry-server");
+  const unmount = appAtomRegistry.mount(voiceRouteAtom);
+  const presentation = environmentPresentations.presentationAtom(host) as unknown as Atom.Writable<{
+    readonly connection: { readonly phase: string };
+  }>;
+  const initial = appAtomRegistry.get(presentation);
+  const options = { signal: new AbortController().signal };
+  mocks.fetch.mockReset();
+  try {
+    chooseVoiceDestination(host);
+    mocks.fetch.mockResolvedValueOnce(
+      Response.json({
+        supported: true,
+        state: "ready",
+        modelId: "fixture",
+        model: "Fixture",
+        size: 1,
+        supportsStreaming: false,
+        supportsTranslation: false,
+        acceleration: "cpu",
+        modelUnloadTimeout: "never",
+        gpuDevices: [],
+        benchmarkTier: "cpu",
+      }),
+    );
+    const recording = await appAtomRegistry.get(voiceRouteAtom)!.transcriber!.prepare(options);
+    await recording.start?.("file:///voice.m4a", options);
+    appAtomRegistry.set(presentation, { ...initial, connection: { phase: "offline" } });
+    await expect(recording.transcribe("file:///voice.m4a", options)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    appAtomRegistry.set(presentation, initial);
+    mocks.fetch.mockResolvedValueOnce(Response.json({ text: "recovered" }));
+    await expect(recording.transcribe("file:///voice.m4a", options)).resolves.toBe("recovered");
+    expect(mocks.fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://retry-server.test/api/voice/status",
+      "https://retry-server.test/api/voice/transcribe",
+    ]);
+  } finally {
+    chooseVoiceDestination(null);
+    unmount();
   }
 });

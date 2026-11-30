@@ -80,11 +80,16 @@ describe("parseStoredThreadTabs", () => {
 });
 
 describe("pruneOpenThreadTabs", () => {
-  it("drops archived or deleted keys while keeping active order", () => {
-    expect(pruneOpenThreadTabs(["a", "b", "c", "d"], new Set(["a", "c"]))).toEqual(["a", "c"]);
+  it("drops confirmed archived or deleted keys while keeping unavailable and newly added tabs", () => {
+    expect(
+      pruneOpenThreadTabs(
+        ["active", "offline-host", "deleted", "older-settled", "archived", "new-tab"],
+        new Set(["deleted", "archived"]),
+      ),
+    ).toEqual(["active", "offline-host", "older-settled", "new-tab"]);
   });
-  it("keeps the same array reference when every stored tab is still active", () => {
+  it("keeps the same array reference when no stored tab is known to be inactive", () => {
     const tabs = ["a", "b"];
-    expect(pruneOpenThreadTabs(tabs, new Set(["a", "b", "c"]))).toBe(tabs);
+    expect(pruneOpenThreadTabs(tabs, new Set(["c"]))).toBe(tabs);
   });
 });

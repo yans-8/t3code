@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
   closeThreadTab,
   neighborThreadTab,
@@ -10,20 +11,23 @@ import {
 import { resolveThreadTitleText } from "@t3tools/shared/threadTitleIcon";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { StackActions } from "@react-navigation/native";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { useReducedMotion } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useBarInset } from "../../components/ui/useBarInset";
+import { environmentCatalog } from "../../connection/catalog";
 import { cn } from "../../lib/cn";
 import { rootNavigationRef } from "../../lib/rootNavigation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { openThreadDetail, useNeedsYouKeys, useOpenThreadKey } from "./needs-you-state";
@@ -38,31 +42,36 @@ const BACK_EDGE_GUARD_PX = 24;
 
 const NO_TABS: ReadonlyArray<string> = [];
 
-function useOpenThreadTabs(): {
-  readonly tabs: ReadonlyArray<{ readonly key: string; readonly title: string }>;
-  readonly stored: ReadonlyArray<string>;
-  readonly activeKeys: ReadonlySet<string>;
-  readonly shellsLoaded: boolean;
-} {
-  const preferences = useAtomValue(mobilePreferencesAtom);
+const openThreadTabsAtom = Atom.make((get) => {
+  const preferences = get(mobilePreferencesAtom);
   const stored = AsyncResult.isSuccess(preferences)
     ? parseStoredThreadTabs(preferences.value.openThreadTabs)
     : NO_TABS;
-  const shells = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
-  const shellByKey = new Map<string, (typeof shells)[number]>();
-  const activeKeys = new Set<string>();
-  for (const shell of shells) {
-    if (shell.archivedAt !== null) continue;
-    const key = `${shell.environmentId}:${shell.id}`;
-    shellByKey.set(key, shell);
-    activeKeys.add(key);
+  const inactiveKeys = new Set<string>();
+  const tabs: Array<{ key: string; title: string }> = [];
+  if (!PERSONAL_SHELL || stored.length === 0) return { tabs, stored, inactiveKeys };
+  const enabled = new Set(enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom)));
+  const hidden = get(environmentThreadShells.hiddenThreadKeysAtom);
+  for (const key of stored) {
+    const ref = parseScopedThreadKey(key);
+    if (ref === null || !enabled.has(ref.environmentId)) continue;
+    const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
+    // A shell can omit offline hosts and older settled threads. Only positive removal evidence
+    // can invalidate a stored tab.
+    const removed =
+      shell === null &&
+      get(environmentShell.stateValueAtom(ref.environmentId)).removedAt.has(ref.threadId);
+    if (
+      removed ||
+      (shell !== null && (shell.archivedAt !== null || shell.source.deletedAt !== null))
+    ) {
+      inactiveKeys.add(key);
+    } else if (shell !== null && !hidden.has(key)) {
+      tabs.push({ key, title: resolveThreadTitleText(shell.title, shell.source) });
+    }
   }
-  const tabs = stored.flatMap((key) => {
-    const shell = shellByKey.get(key);
-    return shell ? [{ key, title: resolveThreadTitleText(shell.title, shell.source) }] : [];
-  });
-  return { tabs, stored, activeKeys, shellsLoaded: shells.length > 0 };
-}
+  return { tabs, stored, inactiveKeys };
+}).pipe(Atom.withLabel("mobile-open-thread-tabs"));
 
 /**
  * The open thread's content with browser-style tabs of recently opened threads pinned under the
@@ -75,27 +84,28 @@ export function OpenThreadTabsFrame(props: {
 }) {
   const barInset = useBarInset();
   const openKey = useOpenThreadKey();
-  const { tabs, stored, activeKeys, shellsLoaded } = useOpenThreadTabs();
+  const { tabs, stored, inactiveKeys } = useAtomValue(openThreadTabsAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
   const lastPrunedRef = useRef<string | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes archived/deleted thread keys from persisted preferences so zombies never eat the 8-tab cap
   useEffect(() => {
-    if (!PERSONAL_SHELL || !shellsLoaded || stored.length === 0) return;
-    const pruned = pruneOpenThreadTabs(stored, activeKeys);
-    if (pruned.length === stored.length) return;
-    const signature = pruned.join("|");
+    if (inactiveKeys.size === 0) {
+      lastPrunedRef.current = null;
+      return;
+    }
+    const signature = JSON.stringify([...inactiveKeys]);
     if (lastPrunedRef.current === signature) return;
     lastPrunedRef.current = signature;
     void savePreferences({
       transform: (current) => ({
         openThreadTabs: pruneOpenThreadTabs(
           parseStoredThreadTabs(current.openThreadTabs ?? stored),
-          activeKeys,
+          inactiveKeys,
         ),
       }),
     });
-  }, [activeKeys, savePreferences, shellsLoaded, stored]);
+  }, [inactiveKeys, savePreferences, stored]);
 
   if (!PERSONAL_SHELL) return props.children;
   const shown = props.threadKey !== null && props.threadKey === openKey && tabs.length >= 2;
@@ -139,11 +149,12 @@ export function openThreadTabsFrame(
 
 function OpenThreadTabStrip(props: { readonly activeKey: string }) {
   const gt = useGT();
-  const { tabs, stored } = useOpenThreadTabs();
+  const { tabs, stored } = useAtomValue(openThreadTabsAtom);
   const needsYou = useNeedsYouKeys();
+  const reducedMotion = useReducedMotion();
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const tabLayouts = useRef(new Map<string, { x: number; width: number }>());
+  const tabOffsets = useRef(new Map<string, number>());
   const keys = tabs.map((tab) => tab.key);
 
   const open = (key: string | null) => {
@@ -173,10 +184,10 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the active tab pill scrolled into view when switching via Next or swipe
   useEffect(() => {
-    const layout = tabLayouts.current.get(props.activeKey);
-    if (!layout) return;
-    scrollRef.current?.scrollTo({ x: Math.max(0, layout.x - 16), animated: true });
-  }, [props.activeKey]);
+    const offset = tabOffsets.current.get(props.activeKey);
+    if (offset === undefined) return;
+    scrollRef.current?.scrollTo({ x: Math.max(0, offset - 16), animated: !reducedMotion });
+  }, [props.activeKey, reducedMotion]);
 
   const swipeNeighbor = (dx: number, dy: number) => {
     const direction = resolveThreadTabSwipe(dx, dy);
@@ -206,7 +217,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
       <View
         accessibilityRole="tablist"
         accessibilityLabel={gt("Open threads")}
-        className="flex-1 justify-center border-b border-border-subtle"
+        className="flex-1 justify-center"
       >
         <ScrollView
           ref={scrollRef}
@@ -221,17 +232,22 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
               <View
                 key={tab.key}
                 onLayout={(event) => {
-                  tabLayouts.current.set(tab.key, {
-                    x: event.nativeEvent.layout.x,
-                    width: event.nativeEvent.layout.width,
-                  });
+                  const { x } = event.nativeEvent.layout;
+                  tabOffsets.current.set(tab.key, x);
+                  if (active)
+                    scrollRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: false });
                 }}
-                className={cn(
-                  "flex-row items-center rounded-full border",
-                  active ? "border-border bg-subtle-strong" : "border-transparent bg-subtle/60",
-                )}
-                style={{ height: TAB_HEIGHT, minWidth: 76, maxWidth: 176 }}
+                className="flex-row items-center"
+                style={{ height: STRIP_HEIGHT, minWidth: 76, maxWidth: 176 }}
               >
+                <View
+                  pointerEvents="none"
+                  className={cn(
+                    "absolute inset-x-0 rounded-full border",
+                    active ? "border-border bg-subtle-strong" : "border-transparent bg-subtle/60",
+                  )}
+                  style={{ height: TAB_HEIGHT, top: (STRIP_HEIGHT - TAB_HEIGHT) / 2 }}
+                />
                 <Pressable
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
@@ -241,6 +257,12 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                   accessibilityHint={
                     active ? gt("Current open thread.") : gt("Tap to switch, long-press to close.")
                   }
+                  accessibilityActions={
+                    active ? undefined : [{ name: "closeTab", label: gt("Close tab") }]
+                  }
+                  onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === "closeTab") close(tab.key);
+                  }}
                   delayLongPress={CLOSE_LONG_PRESS_MS}
                   onLongPress={() => close(tab.key)}
                   onPress={() => {
@@ -252,7 +274,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                     "min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-70",
                     active ? "pl-3 pr-1" : "px-3",
                   )}
-                  style={{ height: TAB_HEIGHT }}
+                  style={{ height: STRIP_HEIGHT }}
                 >
                   {waiting ? (
                     <View className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
@@ -271,9 +293,9 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={gt("Close {title} tab", { title: tab.title })}
-                    hitSlop={6}
                     onPress={() => close(tab.key)}
-                    className="size-7 items-center justify-center pr-1 active:opacity-60"
+                    className="items-center justify-center pr-1 active:opacity-60"
+                    style={{ width: STRIP_HEIGHT, height: STRIP_HEIGHT }}
                   >
                     <SymbolView
                       name="xmark"
@@ -286,6 +308,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
             );
           })}
         </ScrollView>
+        <View pointerEvents="none" className="absolute inset-x-0 bottom-0 h-px bg-border-subtle" />
       </View>
     </GestureDetector>
   );

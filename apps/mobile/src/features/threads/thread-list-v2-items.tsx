@@ -812,6 +812,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
 }) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
+  const stackDetails = fontScale >= 1.5;
   const titleTypography = useScaledTextRole("body");
   const metadataTypography = useScaledTextRole("label");
   const projectIconSize = titleTypography.fontSize * 1.25 * fontScale;
@@ -1576,6 +1577,105 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const hasMetaRow =
     showsError || Boolean(props.environmentLabel) || pr !== null || Boolean(providerNameLabel);
   const inFolder = props.inFolder === true;
+  const cardDetails = (
+    <View
+      className={cn("flex-row items-center gap-1.5", stackDetails && "flex-wrap")}
+      style={{ minHeight: titleLineHeight }}
+    >
+      {!hasMetaRow && providerInstance ? (
+        <ProviderInstanceIcon
+          iconUrl={providerIconUrl}
+          provider={providerInstance.driverKind}
+          size={14}
+          displayName={providerInstance.displayName}
+          accentColor={providerInstance.accentColor}
+          showBadge={providerInstance.showBadge}
+          surfaceColor={rowAppearance.providerIconSurfaceColor}
+        />
+      ) : null}
+      {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
+      {pinnedRow ? (
+        <SymbolView
+          name="pin"
+          size={11}
+          tintColorClassName={rowAppearance.mutedIconTintClassName}
+          type="monochrome"
+        />
+      ) : null}
+      {showsWoke ? (
+        <Pressable
+          className="-m-2.5 flex-row items-center gap-1 p-2.5"
+          accessibilityRole="button"
+          accessibilityLabel={gt("Dismiss Woke notification")}
+          onPress={handleAcknowledgeWoke}
+          onLongPress={() => undefined}
+          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+        >
+          <SymbolView
+            name="bell.badge"
+            size={13}
+            tintColorClassName={
+              selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+            }
+            type="monochrome"
+            weight="semibold"
+          />
+          <Text
+            className={cn(
+              "text-xs font-t3-bold",
+              selected ? selectedThreadRowColors.foregroundClassName : "text-warning-foreground",
+            )}
+          >
+            {gt("Woke", { $context: "thread came back from snooze" })}
+          </Text>
+        </Pressable>
+      ) : statusLabel ? (
+        <View className="flex-row items-center gap-1">
+          <SymbolView
+            name={statusLabel.icon}
+            size={13}
+            tintColorClassName={
+              selected ? selectedThreadRowColors.iconTintClassName : statusLabel.iconTintClassName
+            }
+            type="monochrome"
+            weight="semibold"
+          />
+          <Text
+            className={cn(
+              "text-xs font-t3-bold",
+              selected ? selectedThreadRowColors.foregroundClassName : statusLabel.className,
+            )}
+          >
+            {statusLabel.label}
+            {status === "working" ? (
+              <ThreadListV2Duration
+                environmentId={thread.environmentId}
+                startedAt={resolveThreadWorkingStartedAt(thread)}
+                leadingSpace={statusLabel.label !== null}
+              />
+            ) : status === "waiting" ? (
+              <ThreadListV2Duration
+                environmentId={thread.environmentId}
+                startedAt={thread.latestRun?.completedAt ?? null}
+                leadingSpace={statusLabel.label !== null}
+              />
+            ) : null}
+          </Text>
+        </View>
+      ) : (
+        <Text
+          className={cn(
+            "text-xs tabular-nums",
+            selected
+              ? selectedThreadRowColors.foregroundClassName
+              : rowAppearance.tertiaryForegroundClassName,
+          )}
+        >
+          {timeLabel}
+        </Text>
+      )}
+    </View>
+  );
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -1599,14 +1699,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         {lineageMarker}
         <Text
           className={cn(
-            "flex-1 text-base",
+            "min-w-0 flex-1 text-base",
             !recede && "font-t3-medium",
             selected
               ? selectedThreadRowColors.foregroundClassName
               : rowAppearance.foregroundClassName,
             isRegeneratingTitle && "opacity-55",
           )}
-          numberOfLines={2}
+          numberOfLines={stackDetails ? 3 : 2}
           onTextLayout={
             Platform.OS === "android"
               ? ({ nativeEvent }) => {
@@ -1620,105 +1720,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         >
           {displayTitle}
         </Text>
-        <View className="flex-row items-center gap-1.5" style={{ minHeight: titleLineHeight }}>
-          {!hasMetaRow && providerInstance ? (
-            <ProviderInstanceIcon
-              iconUrl={providerIconUrl}
-              provider={providerInstance.driverKind}
-              size={14}
-              displayName={providerInstance.displayName}
-              accentColor={providerInstance.accentColor}
-              showBadge={providerInstance.showBadge}
-              surfaceColor={rowAppearance.providerIconSurfaceColor}
-            />
-          ) : null}
-          {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          {pinnedRow ? (
-            <SymbolView
-              name="pin"
-              size={11}
-              tintColorClassName={rowAppearance.mutedIconTintClassName}
-              type="monochrome"
-            />
-          ) : null}
-          {showsWoke ? (
-            <Pressable
-              className="-m-2.5 flex-row items-center gap-1 p-2.5"
-              accessibilityRole="button"
-              accessibilityLabel={gt("Dismiss Woke notification")}
-              onPress={handleAcknowledgeWoke}
-              onLongPress={() => undefined}
-              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-            >
-              <SymbolView
-                name="bell.badge"
-                size={13}
-                tintColorClassName={
-                  selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
-                }
-                type="monochrome"
-                weight="semibold"
-              />
-              <Text
-                className={cn(
-                  "text-xs font-t3-bold",
-                  selected
-                    ? selectedThreadRowColors.foregroundClassName
-                    : "text-warning-foreground",
-                )}
-              >
-                {gt("Woke", { $context: "thread came back from snooze" })}
-              </Text>
-            </Pressable>
-          ) : statusLabel ? (
-            <View className="flex-row items-center gap-1">
-              <SymbolView
-                name={statusLabel.icon}
-                size={13}
-                tintColorClassName={
-                  selected
-                    ? selectedThreadRowColors.iconTintClassName
-                    : statusLabel.iconTintClassName
-                }
-                type="monochrome"
-                weight="semibold"
-              />
-              <Text
-                className={cn(
-                  "text-xs font-t3-bold",
-                  selected ? selectedThreadRowColors.foregroundClassName : statusLabel.className,
-                )}
-              >
-                {statusLabel.label}
-                {status === "working" ? (
-                  <ThreadListV2Duration
-                    environmentId={thread.environmentId}
-                    startedAt={resolveThreadWorkingStartedAt(thread)}
-                    leadingSpace={statusLabel.label !== null}
-                  />
-                ) : status === "waiting" ? (
-                  <ThreadListV2Duration
-                    environmentId={thread.environmentId}
-                    startedAt={thread.latestRun?.completedAt ?? null}
-                    leadingSpace={statusLabel.label !== null}
-                  />
-                ) : null}
-              </Text>
-            </View>
-          ) : (
-            <Text
-              className={cn(
-                "text-xs tabular-nums",
-                selected
-                  ? selectedThreadRowColors.foregroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
-              )}
-            >
-              {timeLabel}
-            </Text>
-          )}
-        </View>
+        {!stackDetails ? cardDetails : null}
       </View>
+      {stackDetails ? <View style={{ paddingLeft: titleTextInset }}>{cardDetails}</View> : null}
       {props.searchMatch ? (
         <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           <ThreadSearchMatchExcerpt
@@ -1865,6 +1869,25 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       )}
     />
   ) : null;
+  const slimDetails = (
+    <>
+      {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
+      <Text
+        className={cn(
+          "font-mono text-sm tabular-nums",
+          selected
+            ? selectedThreadRowColors.mutedForegroundClassName
+            : snoozedRow
+              ? rowAppearance.mutedForegroundClassName
+              : rowAppearance.tertiaryForegroundClassName,
+        )}
+      >
+        {!pendingSync && snoozedRow && snoozeWakeLabelText !== undefined
+          ? snoozeWakeLabelText
+          : timeLabel}
+      </Text>
+    </>
+  );
   const rowContent = (close: () => void, omitInlineDivider = false) =>
     variant === "card" ? (
       <RowPressable
@@ -1963,7 +1986,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                   : rowAppearance.mutedForegroundClassName,
                 isRegeneratingTitle && "opacity-55",
               )}
-              numberOfLines={1}
+              numberOfLines={stackDetails ? 2 : 1}
             >
               {displayTitle}
             </Text>
@@ -1989,22 +2012,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 selected={selected}
               />
             ) : null}
+            {stackDetails ? (
+              <View className="mt-1 flex-row flex-wrap items-center gap-2">{slimDetails}</View>
+            ) : null}
           </View>
-          {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          <Text
-            className={cn(
-              "font-mono text-sm tabular-nums",
-              selected
-                ? selectedThreadRowColors.mutedForegroundClassName
-                : snoozedRow
-                  ? rowAppearance.mutedForegroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
-            )}
-          >
-            {!pendingSync && snoozedRow && snoozeWakeLabelText !== undefined
-              ? snoozeWakeLabelText
-              : timeLabel}
-          </Text>
+          {!stackDetails ? slimDetails : null}
         </View>
       </RowPressable>
     );

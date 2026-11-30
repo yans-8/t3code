@@ -34,7 +34,7 @@ import {
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { VoiceInputSession } from "./voiceInputSession";
 import { createVoiceRecordingPermission } from "./voiceRecordingPermission";
-import { voiceRouteAtom } from "./voiceDestination";
+import { voiceGrantAtom, voiceRouteAtom } from "./voiceDestination";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import {
   acquireAudioSession,
@@ -127,6 +127,7 @@ export const voiceInputAtom = Atom.make((get) => {
   });
   const session: VoiceInputSession = new VoiceInputSession({
     recorder,
+    retryFailedRecording: true,
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
       if (route) return route.transcriber;
@@ -212,7 +213,7 @@ export const voiceInputAtom = Atom.make((get) => {
       event.code === "route-changed" ? "microphone-disconnected" : "interrupted",
     );
   });
-  get.subscribe(voiceRouteAtom, () => session.controller.cancel());
+  get.subscribe(voiceGrantAtom, () => session.controller.cancel());
   get.addFinalizer(() => {
     unsubscribeLiveSpeechError();
     permission.dispose();

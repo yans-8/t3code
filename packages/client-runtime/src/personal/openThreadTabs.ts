@@ -71,11 +71,11 @@ export function parseStoredThreadTabs(
   return [...seen];
 }
 
-/** Drops stored tab keys that no longer refer to an active (non-archived) thread. */
+/** Drops confirmed archived or deleted tabs without touching unavailable threads. */
 export function pruneOpenThreadTabs(
   tabs: ReadonlyArray<string>,
-  activeThreadKeys: ReadonlySet<string>,
+  inactiveThreadKeys: ReadonlySet<string>,
 ): ReadonlyArray<string> {
-  const pruned = tabs.filter((key) => activeThreadKeys.has(key));
+  const pruned = tabs.filter((key) => !inactiveThreadKeys.has(key));
   return pruned.length === tabs.length ? tabs : pruned;
 }

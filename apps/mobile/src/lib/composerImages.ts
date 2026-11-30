@@ -447,6 +447,7 @@ export async function pickComposerMedia(input: {
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly error: string | null;
+  readonly cameraPermissionDenied?: true;
   readonly caption?: string;
 }> {
   const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
@@ -483,6 +484,7 @@ export async function pickComposerMedia(input: {
           return {
             attachments: [],
             error: m(msg("Allow camera access in Settings to take a photo.")),
+            cameraPermissionDenied: true,
           };
         }
       }

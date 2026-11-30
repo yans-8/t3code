@@ -39,7 +39,23 @@ export interface PhoneLocalPersonalOverrides {
   readonly readAloudButton?: boolean | undefined;
 }
 
-export type HostClientSettingsCopy = "copied" | "none" | "unavailable";
+export type HostClientSettingsCopy = "copied" | "none" | "unavailable" | "write-failed";
+
+export function hostClientSettingsCopyPatch(
+  host: ClientSettings,
+  label: string | undefined,
+  copiedAt: string,
+  replaceMenuAndDayStart: boolean,
+) {
+  return {
+    hostClientSettings: pickPersonalHostClientSettings(host),
+    hostClientSettingsCopiedAt: copiedAt,
+    hostClientSettingsCopiedFrom: label ?? "",
+    ...(replaceMenuAndDayStart
+      ? { threadMenuLayout: host.threadMenuLayout, dayStartHour: host.dayStartHour }
+      : {}),
+  };
+}
 
 /** Re-check desktop client settings when foregrounding after an hour. */
 export const HOST_SETTINGS_RESYNC_INTERVAL_MS = 60 * 60 * 1000;

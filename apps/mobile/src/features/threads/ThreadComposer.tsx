@@ -334,6 +334,37 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
+  const attachmentPickerRef = useRef<{ readonly draftKey: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels focus restoration if the native picker outlives the draft
+  useEffect(
+    () => () => {
+      if (attachmentPickerRef.current?.draftKey === composerDraftKey)
+        attachmentPickerRef.current = null;
+    },
+    [composerDraftKey],
+  );
+  const pickAttachment = (pick: () => Promise<void>) => {
+    const editor = inputRef.current;
+    const picker = { draftKey: composerDraftKey };
+    attachmentPickerRef.current = picker;
+    if (!isFocused || !editor) return pick();
+    const before = captureComposerDraftInsertion(composerDraftKey);
+    return pick().finally(() => {
+      requestAnimationFrame(() => {
+        if (
+          attachmentPickerRef.current !== picker ||
+          editor !== inputRef.current ||
+          !navigation.isFocused()
+        )
+          return;
+        attachmentPickerRef.current = null;
+        const after = captureComposerDraftInsertion(composerDraftKey);
+        const { start, end } = after.text === before.text ? before : after;
+        editor.focus();
+        editor.setSelection({ start, end });
+      });
+    });
+  };
   const readResetGeneration = useComposerDraftResetGeneration(composerDraftKey);
   const {
     text: draftMessage,
@@ -1044,9 +1075,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}
                 showsGallery={usesCompactMedia}
-                onPickMedia={props.onPickDraftMedia}
-                onPickCamera={() => props.onPickDraftMedia("camera")}
-                onPickFiles={props.onPickDraftFiles}
+                onPickMedia={() => pickAttachment(props.onPickDraftMedia)}
+                onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
+                onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
               />
               <Animated.View
                 className="min-w-0 flex-1"

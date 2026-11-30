@@ -175,6 +175,8 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     if (action === "edit") {
       if (editBlockedReason !== null) return;
       const entry = queuedRuns[index]!;
+      const thread = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(target))
+        ?.projection.thread;
       void Haptics.selectionAsync();
       beginQueuedRunEdit(
         threadKey,
@@ -183,8 +185,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           messageId: entry.messageId,
           originalText: entry.text,
           modelSelection: entry.message?.followsThreadSelection
-            ? (appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(target))?.projection
-                .thread.modelSelection ?? entry.run.modelSelection)
+            ? (thread?.modelSelection ?? entry.run.modelSelection)
             : entry.run.modelSelection,
           followsThreadSelection: entry.message?.followsThreadSelection === true,
           existingAttachments: entry.attachments,
@@ -198,6 +199,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
             (get) => get(environmentThreadDetails.quietThreadAtom(target))?.projection.runs ?? null,
           ),
         }),
+        thread?.projectId,
       );
       navigation.goBack();
       return;

@@ -412,6 +412,7 @@ export interface ThreadFeedProps {
   readonly preparingWorktree?: boolean;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
   readonly dispatchingMessageId: MessageId | null;
+  readonly pendingMessageDeliveryBlock?: "read-only" | "offline" | null | undefined;
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -2028,6 +2029,7 @@ function renderFeedEntry(
     | "onCiteAssistantText"
     | "skills"
     | "dispatchingMessageId"
+    | "pendingMessageDeliveryBlock"
     | "onEditPendingMessage"
     | "threadId"
     | "workspaceRoot"
@@ -2705,7 +2707,13 @@ function renderFeedEntry(
                 {entry.pendingMessage &&
                 !entry.acknowledged &&
                 entry.id !== props.pendingFoldMessageId
-                  ? m(msg("Pending", { $context: "message not yet sent" }))
+                  ? entry.pendingMessage.messageId === props.dispatchingMessageId
+                    ? m(msg("Sending…"))
+                    : props.pendingMessageDeliveryBlock === "read-only"
+                      ? m(msg("Read-only"))
+                      : props.pendingMessageDeliveryBlock === "offline"
+                        ? m(msg("Waiting for connection…"))
+                        : m(msg("Pending", { $context: "message not yet sent" }))
                   : timestampLabel}
               </Text>
               {props.onEditPendingMessage !== null &&
@@ -4066,7 +4074,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const presentedFeed = appendGuestPendingMessages(
     appendPendingTurn(
       useThreadFeedPresentation(props, expandedTurnIds, expandedWorkGroups, revealedMessageId),
-      { zen: props.toolCallVisibility === "zen" },
+      {
+        zen: props.toolCallVisibility === "zen",
+        deliveryBlocked: props.pendingMessageDeliveryBlock != null,
+      },
       m,
     ),
     guestShare,
@@ -4517,6 +4528,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             formatMessageTime,
             environmentId: props.environmentId,
             dispatchingMessageId: props.dispatchingMessageId,
+            pendingMessageDeliveryBlock: props.pendingMessageDeliveryBlock,
             pendingFoldMessageId,
             setupFoldRowId,
             worktreeSetup: props.worktreeSetup,

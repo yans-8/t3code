@@ -12,6 +12,7 @@ import { removeThreadOutboxMessage } from "./thread-outbox-removal";
 import {
   flushComposerDrafts,
   getComposerDraftSnapshot,
+  isComposerDraftEmpty,
   mergeComposerDraftContent,
   undoComposerDraftMerge,
   updateComposerDraftSettings,
@@ -25,7 +26,10 @@ import {
 } from "./use-thread-outbox";
 
 /** Take delivery ownership before any await; the durable draft then takes ownership of the files. */
-export async function editPendingThreadMessage(message: QueuedThreadMessage): Promise<boolean> {
+export async function editPendingThreadMessage(
+  message: QueuedThreadMessage,
+  mergeWithExistingDraft = false,
+): Promise<boolean | "merge-required"> {
   if (
     message.creation ||
     appAtomRegistry.get(dispatchingQueuedMessageIdsAtom)[message.messageId] ||
@@ -44,6 +48,8 @@ export async function editPendingThreadMessage(message: QueuedThreadMessage): Pr
     const revision = threadOutboxRevision(message.messageId);
     await waitForComposerDraftsLoaded();
     const snapshot = getComposerDraftSnapshot(draftKey);
+    const hasExistingDraft = !isComposerDraftEmpty(snapshot);
+    if (hasExistingDraft && !mergeWithExistingDraft) return "merge-required";
     const attachmentIds = new Set(snapshot.attachments.map((attachment) => attachment.id));
     for (const attachment of message.attachments) attachmentIds.add(attachment.id);
     if (attachmentIds.size > PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
@@ -54,11 +60,20 @@ export async function editPendingThreadMessage(message: QueuedThreadMessage): Pr
     } finally {
       rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     }
-    updateComposerDraftSettings(draftKey, {
-      ...(message.modelSelection ? { modelSelection: message.modelSelection } : {}),
-      ...(message.runtimeMode ? { runtimeMode: message.runtimeMode } : {}),
-      ...(message.interactionMode ? { interactionMode: message.interactionMode } : {}),
-    });
+    if (!hasExistingDraft) {
+      const current = getComposerDraftSnapshot(draftKey);
+      updateComposerDraftSettings(draftKey, {
+        ...(!current.modelSelection && message.modelSelection
+          ? { modelSelection: message.modelSelection }
+          : {}),
+        ...(!current.runtimeMode && message.runtimeMode
+          ? { runtimeMode: message.runtimeMode }
+          : {}),
+        ...(!current.interactionMode && message.interactionMode
+          ? { interactionMode: message.interactionMode }
+          : {}),
+      });
+    }
     rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     await flushComposerDrafts();
     if (!(await removeThreadOutboxMessage(message, revision))) return false;

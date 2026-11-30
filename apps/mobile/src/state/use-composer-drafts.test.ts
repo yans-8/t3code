@@ -214,6 +214,8 @@ import {
   findNewTaskDraftKeys,
   flushComposerDrafts,
   getComposerDraftSnapshot,
+  markComposerQueuedEditDraft,
+  submitComposerDraftText,
   mergeComposerDraftContentState,
   migrateLegacyNewTaskDraft,
   modelOptionMemoryAtom,
@@ -236,6 +238,7 @@ import {
   undoComposerDraftMergeState,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
+import { queuedEditDraftKey } from "./queued-edit-draft-key";
 import { retainComposerAttachmentFileForPreview } from "../lib/composerAttachmentPreviewRetention";
 
 const DRAFT: ComposerDraft = {
@@ -3032,4 +3035,61 @@ describe("mobile composer drafts", () => {
     });
     expect(composerAttachmentCleanupMocks.remove).not.toHaveBeenCalled();
   });
+});
+
+it("recovers a changed queued edit as a separate unsent draft after a cold launch", async () => {
+  await waitForComposerDraftsLoaded();
+  const threadKey = "environment:thread";
+  const revision = queuedEditDraftKey(threadKey, "run");
+  const untouched = queuedEditDraftKey(threadKey, "other-run");
+  setComposerDraftText(threadKey, "New reply");
+  setComposerDraftText(revision, "Original message");
+  markComposerQueuedEditDraft(revision, threadKey, ProjectId.make("project"));
+  const attachment = {
+    id: "new-image",
+    type: "image" as const,
+    name: "new-image.png",
+    mimeType: "image/png" as const,
+    sizeBytes: 42,
+    fileUri: "file:///documents/t3-composer-attachments/new-image.png",
+    previewUri: "file:///documents/t3-composer-attachments/new-image.png",
+  };
+  setComposerDraftText(revision, "Revised message");
+  appendComposerDraftAttachments(revision, [attachment]);
+  setComposerDraftText(untouched, "Unchanged message");
+  markComposerQueuedEditDraft(untouched, threadKey);
+  await flushComposerDrafts();
+
+  resetComposerDraftsLoadState();
+  appAtomRegistry.set(composerDraftsAtom, {});
+  await waitForComposerDraftsLoaded();
+
+  const drafts = appAtomRegistry.get(composerDraftsAtom);
+  expect(Object.entries(drafts)).toEqual([
+    [threadKey, expect.objectContaining({ text: "New reply" })],
+    [
+      expect.stringMatching(/^new-task:recovered-reply-/),
+      expect.objectContaining({
+        text: "Revised message",
+        attachments: [attachment],
+        project: expect.objectContaining({ environmentId: "environment", projectId: "project" }),
+      }),
+    ],
+  ]);
+});
+
+it("retains both Session replies when a late outbox failure follows new typing", async () => {
+  await waitForComposerDraftsLoaded();
+  const key = "environment:lane";
+  const enqueue = Promise.withResolvers<void>();
+  setComposerDraftText(key, "First reply");
+  const sending = submitComposerDraftText(key, "First reply", () => enqueue.promise);
+
+  setComposerDraftText(key, "Next reply");
+  enqueue.reject(new Error("Queue storage is unavailable"));
+  await expect(sending).rejects.toThrow("Queue storage is unavailable");
+
+  expect(getComposerDraftSnapshot(key).text).toBe("Next reply\n\nFirst reply");
+  const persisted = decodePersistedComposerState(JSON.parse(composerDraftFileMocks.getDocument()));
+  expect(persisted.drafts[key]?.text).toBe("Next reply\n\nFirst reply");
 });

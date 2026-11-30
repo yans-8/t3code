@@ -11,7 +11,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../../state/ser
 import { workspaceConnections } from "../../state/workspace";
 import {
   nextUntriedHostCandidate,
-  pickPersonalHostClientSettings,
+  hostClientSettingsCopyPatch,
   resolvePersonalClientSettings,
   shouldResyncHostSettings,
   type HostClientSettingsCopy,
@@ -19,14 +19,6 @@ import {
 } from "./host-client-settings.logic";
 
 export type { HostClientSettingsCopy };
-
-/** The raw desktop client settings copied from the host, without phone-local overrides. */
-export const rawHostClientSettingsAtom = Atom.make((get): PersonalClientSettings => {
-  const preferences = get(mobilePreferencesAtom);
-  return resolvePersonalClientSettings(
-    AsyncResult.isSuccess(preferences) ? preferences.value.hostClientSettings : undefined,
-  );
-}).pipe(Atom.keepAlive, Atom.withLabel("mobile:raw-host-client-settings"));
 
 /** The personal settings this device uses: phone-local overrides over the synced desktop values. */
 export const personalClientSettingsAtom = Atom.make((get): PersonalClientSettings => {
@@ -73,6 +65,7 @@ function labelForEnvironment(environmentId: EnvironmentId): string | undefined {
 /** One read of the host's saved client settings, stored on this device. */
 async function copyHostClientSettings(
   environmentId: EnvironmentId,
+  replaceMenuAndDayStart = false,
 ): Promise<HostClientSettingsCopy> {
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -87,24 +80,25 @@ async function copyHostClientSettings(
   const saved = await runAtomCommand(
     appAtomRegistry,
     saveMobilePreferences,
-    {
-      hostClientSettings: pickPersonalHostClientSettings(result.value),
-      hostClientSettingsCopiedAt: new Date().toISOString(),
-      ...(label === undefined ? {} : { hostClientSettingsCopiedFrom: label }),
-    },
+    hostClientSettingsCopyPatch(
+      result.value,
+      label,
+      new Date().toISOString(),
+      replaceMenuAndDayStart,
+    ),
     { reportFailure: false },
   );
-  return saved._tag === "Success" ? "copied" : "unavailable";
+  return saved._tag === "Success" ? "copied" : "write-failed";
 }
 
 /** Copies desktop settings now, trying each connected host until one has saved settings. */
-export async function refreshHostClientSettings(): Promise<HostClientSettingsCopy> {
+export async function copyDesktopClientSettings(): Promise<HostClientSettingsCopy> {
   const hosts = capableConnectedHosts();
   if (hosts.length === 0) return "unavailable";
   let sawNone = false;
   for (const environmentId of hosts) {
-    const outcome = await copyHostClientSettings(environmentId);
-    if (outcome === "copied") return "copied";
+    const outcome = await copyHostClientSettings(environmentId, true);
+    if (outcome === "copied" || outcome === "write-failed") return outcome;
     if (outcome === "none") sawNone = true;
   }
   return sawNone ? "none" : "unavailable";
@@ -140,19 +134,18 @@ export function installHostClientSettingsImport(): () => void {
           lastCopiedAtMs = Date.now();
           return;
         }
-        if (outcome === "unavailable") {
-          tried.delete(environmentId);
-          state = "waiting";
-          return;
-        }
-        // "none": keep this host in `tried` for this pass and immediately try another Mac.
         state = "waiting";
-        attempt();
+        if (outcome !== "write-failed") attempt();
       });
   };
 
   unsubscribers.push(
-    appAtomRegistry.subscribe(connectedEnvironmentIdsAtom, attempt),
+    appAtomRegistry.subscribe(connectedEnvironmentIdsAtom, (connected) => {
+      for (const id of tried) {
+        if (!connected.includes(id)) tried.delete(id);
+      }
+      attempt();
+    }),
     appAtomRegistry.subscribe(environmentServerConfigsAtom, attempt),
   );
   const appStateSub = AppState.addEventListener("change", (nextState) => {
@@ -162,6 +155,7 @@ export function installHostClientSettingsImport(): () => void {
       tried.clear();
       attempt();
     } else if (state === "waiting") {
+      tried.clear();
       attempt();
     }
   });

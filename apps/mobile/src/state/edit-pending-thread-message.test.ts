@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   confirm: vi.fn(async () => true),
   remove: vi.fn(async () => true),
   flush: vi.fn(async () => {}),
+  updateSettings: vi.fn(),
 }));
 vi.mock("./atom-registry", () => ({
   appAtomRegistry: {
@@ -33,13 +34,15 @@ vi.mock("./thread-outbox-removal", () => ({ removeThreadOutboxMessage: state.rem
 vi.mock("./use-composer-drafts", () => ({
   waitForComposerDraftsLoaded: async () => {},
   getComposerDraftSnapshot: () => state.draft,
+  isComposerDraftEmpty: (draft: typeof state.draft) =>
+    draft.text.length === 0 && draft.attachments.length === 0,
   mergeComposerDraftContent: async (_key: string, message: QueuedThreadMessage) => {
     state.draft = {
       text: `${state.draft.text}\n\n${message.text}`,
       attachments: [...state.draft.attachments, ...message.attachments],
     };
   },
-  updateComposerDraftSettings: () => {},
+  updateComposerDraftSettings: state.updateSettings,
   flushComposerDrafts: state.flush,
   undoComposerDraftMerge: async (_key: string, snapshot: typeof state.draft) => {
     state.draft = snapshot;
@@ -86,7 +89,15 @@ describe("editing a pending message", () => {
       expect(state.draft.attachments).toEqual(message.attachments);
       return true;
     });
-    expect(await editPendingThreadMessage(message)).toBe(true);
+    expect(await editPendingThreadMessage(message, true)).toBe(true);
+    expect(state.updateSettings).not.toHaveBeenCalled();
+    expect(state.held).toEqual({});
+  });
+  it("leaves both owners untouched until the user confirms merging an existing draft", async () => {
+    expect(await editPendingThreadMessage(message)).toBe("merge-required");
+    expect(state.draft.text).toBe("Existing draft");
+    expect(state.remove).not.toHaveBeenCalled();
+    expect(state.flush).not.toHaveBeenCalled();
     expect(state.held).toEqual({});
   });
   it("does not reclaim a message already being dispatched", async () => {
@@ -97,13 +108,13 @@ describe("editing a pending message", () => {
   });
   it("rolls back the draft if removing the queued message fails", async () => {
     state.remove.mockRejectedValueOnce(new Error("disk error"));
-    await expect(editPendingThreadMessage(message)).rejects.toThrow("disk error");
+    await expect(editPendingThreadMessage(message, true)).rejects.toThrow("disk error");
     expect(state.draft).toEqual({ text: "Existing draft", attachments: [] });
     expect(state.held).toEqual({});
   });
   it("rolls back when a newer queue revision wins", async () => {
     state.remove.mockResolvedValueOnce(false);
-    expect(await editPendingThreadMessage(message)).toBe(false);
+    expect(await editPendingThreadMessage(message, true)).toBe(false);
     expect(state.draft.text).toBe("Existing draft");
   });
 });

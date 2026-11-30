@@ -34,7 +34,7 @@ vi.mock("../../state/preferences", async () => {
 });
 vi.mock("./voiceDestination", async () => {
   const { Atom } = await import("effect/reactivity");
-  return { voiceRouteAtom: Atom.make(null) };
+  return { voiceGrantAtom: Atom.make(null), voiceRouteAtom: Atom.make(null) };
 });
 
 import { setAudioModeAsync } from "expo-audio";
