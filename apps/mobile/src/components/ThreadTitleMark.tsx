@@ -1,14 +1,37 @@
+import { Image } from "expo-image";
 import type { ThreadTitleMark as Mark } from "@t3tools/shared/threadTitleIcon";
 import { Text, View } from "react-native";
-import Svg, { Path } from "react-native-svg";
 
-import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
-import { threadTitleMarkColor } from "../lib/threadTitleMarkColor";
+export const THREAD_TITLE_MARK_SIZE = 22;
 
-export const THREAD_TITLE_MARK_SIZE = 18;
+type Subject = Extract<Mark, { kind: "svg" }>["subject"];
 
-export function ThreadTitleMark(props: { readonly mark: Mark; readonly surfaceColor: string }) {
-  const { themeAppearance } = useAppearancePreferences();
+const illustrations = {
+  account: require("../../assets/thread-title-illustrations/account.svg"),
+  calendar: require("../../assets/thread-title-illustrations/calendar.svg"),
+  code: require("../../assets/thread-title-illustrations/code.svg"),
+  deals: require("../../assets/thread-title-illustrations/deals.svg"),
+  design: require("../../assets/thread-title-illustrations/design.svg"),
+  gift: require("../../assets/thread-title-illustrations/gift.svg"),
+  invoice: require("../../assets/thread-title-illustrations/invoice.svg"),
+  lantern: require("../../assets/thread-title-illustrations/lantern.svg"),
+  mail: require("../../assets/thread-title-illustrations/mail.svg"),
+  mobile: require("../../assets/thread-title-illustrations/mobile.svg"),
+  notes: require("../../assets/thread-title-illustrations/notes.svg"),
+  panels: require("../../assets/thread-title-illustrations/panels.svg"),
+  photos: require("../../assets/thread-title-illustrations/photos.svg"),
+  plate: require("../../assets/thread-title-illustrations/plate.svg"),
+  presets: require("../../assets/thread-title-illustrations/presets.svg"),
+  rename: require("../../assets/thread-title-illustrations/rename.svg"),
+  search: require("../../assets/thread-title-illustrations/search.svg"),
+  shipping: require("../../assets/thread-title-illustrations/shipping.svg"),
+  speed: require("../../assets/thread-title-illustrations/speed.svg"),
+  storage: require("../../assets/thread-title-illustrations/storage.svg"),
+  stroller: require("../../assets/thread-title-illustrations/stroller.svg"),
+  voice: require("../../assets/thread-title-illustrations/voice.svg"),
+} satisfies Record<Subject, number>;
+
+export function ThreadTitleMark(props: { readonly mark: Mark }) {
   return (
     <View
       accessibilityElementsHidden
@@ -22,22 +45,11 @@ export function ThreadTitleMark(props: { readonly mark: Mark; readonly surfaceCo
           {props.mark.emoji}
         </Text>
       ) : (
-        <Svg
-          width={THREAD_TITLE_MARK_SIZE}
-          height={THREAD_TITLE_MARK_SIZE}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke={threadTitleMarkColor(props.mark.subject, themeAppearance, props.surfaceColor)}
-          strokeWidth={1.7}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <Path
-            d={props.mark.path}
-            transform={props.mark.detailPath ? "translate(1 1) scale(.76)" : undefined}
-          />
-          {props.mark.detailPath ? <Path d={props.mark.detailPath} /> : null}
-        </Svg>
+        <Image
+          source={illustrations[props.mark.subject]}
+          contentFit="contain"
+          style={{ width: THREAD_TITLE_MARK_SIZE, height: THREAD_TITLE_MARK_SIZE }}
+        />
       )}
     </View>
   );

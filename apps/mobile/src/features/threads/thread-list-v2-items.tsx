@@ -1564,12 +1564,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const titlePresentation = PERSONAL_SHELL
     ? resolveThreadTitlePresentation(thread.title, thread.source)
     : null;
-  const titleMark = titlePresentation ? (
-    <ThreadTitleMark
-      mark={titlePresentation.mark}
-      surfaceColor={rowAppearance.providerIconSurfaceColor}
-    />
-  ) : null;
+  const titleMark = titlePresentation ? <ThreadTitleMark mark={titlePresentation.mark} /> : null;
   const displayTitle = titlePresentation?.displayTitle ?? thread.title;
   const titleTextInset = titleMark
     ? THREAD_TITLE_MARK_SIZE + 8

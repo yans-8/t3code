@@ -438,7 +438,7 @@ function NeedsYouRow(props: {
         }}
         onPress={props.onOpen}
       >
-        <ThreadTitleMark mark={mark} surfaceColor={surfaceColor} />
+        <ThreadTitleMark mark={mark} />
         <View className="min-w-0 flex-1 gap-0.5">
           <Text className="font-t3-medium text-base text-foreground" numberOfLines={1}>
             {displayTitle}
