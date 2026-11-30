@@ -8247,80 +8247,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
-  it.effect("continues a finished thread in a fresh-session fork and settles the source", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-      const threadId = ThreadId.make("runtime-layer-continue-source");
-      const targetThreadId = ThreadId.make("runtime-layer-continue-target");
-
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("runtime-layer-continue-create"),
-        threadId,
-        projectId: ProjectId.make("runtime-layer-continue-project"),
-        title: "Long thread",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: "/tmp/runtime-layer-continue",
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("runtime-layer-continue-message"),
-        threadId,
-        messageId: MessageId.make("runtime-layer-continue-message"),
-        text: "Do the work.",
-        attachments: [],
-        modelSelection,
-        dispatchMode: { type: "start_immediately" },
-      });
-      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0];
-      if (run === undefined) return yield* Effect.die(new Error("Run missing."));
-      const now = yield* DateTime.now;
-      yield* eventSink.write({
-        commandId: CommandId.make("runtime-layer-continue-completed"),
-        events: [
-          {
-            id: EventId.make("runtime-layer-continue-completed"),
-            type: "run.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
-          },
-        ],
-      });
-
-      const result = yield* threadManagement.continueInNewThread({
-        threadId,
-        targetThreadId,
-        commandId: CommandId.make("runtime-layer-continue"),
-        byOwnAgent: false,
-        createdBy: "user",
-        creationSource: "web",
-      });
-
-      assert.equal(result.targetThreadId, targetThreadId);
-      assert.isTrue(result.sourceSettled);
-      const source = yield* orchestrator.getThreadProjection(threadId);
-      assert.equal(source.thread.settledOverride, "settled");
-      const target = yield* orchestrator.getThreadProjection(targetThreadId);
-      assert.equal(target.thread.title, "Long thread (continued)");
-      assert.equal(target.thread.lineage.parentThreadId, threadId);
-      assert.deepEqual(target.thread.forkedFrom, { type: "run", threadId, runId: run.id });
-      assert.isTrue(target.contextTransfers[0]?.freshSession);
-      assert.equal(target.contextTransfers[0]?.status, "pending");
-    }),
-  );
-
-  it.effect("continues without archiving when project context is not configured", () =>
+  it.effect("forks a fresh session and keeps the unconfigured source open", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -8377,16 +8304,21 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         createdBy: "user",
         creationSource: "web",
       });
+      assert.equal(result.targetThreadId, targetThreadId);
       assert.equal(result.contextUpdate.status, "not_configured");
       assert.isFalse(result.sourceArchived);
       const source = yield* orchestrator.getThreadProjection(threadId);
       const target = yield* orchestrator.getThreadProjection(targetThreadId);
       assert.isNull(source.thread.archivedAt);
+      assert.isNull(source.thread.settledOverride);
       assert.equal(target.thread.title, "Long thread");
       assert.isTrue(target.thread.lineage.continuation);
+      assert.equal(target.thread.lineage.parentThreadId, threadId);
+      assert.deepEqual(target.thread.forkedFrom, { type: "run", threadId, runId: run.id });
       const shell = yield* orchestrator.getThreadShell(targetThreadId);
       assert.isTrue(shell?.lineage.continuation);
       assert.isTrue(target.contextTransfers[0]?.freshSession);
+      assert.equal(target.contextTransfers[0]?.status, "pending");
     }),
   );
 

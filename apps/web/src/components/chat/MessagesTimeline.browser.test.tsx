@@ -605,7 +605,7 @@ describe("MessagesTimeline work rows", () => {
     await expect.element(screen.getByText("Thank you for your time.")).toBeVisible();
     await screen.rerender(renderEmail(true));
 
-    const details = screen.getByRole("button", { name: "Details", exact: true });
+    const details = screen.getByRole("button", { name: "View receipt", exact: true });
     await expect.element(details).toHaveAttribute("aria-expanded", "false");
     await expect.element(screen.getByText("Sent", { exact: true })).toBeVisible();
     expect(approve.elements()).toHaveLength(0);

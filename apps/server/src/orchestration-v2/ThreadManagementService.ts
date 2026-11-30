@@ -562,7 +562,6 @@ export interface ThreadManagementServiceShape {
     {
       readonly sequence: number;
       readonly targetThreadId: ThreadId;
-      readonly sourceSettled?: boolean | "when_turn_ends";
       readonly sourceArchived: boolean;
       readonly contextUpdate: ProjectContextOutcome;
       readonly contextReview?: ContinuationContextReview;
