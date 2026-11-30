@@ -26,14 +26,12 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { m } from "../../i18n/messages";
+import { refreshArchivedThreadsForEnvironment } from "../../lib/archivedThreadsState";
 import { readThreadShell, useQuietThreadShell, useQuietThreadShells } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
 import { threadEnvironment } from "../../state/threads";
-import {
-  threadTriagePermitted,
-  useOrchestrationCommand,
-} from "../../state/use-orchestration-command";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason, resolveSidebarThreadStatus } from "../Sidebar.logic";
@@ -217,11 +215,9 @@ export function SessionModeView(props: {
   }, [activePane, panelRef, restoreEditorIn]);
 
   const { unsettleThread, unarchiveThread } = useThreadActions();
-  const settleThread = useOrchestrationCommand(
-    threadEnvironment.settle,
-    { reportFailure: false },
-    threadTriagePermitted,
-  );
+  const archiveThread = useOrchestrationCommand(threadEnvironment.archive, {
+    reportFailure: false,
+  });
   const reportFailure = (title: string, result: Parameters<typeof squashAtomCommandFailure>[0]) => {
     toastManager.add(
       stackedThreadToast({
@@ -233,13 +229,15 @@ export function SessionModeView(props: {
     );
   };
   const closeLane = async (ref: ScopedThreadRef) => {
-    const result = await settleThread({
+    const result = await archiveThread({
       environmentId: ref.environmentId,
       input: { threadId: ref.threadId },
     });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(gt("Could not close the lane"), result);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) reportFailure(gt("Could not close the lane"), result);
+      return;
     }
+    refreshArchivedThreadsForEnvironment(ref.environmentId);
   };
 
   const announceClosed = useEffectEvent((lane: Lane) => {
