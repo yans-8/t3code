@@ -399,6 +399,7 @@ type ThreadFileRouteScreenProps = StaticScreenProps<{
   readonly threadId?: string;
   readonly path: string[];
   readonly line?: string;
+  readonly fromReply?: boolean;
   readonly cwd?: string;
   readonly projectName?: string;
 }>;
@@ -1143,7 +1144,11 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     <View className="flex-1 bg-sheet">
       <FileHeader
         title={basename(relativePath)}
-        subtitle={headerSubtitle}
+        subtitle={
+          params.fromReply
+            ? gt("Current workspace file · {path}", { path: headerSubtitle })
+            : headerSubtitle
+        }
         activeMode={resolvedActiveMode}
         fileInspectorSupported={fileInspector.supported}
         onBack={handleBack}

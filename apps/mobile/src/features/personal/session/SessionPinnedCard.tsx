@@ -1,3 +1,4 @@
+import { ReplyEvidenceButton } from "../../threads/ReplyEvidenceButton";
 import { MessageMoreButton } from "../../threads/personal/MessageMoreButton";
 import {
   emailCardKey,
@@ -8,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/personal/email-cards";
 import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-reply";
 import { splitEmailFences } from "@t3tools/client-runtime/personal/session-mode";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { type ComponentType, useMemo } from "react";
 import { View } from "react-native";
 
@@ -27,6 +28,7 @@ export interface SessionPinnedCardProps {
   readonly text: string;
   readonly messageId: string;
   readonly streaming: boolean;
+  readonly evidenceReply?: OrchestrationV2ProjectedTurnItem | undefined;
   /** Posts a user message into the pinned reply's thread; null when the connection cannot. */
   readonly send: ((text: string) => Promise<void>) | null;
   readonly onQuoteIntoComposer?: () => void;
@@ -95,6 +97,7 @@ export function SessionPinnedCard(props: SessionPinnedCardProps) {
             return (
               <LaneMarkdown
                 key={`markdown:${segment.line}`}
+                threadRef={props.threadRef}
                 markdown={segment.text}
                 onReplyText={replySelectedText}
               />
@@ -115,6 +118,13 @@ export function SessionPinnedCard(props: SessionPinnedCardProps) {
         })}
         {!props.streaming && props.text.trim().length > 0 ? (
           <View className="flex-row">
+            {props.evidenceReply?.item.runId ? (
+              <ReplyEvidenceButton
+                environmentId={props.threadRef.environmentId}
+                threadId={props.threadRef.threadId}
+                reply={props.evidenceReply}
+              />
+            ) : null}
             <MessageMoreButton
               target={{
                 messageId: props.messageId,

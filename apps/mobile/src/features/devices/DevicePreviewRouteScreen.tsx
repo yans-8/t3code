@@ -109,15 +109,18 @@ export function DevicePreviewScreen({
   const streamRef = useRef<DeviceStreamRef>(null);
   const state = useEnvironmentQuery(deviceEnvironment.state({ environmentId, input: {} }));
   const previews = threadDevicePreviews(state.data, threadId);
-  const preview = selectedThreadDevicePreview(previews, selectedKey);
+  const preview =
+    initialDeviceKey && selectedKey
+      ? (previews.find((device) => device.key === selectedKey) ?? null)
+      : selectedThreadDevicePreview(previews, selectedKey);
   const onInputConnected = async (connected: boolean) => {
     setInputConnected(connected);
     if (!connected) setControlsVisible(true);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the focused route through the navigator once the thread has no device previews
   useEffect(() => {
-    if (focused && state.data !== null && previews.length === 0) onClose();
-  }, [focused, state.data, previews.length, onClose]);
+    if (!initialDeviceKey && focused && state.data !== null && previews.length === 0) onClose();
+  }, [focused, state.data, previews.length, initialDeviceKey, onClose]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the Accelerometer while focused to toggle controls on a shake
   useEffect(() => {
     if (!focused || !foreground || embedded) return;
@@ -296,7 +299,22 @@ export function DevicePreviewScreen({
         />
       ) : (
         <View className="flex-1 items-center justify-center gap-4 px-6">
-          {state.error ? (
+          {state.data !== null && !state.error && initialDeviceKey && !preview ? (
+            <>
+              <AppText className="text-center text-base text-foreground">
+                {gt("Original device is disconnected")}
+              </AppText>
+              {previews.map((device) => (
+                <Button
+                  key={device.key}
+                  label={device.name}
+                  tone="secondary"
+                  onPress={() => setSelectedKey(device.key)}
+                />
+              ))}
+              <Button label={gt("Return to conversation")} tone="text" onPress={onClose} />
+            </>
+          ) : state.error ? (
             <>
               <AppText selectable className="text-center text-sm text-foreground-muted">
                 {state.error}
@@ -330,7 +348,7 @@ export function DevicePreviewScreen({
           pointerEvents="box-none"
           className="absolute inset-0"
         >
-          {inputConnected ? (
+          {preview && inputConnected ? (
             <Pressable
               accessibilityLabel={gt("Hide device controls")}
               className="absolute inset-0 bg-black/30"

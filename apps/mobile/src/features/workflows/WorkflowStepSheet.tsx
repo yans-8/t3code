@@ -1,3 +1,5 @@
+import { CopyTextButton } from "../threads/CopyTextButton";
+import { workflowEvidenceHref } from "../../lib/workflowEvidenceLink";
 import {
   allWorkflowRunNodes,
   groupWorkflowRuns,
@@ -72,6 +74,18 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
             ? quickSteps.map((step) => step.name).join(" · ")
             : route.params.step
         }
+        subtitle={route.params.runId}
+        trailing={
+          <CopyTextButton
+            buttonSize={44}
+            accessibilityLabel={gt("Copy link to this step")}
+            text={workflowEvidenceHref(
+              route.params.environmentId,
+              route.params.runId,
+              route.params.step,
+            )}
+          />
+        }
         onClose={() => navigation.goBack()}
       />
       <ScreenContent>
@@ -107,7 +121,11 @@ export function WorkflowStepSheet({ route }: StaticScreenProps<WorkflowStepParam
             </Card>
           ) : beat === undefined ? (
             <Text className="pt-6 text-center text-sm text-foreground-muted">
-              {detail.error ?? live.error ?? gt("Loading the step…")}
+              {detail.error ??
+                live.error ??
+                (detail.data && live.data
+                  ? gt("The original step is unavailable.")
+                  : gt("Loading the step…"))}
             </Text>
           ) : (
             <BeatCard

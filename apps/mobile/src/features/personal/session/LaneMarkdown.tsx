@@ -1,6 +1,10 @@
 import { ScrollView, View } from "react-native";
 
-import { tryOpenWebLink } from "../../../lib/openExternalUrl";
+import { useNavigation } from "@react-navigation/native";
+import { readWorkflowEvidenceHref } from "../../../lib/workflowEvidenceLink";
+import { useOpenPullRequest } from "../../../native/useOpenPullRequest";
+import { useThreadShell } from "../../../state/entities";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { SelectableMarkdownText } from "../../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../../files/FileMarkdownPreview";
 
@@ -89,8 +93,16 @@ function splitMarkdownTables(markdown: string): ReadonlyArray<MarkdownChunk> {
  */
 export function LaneMarkdown(props: {
   readonly markdown: string;
+  readonly threadRef?: ScopedThreadRef;
   readonly onReplyText?: (text: string) => void;
 }) {
+  const navigation = useNavigation();
+  const thread = useThreadShell(props.threadRef ?? null);
+  const openLinkTarget = useOpenPullRequest(
+    thread && props.threadRef
+      ? { context: { environmentId: props.threadRef.environmentId, projectId: thread.projectId } }
+      : undefined,
+  );
   const styles = useMarkdownPreviewStyles();
   const chunks = splitMarkdownTables(props.markdown);
   const compactTableFontSize = Math.min(styles.nativeTextStyle.fontSize, 12.5);
@@ -100,7 +112,19 @@ export function LaneMarkdown(props: {
     lineHeight: Math.round(compactTableFontSize * 1.38),
   };
   const openLink = (href: string) => {
-    void tryOpenWebLink(href);
+    const workflow = readWorkflowEvidenceHref(href);
+    if (workflow?.step)
+      navigation.navigate("WorkflowStep", {
+        environmentId: workflow.environmentId,
+        runId: workflow.runId,
+        step: workflow.step,
+      });
+    else if (workflow)
+      navigation.navigate("WorkflowRun", {
+        environmentId: workflow.environmentId,
+        runId: workflow.runId,
+      });
+    else if (/^https?:\/\//i.test(href)) void openLinkTarget(href);
   };
 
   if (chunks.length <= 1 && chunks[0]?.kind !== "table") {

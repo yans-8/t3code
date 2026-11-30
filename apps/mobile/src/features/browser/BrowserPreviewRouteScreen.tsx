@@ -1,3 +1,5 @@
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -6,7 +8,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { normalizePreviewUrl, previewPdfAssetUrl } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -95,7 +97,10 @@ function BrowserPreviewScreen({
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
-  const tab = tabs.find((entry) => entry.tabId === selectedTabId) ?? latestBrowserTab(tabs);
+  const tab =
+    selectedTabId === null
+      ? latestBrowserTab(tabs)
+      : tabs.find((entry) => entry.tabId === selectedTabId);
   const pdfUri =
     tab?.navStatus._tag === "Success" ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl) : null;
   const tabId = tab?.tabId ?? null;
@@ -103,10 +108,6 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the focused route through the navigator once the thread has no browser tabs left
-  useEffect(() => {
-    if (focused && loaded && tabs.length === 0) onClose();
-  }, [focused, loaded, tabs.length, onClose]);
   const onPictureInPicture = (state: PreviewPictureInPictureState, detail?: string) => {
     setPictureInPicture({ supported: state.supported, active: state.active });
     if (detail) Dialog.alert(m(msg("Picture in picture is unavailable")), detail);
@@ -166,7 +167,7 @@ function BrowserPreviewScreen({
                   onPress={() => streamRef.current?.togglePictureInPicture()}
                 />
               ) : null}
-              {tabs.length > 1 ? (
+              {tabs.length > 1 || (!tab && tabs.length > 0) ? (
                 <Menu
                   accessible
                   accessibilityLabel={gt("Tabs", { $context: "browser tabs menu" })}
@@ -219,8 +220,23 @@ function BrowserPreviewScreen({
               <View className="flex-1" />
             )
           ) : (
-            <View className="flex-1 items-center justify-center">
-              {focused && foreground ? (
+            <View className="flex-1 items-center justify-center gap-3 px-5">
+              {loaded ? (
+                <>
+                  <AppText className="text-center text-base text-foreground">
+                    {selectedTabId ? gt("Original browser tab closed") : gt("No open browser tabs")}
+                  </AppText>
+                  {tabs.map((entry) => (
+                    <Button
+                      key={entry.tabId}
+                      tone="secondary"
+                      label={gt("Open {tab}", { tab: browserTabTitle(entry, resolveMessage) })}
+                      onPress={() => selectTab(entry.tabId)}
+                    />
+                  ))}
+                  <Button tone="text" label={gt("Return to conversation")} onPress={onClose} />
+                </>
+              ) : focused && foreground ? (
                 <AppActivityIndicator color={themeVariables["--color-icon"]} />
               ) : null}
             </View>

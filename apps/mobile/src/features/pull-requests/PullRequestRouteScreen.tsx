@@ -204,6 +204,17 @@ function usePullRequestActivityRows(params: PullRequestParams, filter: ActivityF
     : targetComment
       ? `comment:${targetComment.id}`
       : null;
+  if (location?.kind === "timeline" && result.data && !targetKey) {
+    rows.unshift({
+      key: "missing-linked-comment",
+      date: "",
+      content: (
+        <Text className="py-3 text-sm text-foreground-muted">
+          <T>The linked comment is unavailable in this review.</T>
+        </Text>
+      ),
+    });
+  }
   return {
     rows,
     targetKey,

@@ -1,3 +1,6 @@
+import { recordedFilePassage, type RecordedFilePassage } from "./replyEvidence";
+import { ReplyEvidenceButton } from "./ReplyEvidenceButton";
+import { readWorkflowEvidenceHref } from "../../lib/workflowEvidenceLink";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
@@ -2030,6 +2033,7 @@ function renderFeedEntry(
     readonly workRowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
     readonly workGroupScrollPositions: Map<string, ThreadWorkGroupScrollPosition>;
     readonly terminalAssistantMessageIds: ReadonlySet<string>;
+    readonly evidenceRuns: ReadonlySet<RunId>;
     readonly unsettledTurnId: RunId | null;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly failedRunIds: ReadonlySet<RunId>;
@@ -2792,6 +2796,16 @@ function renderFeedEntry(
               PERSONAL_SHELL && "mt-3 border-t border-border-subtle",
             )}
           >
+            {PERSONAL_SHELL &&
+            message.projectedItem &&
+            message.runId &&
+            props.evidenceRuns.has(message.runId) ? (
+              <ReplyEvidenceButton
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+                reply={message.projectedItem}
+              />
+            ) : null}
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
               text={renderedText}
@@ -3253,6 +3267,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const deviceLoopbackUrl = (href: string) =>
     previewTunnelOff ? null : loopbackUrlForDevice(href);
   // Recycling a row disposes its native audio player, so a started clip's row stays rendered.
+  const [recordedPassage, setRecordedPassage] = useState<RecordedFilePassage | null>(null);
   const [retainedMediaRowId, setRetainedMediaRowId] = useState<string | null>(null);
   const focused = useIsFocused();
   if (!focused && retainedMediaRowId !== null) setRetainedMediaRowId(null);
@@ -3541,6 +3556,21 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     markdownLinkRequest.current?.abort();
     const request = new AbortController();
     markdownLinkRequest.current = request;
+    const workflow = readWorkflowEvidenceHref(href);
+    if (workflow) {
+      if (workflow.step)
+        navigation.navigate("WorkflowStep", {
+          environmentId: workflow.environmentId,
+          runId: workflow.runId,
+          step: workflow.step,
+        });
+      else
+        navigation.navigate("WorkflowRun", {
+          environmentId: workflow.environmentId,
+          runId: workflow.runId,
+        });
+      return;
+    }
     const skill = enrichedSkillReference(href, props.skills);
     if (skill) {
       const instructionsPath = enrichedSkillInstructionsPath(skill);
@@ -3610,6 +3640,22 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (presentation.kind === "file") {
       const path = resolveFileLinkPath(props.workspaceRoot, presentation.path);
       if (path === null) return;
+      if (reply && presentation.line && props.detailRef) {
+        const history = appAtomRegistry.get(
+          environmentThreadDetails.timelineVisibleTurnItemsAtom(props.detailRef),
+        );
+        const recorded = recordedFilePassage(
+          history,
+          reply,
+          path,
+          presentation.line,
+          props.workspaceRoot,
+        );
+        if (recorded) {
+          setRecordedPassage(recorded);
+          return;
+        }
+      }
       void findFileLinkTarget(presentation.path, path, request.signal, reply).then((target) => {
         if (request.signal.aborted) return;
         void Haptics.selectionAsync();
@@ -3617,6 +3663,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           environmentId: String(props.environmentId),
           threadId: String(props.threadId),
           path: fileRoutePathSegments(target),
+          ...(reply ? { fromReply: true } : {}),
           ...(presentation.line ? { line: String(presentation.line) } : {}),
         });
       });
@@ -4138,15 +4185,30 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     { anchorOffset: anchorTopInset + CHAT_LIST_ANCHOR_OFFSET },
   );
   const failedRunIds = failedFeedRunIds(props.feed, props.latestRun);
-  const terminalAssistantMessageIds = (() => {
+  const { terminalAssistantMessageIds, evidenceRuns } = useMemo(() => {
+    const evidenceRuns = new Set<RunId>();
     const terminalIdsByTurn = new Map<RunId, string>();
     for (const entry of props.feed) {
+      if (
+        entry.type === "activity-group" &&
+        entry.runId &&
+        entry.activities.some(
+          ({ projectedItem: { item } }) =>
+            item.deferredWork ||
+            item.type === "file_search" ||
+            item.type === "file_change" ||
+            item.type === "command_execution",
+        )
+      )
+        evidenceRuns.add(entry.runId);
+      if (entry.type === "run-fold" && entry.deferredWorkItemIds?.length)
+        evidenceRuns.add(entry.runId);
       if (entry.type === "message" && entry.message.role === "assistant" && entry.message.runId) {
         terminalIdsByTurn.set(entry.message.runId, entry.message.id);
       }
     }
-    return new Set(terminalIdsByTurn.values());
-  })();
+    return { terminalAssistantMessageIds: new Set(terminalIdsByTurn.values()), evidenceRuns };
+  }, [props.feed]);
   // An interrupted run unfolds; a run that is no longer latest folds back.
   const [previousLatestRun, setPreviousLatestRun] = useState(props.latestRun);
   if (previousLatestRun !== props.latestRun) {
@@ -4452,6 +4514,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             workRowSizing,
             workGroupScrollPositions,
             terminalAssistantMessageIds,
+            evidenceRuns,
             unsettledTurnId,
             compactionLabelsByEntryId,
             failedRunIds,
@@ -4726,6 +4789,21 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               horizontalPadding={horizontalPadding}
             />
           </View>
+        ) : null}
+        {recordedPassage ? (
+          <Sheet title={gt("Recorded file evidence")} onClose={() => setRecordedPassage(null)}>
+            <ScrollView
+              contentInsetAdjustmentBehavior="automatic"
+              contentContainerClassName="gap-3 px-4 py-4"
+            >
+              <Text selectable className="font-t3-medium text-base text-foreground">
+                {recordedPassage.path} · {gt("Line {line}", { line: recordedPassage.line })}
+              </Text>
+              <Text selectable className="font-mono text-sm text-foreground">
+                {recordedPassage.text}
+              </Text>
+            </ScrollView>
+          </Sheet>
         ) : null}
         <VideoPreviewModal source={expandedVideo} onRequestClose={closeVideoPreview} />
         {setupDetailsOpen && props.worktreeSetup ? (
