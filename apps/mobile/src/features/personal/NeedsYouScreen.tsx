@@ -10,6 +10,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { useContentTopInset } from "../../components/ui/useBarInset";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useThreadShells } from "../../state/entities";
 import { composerDraftsAtom } from "../../state/use-composer-drafts";
@@ -88,6 +89,7 @@ export function NeedsYouScreen() {
   const gt = useGT();
   const navigation = useNavigation();
   const queue = useNeedsYouQueue();
+  const contentTopInset = useContentTopInset();
   const workspace = useWorkspaceTabs();
   const bottomClearance = workspace?.bottomClearance ?? 0;
   const reselectRevision = workspace?.reselectRevision ?? 0;
@@ -113,9 +115,9 @@ export function NeedsYouScreen() {
     if (reselectRevision === lastReselectRef.current) return;
     lastReselectRef.current = reselectRevision;
     if (selectedTab !== "needsYou" || settingsOpen) return;
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    scrollRef.current?.scrollTo({ y: -contentTopInset, animated: true });
     void Haptics.selectionAsync();
-  }, [reselectRevision, selectedTab, settingsOpen]);
+  }, [contentTopInset, reselectRevision, selectedTab, settingsOpen]);
 
   const handleRefresh = async () => {
     if (refreshing) return;
@@ -197,7 +199,9 @@ export function NeedsYouScreen() {
       <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
       <ScreenScrollView
         ref={scrollRef}
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior="never"
+        contentInset={{ top: contentTopInset }}
+        contentOffset={{ x: 0, y: -contentTopInset }}
         contentContainerStyle={{ paddingBottom: bottomClearance + 16 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
