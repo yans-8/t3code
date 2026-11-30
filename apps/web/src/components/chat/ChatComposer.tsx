@@ -3950,17 +3950,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
+      {settings.quickRepliesEnabled && quickRepliesReady && autoContinueOffer === null ? (
+        <ComposerQuickReplies
+          replies={predictedQuickReply === null ? quickReplyChips : [predictedQuickReply]}
+          predicted={predictedQuickReply}
+          onSend={sendQuickReplyStable}
+          onEdit={editQuickReplyStable}
+          onDismiss={dismissPromptSuggestion}
+        />
+      ) : null}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
-          {settings.quickRepliesEnabled && quickRepliesReady && autoContinueOffer === null ? (
-            <ComposerQuickReplies
-              replies={predictedQuickReply === null ? quickReplyChips : [predictedQuickReply]}
-              predicted={predictedQuickReply}
-              onSend={sendQuickReplyStable}
-              onEdit={editQuickReplyStable}
-            />
-          ) : null}
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>
               <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
@@ -4434,6 +4435,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           <ComposerVoiceModeButton
                             status={voiceConversation.status}
                             playbackStarted={voiceConversation.playbackStarted}
+                            hidden={hiddenThread}
                             disabled={dictationDisabled}
                             onToggle={voiceConversation.toggle}
                             onSkipSpeaking={voiceConversation.skipSpeaking}

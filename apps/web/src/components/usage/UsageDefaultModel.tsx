@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { pickModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor, isProviderInstancePickerReady } from "../../providerInstances";
@@ -14,9 +14,10 @@ import { useEnvironmentScope } from "../../state/session";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { resolveDefaultModelSettingsPresentation } from "../settings/ProjectDefaultsSettings.logic";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
-import { SettingResetButton, SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
+import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 import { useScopedModelDisabledReason } from "../settings/useScopedModelAvailability";
 import { useScopedSettings, useUpdateScopedSettings } from "../settings/useScopedSettings";
+import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 
@@ -57,6 +58,7 @@ function DefaultModelControls({
   );
   const disabledReason = useScopedModelDisabledReason(settings, entries);
   const [account, setAccount] = useState<string | null>(null);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
   const pickable = entries.filter(
     (entry) =>
       isProviderInstancePickerReady(entry) &&
@@ -82,7 +84,7 @@ function DefaultModelControls({
   };
 
   return (
-    <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border/60 pb-3">
+    <section className="space-y-3 border-b border-border/60 pb-3">
       <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
         <T>New-thread default</T>
         {environmentLabel ? (
@@ -90,46 +92,67 @@ function DefaultModelControls({
         ) : null}
       </h2>
       {active ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Select value={active.instanceId} disabled={!writable} onValueChange={setAccount}>
-            <SelectTrigger size="sm" aria-label={gt("Default account")}>
-              <SelectValue>{active.displayName}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup align="end" alignItemWithTrigger={false}>
-              {accounts.map((entry) => (
-                <SelectItem key={entry.instanceId} value={entry.instanceId}>
-                  {entry.displayName}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <ProviderModelPicker
-            key={active.instanceId}
-            environmentId={environmentId}
-            activeInstanceId={active.instanceId}
-            model={current?.model ?? ""}
-            lockedProvider={null}
-            instanceEntries={[active]}
-            modelOptionsByInstance={options}
-            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-            triggerAriaLabel={gt("Default model or preset")}
-            {...(!current ? { triggerLabel: gt("Choose model or preset") } : {})}
-            disabled={!writable || !pickable.includes(active)}
-            getModelDisabledReason={disabledReason}
-            onInstanceModelChange={(instanceId, model) =>
-              save(pickModelSelection(current, instanceId, model))
-            }
-            modelPresets={{
-              current,
-              instanceId: active.instanceId,
-              onApply: (preset) => save(preset.modelSelection),
-            }}
-          />
-          {writable && settings.defaultModelSelection !== null ? (
-            <SettingResetButton
-              ariaLabel={gt("Reset default model to default")}
-              onClick={() => save(null)}
+        <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
+          <div className="min-w-0 basis-36 space-y-1">
+            <div className="text-xs text-muted-foreground">
+              <T>Provider account</T>
+            </div>
+            <Select value={active.instanceId} disabled={!writable} onValueChange={setAccount}>
+              <SelectTrigger ref={accountTrigger} size="sm" aria-label={gt("Provider account")}>
+                <SelectValue>{active.displayName}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {accounts.map((entry) => (
+                  <SelectItem key={entry.instanceId} value={entry.instanceId}>
+                    {entry.displayName}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          <div className="min-w-0 basis-44 space-y-1">
+            <div className="text-xs text-muted-foreground">
+              <T>Model or preset</T>
+            </div>
+            <ProviderModelPicker
+              key={active.instanceId}
+              environmentId={environmentId}
+              activeInstanceId={active.instanceId}
+              model={current?.model ?? ""}
+              lockedProvider={null}
+              instanceEntries={[active]}
+              modelOptionsByInstance={options}
+              triggerClassName={`${SETTINGS_PICKER_TRIGGER_CLASSNAME} w-full min-h-8 text-start sm:min-h-7`}
+              triggerAriaLabel={gt("Model or preset")}
+              showTriggerChevron
+              {...(!current ? { triggerLabel: gt("Choose model or preset") } : {})}
+              disabled={!writable || !pickable.includes(active)}
+              getModelDisabledReason={disabledReason}
+              onInstanceModelChange={(instanceId, model) =>
+                save(pickModelSelection(current, instanceId, model))
+              }
+              modelPresets={{
+                current,
+                instanceId: active.instanceId,
+                onApply: (preset) => save(preset.modelSelection),
+              }}
             />
+          </div>
+          {writable && settings.defaultModelSelection !== null ? (
+            <Button
+              variant="ghost-muted"
+              size="sm"
+              onClick={() => {
+                accountTrigger.current?.focus({ preventScroll: true });
+                save(null);
+              }}
+            >
+              <T>Use automatic default</T>
+            </Button>
+          ) : settings.defaultModelSelection === null && current ? (
+            <span className="text-xs leading-8 text-muted-foreground sm:leading-7">
+              <T>Automatic default</T>
+            </span>
           ) : null}
         </div>
       ) : (
@@ -138,7 +161,7 @@ function DefaultModelControls({
         </span>
       )}
       {current && providerNote ? (
-        <p className="basis-full text-xs text-muted-foreground">{providerNote}</p>
+        <p className="text-xs text-muted-foreground">{providerNote}</p>
       ) : null}
     </section>
   );

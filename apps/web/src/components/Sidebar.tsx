@@ -2342,7 +2342,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
-    // The project sidebar keeps the Needs you section even when it has no threads.
+    // Folder mode still renders its project and personal folders when there are no threads.
     if (
       projectFolders === null &&
       pinnedThreads.length +
@@ -4370,25 +4370,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
-                        items.push(
-                          <li
-                            key="needs-you-header"
-                            data-testid="sidebar-needs-you-header"
-                            className="flex h-8 list-none items-center gap-1.5 px-2.5 text-xs font-medium text-sidebar-foreground"
-                          >
-                            <span>{gt("Needs you", { $context: "sidebar section" })}</span>
-                            <span className="font-normal tabular-nums text-sidebar-muted-foreground">
-                              {needsYouEntries.length}
-                            </span>
-                          </li>,
-                        );
-                        if (needsYouEntries.length === 0) {
+                        if (needsYouEntries.length > 0) {
                           items.push(
                             <li
-                              key="needs-you-empty"
-                              className="px-2.5 pb-2 text-xs text-sidebar-muted-foreground"
+                              key="needs-you-header"
+                              data-testid="sidebar-needs-you-header"
+                              className="flex h-8 list-none items-center gap-1.5 px-2.5 text-xs font-medium text-sidebar-foreground"
                             >
-                              {gt("You're caught up")}
+                              <span>{gt("Needs you", { $context: "sidebar section" })}</span>
+                              <span className="font-normal tabular-nums text-sidebar-muted-foreground">
+                                {needsYouEntries.length}
+                              </span>
                             </li>,
                           );
                         }

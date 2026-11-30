@@ -7,6 +7,7 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ComposerControl } from "./ComposerControl";
@@ -90,19 +91,17 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
   const content = (
     <>
       <ContextRing percent={used} tone={tone} />
-      <span
-        data-composer-control-label
-        className={cn(
-          "tabular-nums max-sm:sr-only",
-          tone === "error"
-            ? "text-error-foreground"
-            : tone === "warning"
-              ? "text-warning-foreground"
-              : undefined,
-        )}
-      >
-        {gt("{used}%", { used, $context: "context window percent used, compact" })}
-      </span>
+      {tone !== null ? (
+        <span
+          data-composer-control-label
+          className={cn(
+            "tabular-nums",
+            tone === "error" ? "text-error-foreground" : "text-warning-foreground",
+          )}
+        >
+          {gt("{used}%", { used, $context: "context window percent used, compact" })}
+        </span>
+      ) : null}
     </>
   );
   const tooltip = (
@@ -123,27 +122,41 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
   );
   if (props.onContinueInNewThread === null) {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <ComposerControl
-              size="xs"
-              aria-label={label}
-              data-chat-composer-context-meter="true"
-              className="cursor-default"
-            />
-          }
+      <Popover open={open} onOpenChange={setOpen}>
+        <Tooltip disabled={open}>
+          <TooltipTrigger
+            render={
+              <PopoverTrigger
+                render={
+                  <ComposerControl
+                    size="xs"
+                    aria-label={label}
+                    data-chat-composer-context-meter="true"
+                  />
+                }
+              />
+            }
+          >
+            {content}
+          </TooltipTrigger>
+          <TooltipPopup side="top">{tooltip}</TooltipPopup>
+        </Tooltip>
+        <PopoverPopup
+          aria-label={label}
+          align="end"
+          side="top"
+          padding="compact"
+          {...composerFloatingLayerProps}
         >
-          {content}
-        </TooltipTrigger>
-        <TooltipPopup side="top">{tooltip}</TooltipPopup>
-      </Tooltip>
+          {tooltip}
+        </PopoverPopup>
+      </Popover>
     );
   }
   const onContinue = props.onContinueInNewThread;
   return (
     <Menu open={open} onOpenChange={setOpen}>
-      <Tooltip>
+      <Tooltip disabled={open}>
         <TooltipTrigger
           render={
             <MenuTrigger
@@ -163,6 +176,7 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
       </Tooltip>
       <MenuPopup align="end" side="top" {...composerFloatingLayerProps}>
         <div className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
+          <div className="text-foreground">{label}</div>
           {gt("{used} of {max} tokens", {
             used: formatContextWindowTokens(props.usedTokens),
             max: formatContextWindowTokens(props.maxTokens),

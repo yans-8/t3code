@@ -119,6 +119,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   triggerClassName?: string;
   triggerLabel?: string;
   triggerAriaLabel?: string;
+  showTriggerChevron?: boolean;
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
@@ -529,8 +530,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </SharedTooltipTrigger>
           )}
           {currentPreset ? null : props.triggerSuffix}
-          {hasQuickPresets ? (
-            <ChevronDownIcon aria-hidden="true" className="size-3! shrink-0" />
+          {hasQuickPresets || props.showTriggerChevron ? (
+            <ChevronDownIcon
+              aria-hidden="true"
+              className="size-3! shrink-0"
+              data-composer-control-chevron=""
+            />
           ) : null}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">

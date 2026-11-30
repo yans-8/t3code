@@ -143,12 +143,12 @@ it("saves the selected account's preset and its options on the requested environ
   await using screen = await render(
     <UsageDefaultModel environmentId={remoteId} providers={providers} />,
   );
-  const account = screen.getByRole("combobox", { name: "Default account" });
+  const account = screen.getByRole("combobox", { name: "Provider account" });
   await expect.element(account).toHaveTextContent("Work Codex");
   await account.click();
   await page.getByRole("option", { name: "Personal Codex" }).click();
   expect(writeSettings).not.toHaveBeenCalled();
-  const modelPicker = screen.getByRole("button", { name: "Default model or preset" });
+  const modelPicker = screen.getByRole("button", { name: "Model or preset" });
   await modelPicker.click();
   await expect.element(page.getByRole("option", { name: /Deep work/ })).not.toBeInTheDocument();
   await page.getByRole("option", { name: /Quick personal/ }).click();
@@ -163,6 +163,12 @@ it("saves the selected account's preset and its options on the requested environ
       ],
     ]);
   await expect.element(modelPicker).toHaveTextContent("Terra");
+  await screen.getByRole("button", { name: "Use automatic default" }).click();
+  await expect
+    .poll(() => writeSettings.mock.lastCall)
+    .toEqual([{ environmentId: remoteId, input: { patch: { defaultModelSelection: null } } }]);
+  await expect.element(screen.getByText("Automatic default", { exact: true })).toBeVisible();
+  await expect.element(account).toHaveFocus();
   expect(environments[0]!.serverConfig.settings.defaultModelSelection).toEqual(
     presets[0]!.modelSelection,
   );

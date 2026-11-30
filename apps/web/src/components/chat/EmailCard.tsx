@@ -1,7 +1,14 @@
 import { useGT } from "gt-react";
-import { CheckIcon, CopyIcon, ExternalLinkIcon, MailIcon, PaperclipIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  MailIcon,
+  PaperclipIcon,
+} from "lucide-react";
 import * as Schema from "effect/Schema";
-import { use, useState, type ReactNode } from "react";
+import { use, useId, useState, type ReactNode } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "../../state/queries";
@@ -19,6 +26,7 @@ import { Input } from "../ui/input";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { cn } from "~/lib/utils";
 import {
   approveAllPrompt,
   approvePrompt,
@@ -33,6 +41,7 @@ import {
   type EmailCardState,
   type EmailDraft,
 } from "./EmailCard.logic";
+import { findRevealRef } from "./markdownFindContext";
 
 const EmailCardStates = Schema.Record(
   Schema.String,
@@ -75,6 +84,8 @@ export function EmailCard({
   const [states, setStates] = useLocalStorage(storageKey, NO_STATES, EmailCardStates);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ subject: string; body: string } | null>(null);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const detailsId = useId();
   const [now, setNow] = useState(() => Date.now());
   const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1200 });
   const { threadUrl, sourceUrl } = draft;
@@ -108,6 +119,9 @@ export function EmailCard({
           fetched?.type === "command_execution" ? fetched.output : command?.output,
           atlas,
         );
+  const confirmed = outcome?.state === "sent" || outcome?.state === "scheduled";
+  const detailsVisible = !confirmed || detailsExpanded;
+  const detailsRevealRef = findRevealRef(() => setDetailsExpanded(true));
   const pendingAtlas = (approveAllDrafts ?? []).filter(
     (candidate) =>
       states[emailCardKey(candidate)] === undefined &&
@@ -192,31 +206,38 @@ export function EmailCard({
     <>
       <section
         dir="ltr"
-        className="my-[0.65rem] overflow-hidden rounded-lg border border-border/70 bg-card/70 text-start leading-snug"
+        className={cn(
+          "my-[0.65rem] overflow-hidden rounded-lg text-start leading-snug",
+          detailsVisible ? "border border-border/70 bg-card/70" : "bg-muted/40",
+        )}
         aria-label={draft.title ?? (draft.subject || gt("Email draft"))}
         data-email-card={key}
       >
         <div
-          className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 pr-1.5 pl-3"
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-x-2 py-1.5 pr-1.5 pl-3",
+            detailsVisible && "border-b border-border/60",
+          )}
           data-thread-find-ignore=""
         >
           <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
             <MailIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">{draft.title ?? gt("Email draft")}</span>
+            <span className="min-w-0">
+              <span className="block truncate">
+                {confirmed ? draft.subject : (draft.title ?? gt("Email draft"))}
+              </span>
+              {confirmed && draft.to.length > 0 ? (
+                <span className="block truncate font-normal text-muted-foreground">
+                  {draft.to.join(", ")}
+                </span>
+              ) : null}
+            </span>
             {stateLabel ? (
-              <Badge
-                variant={
-                  outcome?.state === "sent" || outcome?.state === "scheduled"
-                    ? "success"
-                    : "secondary"
-                }
-              >
-                {stateLabel}
-              </Badge>
+              <Badge variant={confirmed ? "success" : "secondary"}>{stateLabel}</Badge>
             ) : null}
           </span>
           <span className="flex shrink-0 items-center gap-0.5">
-            {threadUrl ? (
+            {detailsVisible && threadUrl ? (
               <Button
                 type="button"
                 variant="ghost-muted"
@@ -227,7 +248,7 @@ export function EmailCard({
                 {gt("Open thread")}
               </Button>
             ) : null}
-            {sourceUrl ? (
+            {detailsVisible && sourceUrl ? (
               <Button
                 type="button"
                 variant="ghost-muted"
@@ -237,77 +258,96 @@ export function EmailCard({
                 {gt("Source", { $context: "link to the message an email answers" })}
               </Button>
             ) : null}
-            <SharedTooltipTrigger
-              label={copyLabel}
-              render={
-                <Button
-                  type="button"
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  aria-label={copyLabel}
-                  onClick={() => copyToClipboard(editing?.body ?? draft.body)}
-                />
-              }
-            >
-              {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-            </SharedTooltipTrigger>
+            {detailsVisible ? (
+              <SharedTooltipTrigger
+                label={copyLabel}
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={copyLabel}
+                    onClick={() =>
+                      copyToClipboard(confirmed ? draft.body : (editing?.body ?? draft.body))
+                    }
+                  />
+                }
+              >
+                {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+              </SharedTooltipTrigger>
+            ) : null}
+            {confirmed ? (
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="xs"
+                aria-expanded={detailsVisible}
+                aria-controls={detailsId}
+                onClick={() => setDetailsExpanded(!detailsExpanded)}
+              >
+                {gt("Details")}
+                <ChevronDownIcon aria-hidden="true" />
+              </Button>
+            ) : null}
           </span>
         </div>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 px-3 pt-2 text-xs">
-          {draft.to.length > 0 ? (
-            <EmailField label={gt("To", { $context: "email recipients field" })}>
-              {draft.to.join(", ")}
-            </EmailField>
+        <div id={detailsId} ref={detailsRevealRef} hidden={!detailsVisible}>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 px-3 pt-2 text-xs">
+            {draft.to.length > 0 ? (
+              <EmailField label={gt("To", { $context: "email recipients field" })}>
+                {draft.to.join(", ")}
+              </EmailField>
+            ) : null}
+            {draft.cc.length > 0 ? (
+              <EmailField label={gt("CC", { $context: "email carbon copy field" })}>
+                {draft.cc.join(", ")}
+              </EmailField>
+            ) : null}
+            {draft.bcc.length > 0 ? (
+              <EmailField label={gt("BCC", { $context: "email blind carbon copy field" })}>
+                {draft.bcc.join(", ")}
+              </EmailField>
+            ) : null}
+            {editing === null || confirmed ? (
+              <EmailField label={gt("Subject", { $context: "email subject field" })}>
+                <span className="font-medium">{draft.subject}</span>
+              </EmailField>
+            ) : null}
+          </dl>
+          {editing === null || confirmed ? (
+            <div className="px-3 pt-2 pb-2.5 text-sm whitespace-pre-wrap text-foreground">
+              {draft.body}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 px-3 pt-2 pb-2.5">
+              <Input
+                size="sm"
+                aria-label={gt("Subject", { $context: "email subject field" })}
+                value={editing.subject}
+                onChange={(event) => setEditing({ ...editing, subject: event.target.value })}
+              />
+              <Textarea
+                aria-label={gt("Email body")}
+                value={editing.body}
+                onChange={(event) => setEditing({ ...editing, body: event.target.value })}
+              />
+            </div>
+          )}
+          {draft.attachments.length > 0 ? (
+            <ul className="flex flex-wrap gap-1.5 px-3 pb-2.5 text-xs text-muted-foreground">
+              {draft.attachments.map((name) => (
+                <li key={name} className="inline-flex items-center gap-1">
+                  <PaperclipIcon aria-hidden="true" className="size-3" />
+                  {name}
+                </li>
+              ))}
+            </ul>
           ) : null}
-          {draft.cc.length > 0 ? (
-            <EmailField label={gt("CC", { $context: "email carbon copy field" })}>
-              {draft.cc.join(", ")}
-            </EmailField>
+          {outcome && "reason" in outcome && outcome.reason ? (
+            <p className="px-3 pb-2 text-xs text-muted-foreground">{outcome.reason}</p>
           ) : null}
-          {draft.bcc.length > 0 ? (
-            <EmailField label={gt("BCC", { $context: "email blind carbon copy field" })}>
-              {draft.bcc.join(", ")}
-            </EmailField>
-          ) : null}
-          {editing === null ? (
-            <EmailField label={gt("Subject", { $context: "email subject field" })}>
-              <span className="font-medium">{draft.subject}</span>
-            </EmailField>
-          ) : null}
-        </dl>
-        {editing === null ? (
-          <div className="px-3 pt-2 pb-2.5 text-sm whitespace-pre-wrap text-foreground">
-            {draft.body}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2 px-3 pt-2 pb-2.5">
-            <Input
-              size="sm"
-              aria-label={gt("Subject", { $context: "email subject field" })}
-              value={editing.subject}
-              onChange={(event) => setEditing({ ...editing, subject: event.target.value })}
-            />
-            <Textarea
-              aria-label={gt("Email body")}
-              value={editing.body}
-              onChange={(event) => setEditing({ ...editing, body: event.target.value })}
-            />
-          </div>
-        )}
-        {draft.attachments.length > 0 ? (
-          <ul className="flex flex-wrap gap-1.5 px-3 pb-2.5 text-xs text-muted-foreground">
-            {draft.attachments.map((name) => (
-              <li key={name} className="inline-flex items-center gap-1">
-                <PaperclipIcon aria-hidden="true" className="size-3" />
-                {name}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {outcome && "reason" in outcome && outcome.reason ? (
-          <p className="px-3 pb-2 text-xs text-muted-foreground">{outcome.reason}</p>
-        ) : null}
-        {onSend ? (
+        </div>
+        {onSend && !confirmed ? (
           <div
             className="flex flex-wrap items-center gap-1.5 border-t border-border/60 px-3 py-2"
             role="toolbar"

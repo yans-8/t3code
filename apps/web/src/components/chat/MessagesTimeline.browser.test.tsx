@@ -38,6 +38,7 @@ import "~/index.css";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { EmailSendCommands } from "./EmailSendOutcome";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { resolveTimelineIsAtEnd, type TimelineNavigationHandle } from "./MessagesTimeline.logic";
 import { messageFavoritesKey, toggleMessageFavorite } from "./messageFavorites";
@@ -527,6 +528,51 @@ describe("MessagesTimeline work rows", () => {
     },
   );
 
+  it("folds a confirmed email while keeping its body searchable", async () => {
+    setup();
+    const confirmedCommand = v2Item("command_execution", {
+      input: "python3 send_approved.py task-one --approve 12345678",
+      output: '{"state":"sent","draft_id":"confirmed-draft","thread_id":"work-thread"}',
+    });
+    const draftText = [
+      "```email",
+      JSON.stringify({
+        task_id: "task-one",
+        code: "12345678",
+        thread: "work-thread",
+        subject: "Follow-up note",
+        to: ["person@example.com"],
+        body: "Thank you for your time.",
+      }),
+      "```",
+    ].join("\n");
+    const timelineProps = baseProps();
+    const renderEmail = (confirmed: boolean) => (
+      <EmailSendCommands value={confirmed ? [confirmedCommand] : []}>
+        <MessagesTimeline
+          {...timelineProps}
+          timelineEntries={[message(draftText, { role: "assistant" })]}
+          canOperateThread
+          onSendAppMessage={vi.fn(async () => {})}
+        />
+      </EmailSendCommands>
+    );
+    await using screen = await renderElement(renderEmail(false));
+    const approve = screen.getByRole("button", { name: "Approve", exact: true });
+    await expect.element(approve).toBeEnabled();
+    await expect.element(screen.getByText("Thank you for your time.")).toBeVisible();
+    await screen.rerender(renderEmail(true));
+
+    const details = screen.getByRole("button", { name: "Details", exact: true });
+    await expect.element(details).toHaveAttribute("aria-expanded", "false");
+    await expect.element(screen.getByText("Sent", { exact: true })).toBeVisible();
+    expect(approve.elements()).toHaveLength(0);
+    const [bodyMatch] = collectThreadFindRanges(screen.container, "Thank you for your time.");
+    expect(bodyMatch).toBeDefined();
+    const folded = bodyMatch!.range.startContainer.parentElement!.closest("[hidden]")!;
+    await act(async () => folded.dispatchEvent(new Event("beforematch")));
+    await expect.element(screen.getByText("Thank you for your time.")).toBeVisible();
+  });
   it("keeps expanded tool output outside the row's toggle button", async () => {
     setup();
     await using screen = await renderTimeline([

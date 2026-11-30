@@ -2567,7 +2567,7 @@ export default function ChatView(props: ChatViewProps) {
             button: button.getBoundingClientRect(),
             attachments: Array.from(
               composerOverlayElement.querySelectorAll<HTMLElement>(
-                '[data-composer-banner-surface="attached"]',
+                '[data-composer-banner-surface="attached"], [data-chat-composer-quick-replies="true"]',
               ),
               (element) => element.getBoundingClientRect(),
             ),
@@ -3695,7 +3695,13 @@ export default function ChatView(props: ChatViewProps) {
     !dismissedReopenKeys.has(reopenKey) &&
     activeLatestRun?.runId === reopenCapture?.runId;
   const latestAssistantRow = reopenShows
-    ? serverVisibleTurnItems.findLast(({ item }) => item.type === "assistant_message")
+    ? serverVisibleTurnItems.findLast(
+        ({ item }) =>
+          item.type === "assistant_message" &&
+          (finishedReplyId !== null
+            ? item.messageId === finishedReplyId
+            : item.runId === reopenCapture?.runId),
+      )
     : undefined;
   // Quiet turn items leave out assistant text; this reads the one message the card needs.
   const latestAssistantText = useAssistantMessageText(
@@ -3716,6 +3722,9 @@ export default function ChatView(props: ChatViewProps) {
     latestAssistantRow?.item.type === "assistant_message" && latestAssistantText
       ? { messageId: latestAssistantRow.item.messageId, text: latestAssistantText }
       : null;
+  const reopenReplyToReveal =
+    reopenShows && showScrollToBottom ? (finishedReplyId ?? reopenReply?.messageId ?? null) : null;
+  const replyToReveal = unseenReplyId ?? reopenReplyToReveal;
   const openReopenReply =
     reopenReply && reopenHandoff
       ? () => {
@@ -4196,15 +4205,18 @@ export default function ChatView(props: ChatViewProps) {
                 <TimelineScrollControls
                   bottom={scrollToEndClearance + 4}
                   summary={scrollToEndSummary}
-                  newReply={unseenReplyId !== null}
+                  newReply={replyToReveal !== null}
                   showScrollToEnd={showScrollToBottom}
                   locked={scrollLocked}
                   lockShortcutLabel={scrollLockShortcutLabel}
                   onToggleLock={toggleScrollLock}
                   onScrollToEnd={() => {
-                    if (unseenReplyId !== null) {
-                      setSeenReply({ threadKey: routeThreadKey, messageId: unseenReplyId });
-                      if (timelineNavigationRef.current?.revealReply?.(unseenReplyId)) return;
+                    if (replyToReveal !== null) {
+                      setSeenReply({ threadKey: routeThreadKey, messageId: replyToReveal });
+                      if (unseenReplyId === null) {
+                        setReopenCapture({ threadKey: routeThreadKey, runId: null });
+                      }
+                      if (timelineNavigationRef.current?.revealReply?.(replyToReveal)) return;
                     }
                     jumpToEnd(true);
                   }}

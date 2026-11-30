@@ -5,9 +5,7 @@ import { Button } from "../ui/button";
 import type { ReopenHandoff } from "./reopenHandoff.logic";
 
 /**
- * Where the thread stands, shown once when you return to a run that finished while you were
- * away: what was done, what waits on you, what comes next, and what still runs. Built from the
- * thread's own state, never a model call.
+ * What still needs attention when you return to a run that finished while you were away.
  */
 export function ThreadReopenHandoff(props: {
   readonly handoff: ReopenHandoff;
@@ -49,14 +47,16 @@ export function ThreadReopenHandoff(props: {
         ]
       : []),
   ];
+  if (waiting.length === 0 && running.length === 0 && handoff.next === null) return null;
+
   return (
     <div className="chat-content-lane">
       <section
         data-chat-reopen-handoff="true"
         aria-label={gt("Where this thread stands")}
-        className="mx-auto mb-2 flex w-full max-w-(--chat-content-max-width) min-w-0 items-start gap-2 rounded-xl border border-border/70 bg-card p-4"
+        className="mx-auto flex w-full min-w-0 max-w-(--chat-content-max-width) items-start gap-2 px-1 pb-2"
       >
-        <div className="min-w-0 flex-1 space-y-2 text-sm leading-relaxed">
+        <div className="min-w-0 flex-1 space-y-1 text-xs leading-relaxed">
           {waiting.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
@@ -66,20 +66,17 @@ export function ThreadReopenHandoff(props: {
             </div>
           )}
           {handoff.next !== null && (
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
                 {gt("Next", { $context: "next step" })}
               </span>
               <span className="min-w-0 break-words">{handoff.next}</span>
+              {props.onOpenReply ? (
+                <Button size="xs" variant="ghost-muted" onClick={props.onOpenReply}>
+                  {gt("Open latest reply")}
+                </Button>
+              ) : null}
             </div>
-          )}
-          {handoff.done && handoff.done !== handoff.next && (
-            <p className="break-words text-muted-foreground">{handoff.done}</p>
-          )}
-          {props.onOpenReply && (
-            <Button size="xs" variant="ghost-muted" onClick={props.onOpenReply}>
-              {gt("Open latest reply")}
-            </Button>
           )}
           {running.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

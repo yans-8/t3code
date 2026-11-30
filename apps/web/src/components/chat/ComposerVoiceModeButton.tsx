@@ -1,10 +1,13 @@
 import { msg, useGT, useMessages } from "gt-react";
-import { AudioLinesIcon, VolumeXIcon } from "lucide-react";
+import { AudioLinesIcon, EllipsisIcon, VolumeXIcon } from "lucide-react";
 import type { PointerEvent } from "react";
 
 import type { VoiceConversationStatus } from "../../speech/useVoiceConversation";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useComposerMenuProps } from "./composerEventScope";
+import { useComposerMenuState } from "./useComposerMenuState";
 
 const keepFocus = (event: PointerEvent) => event.preventDefault();
 
@@ -21,19 +24,53 @@ export function ComposerVoiceModeButton(props: {
   status: VoiceConversationStatus;
   playbackStarted: boolean;
   disabled?: boolean;
+  hidden?: boolean;
   onToggle(): void;
   onSkipSpeaking(): void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const on = props.status !== "off";
-  const label = on ? gt("End voice conversation") : gt("Start voice conversation");
+  const composerMenuProps = useComposerMenuProps();
+  const [open, setOpen] = useComposerMenuState(
+    props.hidden || props.disabled || props.status !== "off",
+  );
+  if (props.status === "off") {
+    const optionsLabel = gt("More voice options");
+    return (
+      <Menu open={open} onOpenChange={setOpen}>
+        <SharedTooltipTrigger
+          label={optionsLabel}
+          render={
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost-muted"
+                  aria-label={optionsLabel}
+                  disabled={props.disabled ?? false}
+                  className="shrink-0"
+                />
+              }
+            >
+              <EllipsisIcon aria-hidden />
+            </MenuTrigger>
+          }
+        />
+        <MenuPopup side="top" align="end" {...composerMenuProps}>
+          <MenuItem onClick={props.onToggle}>
+            <AudioLinesIcon aria-hidden />
+            {gt("Start voice conversation")}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    );
+  }
+  const label = gt("End voice conversation");
   const status =
-    props.status === "off"
-      ? null
-      : props.status === "speaking" && !props.playbackStarted
-        ? gt("Preparing audio…")
-        : m(STATUS_LABEL[props.status]);
+    props.status === "speaking" && !props.playbackStarted
+      ? gt("Preparing audio…")
+      : m(STATUS_LABEL[props.status]);
 
   return (
     <>
@@ -56,24 +93,21 @@ export function ComposerVoiceModeButton(props: {
         />
       ) : null}
       <SharedTooltipTrigger
-        label={status ?? label}
+        label={status}
         render={
           <Button
             type="button"
-            size={on ? "sm" : "icon-sm"}
+            size="sm"
             variant="ghost"
             aria-label={label}
-            aria-pressed={on}
-            data-pressed={on ? "" : undefined}
-            disabled={!on && props.disabled}
+            aria-pressed="true"
+            data-pressed=""
             onPointerDown={keepFocus}
             onClick={props.onToggle}
             className="shrink-0"
           >
             <AudioLinesIcon />
-            {status ? (
-              <span className="hidden truncate text-xs @md/composer-surface:inline">{status}</span>
-            ) : null}
+            <span className="hidden truncate text-xs @md/composer-surface:inline">{status}</span>
           </Button>
         }
       />
