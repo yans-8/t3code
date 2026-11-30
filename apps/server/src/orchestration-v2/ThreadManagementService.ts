@@ -1437,14 +1437,27 @@ const make = Effect.gen(function* () {
   const continuationReviews = new Map<
     ThreadId,
     {
-      readonly review: ContinuationContextReview;
+      readonly review?: ContinuationContextReview;
       readonly generate: Parameters<typeof updateProjectContext>[0]["generate"];
+      readonly automaticUpdates: Map<string, string[]>;
+      automaticResult?: ProjectContextOutcome;
       readonly savedPaths: Set<string>;
       readonly createdProjects: Map<ProjectId, string>;
       assignments?: ReadonlyArray<ProjectId>;
       saving?: boolean;
     }
   >();
+
+  const saveContinuationUpdates = (
+    path: string,
+    updates: ReadonlyArray<string>,
+    generate: Parameters<typeof updateProjectContext>[0]["generate"],
+  ) =>
+    updateProjectContext({
+      path,
+      conversation: updates.map((update) => `Project update: ${update}`).join("\n\n"),
+      generate,
+    });
 
   const continueInNewThread: ThreadManagementServiceShape["continueInNewThread"] = Effect.fn(
     "ThreadManagementService.continueInNewThread",
@@ -1503,7 +1516,7 @@ const make = Effect.gen(function* () {
     const pendingReview = continuationReviews.get(input.targetThreadId);
     let contextReview: ContinuationContextReview | undefined;
     let reviewDestinations: ContinuationContextReview["destinations"] = [];
-    let mergeApprovedContext: Parameters<typeof updateProjectContext>[0]["generate"] | undefined;
+    let mergeProjectContext: Parameters<typeof updateProjectContext>[0]["generate"] | undefined;
     let contextUpdate: ProjectContextOutcome;
     if (input.contextDestinations !== undefined) {
       const assignments = input.contextDestinations;
@@ -1581,16 +1594,10 @@ const make = Effect.gen(function* () {
             }
             updatesByPath.set(path, [...(updatesByPath.get(path) ?? []), ...updates]);
           }
-          let updated = false;
+          let updated = pendingReview.automaticResult?.status === "updated";
           for (const [path, updates] of updatesByPath) {
             if (pendingReview.savedPaths.has(path)) continue;
-            const result = await updateProjectContext({
-              path,
-              conversation: updates
-                .map((update) => `Approved project update: ${update}`)
-                .join("\n\n"),
-              generate: pendingReview.generate,
-            });
+            const result = await saveContinuationUpdates(path, updates, pendingReview.generate);
             pendingReview.savedPaths.add(path);
             updated ||= result.status === "updated";
           }
@@ -1616,12 +1623,10 @@ const make = Effect.gen(function* () {
         ),
       );
     } else if (retry !== null && pendingReview) {
-      contextReview = pendingReview.review;
-      contextUpdate = {
-        status: "failed",
+      contextUpdate = pendingReview.automaticResult ?? {
+        status: "unchanged",
         path: null,
         updatedAt: null,
-        error: "Choose a project for each context update before archiving.",
       };
     } else if (
       input.byOwnAgent ||
@@ -1727,9 +1732,9 @@ const make = Effect.gen(function* () {
             }),
           );
         };
-        mergeApprovedContext = (prompt) =>
+        mergeProjectContext = (prompt) =>
           generateContext(
-            "Apply only the approved updates to this destination document. Replace superseded facts where needed. Preserve all other content.\n\n" +
+            "Apply only the supplied project updates to this destination document. Replace superseded facts where needed. Preserve all other content.\n\n" +
               prompt,
           );
         if (input.reviewProjectDestinations) reviewDestinations = yield* readDestinations;
@@ -1788,30 +1793,105 @@ const make = Effect.gen(function* () {
         createdBy: input.createdBy,
         creationSource: input.creationSource,
       })).sequence;
-    if (contextUpdate.status === "failed" && contextUpdate.updates && mergeApprovedContext) {
+    let savePlan = pendingReview;
+    if (contextUpdate.status === "failed" && contextUpdate.updates && mergeProjectContext) {
       const destinations = new Map(
         reviewDestinations.map((destination) => [destination.projectId, destination]),
       );
-      const recommendedDestinations = contextUpdate.recommendedDestinations?.map((id) => {
-        if (id === null) return null;
-        const projectId = ProjectId.make(id);
-        if (destinations.has(projectId)) return projectId;
-        if (!id.startsWith("new:") || Option.isNone(managedProjects)) return null;
-        const title = id.slice(4);
-        destinations.set(projectId, { projectId, title, path: "", createProject: true });
-        return projectId;
-      });
-      contextReview = {
-        updates: contextUpdate.updates,
-        destinations: [...destinations.values()],
-        ...(recommendedDestinations === undefined ? {} : { recommendedDestinations }),
-      };
-      continuationReviews.set(input.targetThreadId, {
-        review: contextReview,
-        generate: mergeApprovedContext,
+      const automaticUpdates = new Map<string, string[]>();
+      const unresolved: string[] = [];
+      const recommendedDestinations: Array<ProjectId | null> = [];
+      for (const [index, update] of contextUpdate.updates.entries()) {
+        const recommendation = contextUpdate.recommendedDestinations?.[index];
+        const projectId = recommendation ? ProjectId.make(recommendation) : null;
+        const destination = projectId && destinations.get(projectId);
+        if (destination && !destination.createProject) {
+          const updates = automaticUpdates.get(destination.path);
+          if (updates) updates.push(update);
+          else automaticUpdates.set(destination.path, [update]);
+          continue;
+        }
+        const proposal =
+          projectId?.startsWith("new:") && Option.isSome(managedProjects) ? projectId : null;
+        if (proposal) {
+          destinations.set(proposal, {
+            projectId: proposal,
+            title: proposal.slice(4),
+            path: "",
+            createProject: true,
+          });
+        }
+        unresolved.push(update);
+        recommendedDestinations.push(proposal);
+      }
+      savePlan = {
+        ...(unresolved.length
+          ? {
+              review: {
+                updates: unresolved,
+                destinations: [...destinations.values()],
+                recommendedDestinations,
+              },
+            }
+          : {}),
+        generate: mergeProjectContext,
+        automaticUpdates,
         savedPaths: new Set(),
         createdProjects: new Map(),
-      });
+      };
+      continuationReviews.set(input.targetThreadId, savePlan);
+    }
+    if (savePlan && input.contextDestinations === undefined) {
+      const plan = savePlan;
+      if (plan.saving) {
+        contextUpdate = {
+          status: "failed",
+          path: null,
+          updatedAt: null,
+          error: "Project context is already being saved.",
+        };
+      } else {
+        plan.saving = true;
+        contextUpdate = yield* Effect.tryPromise({
+          try: async (): Promise<ProjectContextOutcome> => {
+            for (const [path, updates] of plan.automaticUpdates) {
+              const result = await saveContinuationUpdates(path, updates, plan.generate);
+              if (result.status === "updated" || plan.automaticResult === undefined) {
+                plan.automaticResult = result;
+              }
+              plan.automaticUpdates.delete(path);
+            }
+            return plan.automaticResult ?? { status: "unchanged", path: null, updatedAt: null };
+          },
+          catch: (error) =>
+            new ProjectContextSaveError({
+              detail: error instanceof Error ? error.message : String(error),
+            }),
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.succeed({
+              status: "failed" as const,
+              path: null,
+              updatedAt: null,
+              error: error.detail,
+            }),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              plan.saving = false;
+            }),
+          ),
+        );
+        if (contextUpdate.status !== "failed" && plan.review) {
+          contextReview = plan.review;
+          contextUpdate = {
+            status: "failed",
+            path: null,
+            updatedAt: null,
+            error: "Confirm where to save the remaining project context before archiving.",
+          };
+        }
+      }
     }
     const sourceArchived =
       contextUpdate.status === "updated" || contextUpdate.status === "unchanged"

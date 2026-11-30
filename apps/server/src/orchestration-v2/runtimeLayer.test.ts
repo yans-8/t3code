@@ -8450,7 +8450,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             edits: [
               {
                 before: "",
-                after: prompt.includes("Approved project update: The other project")
+                after: prompt.includes("Project update: The other project")
                   ? "The other project needs a weekly review."
                   : "Remember the project decision.",
               },
@@ -8529,10 +8529,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           })
           .pipe(Effect.provide(managedFolders));
         if (mode === "new project") {
-          assert.deepEqual(result.contextReview?.recommendedDestinations, [
-            projectId,
-            proposedProject,
+          assert.deepEqual(result.contextReview?.recommendedDestinations, [proposedProject]);
+          assert.deepEqual(result.contextReview?.updates, [
+            "The other project needs a weekly review.",
           ]);
+          assert.equal(
+            yield* fs.readFileString(contextPath),
+            "Existing facts\nRemember the project decision.\n",
+          );
           assert.isTrue(
             result.contextReview?.destinations.find(
               ({ projectId }) => projectId === proposedProject,
@@ -8545,7 +8549,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
               threadId,
               targetThreadId,
               commandId: CommandId.make("continue-save-new-project"),
-              contextDestinations: [projectId, proposedProject],
+              contextDestinations: [proposedProject],
               byOwnAgent: false,
               createdBy: "user",
               creationSource: "web",
@@ -8558,29 +8562,27 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             "The other project needs a weekly review.\n",
           );
         } else if (mode === "multiple projects") {
-          assert.deepEqual(result.contextReview?.updates, [
-            "Remember the project decision.",
-            "The other project needs a weekly review.",
-          ]);
+          assert.isUndefined(result.contextReview);
+          assert.equal(result.contextUpdate.status, "failed");
           assert.isFalse(result.sourceArchived);
           assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
-          assert.equal(yield* fs.readFileString(contextPath), "Existing facts\n");
-          const approve = (attempt: string) =>
-            management.continueInNewThread({
-              threadId,
-              targetThreadId,
-              commandId: CommandId.make(attempt),
-              contextDestinations: [projectId, otherProjectId],
-              byOwnAgent: false,
-              createdBy: "user",
-              creationSource: "web",
-            });
-          const failed = yield* approve("continue-save-failed");
-          assert.equal(failed.contextUpdate.status, "failed");
-          assert.isFalse(failed.sourceArchived);
-          assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
+          assert.equal(
+            yield* fs.readFileString(contextPath),
+            "Existing facts\nRemember the project decision.\n",
+          );
           yield* fs.makeDirectory(otherRoot);
-          const saved = yield* approve("continue-save-routed");
+          const saved = yield* management.continueInNewThread({
+            threadId,
+            targetThreadId,
+            commandId: CommandId.make("retry-automatic-project-save"),
+            retryContextOnly: true,
+            reviewProjectDestinations: true,
+            byOwnAgent: false,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          assert.isUndefined(saved.contextReview);
+          assert.equal(saved.contextUpdate.status, "updated");
           assert.isTrue(saved.sourceArchived);
           assert.equal(
             yield* fs.readFileString(contextPath),
