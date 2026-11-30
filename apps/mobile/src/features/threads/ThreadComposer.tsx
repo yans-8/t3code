@@ -833,9 +833,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   return (
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
-      className="px-[12px]"
+      className={PERSONAL_SHELL ? "border-t border-border-subtle bg-screen px-4" : "px-[12px]"}
       style={{
-        paddingTop: PERSONAL_SHELL ? 4 : 6,
+        paddingTop: PERSONAL_SHELL ? 8 : 6,
         paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
         backgroundColor:
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
@@ -844,7 +844,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
       <View
         className={
-          Platform.OS === "android"
+          Platform.OS === "android" || PERSONAL_SHELL
             ? "hidden"
             : "absolute inset-0 bg-linear-to-b from-screen/0 via-screen/60 to-screen/90"
         }
@@ -957,8 +957,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
         <ComposerSurface
           animateLayout={false}
+          solid={PERSONAL_SHELL}
           style={{
-            borderRadius: usesLargeControls ? 31 : PERSONAL_SHELL ? 22 : 27,
+            borderRadius: PERSONAL_SHELL ? 16 : usesLargeControls ? 31 : 27,
             borderCurve: "circular",
             overflow: "hidden",
             paddingVertical: surfacePaddingVertical,

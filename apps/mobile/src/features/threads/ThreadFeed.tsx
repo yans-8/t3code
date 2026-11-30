@@ -1639,7 +1639,7 @@ function useMarkdownStyles(): MarkdownStyleSets {
         dividerColor: markdownHrColor,
         contextChipBorderColor,
         fontSize: nativeMarkdownTypography.fontSize,
-        lineHeight: nativeMarkdownTypography.lineHeight,
+        lineHeight: nativeMarkdownTypography.lineHeight + (PERSONAL_SHELL ? 4 : 0),
         headingFontSizes: nativeMarkdownTypography.headingFontSizes,
         fontFamily: regularFontFamily,
         headingFontFamily: boldFontFamily,
@@ -2422,6 +2422,12 @@ function renderFeedEntry(
             context: message.context,
           })
         : null;
+      const promptPanel =
+        PERSONAL_SHELL &&
+        presentation.attribution === null &&
+        foldRowId === null &&
+        !hasReviewCommentContext &&
+        presentation.text.trim().length > 0;
       const hasBubble =
         fileCards === null &&
         (foldRowId !== null ||
@@ -2430,7 +2436,10 @@ function renderFeedEntry(
       return (
         <Animated.View
           // A prompt sits close to its own response; the answer's margin separates turns.
-          className={cn("items-end", props.userMessageGrouping.groupedWithNext ? "mb-1" : "mb-2")}
+          className={cn(
+            "items-end",
+            props.userMessageGrouping.groupedWithNext ? "mb-1" : promptPanel ? "mb-3" : "mb-2",
+          )}
           {...(enterAnimated ? { entering: FadeInDown.duration(220) } : {})}
         >
           {presentation.attribution === "t3code" ? (
@@ -2488,11 +2497,20 @@ function renderFeedEntry(
           ) : null}
           {hasBubble ? (
             <View
-              className="min-w-0 rounded-[20px]"
+              className={cn(
+                "min-w-0",
+                promptPanel
+                  ? "w-full rounded-xl border-s-[3px] border-s-focus/60"
+                  : "rounded-[20px]",
+              )}
               style={{
                 backgroundColor: userBubbleColor,
-                maxWidth: props.duoColumns ? "85%" : props.userBubbleMaxWidth,
-                ...(!bubbleBodyVisible
+                maxWidth: promptPanel
+                  ? "100%"
+                  : props.duoColumns
+                    ? "85%"
+                    : props.userBubbleMaxWidth,
+                ...(!bubbleBodyVisible || promptPanel
                   ? null
                   : hasReviewCommentContext
                     ? { width: props.reviewCommentBubbleWidth }
@@ -2519,7 +2537,12 @@ function renderFeedEntry(
                 />
               ) : null}
               {bubbleBodyVisible ? (
-                <View className={cn("gap-2 px-3.5 pb-2.5", foldRowId === null && "pt-2.5")}>
+                <View
+                  className={cn(
+                    "gap-2 px-3.5",
+                    promptPanel ? "py-3" : foldRowId === null ? "py-2.5" : "pb-2.5",
+                  )}
+                >
                   {pendingBubbleAttachments.map((attachment) =>
                     attachment.type === "image" && attachment.uploadedAttachmentId ? (
                       <MessageAttachmentImage
@@ -2593,7 +2616,10 @@ function renderFeedEntry(
                   ) : null}
                   {presentation.text.trim().length > 0 ? (
                     <MarkdownImageAvailableWidthContext
-                      value={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
+                      value={
+                        (promptPanel ? props.markdownContentWidth : props.userBubbleMaxWidth) -
+                        USER_BUBBLE_HORIZONTAL_PADDING * 2
+                      }
                     >
                       <CollapsibleUserMessageBody
                         collapsible={foldRowId === null}
@@ -2751,7 +2777,12 @@ function renderFeedEntry(
           onPlaybackStart={props.onPlaybackStart}
         />
         {showAssistantMeta ? (
-          <View className="mt-1 flex-row items-center gap-2">
+          <View
+            className={cn(
+              "mt-1 flex-row items-center gap-2",
+              PERSONAL_SHELL && "mt-3 border-t border-border-subtle",
+            )}
+          >
             <CopyTextButton
               accessibilityLabel={m(msg("Copy message"))}
               text={renderedText}
@@ -2780,7 +2811,12 @@ function renderFeedEntry(
               iconColor={iconSubtleColor}
               iconSize={props.replyActionSize.icon}
             />
-            <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
+            <Text
+              className={cn(
+                "font-t3-medium text-xs tabular-nums text-foreground-secondary",
+                PERSONAL_SHELL && "ms-auto pe-1 text-foreground-muted",
+              )}
+            >
               {timestampLabel}
             </Text>
           </View>
