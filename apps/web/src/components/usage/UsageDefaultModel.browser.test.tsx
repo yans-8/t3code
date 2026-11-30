@@ -294,3 +294,34 @@ it.each([
       .toBeVisible();
   },
 );
+
+it("shows measured Claude weekly spare with an untouched session window", async () => {
+  const claude: ServerProvider = {
+    ...provider("claudeAgent", "Claude", "Opus"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    usageLimits: {
+      checkedAt: new Date(now).toISOString(),
+      windows: [
+        { id: "session", label: "Session", kind: "session", usedPercent: 0 },
+        {
+          id: "weekly",
+          label: "Weekly",
+          kind: "weekly",
+          usedPercent: 0,
+          resetsAt: "2026-12-05T14:00:00Z",
+          windowDurationMins: 10_080,
+        },
+      ],
+    },
+  };
+  const previousProviders = providerMap.get(remoteId)!;
+  providerMap.set(remoteId, [...previousProviders, claude]);
+  using restore = new DisposableStack();
+  restore.defer(() => providerMap.set(remoteId, previousProviders));
+  await using screen = await render(
+    <UsageDefaultModel environmentId={remoteId} providers={[...providers, claude]} now={now} />,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: /Claude · Opus 16% spare/ }))
+    .toBeVisible();
+});

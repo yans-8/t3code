@@ -108,14 +108,15 @@ export function modelAccountSpare(provider: ServerProvider, model: string, now: 
       (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
   );
   if (windows.length === 0) return null;
-  return Math.min(
-    ...windows.map((window) => {
-      const remaining = remainingPercent(window);
-      if (remaining <= 15) return -Infinity;
-      const pace = windowPace(usagePaceWindow(provider.driver, limits, window, now), now);
-      return pace === null ? (remaining === 100 ? 0 : -Infinity) : remaining - pace;
-    }),
-  );
+  const measured = windows.flatMap((window) => {
+    const remaining = remainingPercent(window);
+    if (remaining <= 15) return [-Infinity];
+    const pace = windowPace(usagePaceWindow(provider.driver, limits, window, now), now);
+    if (pace !== null) return [remaining - pace];
+    // An untouched window without a clock constrains absolute capacity but has no measurable pace.
+    return remaining === 100 ? [] : [-Infinity];
+  });
+  return measured.length === 0 ? 0 : Math.min(...measured);
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.

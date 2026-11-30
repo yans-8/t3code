@@ -40,9 +40,10 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { UsageAccountMovePreview } from "./UsageAccountMovePreview";
 import { UsageDefaultModel } from "./UsageDefaultModel";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { filterLimitPresentations } from "./usageLimitVisibility";
+import { filterLimitPresentations, SONAM_CODEX_ACCOUNT } from "./usageLimitVisibility";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -431,6 +432,19 @@ export function UsageLimitsSection({
         hiddenLimits={hiddenLimits}
         onHiddenLimitsChange={onHiddenLimitsChange}
       />
+      {[...scoped].flatMap(([environmentId, presentation]) => {
+        const providers = presentation.serverConfig?.providers;
+        if (!providers?.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)) return [];
+        return [
+          <UsageAccountMovePreview
+            key={environmentId}
+            environmentId={environmentId}
+            environmentLabel={presentation.entry.target.label}
+            providers={selected.get(environmentId)?.serverConfig?.providers ?? providers}
+            now={now}
+          />,
+        ];
+      })}
       {defaultEnvironmentId && defaultEnvironment?.serverConfig ? (
         <UsageDefaultModel
           environmentId={defaultEnvironmentId}

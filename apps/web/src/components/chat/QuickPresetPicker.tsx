@@ -26,11 +26,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PopoverTitle } from "../ui/popover";
-import {
-  modelAccountSpare,
-  SONAM_CODEX_ACCOUNT,
-  SONAM_OVERFLOW_POINTS,
-} from "../usage/usageLimitVisibility";
+import { recommendModelPreset } from "../usage/recommendModelPreset";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { modelJumpLabelsByKey, WindowKeyDownListener } from "./ModelPickerContent";
 
@@ -129,33 +125,13 @@ export function QuickPresetPicker(props: {
     const name = slot.name.trim().toLowerCase();
     const original = slot.variants.get(provider) ?? slot.variants.get(undefined);
     if (recommended && MODES.includes(name)) {
-      const candidates = props.entries.flatMap((entry) => {
-        if (entry.driverKind !== "codex" && entry.driverKind !== "claudeAgent") return [];
-        const variant = slot.variants.get(entry.driverKind);
-        if (!variant) return [];
-        const preset = {
-          ...variant,
-          modelSelection: { ...variant.modelSelection, instanceId: entry.instanceId },
-        };
-        const state = resolve(preset);
-        if (state.kind !== "ready") return [];
-        const spare = modelAccountSpare(entry.snapshot, preset.modelSelection.model, now);
-        const shared = entry.instanceId === SONAM_CODEX_ACCOUNT;
-        const checkedAt = Date.parse(entry.snapshot.usageLimits?.checkedAt ?? "");
-        const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
-        if (shared && (!fresh || spare === null || spare < SONAM_OVERFLOW_POINTS)) return [];
-        return [{ preset, state, spare, shared }];
-      });
-      const preferred = name === "deep build" ? "claudeAgent" : "codex";
-      const personal = candidates.filter((candidate) => !candidate.shared);
-      const preferredAccount = personal.find(({ state }) => state.entry.instanceId === preferred);
-      const available = personal.filter(({ spare }) => spare === null || spare >= 0);
-      const recommendation =
-        available.find((candidate) => candidate === preferredAccount) ??
-        available.toSorted((a, b) => (b.spare ?? 0) - (a.spare ?? 0))[0] ??
-        candidates.find((candidate) => candidate.shared) ??
-        preferredAccount ??
-        personal[0];
+      const recommendation = recommendModelPreset(
+        slot,
+        props.entries,
+        now,
+        props.getModelDisabledReason,
+        messages,
+      );
       return {
         slot,
         preset: recommendation?.preset,
