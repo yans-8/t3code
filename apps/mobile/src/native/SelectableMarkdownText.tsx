@@ -1,4 +1,4 @@
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useMemo, useState } from "react";
 import { useGT } from "gt-react-native";
 import type { AssistantCitation } from "@t3tools/contracts";
@@ -13,6 +13,7 @@ import {
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
+import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
@@ -117,6 +118,11 @@ function SelectableMarkdownBody(props: SelectableMarkdownTextProps) {
   );
 }
 
+const CHAT_TABLE_LABEL_COLORS = {
+  light: ["#245baf", "#17684c", "#a64148", "#7241a3", "#87560e"],
+  dark: ["#93baff", "#78dcb0", "#ffa1a7", "#d4aaff", "#f6c577"],
+} as const;
+
 function ChatTable({
   table,
   definitions,
@@ -129,19 +135,16 @@ function ChatTable({
   const [grid, setGrid] = useState(false);
   const gt = useGT();
   const { textStyle } = textProps;
-  const stacked = useMemo(() => {
-    if (grid) return "";
-    const rows = table.rows.map((row, index) => {
-      const title = row[0] || table.headers[0] || gt("Row {n}", { n: index + 1 });
-      const fields = table.headers.slice(1).map((header, fieldIndex) => {
-        const label = header || gt("Column {n}", { n: fieldIndex + 2 });
-        const value = row[fieldIndex + 1];
-        return value ? `**${label}**<br>${value}` : `**${label}**`;
-      });
-      return [`#### ${title}`, ...fields].join("\n\n");
-    });
-    return withReferenceDefinitions(rows.join("\n\n---\n\n"), definitions);
-  }, [table, definitions, grid, gt]);
+  const { themeAppearance } = useAppearancePreferences();
+  const colors = CHAT_TABLE_LABEL_COLORS[themeAppearance];
+  const labels = table.headers.map((header, index) => {
+    const color = colors[index % colors.length]!;
+    return {
+      text: header || gt("Column {n}", { n: index + 1 }),
+      color,
+      backgroundColor: themeColorWithAlpha(color, 0.16),
+    };
+  });
   return (
     <View style={{ marginBottom: 8 }}>
       <Pressable
@@ -159,10 +162,63 @@ function ChatTable({
           {grid ? gt("View stacked rows") : gt("View grid")}
         </Text>
       </Pressable>
-      <MobileEnrichedMarkdownText
-        {...textProps}
-        markdown={grid ? withReferenceDefinitions(table.markdown, definitions) : stacked}
-      />
+      {grid ? (
+        <MobileEnrichedMarkdownText
+          {...textProps}
+          markdown={withReferenceDefinitions(table.markdown, definitions)}
+        />
+      ) : (
+        table.rows.map((row, rowIndex) => (
+          <View
+            // oxlint-disable-next-line react/no-array-index-key -- Streamed Markdown appends rows in source order.
+            key={rowIndex}
+            style={{
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: textStyle.dividerColor,
+              paddingVertical: 10,
+              gap: 4,
+            }}
+          >
+            {labels.map((label, column) => {
+              const value = row[column];
+              return (
+                <View
+                  // oxlint-disable-next-line react/no-array-index-key -- Columns are positional, including duplicate headers.
+                  key={column}
+                  style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
+                >
+                  <Text
+                    style={{
+                      color: label.color,
+                      backgroundColor: label.backgroundColor,
+                      borderRadius: 5,
+                      overflow: "hidden",
+                      paddingHorizontal: 7,
+                      paddingVertical: 2,
+                      maxWidth: "35%",
+                      fontSize: textStyle.fontSize * 0.8,
+                      fontWeight: "700",
+                    }}
+                  >
+                    {label.text}
+                  </Text>
+                  {value ? (
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <MobileEnrichedMarkdownText
+                        {...textProps}
+                        markdown={withReferenceDefinitions(
+                          column === 0 ? `#### ${value}` : value,
+                          definitions,
+                        )}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        ))
+      )}
     </View>
   );
 }

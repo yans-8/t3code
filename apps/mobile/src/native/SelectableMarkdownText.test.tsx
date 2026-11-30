@@ -5,15 +5,21 @@ import { SelectableMarkdownText } from "./SelectableMarkdownText";
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios", isPad: false },
+  StyleSheet: { hairlineWidth: 1 },
   Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
     <button type="button" onClick={onPress}>
       {children}
     </button>
   ),
-  Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+  Text: ({ children, style }: { children: ReactNode; style: { color?: string } }) => (
+    <span data-color={style.color}>{children}</span>
+  ),
   View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
+vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
+  useAppearancePreferences: () => ({ themeAppearance: "dark" }),
+}));
 vi.mock("../components/AssistantCitationSheet", () => ({ AssistantCitationSheet: () => null }));
 vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
 vi.mock("../lib/mobileTheme", () => ({ themeColorWithAlpha: () => "#abc" }));
@@ -45,7 +51,15 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
     );
     const buttons = () => [...container.querySelectorAll("button")];
     expect(buttons().map((button) => button.textContent)).toEqual(["View grid", "View grid"]);
-    expect(container.textContent).toContain(`#### Playback\n\n**Why**<br>[IINA][player]`);
+    expect(container.textContent).toContain("#### Playback");
+    expect(container.textContent).toContain("[IINA][player]");
+    const labels = [...container.querySelectorAll("span[data-color]")];
+    expect(
+      labels.find((label) => label.textContent === "Category")?.getAttribute("data-color"),
+    ).toBe("#93baff");
+    expect(labels.find((label) => label.textContent === "Why")?.getAttribute("data-color")).toBe(
+      "#78dcb0",
+    );
     expect(container.textContent).toContain(definition);
 
     act(() => buttons()[0]!.click());

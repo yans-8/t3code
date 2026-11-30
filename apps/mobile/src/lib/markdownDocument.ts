@@ -1,4 +1,4 @@
-import type { Root, RootContent } from "mdast";
+import type { PhrasingContent, Root, RootContent } from "mdast";
 import { unified, type Processor } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
@@ -580,6 +580,13 @@ export type ChatTableBlock =
       readonly rows: ReadonlyArray<readonly string[]>;
     };
 
+function chatTableLabel(node: PhrasingContent): string {
+  if (node.type === "image" || node.type === "imageReference") return node.alt ?? "";
+  if (node.type === "html") return "";
+  if ("value" in node) return node.value;
+  return "children" in node ? node.children.map(chatTableLabel).join("") : "";
+}
+
 export function splitChatTables(markdown: string): readonly ChatTableBlock[] | null {
   if (!markdown.includes("|")) return null;
   const [, source] = splitLeadingBom(markdown);
@@ -611,7 +618,7 @@ export function splitChatTables(markdown: string): readonly ChatTableBlock[] | n
       kind: "table",
       offset: start,
       markdown: source.slice(start, end),
-      headers: cells(header),
+      headers: header.children.map((cell) => cell.children.map(chatTableLabel).join("").trim()),
       rows: rows.map(cells),
     });
     offset = end;
