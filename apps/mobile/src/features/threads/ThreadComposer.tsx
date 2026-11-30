@@ -134,6 +134,8 @@ import {
   ComposerDictationToolbar,
 } from "../voice-input/ComposerDictationControl";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { useColdDraftFocus } from "./personal/useColdDraftFocus";
+import { RecoveredDictation } from "../voice-input/RecoveredDictation";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
@@ -497,6 +499,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onChangeDraftMessage: (text) => commitComposerDictation(composerDraftKey, text),
     onChangeSelection: composerMenu.onSelectionChange,
   });
+  useColdDraftFocus({
+    key: composerDraftKey,
+    enabled: PERSONAL_SHELL && !props.hidden && !props.isDraft,
+    focused: isFocused,
+    text: draftMessage,
+    selection: composerMenu.selection,
+    restore: (selection) => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelection(selection);
+      composerMenu.onSelectionChange(selection);
+    },
+  });
   const voicePhase = voiceInput.state.phase;
   const prevVoiceDraftKeyRef = useRef(composerDraftKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears held-voice HUD state when dictation ends, errors, or switches draft
@@ -856,6 +870,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       >
         {props.draftControls}
         {props.topAccessory}
+        {!voiceInput.isBusy && (
+          <RecoveredDictation
+            words={voiceInput.recovered}
+            destination={props.selectedThread.title}
+            onInsert={voiceInput.insertRecovered}
+            onDiscard={voiceInput.discardRecovered}
+          />
+        )}
+        {PERSONAL_SHELL &&
+        !props.isDraft &&
+        (draftMessage.length > 0 || voiceInput.isBusy || props.activeThreadBusy) ? (
+          <Text className="mb-1 text-xs text-foreground-muted">
+            {gt("{action} · {thread}", { action: sendLabel, thread: props.selectedThread.title })}
+          </Text>
+        ) : null}
         {PERSONAL_SHELL && isVoiceInputPresented && voiceInput.partialText.length > 0 ? (
           <ScrollView
             ref={dictationPreview}

@@ -1,3 +1,4 @@
+import { AppText } from "../../components/ui/AppText";
 import { FocusedApprovalEntry } from "../personal/FocusedApprovalEntry";
 import { EmailSendEvidence } from "./personal/EmailSendEvidence";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
@@ -98,6 +99,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import {
   AppState,
+  Pressable,
   Keyboard,
   Platform,
   useWindowDimensions,
@@ -160,6 +162,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   finishThreadMessageJump,
   pendingThreadMessageJump,
+  requestThreadMessageJump,
   subscribeThreadMessageJump,
 } from "./threadMessageJump";
 import {
@@ -564,6 +567,22 @@ function ThreadDetailBody(
     });
     return messageId;
   };
+  const [returnFromSource, setReturnFromSource] = useState<(() => void) | null>(null);
+  const captureReadingReturn = () => {
+    const list = listRef.current;
+    const restore = list && captureFeedReturnOffset(list.getState());
+    const editor = composerFocusedRef.current ? composerEditorRef.current : null;
+    const scope = threadScope.current.signal;
+    return () => {
+      if (scope.aborted || !navigation.isFocused()) return;
+      editor?.focus();
+      if (!list || list !== listRef.current || !restore) return;
+      const after = list.getState();
+      const offset = restore(after);
+      if (Math.abs(after.scroll - offset) > 1)
+        void list.scrollToOffset({ offset, animated: false });
+    };
+  };
   const personal = usePersonalThread({
     environmentId: props.environmentId,
     shell: props.selectedThread,
@@ -577,6 +596,30 @@ function ThreadDetailBody(
     queuedRuns: props.selectedThreadQueueCount,
     approvals: props.activePendingApprovals.length,
     questions: props.activePendingUserInput === null ? 0 : 1,
+    waiting: props.activePendingUserInput
+      ? {
+          title: props.activePendingUserInput.questions[0]?.question || gt("Question"),
+          requestId: props.activePendingUserInput.requestId,
+        }
+      : props.activePendingApproval
+        ? {
+            title:
+              props.activePendingApproval.detail ||
+              props.activePendingApproval.appName ||
+              props.activePendingApproval.requestKind,
+            requestId: props.activePendingApproval.requestId,
+          }
+        : null,
+    onOpenQueue: () =>
+      navigation.navigate("ThreadQueue", {
+        environmentId: props.environmentId,
+        threadId: props.selectedThread.id,
+      }),
+    onOpenDone: (messageId) => {
+      const resume = captureReadingReturn();
+      setReturnFromSource(() => resume);
+      requestThreadMessageJump(selectedThreadKey, messageId);
+    },
     editingQueuedRun: props.queuedRunEdit !== null,
     sendCommand: sendPersonalCommand,
     setDraftText: props.onChangeDraftMessage,
@@ -1639,7 +1682,6 @@ function ThreadDetailBody(
                       <ColumnWidth width={columnWidth}>
                         <ThreadFeed
                           listHeaderAccessory={personal.feedHeader}
-                          listFooterAccessory={personal.feedFooter}
                           toolCallVisibility={toolCallVisibility}
                           environmentId={props.environmentId}
                           threadId={props.selectedThread.id}
@@ -1821,28 +1863,29 @@ function ThreadDetailBody(
                       });
                     }}
                   />
+                  {returnFromSource ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      className="min-h-[44px] justify-center bg-panel px-4"
+                      onPress={() => {
+                        finishThreadMessageJump(selectedThreadKey);
+                        setReturnFromSource(null);
+                        returnFromSource();
+                      }}
+                    >
+                      <AppText className="font-t3-semibold text-foreground">
+                        {gt("Continue reading · {thread}", { thread: props.selectedThread.title })}
+                      </AppText>
+                    </Pressable>
+                  ) : (
+                    personal.feedFooter
+                  )}
                   {Platform.OS === "ios" && !props.draftMode && props.selectedThreadDetailRef ? (
                     <FocusedApprovalEntry
                       key={selectedThreadKey}
                       origin={props.selectedThreadDetailRef}
                       originTitle={props.selectedThread.title}
-                      captureReturn={() => {
-                        const list = listRef.current;
-                        const returnOffset = list && captureFeedReturnOffset(list.getState());
-                        const editor = composerFocusedRef.current
-                          ? composerEditorRef.current
-                          : null;
-                        const scope = threadScope.current.signal;
-                        return () => {
-                          if (scope.aborted || !navigation.isFocused()) return;
-                          editor?.focus();
-                          if (!list || list !== listRef.current || !returnOffset) return;
-                          const after = list.getState();
-                          const offset = returnOffset(after);
-                          if (Math.abs(after.scroll - offset) > 1)
-                            void list.scrollToOffset({ offset, animated: false });
-                        };
-                      }}
+                      captureReturn={captureReadingReturn}
                     />
                   ) : null}
                   <ComposerPanels

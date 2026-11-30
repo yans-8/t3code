@@ -8,6 +8,7 @@ import {
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 
+import { saveInterruptedWords } from "./interruptedWords";
 import { m } from "../../i18n/messages";
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
@@ -153,6 +154,9 @@ export class VoiceInputSession {
 
   private handleStateChange(state: VoiceInputState): void {
     const previousPhase = this.snapshot.state.phase;
+    if (state.phase === "error" && previousPhase === "recording" && this.ownerKey) {
+      saveInterruptedWords(this.ownerKey, this.snapshot.partialText);
+    }
     let elapsedSeconds = this.snapshot.elapsedSeconds;
     const partialText =
       state.phase === "recording" || state.phase === "transcribing"

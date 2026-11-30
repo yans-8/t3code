@@ -403,3 +403,40 @@ describe("global voice input", () => {
     expect(session.getSnapshot().focusedOwners.size).toBe(0);
   });
 });
+
+it("retains interrupted words only for their owner and consumes them once after later edits", async () => {
+  const { consumeRecoveredWords, recoveredDictation } = await import("./interruptedWords");
+  const { session, prepare } = createSession();
+  const words = "Check the pickup date before confirming the freight.";
+  prepare.mockResolvedValue({
+    locale: "en-US",
+    transcribe: async () => "",
+    streaming: { start: async ({ onPartial }) => onPartial(words), finish: async () => words },
+  });
+  const commit = vi.fn();
+  await session.start(
+    createVoiceInputTarget("interrupted-ember", () => "original", commit, { start: 8, end: 8 }),
+  );
+  await session.controller.interruptRecording();
+  expect(commit).not.toHaveBeenCalled();
+  expect(recoveredDictation("interrupted-acme")).toBe("");
+  expect(recoveredDictation("interrupted-ember")).toBe(words);
+  const append = vi.fn();
+  consumeRecoveredWords("interrupted-ember", words, append);
+  consumeRecoveredWords("interrupted-ember", words, append);
+  expect(append).toHaveBeenCalledTimes(1);
+  expect(append).toHaveBeenCalledWith(words);
+  expect(recoveredDictation("interrupted-ember")).toBe("");
+  session.dispose();
+});
+
+it("leaves an interrupted capture with no partial words empty", async () => {
+  const { recoveredDictation } = await import("./interruptedWords");
+  const { session } = createSession();
+  await session.start(
+    createVoiceInputTarget("silent", () => "keep", vi.fn(), { start: 4, end: 4 }),
+  );
+  await session.controller.interruptRecording();
+  expect(recoveredDictation("silent")).toBe("");
+  session.dispose();
+});

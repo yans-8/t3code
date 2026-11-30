@@ -99,6 +99,7 @@ function useStreamedText(threadRef: ScopedThreadRef, item: AssistantMessageItem)
 function PinnedReply(props: {
   readonly threadRef: ScopedThreadRef;
   readonly artifact: AssistantMessageItem;
+  readonly evidenceReply: TurnItem | undefined;
   readonly PinnedCard: SessionPinnedCardComponent;
   readonly send: ((text: string) => Promise<void>) | null;
   readonly onQuoteIntoComposer: () => void;
@@ -111,6 +112,7 @@ function PinnedReply(props: {
       threadRef={props.threadRef}
       text={text}
       messageId={props.artifact.id}
+      evidenceReply={props.evidenceReply}
       streaming={props.artifact.streaming}
       send={props.send}
       onQuoteIntoComposer={props.onQuoteIntoComposer}
@@ -122,6 +124,7 @@ function PinnedReply(props: {
 function AssistantReply(props: {
   readonly threadRef: ScopedThreadRef;
   readonly item: AssistantMessageItem;
+  readonly evidenceReply: TurnItem;
   readonly send: ((text: string) => Promise<void>) | null;
   readonly onQuoteIntoComposer: () => void;
   readonly onOpenMessageActions: (target: MessageActionTarget) => void;
@@ -134,6 +137,7 @@ function AssistantReply(props: {
         threadRef={props.threadRef}
         text={text}
         messageId={props.item.id}
+        evidenceReply={props.evidenceReply}
         streaming={props.item.streaming}
         send={props.send}
         onQuoteIntoComposer={props.onQuoteIntoComposer}
@@ -284,6 +288,7 @@ export function SessionThreadBody(props: {
         <PinnedReply
           threadRef={props.threadRef}
           artifact={props.artifact}
+          evidenceReply={props.items.find((row) => row.item.id === props.artifact?.id)}
           PinnedCard={props.PinnedCard}
           send={send}
           onQuoteIntoComposer={focusComposer}
@@ -396,6 +401,7 @@ export function SessionThreadBody(props: {
                     key={entry.item.id}
                     threadRef={props.threadRef}
                     item={entry.item}
+                    evidenceReply={entry}
                     send={send}
                     onQuoteIntoComposer={focusComposer}
                     onOpenMessageActions={setActionTarget}
@@ -438,6 +444,7 @@ export function SessionThreadBody(props: {
             threadRef={props.threadRef}
             send={send}
             placeholder={props.composerPlaceholder}
+            destination={shell?.title || props.composerPlaceholder}
             working={working}
             onStop={handleStop}
             onFocusChange={props.onComposerFocusChange}

@@ -28,6 +28,8 @@ import {
   ComposerDictationToolbar,
   DictationElapsedTime,
 } from "../../voice-input/ComposerDictationControl";
+import { useColdDraftFocus } from "../../threads/personal/useColdDraftFocus";
+import { RecoveredDictation } from "../../voice-input/RecoveredDictation";
 import { useVoiceInputController } from "../../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../../voice-input/voiceInputPresentation";
 import { PERSONAL_SHELL } from "../personal-shell";
@@ -40,6 +42,7 @@ export function LaneComposer({
   threadRef,
   send,
   placeholder,
+  destination,
   working,
   onStop,
   onFocusChange,
@@ -47,6 +50,7 @@ export function LaneComposer({
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly send: ((text: string) => Promise<void>) | null;
+  readonly destination: string;
   readonly placeholder: string;
   readonly working?: boolean;
   readonly onStop?: () => void;
@@ -93,7 +97,7 @@ export function LaneComposer({
 
   const voiceInput = useVoiceInputController({
     ownerKey: draftKey,
-    label: placeholder,
+    label: destination,
     readDraftMessage: () => getComposerDraftSnapshot(draftKey).text,
     selection,
     disabled: send === null || sending,
@@ -101,6 +105,19 @@ export function LaneComposer({
     onChangeSelection: setSelection,
   });
 
+  const [editorFocused, setEditorFocused] = useState(false);
+  useColdDraftFocus({
+    key: draftKey,
+    enabled: PERSONAL_SHELL && !!inputRef && send !== null,
+    focused: editorFocused,
+    text,
+    selection,
+    restore: (range) => {
+      inputRef?.current?.focus();
+      inputRef?.current?.setSelection(range.start, range.end);
+      setSelection(range);
+    },
+  });
   const voicePhase = voiceInput.state.phase;
   const prevDraftKeyRef = useRef(draftKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears held-voice state when dictation ends, errors, or switches lane
@@ -141,6 +158,21 @@ export function LaneComposer({
 
   return (
     <View className="border-t border-border bg-screen">
+      {(text.length > 0 || voiceInput.isBusy) && (
+        <Text className="px-3 pt-1 text-xs text-foreground-muted">
+          {working
+            ? gt("Queue for {destination}", { destination })
+            : gt("Reply to {destination}", { destination })}
+        </Text>
+      )}
+      {!voiceInput.isBusy && (
+        <RecoveredDictation
+          words={voiceInput.recovered}
+          destination={destination}
+          onInsert={voiceInput.insertRecovered}
+          onDiscard={voiceInput.discardRecovered}
+        />
+      )}
       {heldVoice && dictationActive ? (
         <View className="flex-row items-center gap-3 border-b border-border bg-panel px-4 py-2">
           {voiceInput.state.phase === "recording" ? (
@@ -239,8 +271,14 @@ export function LaneComposer({
             value={text}
             onChangeText={(next) => setComposerDraftText(draftKey, next)}
             onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
-            onFocus={() => onFocusChange?.(true)}
-            onBlur={() => onFocusChange?.(false)}
+            onFocus={() => {
+              setEditorFocused(true);
+              onFocusChange?.(true);
+            }}
+            onBlur={() => {
+              setEditorFocused(false);
+              onFocusChange?.(false);
+            }}
             placeholder={send === null ? gt("This connection cannot send") : placeholder}
             editable={send !== null && !voiceInput.freezesEditor}
             multiline

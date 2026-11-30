@@ -1,11 +1,13 @@
 import { useFocusEffect } from "@react-navigation/native";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import {
   voiceInputBlocksSubmission,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
+import { consumeRecoveredWords, recoveredDictation, recoveryKey } from "./interruptedWords";
+import { subscribeDeviceMark } from "../threads/personal/deviceMarks";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";
 import { createVoiceInputTarget } from "./voiceInputSession";
 
@@ -78,8 +80,27 @@ export function useVoiceInputController(input: {
   }, [session]);
 
   const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;
+  const owner = input.ownerKey;
+  const recovered = useSyncExternalStore(
+    (listener) => (owner ? subscribeDeviceMark(recoveryKey(owner), listener) : () => {}),
+    () => (owner ? recoveredDictation(owner) : ""),
+  );
   const isBusy = voiceInputBlocksSubmission(state);
   return {
+    recovered,
+    discardRecovered: () => {
+      if (owner) consumeRecoveredWords(owner, recovered);
+    },
+    insertRecovered: () => {
+      if (!owner || latestInput.current.ownerKey !== owner || isBusy) return;
+      const draft = input.readDraftMessage();
+      if (draft === null) return;
+      consumeRecoveredWords(owner, recovered, (words) => {
+        const joined = draft + (draft && !/\s$/u.test(draft) ? " " : "") + words;
+        input.onChangeDraftMessage(joined);
+        input.onChangeSelection({ start: joined.length, end: joined.length });
+      });
+    },
     isAvailable: global.isAvailable && (!global.isBusy || global.ownerKey === input.ownerKey),
     state,
     audioLevels: global.audioLevels,

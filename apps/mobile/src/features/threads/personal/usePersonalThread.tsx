@@ -12,6 +12,9 @@ import {
 import { useGT } from "gt-react-native";
 import { useContext, useState, type ReactNode } from "react";
 
+import { ScrollView } from "react-native";
+import { Sheet } from "../../../components/ui/Sheet";
+import { RequestControls } from "../../personal/session/SessionRequests";
 import * as Dialog from "../../../components/ui/Dialog";
 import type { ThreadFeedEntry } from "../../../lib/threadActivity";
 import { readEnvironmentScope } from "../../../state/session";
@@ -53,6 +56,9 @@ export function usePersonalThread(input: {
   readonly queuedRuns: number;
   readonly approvals: number;
   readonly questions: number;
+  readonly waiting: { readonly title: string; readonly requestId: string } | null;
+  readonly onOpenDone: (messageId: MessageId) => void;
+  readonly onOpenQueue: () => void;
   readonly editingQueuedRun: boolean;
   readonly sendCommand: (text: string) => Promise<MessageId | null>;
   readonly setDraftText: (text: string) => void;
@@ -67,6 +73,10 @@ export function usePersonalThread(input: {
   const [reopenRunId] = useState(() =>
     threadHasUnseenCompletion(input.shell) ? (input.shell.latestRun?.runId ?? null) : null,
   );
+  const [readingRequest, setReadingRequest] = useState<{
+    readonly title: string;
+    readonly requestId: string;
+  } | null>(null);
   const [reopenDismissed, setReopenDismissed] = useState(false);
   const canOperate = input.canOperate && !input.draft;
 
@@ -151,6 +161,9 @@ export function usePersonalThread(input: {
         runActive: input.busy,
         backgroundTasks: input.shell.pendingBackgroundTasks,
       })}
+      waitingTitle={input.waiting?.title ?? null}
+      {...(latestAssistant && { onDone: () => input.onOpenDone(latestAssistant.id) })}
+      onWaiting={input.waiting ? () => setReadingRequest(input.waiting) : input.onOpenQueue}
       onDismiss={() => setReopenDismissed(true)}
     />
   ) : null;
@@ -220,7 +233,17 @@ export function usePersonalThread(input: {
   const readingPlayer: ReactNode = <ReadingStopButton />;
 
   const overlay = (_top: number): ReactNode =>
-    actionTarget !== null ? (
+    readingRequest ? (
+      <Sheet title={readingRequest.title} onClose={() => setReadingRequest(null)}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          className="flex-1 px-3"
+          keyboardShouldPersistTaps="handled"
+        >
+          <RequestControls shell={input.shell} requestId={readingRequest.requestId} />
+        </ScrollView>
+      </Sheet>
+    ) : actionTarget !== null ? (
       <MessageActionSheet
         target={actionTarget}
         thread={actions}

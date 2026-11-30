@@ -5,8 +5,13 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 
-function Row(props: { readonly label: string; readonly value: string; readonly muted?: boolean }) {
-  return (
+function Row(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly muted?: boolean;
+  readonly onPress?: () => void;
+}) {
+  const content = (
     <View className="flex-row gap-3">
       <Text className="w-16 text-xs text-foreground-muted">{props.label}</Text>
       <Text
@@ -21,6 +26,17 @@ function Row(props: { readonly label: string; readonly value: string; readonly m
       </Text>
     </View>
   );
+  return props.onPress ? (
+    <Pressable
+      accessibilityRole="button"
+      className="min-h-[44px] justify-center"
+      onPress={props.onPress}
+    >
+      {content}
+    </Pressable>
+  ) : (
+    content
+  );
 }
 
 /**
@@ -30,6 +46,9 @@ function Row(props: { readonly label: string; readonly value: string; readonly m
  */
 export function ThreadReopenCard(props: {
   readonly handoff: ReopenHandoff;
+  readonly waitingTitle: string | null;
+  readonly onWaiting: () => void;
+  readonly onDone?: () => void;
   readonly onDismiss: () => void;
 }) {
   const gt = useGT();
@@ -89,12 +108,17 @@ export function ThreadReopenCard(props: {
     >
       <View className="min-w-0 flex-1 gap-1">
         {handoff.done !== null ? (
-          <Row label={gt("Done", { $context: "work finished" })} value={handoff.done} />
+          <Row
+            label={gt("Done", { $context: "work finished" })}
+            value={handoff.done}
+            {...(props.onDone && { onPress: props.onDone })}
+          />
         ) : null}
         {waiting.length > 0 ? (
           <Row
             label={gt("Waiting", { $context: "work waiting on the user" })}
-            value={waiting.join(" · ")}
+            value={props.waitingTitle || waiting.join(" · ")}
+            onPress={props.onWaiting}
           />
         ) : null}
         {handoff.next !== null ? (
