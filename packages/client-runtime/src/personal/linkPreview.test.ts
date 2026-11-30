@@ -28,8 +28,8 @@ describe("previewableLinkSource", () => {
     expect(previewableLinkSource("https://app.slack.com/client/T1/C1")).toBe("slack");
     expect(previewableLinkSource("https://acme.slack.com/archives/C1/p1")).toBe("slack");
     expect(previewableLinkSource("https://www.LinkedIn.com/in/someone")).toBe("linkedin");
-    expect(previewableLinkSource("https://notslack.com/x")).toBeNull();
-    expect(previewableLinkSource("https://slack.com.evil.example/x")).toBeNull();
+    expect(previewableLinkSource("https://notslack.com/x")).toBe("web");
+    expect(previewableLinkSource("https://slack.com.evil.example/x")).toBe("web");
     expect(previewableLinkSource("ftp://slack.com/x")).toBeNull();
     expect(previewableLinkSource("not a url")).toBeNull();
   });
@@ -41,7 +41,17 @@ describe("previewableLinksInText", () => {
       previewableLinksInText(
         "See https://acme.slack.com/archives/C1/p1. Also [mail](https://mail.superhuman.com/t/1), https://github.com/x and https://acme.slack.com/archives/C1/p1 again",
       ),
-    ).toEqual(["https://acme.slack.com/archives/C1/p1", "https://mail.superhuman.com/t/1"]);
+    ).toEqual([
+      "https://acme.slack.com/archives/C1/p1",
+      "https://mail.superhuman.com/t/1",
+      "https://github.com/x",
+    ]);
+  });
+
+  it("finds the pasted Metropolitan Diary URL", () => {
+    const url = "https://www.nytimes.com/2026/11/29/nyregion/metropolitan-diary.html";
+    expect(previewableLinksInText(url)).toEqual([url]);
+    expect(previewableLinkSource("https://user:password@nytimes.com/")).toBeNull();
   });
 
   it("reads at most five links from one paste", () => {
@@ -84,6 +94,17 @@ describe("formatLinkPreviewBlock", () => {
 });
 
 describe("appendLinkPreviews", () => {
+  it("keeps public and display-only previews out of the sent message", () => {
+    const url = "https://www.nytimes.com/2026/11/29/nyregion/metropolitan-diary.html";
+    const prompt = `See ${url} and ${slackPreview.url} `;
+    expect(
+      appendLinkPreviews(prompt, [
+        { ...slackPreview, source: "web", url },
+        { ...slackPreview, displayOnly: true },
+      ]),
+    ).toBe(prompt);
+  });
+
   it("adds a block for each preview whose link is still in the message", () => {
     const gone = { ...slackPreview, url: "https://www.linkedin.com/in/gone" };
     const prompt = `Summarize ${slackPreview.url}  `;
