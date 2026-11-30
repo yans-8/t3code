@@ -45,7 +45,7 @@ export function FocusedApprovalEntry({ origin, originTitle, captureReturn }: Pro
           setTarget(next);
           setOpen(true);
         }}
-        className="min-h-11 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-1.5 active:opacity-70"
+        className="min-h-[44px] flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-1.5 active:opacity-70"
       >
         <SymbolView
           name="envelope.badge"
@@ -68,7 +68,7 @@ export function FocusedApprovalEntry({ origin, originTitle, captureReturn }: Pro
             <Pressable
               accessibilityRole="button"
               onPress={() => setOpen(false)}
-              className="min-h-11 flex-row items-center gap-2 py-1 active:opacity-70"
+              className="min-h-[44px] flex-row items-center gap-2 py-1 active:opacity-70"
             >
               <SymbolView name="chevron.left" size={14} tintColorClassName="accent-foreground" />
               <AppText className="min-w-0 flex-1 font-t3-semibold text-base text-foreground">

@@ -85,7 +85,7 @@ function CardButton(props: {
       disabled={props.disabled}
       onPress={props.onPress}
       className={cn(
-        "min-h-11 min-w-11 flex-row items-center justify-center gap-2 rounded-full px-4 active:opacity-70",
+        "min-h-[44px] min-w-[44px] flex-row items-center justify-center gap-2 rounded-full px-4 active:opacity-70",
         props.disabled
           ? "bg-subtle-strong"
           : props.tone === "primary"
@@ -317,7 +317,7 @@ export function EmailCard(props: {
         <View
           accessibilityLabel={receiptSummary}
           className={cn(
-            "my-1.5 min-h-11 flex-row items-center gap-2 rounded-2xl border bg-card pl-3 pr-1",
+            "my-1.5 min-h-[44px] flex-row items-center gap-2 rounded-2xl border bg-card pl-3 pr-1",
             flash ? "border-focus" : "border-border",
           )}
           style={{ direction: "ltr" }}
@@ -335,7 +335,7 @@ export function EmailCard(props: {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt("Show email draft")}
-            className="min-h-11 items-center justify-center px-2 active:opacity-70"
+            className="min-h-[44px] items-center justify-center px-2 active:opacity-70"
             onPress={() => {
               void Haptics.selectionAsync();
               setExpandedReceipt(true);
@@ -349,7 +349,7 @@ export function EmailCard(props: {
               accessibilityLabel={gt("Reopen", {
                 $context: "verb, re-enables an answered email draft",
               })}
-              className="min-h-11 items-center justify-center px-2 active:opacity-70"
+              className="min-h-[44px] items-center justify-center px-2 active:opacity-70"
               onPress={reopen}
             >
               <Text className="font-t3-medium text-xs text-foreground">
@@ -373,7 +373,7 @@ export function EmailCard(props: {
         )}
         style={{ direction: "ltr" }}
       >
-        <View className="min-h-11 flex-row items-center gap-2 border-b border-border-subtle pl-3 pr-1">
+        <View className="min-h-[44px] flex-row items-center gap-2 border-b border-border-subtle pl-3 pr-1">
           <SymbolView
             name="envelope.badge"
             size={14}
@@ -386,7 +386,7 @@ export function EmailCard(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("Hide email draft")}
-              className="min-h-11 flex-row items-center gap-1 px-2 active:opacity-70"
+              className="min-h-[44px] flex-row items-center gap-1 px-2 active:opacity-70"
               onPress={() => {
                 void Haptics.selectionAsync();
                 setExpandedReceipt(false);
@@ -411,7 +411,7 @@ export function EmailCard(props: {
             <Pressable
               accessibilityRole="link"
               accessibilityLabel={gt("Open thread")}
-              className="size-11 items-center justify-center"
+              className="size-[44px] items-center justify-center"
               onPress={() => void Linking.openURL(draft.threadUrl!)}
             >
               <SymbolView name="arrow.up.right" size={14} tintColorClassName="accent-foreground" />
@@ -420,7 +420,7 @@ export function EmailCard(props: {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt("Copy email body")}
-            className="size-11 items-center justify-center"
+            className="size-[44px] items-center justify-center"
             onPress={() => copyTextWithHaptic(editing?.body ?? draft.body)}
           >
             <SymbolView name="doc.on.doc" size={14} tintColorClassName="accent-foreground" />

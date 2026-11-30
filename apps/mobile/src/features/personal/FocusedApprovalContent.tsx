@@ -74,7 +74,7 @@ export function FocusedApprovalContent({ target }: { readonly target: FocusedApp
         {target.threadTitle}
       </AppText>
       <Pressable
-        className="min-h-11 flex-row items-center gap-2"
+        className="min-h-[44px] flex-row items-center gap-2"
         accessibilityRole="button"
         accessibilityState={{ expanded: showSource }}
         onPress={() => setShowSource(!showSource)}
@@ -94,7 +94,7 @@ export function FocusedApprovalContent({ target }: { readonly target: FocusedApp
       ) : null}
       {current && changed ? (
         <Pressable
-          className="min-h-11 justify-center rounded-xl bg-secondary px-3 py-2"
+          className="min-h-[44px] justify-center rounded-xl bg-secondary px-3 py-2"
           accessibilityRole="button"
           onPress={() => {
             setReviewed({ ...target, ...current });
