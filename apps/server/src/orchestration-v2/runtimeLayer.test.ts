@@ -8418,7 +8418,13 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
-  it.effect.each(["single project", "multiple projects", "new project"] as const)(
+  const contextSaveModes = [
+    "single project",
+    "source update without edits",
+    "multiple projects",
+    "new project",
+  ] as const;
+  it.effect.each(contextSaveModes)(
     "saves context before archiving the continuation source for %s",
     (mode) =>
       Effect.gen(function* () {
@@ -8477,26 +8483,39 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const releaseContextSave = yield* Deferred.make<void>();
         generator.generateProjectContext = ({ prompt, reviewProjectDestinations }) =>
           Effect.succeed({
-            edits: [
-              {
-                before: "",
-                after: prompt.includes("Project update: The other project")
-                  ? "The other project needs a weekly review."
-                  : "Remember the project decision.",
-              },
-            ],
-            ...(mode !== "single project" && reviewProjectDestinations
+            edits:
+              mode === "source update without edits" && reviewProjectDestinations
+                ? []
+                : [
+                    {
+                      before: "",
+                      after: prompt.includes("Project update: The other project")
+                        ? "The other project needs a weekly review."
+                        : "Remember the project decision.",
+                    },
+                  ],
+            ...(mode === "source update without edits" && reviewProjectDestinations
               ? {
                   updates: [
-                    { text: "Remember the project decision.", belongsInSourceProject: true },
                     {
-                      text: "The other project needs a weekly review.",
-                      belongsInSourceProject: false,
-                      destination: mode === "new project" ? proposedProject : otherProjectId,
+                      text: "Remember the project decision.",
+                      belongsInSourceProject: true,
+                      destination: projectId,
                     },
                   ],
                 }
-              : {}),
+              : mode !== "single project" && reviewProjectDestinations
+                ? {
+                    updates: [
+                      { text: "Remember the project decision.", belongsInSourceProject: true },
+                      {
+                        text: "The other project needs a weekly review.",
+                        belongsInSourceProject: false,
+                        destination: mode === "new project" ? proposedProject : otherProjectId,
+                      },
+                    ],
+                  }
+                : {}),
           }).pipe(
             Effect.tap(() =>
               Deferred.succeed(contextSaveStarted, undefined).pipe(
@@ -8604,7 +8623,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.equal(yield* fs.readFileString(contextPath), "Existing facts\n");
         yield* Deferred.succeed(releaseContextSave, undefined);
         const result = yield* Fiber.join(continuation);
-        if (mode !== "single project") {
+        if (mode === "multiple projects" || mode === "new project") {
           // Context failures and review steps leave the source session intact.
           assert.deepEqual((yield* orchestrator.getThreadProjection(laneId)).thread.tags, laneTags);
         }
