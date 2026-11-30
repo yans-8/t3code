@@ -1452,6 +1452,7 @@ export function appendComposerDraftAttachments(
     readonly restore?: boolean;
     readonly appendReference?: boolean;
     readonly insertion?: ComposerDraftInsertion;
+    readonly caption?: string;
     readonly maxAttachments?: number;
   },
 ): number {
@@ -1514,6 +1515,10 @@ export function appendComposerDraftAttachments(
       removed = existing.attachments.filter(
         (attachment) => !draft.attachments.includes(attachment),
       );
+    }
+    if (options?.caption) {
+      const separator = draft.text.length > 0 && !draft.text.endsWith("\n") ? "\n" : "";
+      draft = { ...draft, text: draft.text + separator + options.caption };
     }
     return {
       ...current,

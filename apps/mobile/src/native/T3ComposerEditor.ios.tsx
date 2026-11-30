@@ -200,8 +200,6 @@ export function ComposerEditor({
   const skillLabels = useMemo(() => composerSkillLabels(skills), [skills]);
   const { modelsBySource, modelTokens } = useComposerModelTokens(props.value, models);
   const chipTextColor = createNativeComposerTheme(theme).text;
-  const compactImageLabel = gt("Image");
-  const compactVideoLabel = gt("Video");
   const tokensJson = useMemo(() => {
     return JSON.stringify(
       composerContextEditorTokens(props.value, tokens, skillLabels, modelTokens).map((token) => {
@@ -218,14 +216,11 @@ export function ComposerEditor({
           presentation,
           token.type === "mention" ? token.value : contextRecordFileName(record),
         );
-        const mediaLabel =
-          props.compactMediaChips && token.type === "context" && record
-            ? presentation.icon === "image"
-              ? compactImageLabel
-              : presentation.icon === "film"
-                ? compactVideoLabel
-                : null
-            : null;
+        const symbolOnly =
+          props.compactMediaChips &&
+          token.type === "context" &&
+          record &&
+          (presentation.icon === "image" || presentation.icon === "film");
         return {
           type: token.type === "citation" ? "context" : token.type,
           source: token.source,
@@ -242,7 +237,9 @@ export function ComposerEditor({
               : model
                 ? model.label
                 : token.type === "context"
-                  ? (mediaLabel ?? `${token.label}${record ? "" : " · unavailable"}`)
+                  ? symbolOnly
+                    ? ""
+                    : `${token.label}${record ? "" : " · unavailable"}`
                   : token.type === "citation"
                     ? token.value
                     : basename(token.value).normalize("NFC"),
@@ -260,8 +257,6 @@ export function ComposerEditor({
     tokens,
     props.context,
     props.compactMediaChips,
-    compactImageLabel,
-    compactVideoLabel,
     skillLabels,
     modelsBySource,
     modelTokens,

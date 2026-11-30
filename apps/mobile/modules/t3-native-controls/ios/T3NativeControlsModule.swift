@@ -12,6 +12,7 @@ public final class T3NativeControlsModule: Module {
   private var filePresentation: T3NativeFilePresentation?
   private var imageViewer: T3NativeImageViewer?
   private var attachmentGallery: T3AttachmentGallery?
+  @MainActor private var attachmentPickerPending = false
   /// The last file preview that closed. Written on main, read synchronously from JS.
   private let filePreviewActivity = NSLock()
   private var finishedFilePreview: String?
@@ -71,24 +72,58 @@ public final class T3NativeControlsModule: Module {
 
     AsyncFunction("pickAttachmentGallery") {
       (limit: Int, allowsVideos: Bool, _: String?, promise: Promise) in
-      guard limit > 0, self.attachmentGallery == nil,
-        let presenter = self.appContext?.utilities?.currentViewController(),
-        presenter.viewIfLoaded?.window != nil,
-        presenter.presentedViewController == nil
-      else {
-        promise.resolve(["assets": []])
-        return
-      }
-      let gallery = T3AttachmentGallery(limit: limit, allowsVideos: allowsVideos) {
-        [weak self] results in
-        self?.attachmentGallery = nil
-        Task {
-          let picked = await T3AttachmentGallery.export(results)
-          promise.resolve(["assets": picked.assets, "failed": picked.failed])
+      Task { @MainActor in
+        guard limit > 0, !self.attachmentPickerPending,
+          let presenter = self.appContext?.utilities?.currentViewController(),
+          presenter.viewIfLoaded?.window != nil,
+          presenter.presentedViewController == nil
+        else {
+          promise.resolve(["assets": []])
+          return
         }
+        self.attachmentPickerPending = true
+        @MainActor func complete(_ assets: [[String: Any]], failed: Int = 0, caption: String = "") {
+          self.attachmentGallery = nil
+          self.attachmentPickerPending = false
+          promise.resolve(["assets": assets, "failed": failed, "caption": caption])
+        }
+        @MainActor func showSystemPicker() {
+          guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
+            complete([])
+            return
+          }
+          let gallery = T3AttachmentGallery(limit: limit, allowsVideos: allowsVideos) { results in
+            Task { @MainActor in
+              let picked = await T3AttachmentGallery.export(results)
+              complete(picked.assets, failed: picked.failed)
+            }
+          }
+          self.attachmentGallery = gallery
+          presenter.present(gallery.picker, animated: true)
+        }
+        guard Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryUsageDescription") != nil else {
+          showSystemPicker()
+          return
+        }
+        var access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if access == .notDetermined {
+          access = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        }
+        guard access == .authorized || access == .limited else {
+          showSystemPicker()
+          return
+        }
+        guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
+          complete([])
+          return
+        }
+        let gallery = T3DraftPhotoPickerController(
+          limit: limit, allowsVideos: allowsVideos, limitedAccess: access == .limited,
+          onFinish: { assets, failed, caption in complete(assets, failed: failed, caption: caption) },
+          onUseSystemPicker: showSystemPicker
+        )
+        presenter.present(gallery, animated: true)
       }
-      self.attachmentGallery = gallery
-      presenter.present(gallery.picker, animated: true)
     }.runOnQueue(.main)
 
     AsyncFunction("presentVideo") { (url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) in

@@ -384,9 +384,11 @@ describe("composer file attachments", () => {
       height: 1080,
     };
 
-    it("stores selected gallery media before removing its temporary copy", async () => {
-      mocks.pickGallery.mockResolvedValue({ assets: [video] });
-      mocks.size.mockReturnValue(video.fileSize);
+    it("keeps gallery selection order and caption while cleaning temporary copies", async () => {
+      mocks.pickGallery.mockResolvedValue({ assets: [video, image], caption: "  Review these  " });
+      mocks.size.mockImplementation((uri: string) =>
+        uri.endsWith("clip.mov") ? video.fileSize : 3,
+      );
 
       const result = await pickComposerMedia({
         existingCount: 0,
@@ -396,7 +398,9 @@ describe("composer file attachments", () => {
 
       expect(result.attachments).toEqual([
         expect.objectContaining({ type: "file", fileUri: `${STORED}-clip.mov` }),
+        expect.objectContaining({ type: "image", name: "photo.png" }),
       ]);
+      expect(result.caption).toBe("Review these");
       expect(mocks.pickGallery).toHaveBeenCalledWith(expect.any(Number), true, null);
       expect(mocks.pickMedia).not.toHaveBeenCalled();
       expect(mocks.delete).toHaveBeenCalledWith(video.uri);

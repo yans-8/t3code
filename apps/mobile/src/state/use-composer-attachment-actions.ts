@@ -11,6 +11,7 @@ import type { ComposerTextPaste } from "../components/ComposerEditor";
 import {
   convertPastedImagesToAttachments,
   createPastedTextComposerAttachment,
+  hasComposerAttachmentGallery,
   pickComposerFiles,
   pickComposerMedia,
   removePersistedComposerAttachmentFile,
@@ -21,7 +22,6 @@ import {
   captureComposerDraftInsertion,
   countComposerDraftAttachmentsAfterSelection,
   getComposerDraftSnapshot,
-  type ComposerDraftInsertion,
 } from "./use-composer-drafts";
 import { startComposerDraftOperation } from "./composerDraftOperations";
 
@@ -32,11 +32,12 @@ export function useComposerAttachmentActions(props: {
 }) {
   const reservedNames = useRef(new Map<string, Set<string>>());
   const capabilities = props.serverConfig?.environment.capabilities;
+  const compactMedia = PERSONAL_SHELL && hasComposerAttachmentGallery();
   const append = async (
     key: string,
     signal: AbortSignal,
     attachments: ReadonlyArray<DraftComposerAttachment>,
-    insertion: ComposerDraftInsertion,
+    options: NonNullable<Parameters<typeof appendComposerDraftAttachments>[2]>,
   ) => {
     if (signal.aborted) {
       await Promise.all(
@@ -46,7 +47,7 @@ export function useComposerAttachmentActions(props: {
       );
       return 0;
     }
-    return appendComposerDraftAttachments(key, attachments, { appendReference: true, insertion });
+    return appendComposerDraftAttachments(key, attachments, options);
   };
   // A picker may finish after its draft was discarded or the composer moved off it.
   const withDraftOperation = async <T>(key: string, work: (signal: AbortSignal) => Promise<T>) => {
@@ -74,7 +75,9 @@ export function useComposerAttachmentActions(props: {
     const insertion = captureComposerDraftInsertion(key);
     await withDraftOperation(key, async (signal) => {
       const result = await pickComposerMedia({
-        existingCount: countComposerDraftAttachmentsAfterSelection(key, insertion),
+        existingCount: compactMedia
+          ? getComposerDraftSnapshot(key).attachments.length
+          : countComposerDraftAttachmentsAfterSelection(key, insertion),
         maxVideoBytes: capabilities?.fileAttachments?.maxUploadBytes,
         showGallery: PERSONAL_SHELL,
         acceptSelection: () => !signal.aborted,
@@ -82,7 +85,11 @@ export function useComposerAttachmentActions(props: {
       report(
         m(msg("Could not attach photo or video")),
         result.error,
-        await append(key, signal, result.attachments, insertion),
+        await append(key, signal, result.attachments, {
+          appendReference: !compactMedia,
+          insertion,
+          ...(result.caption ? { caption: result.caption } : {}),
+        }),
       );
     });
   };
@@ -106,7 +113,7 @@ export function useComposerAttachmentActions(props: {
       report(
         m(msg("Could not attach file")),
         result.error,
-        await append(key, signal, result.files, insertion),
+        await append(key, signal, result.files, { appendReference: true, insertion }),
       );
     });
   };
@@ -117,7 +124,10 @@ export function useComposerAttachmentActions(props: {
     return withDraftOperation(key, async (signal) => {
       try {
         const result = await convertPastedImagesToAttachments({ uris });
-        const rejected = await append(key, signal, result.attachments, insertion);
+        const rejected = await append(key, signal, result.attachments, {
+          appendReference: !compactMedia,
+          insertion,
+        });
         report(m(msg("Could not paste images")), result.error, rejected);
         if (signal.aborted) return false;
         if (result.error) return false;
@@ -150,8 +160,8 @@ export function useComposerAttachmentActions(props: {
           maxBytes: clampFileAttachmentUploadBytes(maxBytes),
         });
         const rejected = await append(key, signal, [attachment], {
-          text: paste.value,
-          ...paste.selection,
+          appendReference: true,
+          insertion: { text: paste.value, ...paste.selection },
         });
         if (rejected) await removePersistedComposerAttachmentFile(attachment.fileUri);
         report(m(msg("Could not attach pasted text")), null, rejected);

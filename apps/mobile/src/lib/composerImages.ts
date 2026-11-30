@@ -446,6 +446,7 @@ export async function pickComposerMedia(input: {
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly error: string | null;
+  readonly caption?: string;
 }> {
   const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
   if (remainingSlots <= 0) {
@@ -465,11 +466,13 @@ export async function pickComposerMedia(input: {
   const endHandoff = beginForegroundHandoff();
   let assets: readonly GalleryAsset[];
   let failed = 0;
+  let caption: string | undefined;
   try {
     if (gallery?.pickAttachmentGallery) {
       const result = await gallery.pickAttachmentGallery(remainingSlots, allowsVideos, null);
       assets = result.assets;
       failed = result.failed ?? 0;
+      caption = result.caption?.trim();
     } else {
       const imagePicker = await loadImagePicker();
       const result = await imagePicker.launchImageLibraryAsync({
@@ -494,12 +497,13 @@ export async function pickComposerMedia(input: {
 
   try {
     if (input.acceptSelection?.() === false) return { attachments: [], error: null };
-    return await preparePickedComposerMedia({
+    const picked = await preparePickedComposerMedia({
       assets,
       remainingSlots,
       maxVideoBytes: input.maxVideoBytes,
       failed,
     });
+    return caption && picked.attachments.length > 0 ? { ...picked, caption } : picked;
   } finally {
     if (usingGallery && assets.length > 0) {
       const { File } = await import("expo-file-system");

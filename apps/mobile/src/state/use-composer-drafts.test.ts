@@ -442,6 +442,37 @@ function modelReconciliationHarness(
 }
 
 describe("mobile composer drafts", () => {
+  it("adds gallery media and a caption without putting filenames in the text", () => {
+    const key = "gallery-caption";
+    const attachments = [
+      {
+        type: "file" as const,
+        id: "gallery-photo",
+        name: "photo.png",
+        mimeType: "image/png",
+        sizeBytes: 10,
+        fileUri: "file:///photo.png",
+      },
+      {
+        type: "file" as const,
+        id: "gallery-video",
+        name: "clip.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 12,
+        fileUri: "file:///clip.mp4",
+      },
+    ];
+    setComposerDraftText(key, "Existing message");
+    expect(appendComposerDraftAttachments(key, attachments, { caption: "Check these two" })).toBe(
+      0,
+    );
+    expect(getComposerDraftSnapshot(key)).toMatchObject({
+      text: "Existing message\nCheck these two",
+      attachments,
+    });
+    expect(getComposerDraftSnapshot(key).context).toBeUndefined();
+  });
+
   it.each([false, true])(
     "restores visible file chips from legacy drafts (archived: %s)",
     async (archived) => {

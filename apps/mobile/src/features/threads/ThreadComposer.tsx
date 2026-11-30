@@ -60,10 +60,7 @@ import {
   useComposerDraft,
   useComposerDraftResetGeneration,
 } from "../../state/use-composer-drafts";
-import {
-  inlineComposerAttachmentIds,
-  type ComposerDocumentAttachment,
-} from "../../lib/composerContext";
+import { type ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
@@ -354,15 +351,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     draftAttachments,
     (attachment) => uploadStates[composerAttachmentUploadKey(props.environmentId, attachment.id)],
   );
-  const compactStripAttachments = (() => {
-    if (!PERSONAL_SHELL || !draftContext || stripAttachments.length === 0) return stripAttachments;
-    const inlineIds = inlineComposerAttachmentIds(draftMessage, draftContext);
-    return stripAttachments.filter((attachment) => {
-      if (!inlineIds.has(attachment.id)) return true;
-      const upload = uploadStates[composerAttachmentUploadKey(props.environmentId, attachment.id)];
-      return upload !== undefined && upload.status !== "ready";
-    });
-  })();
+  const usesCompactMedia = PERSONAL_SHELL && hasComposerAttachmentGallery();
   const attachmentsUploading =
     props.connectionState === "connected" &&
     composerAttachmentsStillUploading({
@@ -758,13 +747,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       ) : null}
       {stripAttachments.length > 0 || pendingNativeImageCount > 0 ? (
         <Animated.View
-          className="px-[14px] pb-2.5 pt-2"
+          className={usesCompactMedia ? "px-[14px] pt-1.5" : "px-[14px] pb-2.5 pt-2"}
           entering={COMPOSER_ATTACHMENT_ENTERING}
           exiting={FadeOut.duration(120)}
         >
           <ComposerAttachmentStrip
             environmentId={props.environmentId}
             attachments={stripAttachments}
+            imageSize={usesCompactMedia ? 36 : undefined}
+            imageBorderRadius={usesCompactMedia ? 7 : undefined}
+            removeButtonPlacement={usesCompactMedia ? "gutter" : undefined}
             pendingImageCount={pendingNativeImageCount}
             onRemove={isSubmissionLocked ? () => undefined : props.onRemoveDraftImage}
             onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
@@ -976,7 +968,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
             onDismiss={voiceInput.cancel}
           />
-          {isExpanded ? editingAttachments : null}
+          {isExpanded || usesCompactMedia ? editingAttachments : null}
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
               <SymbolView
@@ -1008,7 +1000,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 size={usesLargeControls ? "large" : "regular"}
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}
-                showsGallery={PERSONAL_SHELL && hasComposerAttachmentGallery()}
+                showsGallery={usesCompactMedia}
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
               />
@@ -1019,7 +1011,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   {
                     minWidth:
                       compactEditor.isExpanded ||
-                      stripAttachments.length > 0 ||
+                      (stripAttachments.length > 0 && !usesCompactMedia) ||
                       compactControl !== null
                         ? 0
                         : INLINE_EDITOR_MIN_WIDTH,
@@ -1060,7 +1052,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   }}
                   onOpenAttachment={openDraftDocument}
                   chipsInert={!isExpanded}
-                  compactMediaChips={PERSONAL_SHELL && !isExpanded}
+                  compactMediaChips={usesCompactMedia}
                   onInertChipPress={() => inputRef.current?.focus()}
                   ref={inputRef}
                   multiline
@@ -1179,9 +1171,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   }}
                 />
               </Animated.View>
-              {!isExpanded && compactStripAttachments.length > 0 ? (
+              {!isExpanded && !usesCompactMedia && stripAttachments.length > 0 ? (
                 <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
-                  {compactStripAttachments.slice(0, compactAttachmentLimit).map((attachment) => (
+                  {stripAttachments.slice(0, compactAttachmentLimit).map((attachment) => (
                     <ComposerAttachmentThumbnail
                       environmentId={props.environmentId}
                       key={attachment.id}
@@ -1193,10 +1185,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
                     />
                   ))}
-                  {compactStripAttachments.length > compactAttachmentLimit ? (
+                  {stripAttachments.length > compactAttachmentLimit ? (
                     <View className="size-[30px] items-center justify-center rounded-lg bg-subtle-strong">
                       <Text className="text-foreground-muted text-2xs font-t3-bold">
-                        +{compactStripAttachments.length - compactAttachmentLimit}
+                        +{stripAttachments.length - compactAttachmentLimit}
                       </Text>
                     </View>
                   ) : null}

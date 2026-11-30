@@ -436,7 +436,9 @@ const config: ExpoConfig = {
     [
       "expo-image-picker",
       {
-        photosPermission: false,
+        photosPermission: isIosPersonalTeamBuild
+          ? "Allow T3 Yan to show photos and videos you can attach to your drafts."
+          : false,
         // `false` makes this plugin add RECORD_AUDIO to blockedPermissions, breaking Android dictation.
         microphonePermission: "Allow T3 Code to use your microphone for voice input.",
       },

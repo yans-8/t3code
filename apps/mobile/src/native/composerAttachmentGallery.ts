@@ -13,6 +13,7 @@ export interface ComposerAttachmentGallery {
   ) => Promise<{
     readonly assets: readonly GalleryAsset[];
     readonly failed?: number;
+    readonly caption?: string;
   }>;
 }
 
