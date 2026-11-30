@@ -130,3 +130,24 @@ export function readEmailSendOutcome(output: string | undefined, draft: AtlasEma
   }
   return null;
 }
+
+type SendCommand = Pick<
+  Extract<OrchestrationV2ProjectedTurnItem["item"], { type: "command_execution" }>,
+  "status" | "exitCode" | "output" | "outputIndicatesFailure"
+>;
+
+export function readAtlasCommandOutcome(command: SendCommand, draft: AtlasEmailDraft) {
+  const failed =
+    command.status === "failed" ||
+    command.status === "cancelled" ||
+    command.status === "interrupted" ||
+    (command.status === "completed" &&
+      (command.outputIndicatesFailure === true || (command.exitCode ?? 0) !== 0));
+  if (!failed && command.status !== "completed") return null;
+  const parsed = readEmailSendOutcome(command.output, draft);
+  if (failed && parsed?.state !== "held" && parsed?.state !== "uncertain") {
+    // A command may fail after dispatching the mail. A retry needs delivery evidence.
+    return { state: "uncertain" as const, reason: null };
+  }
+  return parsed;
+}

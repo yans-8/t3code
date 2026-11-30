@@ -1,3 +1,4 @@
+import { FocusedApprovalEntry } from "../personal/FocusedApprovalEntry";
 import { EmailSendEvidence } from "./personal/EmailSendEvidence";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { PersonalThreadContext } from "./personal/PersonalThreadContext";
@@ -222,7 +223,10 @@ import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
-import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position";
+import {
+  captureFeedReturnOffset,
+  resolveThreadFeedSubmissionAnchor,
+} from "./thread-feed-scroll-position";
 import { threadHasUnseenCompletion } from "./threadListV2";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
@@ -485,6 +489,7 @@ function ThreadDetailBody(
   // Android can lose IME hide callbacks on backgrounding. Quarantine translation on resume unless focused input retained its keyboard.
   const [keyboardStateSuspect, setKeyboardStateSuspect] = useState(false);
   const ownedInputFocusedRef = useRef(false);
+  const composerFocusedRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to AppState on Android to mark keyboard state suspect when the app resumes
   useEffect(() => {
     if (Platform.OS !== "android") {
@@ -1816,6 +1821,30 @@ function ThreadDetailBody(
                       });
                     }}
                   />
+                  {Platform.OS === "ios" && !props.draftMode && props.selectedThreadDetailRef ? (
+                    <FocusedApprovalEntry
+                      key={selectedThreadKey}
+                      origin={props.selectedThreadDetailRef}
+                      originTitle={props.selectedThread.title}
+                      captureReturn={() => {
+                        const list = listRef.current;
+                        const returnOffset = list && captureFeedReturnOffset(list.getState());
+                        const editor = composerFocusedRef.current
+                          ? composerEditorRef.current
+                          : null;
+                        const scope = threadScope.current.signal;
+                        return () => {
+                          if (scope.aborted || !navigation.isFocused()) return;
+                          editor?.focus();
+                          if (!list || list !== listRef.current || !returnOffset) return;
+                          const after = list.getState();
+                          const offset = returnOffset(after);
+                          if (Math.abs(after.scroll - offset) > 1)
+                            void list.scrollToOffset({ offset, animated: false });
+                        };
+                      }}
+                    />
+                  ) : null}
                   <ComposerPanels
                     className="w-full"
                     style={Platform.OS === "android" ? composerPanelsHeightStyle : undefined}
@@ -2113,7 +2142,10 @@ function ThreadDetailBody(
                         onShowUsageLimits={showUsageLimits}
                         canSwitchProvider={props.canSwitchThreadProvider}
                         onHeightChange={handleComposerHeightChange}
-                        onEditorFocusChange={handleOwnedInputFocusChange}
+                        onEditorFocusChange={(focused) => {
+                          composerFocusedRef.current = focused;
+                          handleOwnedInputFocusChange(focused);
+                        }}
                         topAccessory={
                           <>
                             {personal.readingPlayer}

@@ -51,7 +51,7 @@ export function writeDeviceMark(key: string, value: unknown): void {
   for (const listener of listeners.get(key) ?? []) listener();
 }
 
-function subscribe(key: string, listener: () => void): () => void {
+export function subscribeDeviceMark(key: string, listener: () => void): () => void {
   let set = listeners.get(key);
   if (!set) {
     set = new Set();
@@ -78,7 +78,7 @@ function readDecoded<T>(key: string, decode: (raw: unknown) => T): T {
 
 function useStoredValue<T>(key: string | null, decode: (raw: unknown) => T, empty: T): T {
   return useSyncExternalStore(
-    (listener) => (key === null ? () => {} : subscribe(key, listener)),
+    (listener) => (key === null ? () => {} : subscribeDeviceMark(key, listener)),
     () => (key === null ? empty : readDecoded(key, decode)),
   );
 }

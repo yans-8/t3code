@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  captureFeedReturnOffset,
   resolveThreadFeedSubmissionAnchor,
   resolveThreadWorkGroupInitialScroll,
 } from "./thread-feed-scroll-position";
@@ -94,4 +95,17 @@ describe("resolveThreadFeedSubmissionAnchor", () => {
       }),
     ).toBeNull();
   });
+});
+
+it("returns to the same line of the same row after a prepended reply, with the old offset as fallback", () => {
+  const before = { data: [{ id: "Ember" }], start: 0, scroll: 345, positionByKey: () => 300 };
+  const offset = captureFeedReturnOffset(before);
+  expect(
+    offset({
+      ...before,
+      data: [{ id: "earlier" }, ...before.data],
+      positionByKey: (key) => (key === "Ember" ? 700 : 0),
+    }),
+  ).toBe(745);
+  expect(offset({ ...before, data: [], positionByKey: () => undefined })).toBe(345);
 });

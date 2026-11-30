@@ -8,7 +8,7 @@ import {
 import {
   collectSuperhumanReceipts,
   isApprovedEmailCommand,
-  readEmailSendOutcome,
+  readAtlasCommandOutcome,
   receiptForEmail,
 } from "@t3tools/client-runtime/personal/email-send-outcome";
 import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
@@ -28,19 +28,34 @@ const EvidenceContext = createContext<{
 export function EmailSendEvidence(props: {
   readonly threadRef: ScopedThreadRef | null;
   readonly children: ReactNode;
+  readonly localOnly?: boolean;
 }) {
   return props.threadRef === null ? (
     props.children
   ) : (
-    <ThreadEmailSendEvidence threadRef={props.threadRef}>{props.children}</ThreadEmailSendEvidence>
+    <ThreadEmailSendEvidence threadRef={props.threadRef} localOnly={props.localOnly === true}>
+      {props.children}
+    </ThreadEmailSendEvidence>
   );
 }
 
 function ThreadEmailSendEvidence(props: {
   readonly threadRef: ScopedThreadRef;
   readonly children: ReactNode;
+  readonly localOnly?: boolean;
 }) {
-  const rows = useAtomValue(environmentThreadDetails.timelineVisibleTurnItemsAtom(props.threadRef));
+  const visible = useAtomValue(
+    environmentThreadDetails.timelineVisibleTurnItemsAtom(props.threadRef),
+  );
+  const rows = useMemo(
+    () =>
+      props.localOnly
+        ? visible.filter(
+            (row) => row.visibility === "local" && row.sourceThreadId === props.threadRef.threadId,
+          )
+        : visible,
+    [visible, props.localOnly, props.threadRef.threadId],
+  );
   const commands = useMemo(
     () => rows.filter(({ item }) => item.type === "command_execution"),
     [rows],
@@ -72,12 +87,13 @@ export function useEmailSendEvidence(draft: EmailDraft, atlas: AtlasEmailDraft |
     );
   const execution = atlas === null ? undefined : findExecution(atlas);
   const command = execution?.item.type === "command_execution" ? execution.item : null;
-  const success =
-    command?.status === "completed" &&
-    (command.exitCode === undefined || command.exitCode === 0) &&
-    command.outputIndicatesFailure !== true;
+  const finished =
+    command?.status === "completed" ||
+    command?.status === "failed" ||
+    command?.status === "interrupted" ||
+    command?.status === "cancelled";
   const detail = useTurnItemDetail(
-    focused && evidence && execution && success && command.outputOmitted
+    focused && evidence && execution && finished && command.outputOmitted
       ? { environmentId: evidence.threadRef.environmentId, row: execution }
       : null,
   );
@@ -87,11 +103,8 @@ export function useEmailSendEvidence(draft: EmailDraft, atlas: AtlasEmailDraft |
       ? evidence
         ? receiptForEmail(evidence.receipts, draft)
         : null
-      : success
-        ? readEmailSendOutcome(
-            fetched?.type === "command_execution" ? fetched.output : command.output,
-            atlas,
-          )
+      : command
+        ? readAtlasCommandOutcome(fetched?.type === "command_execution" ? fetched : command, atlas)
         : null;
   const versions = atlas ? evidence?.revisions.get(atlas.taskId) : undefined;
   const index =

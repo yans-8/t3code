@@ -6102,5 +6102,9 @@
   "9e2b80d5721fc87e": "Subject",
   "246bab809847bf0d": "Timing",
   "f86d1b3defd75cea": "None",
-  "ff545ba23dc2c350": "Reading"
+  "ff545ba23dc2c350": "Reading",
+  "2ca2afa77f34b992": "Source message",
+  "43ad27ac2a1165b3": "This approval is no longer available.",
+  "237ed1eec0842a75": "Review email to {recipient}",
+  "10d599c9688d890c": "Waiting for the latest draft…"
 }

@@ -7,6 +7,7 @@ import { isAtlasDraft, parseEmailBlock } from "./emailCards.ts";
 import {
   collectSuperhumanReceipts,
   isApprovedEmailCommand,
+  readAtlasCommandOutcome,
   readEmailSendOutcome,
   receiptForEmail,
 } from "./emailSendOutcome.ts";
@@ -37,6 +38,33 @@ describe("email send results", () => {
     expect(
       isApprovedEmailCommand("python3 send_approved.py task-two --approve 12345678", draft),
     ).toBe(false);
+  });
+
+  it("separates a failed approval command from a pending or confirmed delivery", () => {
+    const sent = '{"state":"sent","draft_id":"draft","thread_id":"work-thread"}';
+    expect(readAtlasCommandOutcome({ status: "running", output: sent }, draft)).toBeNull();
+    expect(readAtlasCommandOutcome({ status: "completed", output: sent }, draft)).toEqual({
+      state: "sent",
+    });
+    for (const status of ["interrupted", "failed", "cancelled"] as const) {
+      expect(readAtlasCommandOutcome({ status, output: sent }, draft)).toEqual({
+        state: "uncertain",
+        reason: null,
+      });
+    }
+    expect(
+      readAtlasCommandOutcome({ status: "completed", exitCode: 1, output: sent }, draft),
+    ).toEqual({ state: "uncertain", reason: null });
+    expect(
+      readAtlasCommandOutcome(
+        {
+          status: "completed",
+          outputIndicatesFailure: true,
+          output: '{"state":"held","reason":"Changed recipient"}',
+        },
+        draft,
+      ),
+    ).toEqual({ state: "held", reason: "Changed recipient" });
   });
 
   it("only shows a completed send from a matching command result", () => {

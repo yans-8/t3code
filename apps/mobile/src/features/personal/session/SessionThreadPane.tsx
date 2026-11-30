@@ -1,4 +1,6 @@
 import { SessionRequests } from "./SessionRequests";
+import { FocusedApprovalEntry } from "../FocusedApprovalEntry";
+import { PERSONAL_SHELL } from "../personal-shell";
 import { PersonalThreadContext } from "../../threads/personal/PersonalThreadContext";
 import { MessageMoreButton } from "../../threads/personal/MessageMoreButton";
 import {
@@ -411,6 +413,27 @@ export function SessionThreadBody(props: {
             ) : null}
             {waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
           </ScrollView>
+          {PERSONAL_SHELL && shell ? (
+            <FocusedApprovalEntry
+              key={threadKey}
+              origin={props.threadRef}
+              originTitle={shell.title}
+              captureReturn={() => {
+                const input = inputRef.current;
+                const wasFocused = input?.isFocused();
+                const reader = scrollRef.current;
+                const offset = offsetRef.current;
+                const anchor = visibleSessionAnchor(rowLayouts.current, offset);
+                return () => {
+                  if (!reader || scrollRef.current !== reader) return;
+                  if (wasFocused) input?.focus();
+                  const row = anchor && rowLayouts.current.get(anchor.id);
+                  const y = row && anchor ? restoredSessionOffset(row, anchor.inset) : offset;
+                  reader.scrollTo({ y, animated: false });
+                };
+              }}
+            />
+          ) : null}
           <LaneComposer
             threadRef={props.threadRef}
             send={send}

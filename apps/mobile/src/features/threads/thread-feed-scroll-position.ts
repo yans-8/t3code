@@ -31,3 +31,21 @@ export function resolveThreadFeedSubmissionAnchor<AnchorId>(input: {
 
   return input.queuedMessageCount > 0 ? null : input.submittedMessageId;
 }
+
+interface FeedLayout {
+  readonly data: ReadonlyArray<{ readonly id: string }>;
+  readonly start: number;
+  readonly scroll: number;
+  readonly positionByKey: (key: string) => number | undefined;
+}
+
+/** Read once on sheet presentation. Inserts above the same row move its return offset. */
+export function captureFeedReturnOffset(before: FeedLayout) {
+  const offset = before.scroll;
+  const row = before.data[before.start]?.id;
+  const top = row === undefined ? undefined : before.positionByKey(row);
+  return (after: FeedLayout) => {
+    if (row === undefined || top === undefined) return offset;
+    return (after.positionByKey(row) ?? top) + (offset - top);
+  };
+}

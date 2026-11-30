@@ -133,6 +133,7 @@ export function EmailCard(props: {
   readonly draft: EmailDraft;
   /** Set while the reply streams: the card shows, its actions wait for the finished reply. */
   readonly actionsHidden?: boolean;
+  readonly onConfirmed?: (draft: EmailDraft) => void;
   /** Every Atlas draft in the message, on its last card when the message holds two or more. */
   readonly approveAllDrafts: ReadonlyArray<AtlasEmailDraft> | null;
 }) {
@@ -155,6 +156,11 @@ export function EmailCard(props: {
     useEmailSendEvidence(draft, atlas);
   const outdated = superseded(draft);
   const confirmed = outcome?.state === "sent" || outcome?.state === "scheduled";
+  const { onConfirmed } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a matched delivery clears only this envelope from the interruption queue.
+  useEffect(() => {
+    if (confirmed && !outdated) onConfirmed?.(draft);
+  }, [confirmed, outdated, onConfirmed, draft]);
   const heldReason =
     outcome?.state === "held" || outcome?.state === "uncertain"
       ? outcome.reason || gt("Review send status")
