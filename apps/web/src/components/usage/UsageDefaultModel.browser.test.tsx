@@ -123,6 +123,7 @@ for (const [account, sessionUsed] of [
     },
   });
 }
+const shared = provider("codex_codex_sonam", "Sonam", "Terra");
 const providers = [work, personal];
 const savedPreset: ModelPreset = {
   id: "quick",
@@ -145,7 +146,10 @@ let environments = [primaryId, remoteId].map((environmentId) => ({
     settings: {
       ...DEFAULT_SERVER_SETTINGS,
       providerInstances: Object.fromEntries(
-        providers.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
+        [...providers, shared].map(({ instanceId, driver }) => [
+          instanceId,
+          { driver, enabled: true },
+        ]),
       ),
       defaultModelSelection: presets[0]!.modelSelection,
       modelPresets: presets,
@@ -158,7 +162,9 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-const providerMap = new Map(environments.map(({ environmentId }) => [environmentId, providers]));
+const providerMap = new Map(
+  environments.map(({ environmentId }) => [environmentId, [...providers, shared]]),
+);
 
 it("saves the selected account's preset and its options on the requested environment", async () => {
   writeSettings.mockImplementation(
@@ -248,3 +254,43 @@ it("saves the selected account's preset and its options on the requested environ
     presets[0]!.modelSelection,
   );
 });
+
+it.each([
+  [51, false],
+  [50, true],
+])(
+  "honors the shared Codex reserve with %i percent session use",
+  async (usedPercent, recommended) => {
+    const sharedWithLimits = {
+      ...shared,
+      usageLimits: {
+        checkedAt: new Date(now).toISOString(),
+        windows: [
+          {
+            id: "session",
+            label: "5-hour",
+            kind: "session" as const,
+            usedPercent,
+            resetsAt: "2026-11-29T18:00:00Z",
+          },
+        ],
+      },
+    };
+    await using screen = await render(
+      <UsageDefaultModel
+        environmentId={remoteId}
+        providers={[...providers, sharedWithLimits]}
+        now={now}
+      />,
+    );
+    const recommendation = screen.getByRole("button", { name: /Sonam · Terra/ });
+    if (recommended) {
+      await expect.element(recommendation).toBeVisible();
+    } else {
+      await expect.element(recommendation).not.toBeInTheDocument();
+    }
+    await expect
+      .element(screen.getByRole("button", { name: /Personal Codex · Terra/ }))
+      .toBeVisible();
+  },
+);

@@ -181,7 +181,9 @@ function DefaultModelControls({
                   : remainingPercent(window) - pace;
               }),
             );
-            if (spare < 0) return [];
+            // Sonam also uses this account. Reserve its quota unless there is substantial surplus.
+            const minimumSpare = entry.instanceId === "codex_codex_sonam" ? 30 : 0;
+            if (spare < minimumSpare) return [];
             return [{ entry, model, spare }];
           })
           .toSorted((a, b) => b.spare - a.spare)
