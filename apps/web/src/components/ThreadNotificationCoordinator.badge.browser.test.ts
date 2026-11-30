@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, sessionThreadTag, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -113,6 +113,7 @@ class TestNotification extends EventTarget {
 const thread = {
   id: "thread",
   title: "Test thread",
+  tags: [] as string[],
   archivedAt: null as string | null,
   hasPendingApprovals: false,
   hasPendingUserInput: false,
@@ -131,6 +132,7 @@ function toV2ThreadShell(input: typeof thread) {
     id: input.id,
     projectId: "project",
     title: input.title,
+    tags: input.tags,
     providerInstanceId: "codex",
     modelSelection: { instanceId: "codex", model: "gpt-5.4" },
     runtimeMode: "full-access",
@@ -266,6 +268,40 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     app.changeSettings();
     expect(state.badge).toHaveBeenLastCalledWith(0);
     expect(notification.close).toHaveBeenCalled();
+  },
+);
+
+it.each(["desktop", "in-app"] as const)(
+  "opens the selected lane from a %s completion notification",
+  async (surface) => {
+    await using app = setup();
+    state.inApp = surface === "in-app";
+    focused = state.inApp;
+    const lane = { tags: [sessionThreadTag(ThreadId.make("atlas"))] };
+    const atlas = { id: "atlas", title: "Atlas" };
+    state.shells.set("one", shell(lane, atlas));
+    app.start();
+    state.shells.set(
+      "one",
+      shell(
+        {
+          ...lane,
+          latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:01:00Z" },
+        },
+        atlas,
+      ),
+    );
+    if (surface === "in-app") {
+      const toast = state.toast.mock.calls[0]?.[0] as { data: { onActivate: () => void } };
+      toast.data.onActivate();
+    } else {
+      TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+    }
+    expect(state.navigate).toHaveBeenCalledWith({
+      to: "/session/$sessionEnvironmentId/$sessionThreadId",
+      params: { sessionEnvironmentId: "one", sessionThreadId: "atlas" },
+      search: { pane: "one:thread" },
+    });
   },
 );
 

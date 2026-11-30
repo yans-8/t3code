@@ -92,6 +92,7 @@ export function useVerticalPull(direction: "down" | "up", follow: boolean, onCom
  */
 export function SessionLanePager(props: {
   readonly lanes: ReadonlyArray<PagedLane>;
+  readonly initialLaneKey?: string | undefined;
   readonly onDone: (ref: ScopedThreadRef) => void;
   readonly empty: ReactNode;
   /** The pager strip is part of the pull-down zone that opens the plate. */
@@ -99,7 +100,10 @@ export function SessionLanePager(props: {
 }) {
   const { lanes } = props;
   const gt = useGT();
-  const [position, setPosition] = useState<LanePagerPosition>({ key: null, index: 0 });
+  const [position, setPosition] = useState<LanePagerPosition>({
+    key: props.initialLaneKey ?? null,
+    index: 0,
+  });
   const keys = lanes.map((lane) => lane.key);
   const current = resolvePagerIndex(keys, position);
   const currentLane = lanes[current] ?? null;

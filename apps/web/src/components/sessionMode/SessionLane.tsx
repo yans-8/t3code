@@ -140,6 +140,7 @@ function EmbeddedSessionChat(props: {
             threadId={props.threadRef.threadId}
             routeKind="server"
             embedded={panel}
+            receiveThreadNotifications
             {...(props.timelineWindow ? { timelineWindow: props.timelineWindow } : {})}
           />
         </ComposerHandleContext>
@@ -153,7 +154,6 @@ export function SessionCoordinator(props: {
   readonly threadRef: ScopedThreadRef;
   readonly active?: boolean;
   readonly view?: "general" | "plate";
-  readonly children?: React.ReactNode;
   readonly resizeStorageKey?: string | undefined;
   /** Its size and edge: a column beside the lanes, or the whole phone sheet. */
   readonly className: string;
@@ -189,7 +189,6 @@ export function SessionCoordinator(props: {
             props.view === "plate" ? "flex-1 overflow-y-auto" : "max-h-[55%] shrink-0 border-b",
           )}
         >
-          {props.children}
           <div
             className={cn(
               "flex h-8 shrink-0 items-center gap-2 px-3 text-xs text-muted-foreground",

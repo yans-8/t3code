@@ -5,10 +5,16 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  sessionCoordinatorIdFromTag,
+  ThreadId,
+} from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -44,6 +50,7 @@ import {
   type ThreadNotificationTarget,
 } from "./ThreadNotificationCoordinator.logic";
 import { toastManager } from "./ui/toast";
+import { openSessionMode } from "./sessionMode/sessionModeNavigation";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -98,11 +105,22 @@ export function startThreadNotifications(
       openToasts.delete(key);
     }
   };
-  const activeThread = () =>
-    (router.state.matches.at(-1)?.params ?? {}) as {
-      environmentId?: EnvironmentId;
-      threadId?: ThreadId;
-    };
+  const activeThread = () => {
+    const match = router.state.matches.at(-1);
+    const params = match?.params as
+      | {
+          environmentId?: EnvironmentId;
+          threadId?: ThreadId;
+          sessionThreadId?: string;
+        }
+      | undefined;
+    const search = match?.search as { pane?: unknown } | undefined;
+    const pane = search?.pane;
+    if (params?.sessionThreadId && typeof pane === "string") {
+      return parseScopedThreadKey(pane) ?? {};
+    }
+    return params ?? {};
+  };
   const closeOpenedThreadToasts = () => {
     const { environmentId, threadId } = activeThread();
     if (environmentId === undefined || threadId === undefined) return;
@@ -155,6 +173,29 @@ export function startThreadNotifications(
             }
           : undefined;
     const openNotificationThread = () => {
+      const currentThreads = watched.get(environmentId)?.previous;
+      const lane = currentThreads?.get(thread.id)?.thread;
+      if (
+        lane &&
+        lane.archivedAt === null &&
+        lane.deletedAt === null &&
+        lane.settledOverride !== "settled"
+      ) {
+        for (const tag of lane.source.tags ?? []) {
+          const parentId = sessionCoordinatorIdFromTag(tag);
+          if (!parentId || parentId === lane.id) continue;
+          const coordinator = currentThreads?.get(ThreadId.make(parentId))?.thread;
+          if (!coordinator || coordinator.archivedAt !== null || coordinator.deletedAt !== null)
+            continue;
+          void openSessionMode(
+            router,
+            { environmentId, threadId: coordinator.id },
+            { environmentId, threadId: lane.id },
+            target,
+          );
+          return;
+        }
+      }
       void router.navigate({
         to: "/$environmentId/$threadId",
         params: { environmentId, threadId: thread.id },
