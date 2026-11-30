@@ -1,5 +1,8 @@
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
-import { withDraftLinkPreviews } from "../features/threads/personal/linkPreviewDrafts";
+import {
+  seedPublicLinkCards,
+  withDraftLinkPreviews,
+} from "../features/threads/personal/linkPreviewDrafts";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
 import * as Dialog from "../components/ui/Dialog";
@@ -508,7 +511,8 @@ export function useThreadComposerState(input: {
     const threadKey = scopedThreadKey(thread.environmentId, thread.id);
     const edit = getQueuedRunEdit(threadKey);
     if (edit === null) return;
-    const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, edit.runId));
+    const draftKey = queuedEditDraftKey(threadKey, edit.runId);
+    const draft = getComposerDraftSnapshot(draftKey);
     const text = draft.text.trim();
     if (
       text.length === 0 &&
@@ -545,6 +549,7 @@ export function useThreadComposerState(input: {
       );
       return;
     }
+    const message = withDraftLinkPreviews(draftKey, text, draft.context);
     const finishSave = startQueuedRunEditSave(threadKey);
     if (finishSave === null) return;
     savingQueuedEditRef.current = true;
@@ -580,7 +585,7 @@ export function useThreadComposerState(input: {
     }
     const payload = resolveQueuedEditPayload({
       edit,
-      draftContext: draft.context,
+      draftContext: message.context,
       draftAttachments: draft.attachments,
       uploaded: prepared.value.attachments,
     });
@@ -589,7 +594,7 @@ export function useThreadComposerState(input: {
       input: {
         threadId: thread.id,
         runId: edit.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
+        text: restoreAttachmentOnlyBootstrapPrompt(message.text, payload.attachments.length > 0),
         ...(!edit.followsThreadSelection || draft.modelSelection
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
           : {}),
@@ -613,7 +618,8 @@ export function useThreadComposerState(input: {
     }
     // False when the edit was cancelled or begun again meanwhile; its draft is the newer edit's.
     if (finishSave(true)) {
-      clearComposerDraft(queuedEditDraftKey(threadKey, edit.runId), {
+      seedPublicLinkCards(draftKey, []);
+      clearComposerDraft(draftKey, {
         deferAttachmentCleanup: true,
       });
     }
@@ -718,6 +724,7 @@ export function useThreadComposerState(input: {
       } else if (modelUnavailable) {
         alertModelUnavailable();
       } else {
+        const message = withDraftLinkPreviews(threadKey, sideChatCommand.prompt, draft.context);
         startingSideChatRef.current = true;
         // Cleared at send, like a queued message, so nothing in it can vanish mid-start. The
         // holds keep the local files until the side chat has them or the draft has them back.
@@ -740,11 +747,8 @@ export function useThreadComposerState(input: {
             { environmentId: thread.environmentId, threadId: thread.id },
             {
               ...serializeComposerMessageForServer(
-                restoreAttachmentOnlyBootstrapPrompt(
-                  sideChatCommand.prompt,
-                  prepared.attachments.length > 0,
-                ),
-                uploadedComposerContext(draft.context, attachments, prepared.attachments),
+                restoreAttachmentOnlyBootstrapPrompt(message.text, prepared.attachments.length > 0),
+                uploadedComposerContext(message.context, attachments, prepared.attachments),
               ),
               attachments: prepared.attachments,
               titleSeed: deriveThreadTitleSeed({ text: sideChatCommand.prompt, attachments }, m),
@@ -908,10 +912,8 @@ export function useThreadComposerState(input: {
       threadId: selectedThreadShell.id,
       messageId,
       commandId: CommandId.make(metadata.commandId),
-      // Pasted Superhuman, Slack and LinkedIn links carry their read-only previews.
-      text: withDraftLinkPreviews(threadKey, text),
+      ...withDraftLinkPreviews(threadKey, text, draft.context),
       attachments,
-      context: draft.context,
       modelSelection,
       runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,

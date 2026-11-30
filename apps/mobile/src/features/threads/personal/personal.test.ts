@@ -10,7 +10,13 @@ import {
   toggleStarredMessage,
   updateEmailCardStates,
 } from "./deviceMarks";
-import { updateDraftLinkPreviews, withDraftLinkPreviews } from "./linkPreviewDrafts";
+import { uploadedComposerContext } from "../../../lib/composerContext";
+import {
+  dismissLinkPreview,
+  seedPublicLinkCards,
+  updateDraftLinkPreviews,
+  withDraftLinkPreviews,
+} from "./linkPreviewDrafts";
 import { scrubberMessagesOf } from "./scrubberMessages";
 import { readingKeyFor } from "./readingKey";
 
@@ -65,10 +71,32 @@ describe("withDraftLinkPreviews", () => {
       { url: preview.url, dismissed: false, token: {}, status: "ready", preview },
       { url: "https://www.linkedin.com/in/x", dismissed: false, token: {}, status: "loading" },
     ]);
-    const sent = withDraftLinkPreviews("draft", `See ${preview.url}`);
+    const { text: sent } = withDraftLinkPreviews("draft", `See ${preview.url}`);
     expect(sent.startsWith(`See ${preview.url}\n\n<link-preview url="${preview.url}"`)).toBe(true);
     expect(sent).not.toContain("linkedin");
-    expect(withDraftLinkPreviews("draft", "No link here")).toBe("No link here");
+    expect(withDraftLinkPreviews("draft", "No link here").text).toBe("No link here");
+  });
+
+  it("sends a public card outside the prompt and keeps it through upload and queued editing", () => {
+    const card = {
+      url: "https://www.youtube.com/watch?v=HnUtw3IWT3k",
+      title: "Video title",
+      siteName: "YouTube",
+      summary: "Channel",
+      thumbnail: "data:image/jpeg;base64,/9j/2Q==",
+    };
+    seedPublicLinkCards("send", [card]);
+    const text = `See ${card.url}`;
+    const sent = withDraftLinkPreviews("send", text);
+    expect(sent.text).toBe(text);
+    expect(uploadedComposerContext(sent.context, [], [])?.publicLinkCards).toEqual([card]);
+    expect(withDraftLinkPreviews("send", "No link here").context).toBeUndefined();
+    seedPublicLinkCards("edit", sent.context?.publicLinkCards ?? []);
+    expect(withDraftLinkPreviews("edit", `Edited. ${text}`).context?.publicLinkCards).toEqual([
+      card,
+    ]);
+    dismissLinkPreview("edit", card.url);
+    expect(withDraftLinkPreviews("edit", text)).toEqual({ text, context: undefined });
   });
 });
 

@@ -116,6 +116,27 @@ describe("resolveQueuedEditPayload", () => {
     ]);
   });
 
+  it("replaces saved public cards even when an edit leaves no context records", () => {
+    const card = { url: "https://youtu.be/HnUtw3IWT3k", title: "Video", summary: null };
+    const contextWithCard: OrchestrationMessageContext = {
+      version: 1,
+      records: [],
+      publicLinkCards: [card],
+    };
+    const input = {
+      edit: { ...edit([]), context: contextWithCard },
+      draftAttachments: [],
+      uploaded: [],
+    };
+    expect(resolveQueuedEditPayload({ ...input, draftContext: contextWithCard }).context).toEqual(
+      contextWithCard,
+    );
+    expect(resolveQueuedEditPayload({ ...input, draftContext: undefined }).context).toEqual({
+      version: 1,
+      records: [],
+    });
+  });
+
   it("drops the record of an attachment the user removed", () => {
     const payload = resolveQueuedEditPayload({
       edit: edit([image("kept")]),

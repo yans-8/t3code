@@ -3,6 +3,7 @@ import { ReplyEvidenceButton } from "./ReplyEvidenceButton";
 import { readWorkflowEvidenceHref } from "../../lib/workflowEvidenceLink";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { LinkPreviewCard } from "./personal/LinkPreviewCard";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -2667,6 +2668,13 @@ function renderFeedEntry(
                         />
                       </CollapsibleUserMessageBody>
                     </MarkdownImageAvailableWidthContext>
+                  ) : null}
+                  {message.context?.publicLinkCards?.length ? (
+                    <View className="mt-2 gap-1.5">
+                      {message.context.publicLinkCards.map((card) => (
+                        <LinkPreviewCard key={card.url} entry={card} />
+                      ))}
+                    </View>
                   ) : null}
                 </View>
               ) : null}

@@ -15,6 +15,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
+import { PUBLIC_LINK_CARDS_PER_MESSAGE, PublicLinkCard } from "./linkPreview.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
 
@@ -315,6 +316,9 @@ export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  publicLinkCards: Schema.optionalKey(
+    Schema.Array(PublicLinkCard).check(Schema.isMaxLength(PUBLIC_LINK_CARDS_PER_MESSAGE)),
+  ),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

@@ -1,9 +1,11 @@
 import {
   appendLinkPreviews,
   linkPreviewsInPrompt,
+  previewableLinkSource,
   sendableLinkPreviews,
   type LinkPreviewEntry,
 } from "@t3tools/client-runtime/personal/link-preview";
+import type { OrchestrationMessageContext, PublicLinkCard } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 /**
@@ -22,7 +24,14 @@ export function updateDraftLinkPreviews(
   draftKey: string,
   update: (entries: ReadonlyArray<LinkPreviewEntry>) => ReadonlyArray<LinkPreviewEntry>,
 ): void {
-  byDraft = { ...byDraft, [draftKey]: update(byDraft[draftKey] ?? EMPTY) };
+  const entries = update(byDraft[draftKey] ?? EMPTY);
+  if (entries.length === 0 && byDraft[draftKey] === undefined) return;
+  if (entries.length === 0) {
+    const { [draftKey]: _removed, ...rest } = byDraft;
+    byDraft = rest;
+  } else {
+    byDraft = { ...byDraft, [draftKey]: entries };
+  }
   for (const listener of listeners) listener();
 }
 
@@ -48,7 +57,49 @@ export function dismissLinkPreview(draftKey: string, url: string): void {
   );
 }
 
-/** The message as the agent receives it: its text, then a block per ready preview. */
-export function withDraftLinkPreviews(draftKey: string, text: string): string {
-  return appendLinkPreviews(text, sendableLinkPreviews(byDraft[draftKey], text));
+export function seedPublicLinkCards(draftKey: string, cards: ReadonlyArray<PublicLinkCard>): void {
+  updateDraftLinkPreviews(draftKey, () =>
+    cards.map((card) => ({
+      url: card.url,
+      status: "ready",
+      dismissed: false,
+      token: {},
+      preview: { ...card, source: "web", displayOnly: true, people: [], when: null, messages: [] },
+    })),
+  );
+}
+
+export function moveDraftLinkPreviews(source: string, destination: string): void {
+  const entries = readDraftLinkPreviews(source).filter((entry) => entry.status !== "loading");
+  updateDraftLinkPreviews(destination, () => entries);
+  updateDraftLinkPreviews(source, () => EMPTY);
+}
+
+export function withDraftLinkPreviews(
+  draftKey: string,
+  text: string,
+  context?: OrchestrationMessageContext,
+): { readonly text: string; readonly context: OrchestrationMessageContext | undefined } {
+  const previews = sendableLinkPreviews(byDraft[draftKey], text);
+  const publicLinkCards = previews
+    .filter(
+      (preview) =>
+        preview.source === "web" &&
+        preview.displayOnly === true &&
+        previewableLinkSource(preview.url) === "web",
+    )
+    .map(({ url, title, siteName, summary, thumbnail }) => ({
+      url,
+      title,
+      ...(siteName !== undefined ? { siteName } : {}),
+      summary,
+      ...(thumbnail !== undefined ? { thumbnail } : {}),
+    }));
+  return {
+    text: appendLinkPreviews(text, previews),
+    context:
+      publicLinkCards.length > 0
+        ? { ...context, version: 1, records: context?.records ?? [], publicLinkCards }
+        : context,
+  };
 }

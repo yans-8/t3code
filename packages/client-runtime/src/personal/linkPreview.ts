@@ -1,4 +1,8 @@
-import { type LinkPreview, previewableLinkSource } from "@t3tools/contracts";
+import {
+  type LinkPreview,
+  PUBLIC_LINK_CARDS_PER_MESSAGE,
+  previewableLinkSource,
+} from "@t3tools/contracts";
 
 export { previewableLinkSource };
 
@@ -94,7 +98,13 @@ export function linkPreviewsInPrompt(
   entries: ReadonlyArray<LinkPreviewEntry> | undefined,
   prompt: string,
 ): ReadonlyArray<LinkPreviewEntry> {
-  return (entries ?? NO_ENTRIES).filter((entry) => !entry.dismissed && prompt.includes(entry.url));
+  let publicCount = 0;
+  return (entries ?? NO_ENTRIES).filter((entry) => {
+    if (entry.dismissed || !prompt.includes(entry.url)) return false;
+    return (
+      previewableLinkSource(entry.url) !== "web" || ++publicCount <= PUBLIC_LINK_CARDS_PER_MESSAGE
+    );
+  });
 }
 
 /** Ready previews the agent receives with the message; loading, failed or removed ones add nothing. */

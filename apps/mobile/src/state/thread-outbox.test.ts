@@ -137,6 +137,24 @@ describe("thread outbox", () => {
       decodeQueuedThreadMessage(JSON.parse(JSON.stringify(encodeQueuedThreadMessage(message)))),
     ).toEqual(message);
   });
+  it("retains a link-card-only context when reopening an offline message", () => {
+    const card = {
+      url: "https://www.youtube.com/watch?v=HnUtw3IWT3k",
+      title: "Preview title",
+      siteName: "YouTube",
+      summary: "Channel",
+      thumbnail: "data:image/jpeg;base64,/9j/2Q==",
+    };
+    const message: QueuedThreadMessage = {
+      ...queuedMessage({ messageId: "public-link", createdAt: "2026-09-06T12:00:00.000Z" }),
+      text: card.url,
+      context: { version: 1, records: [], publicLinkCards: [card] },
+    };
+    expect(
+      decodeQueuedThreadMessage(JSON.parse(JSON.stringify(encodeQueuedThreadMessage(message)))),
+    ).toEqual(message);
+  });
+
   it.each(["read", "json", "schema"] as const)(
     "recovers usable messages without permitting cleanup after a record %s failure",
     async (failure) => {
