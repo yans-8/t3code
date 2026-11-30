@@ -36,7 +36,18 @@ vi.mock(import("~/state/session"), async (original) => ({
 
 vi.mock(import("~/hooks/useSettings"), async (original) => ({
   ...(await original()),
-  useEnvironmentModelPresets: () => presets,
+  useEnvironmentModelPresets: () =>
+    useSyncExternalStore(subscribe, snapshot).find((entry) => entry.environmentId === remoteId)!
+      .serverConfig.settings.modelPresets,
+  useUpdateEnvironmentModelPresets:
+    (environmentId: EnvironmentId | null) =>
+    (change: (presets: readonly ModelPreset[]) => readonly ModelPreset[]) => {
+      const current = environments.find((entry) => entry.environmentId === environmentId)!;
+      return writeSettings({
+        environmentId,
+        input: { patch: { modelPresets: change(current.serverConfig.settings.modelPresets) } },
+      });
+    },
 }));
 
 vi.mock(import("~/state/use-atom-command"), async (original) => {
@@ -72,7 +83,9 @@ function provider(id: string, name: string, model: string): ServerProvider {
         name: model,
         isCustom: false,
         capabilities: {
-          optionDescriptors: [{ id: "fast", label: "Fast", type: "boolean" }],
+          optionDescriptors: [
+            { id: "fastMode", label: "Fast", type: "boolean", currentValue: false },
+          ],
         },
       },
     ],
@@ -83,6 +96,33 @@ function provider(id: string, name: string, model: string): ServerProvider {
 
 const work = provider("codex_work", "Work Codex", "Sol");
 const personal = provider("codex_personal", "Personal Codex", "Terra");
+const now = Date.parse("2026-11-29T17:00:00Z");
+for (const [account, sessionUsed] of [
+  [work, 90],
+  [personal, 10],
+] as const) {
+  Object.assign(account, {
+    usageLimits: {
+      checkedAt: new Date(now).toISOString(),
+      windows: [
+        {
+          id: "weekly",
+          label: "Weekly",
+          kind: "weekly",
+          usedPercent: 10,
+          resetsAt: "2026-11-30T17:00:00Z",
+        },
+        {
+          id: "session",
+          label: "5-hour",
+          kind: "session",
+          usedPercent: sessionUsed,
+          resetsAt: "2026-11-29T18:00:00Z",
+        },
+      ],
+    },
+  });
+}
 const providers = [work, personal];
 const savedPreset: ModelPreset = {
   id: "quick",
@@ -90,7 +130,7 @@ const savedPreset: ModelPreset = {
   modelSelection: {
     instanceId: personal.instanceId,
     model: "terra",
-    options: [{ id: "fast", value: true }],
+    options: [{ id: "fastMode", value: true }],
   },
 };
 const presets = [
@@ -108,6 +148,7 @@ let environments = [primaryId, remoteId].map((environmentId) => ({
         providers.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
       ),
       defaultModelSelection: presets[0]!.modelSelection,
+      modelPresets: presets,
     } as ServerSettings,
   },
 }));
@@ -131,7 +172,11 @@ it("saves the selected account's preset and its options on the requested environ
       const environment = environments.find((entry) => entry.environmentId === environmentId)!;
       const settings = {
         ...environment.serverConfig.settings,
-        defaultModelSelection: input.patch.defaultModelSelection ?? null,
+        defaultModelSelection:
+          input.patch.defaultModelSelection === undefined
+            ? environment.serverConfig.settings.defaultModelSelection
+            : input.patch.defaultModelSelection,
+        modelPresets: input.patch.modelPresets ?? environment.serverConfig.settings.modelPresets,
       };
       environments = environments.map((entry) =>
         entry === environment ? { ...entry, serverConfig: { settings } } : entry,
@@ -141,28 +186,58 @@ it("saves the selected account's preset and its options on the requested environ
     },
   );
   await using screen = await render(
-    <UsageDefaultModel environmentId={remoteId} providers={providers} />,
+    <UsageDefaultModel environmentId={remoteId} providers={providers} now={now} />,
   );
   const account = screen.getByRole("combobox", { name: "Provider account" });
   await expect.element(account).toHaveTextContent("Work Codex");
-  await account.click();
-  await page.getByRole("option", { name: "Personal Codex" }).click();
-  expect(writeSettings).not.toHaveBeenCalled();
-  const modelPicker = screen.getByRole("button", { name: "Model or preset" });
-  await modelPicker.click();
-  await expect.element(page.getByRole("option", { name: /Deep work/ })).not.toBeInTheDocument();
-  await page.getByRole("option", { name: /Quick personal/ }).click();
+  const presetPicker = screen.getByRole("combobox", { name: "Configuration" });
   await expect
-    .poll(() => writeSettings.mock.calls)
-    .toEqual([
-      [
-        {
-          environmentId: remoteId,
-          input: { patch: { defaultModelSelection: savedPreset.modelSelection } },
-        },
-      ],
-    ]);
+    .element(screen.getByRole("button", { name: /Work Codex · Sol/ }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: /Personal Codex · Terra.*70% spare/ }).click();
+  await expect.element(account).toHaveTextContent("Personal Codex");
+  expect(writeSettings).not.toHaveBeenCalled();
+  await presetPicker.click();
+  const preset = page.getByRole("option", { name: /Quick personal/ });
+  await expect.element(preset.getByText("Personal Codex · Terra · Fast")).toBeVisible();
+  await preset.click();
+  const modelPicker = screen.getByRole("button", { name: "Model", exact: true });
   await expect.element(modelPicker).toHaveTextContent("Terra");
+  expect(writeSettings).not.toHaveBeenCalled();
+  const speed = screen.getByRole("combobox", { name: "Speed" });
+  await expect.element(speed).toHaveTextContent("Fast");
+  await screen.getByRole("button", { name: "Use as new-thread default" }).click();
+  await expect
+    .poll(() => writeSettings.mock.lastCall)
+    .toEqual([
+      {
+        environmentId: remoteId,
+        input: { patch: { defaultModelSelection: savedPreset.modelSelection } },
+      },
+    ]);
+  await speed.click();
+  await page.getByRole("option", { name: "Standard" }).click();
+  await expect.element(speed).toHaveTextContent("Standard");
+  await screen.getByRole("textbox", { name: "Preset name" }).fill("Edited personal");
+  await screen.getByRole("button", { name: "Save preset changes" }).click();
+  await expect.element(presetPicker).toHaveTextContent("Edited personal");
+  expect(environments[1]!.serverConfig.settings.defaultModelSelection).toEqual(
+    savedPreset.modelSelection,
+  );
+  expect(
+    environments[1]!.serverConfig.settings.modelPresets.find(
+      (preset) => preset.id === savedPreset.id,
+    )?.name,
+  ).toEqual("Edited personal");
+  await screen.getByRole("button", { name: "Save current as preset…" }).click();
+  await screen
+    .getByRole("textbox", { name: "Preset name", exact: true })
+    .last()
+    .fill("Standard copy");
+  await screen.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.element(presetPicker).toHaveTextContent("Standard copy");
+  expect(environments[1]!.serverConfig.settings.modelPresets).toHaveLength(3);
+
   await screen.getByRole("button", { name: "Use automatic default" }).click();
   await expect
     .poll(() => writeSettings.mock.lastCall)

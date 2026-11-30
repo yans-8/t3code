@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import {
   ProviderInstanceId,
   type EnvironmentId,
@@ -366,6 +367,17 @@ export function QuickPresetPicker(props: {
       </div>
       {!edit ? (
         <div className="grid border-t border-border/70 p-1">
+          <Link
+            to="/usage"
+            search={{
+              view: "limits",
+              ...(props.environmentId ? { machine: props.environmentId } : {}),
+            }}
+            className="flex min-h-8 items-center justify-between rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <T>Manage presets</T>
+            <ChevronRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          </Link>
           <button
             type="button"
             onClick={props.onShowAll}

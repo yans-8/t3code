@@ -429,6 +429,14 @@ export function UsageLimitsSection({
         <UsageDefaultModel
           environmentId={defaultEnvironmentId}
           providers={defaultEnvironment.serverConfig.providers}
+          now={now}
+          recommendationAccounts={
+            new Set(
+              (scoped.get(defaultEnvironmentId)?.serverConfig?.providers ?? []).map(
+                (provider) => provider.instanceId,
+              ),
+            )
+          }
           environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
         />
       ) : null}
