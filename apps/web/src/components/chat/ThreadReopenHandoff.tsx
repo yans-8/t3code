@@ -10,7 +10,8 @@ import type { ReopenHandoff } from "./reopenHandoff.logic";
 export function ThreadReopenHandoff(props: {
   readonly handoff: ReopenHandoff;
   readonly onDismiss: () => void;
-  readonly onOpenReply?: (() => void) | undefined;
+  readonly resultDate?: string | undefined;
+  readonly onOpenReply?: ((excerpt?: string) => void) | undefined;
 }) {
   const gt = useGT();
   const { handoff } = props;
@@ -47,7 +48,10 @@ export function ThreadReopenHandoff(props: {
         ]
       : []),
   ];
-  if (waiting.length === 0 && running.length === 0 && handoff.next === null) return null;
+  const previousResult =
+    props.resultDate && handoff.done && handoff.done !== handoff.next ? handoff.done : null;
+  if (!previousResult && waiting.length === 0 && running.length === 0 && handoff.next === null)
+    return null;
 
   return (
     <div className="chat-content-lane">
@@ -57,6 +61,23 @@ export function ThreadReopenHandoff(props: {
         className="mx-auto flex w-full min-w-0 max-w-(--chat-content-max-width) items-start gap-2 px-1 pb-2"
       >
         <div className="min-w-0 flex-1 space-y-1 text-xs leading-relaxed">
+          {previousResult && (
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="font-semibold">
+                {gt("Latest reply · {date}", { date: props.resultDate })}
+              </span>
+              <span>{previousResult}</span>
+              {props.onOpenReply && (
+                <Button
+                  size="xs"
+                  variant="ghost-muted"
+                  onClick={() => props.onOpenReply?.(previousResult)}
+                >
+                  {gt("View source")}
+                </Button>
+              )}
+            </div>
+          )}
           {waiting.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
@@ -72,7 +93,7 @@ export function ThreadReopenHandoff(props: {
               </span>
               <span className="min-w-0 break-words">{handoff.next}</span>
               {props.onOpenReply ? (
-                <Button size="xs" variant="ghost-muted" onClick={props.onOpenReply}>
+                <Button size="xs" variant="ghost-muted" onClick={() => props.onOpenReply?.()}>
                   {gt("Open latest reply")}
                 </Button>
               ) : null}

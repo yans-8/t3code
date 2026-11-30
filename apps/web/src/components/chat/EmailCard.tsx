@@ -7,6 +7,7 @@ import {
   MailIcon,
   PaperclipIcon,
 } from "lucide-react";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { use, useId, useState, type ReactNode } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -19,6 +20,8 @@ import {
   isApprovedEmailCommand,
   readEmailSendOutcome,
   receiptForEmail,
+  hasPendingEmailSend,
+  matchingDraftKey,
 } from "./EmailSendOutcome";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -44,6 +47,7 @@ import {
   type EmailCardState,
   type EmailDraft,
 } from "./EmailCard.logic";
+import { changedWords, EmailRevisions, emailRevision } from "./EmailRevisions";
 import { findRevealRef } from "./markdownFindContext";
 
 const EmailCardStates = Schema.Record(
@@ -62,6 +66,18 @@ function EmailField({ label, children }: { label: string; children: ReactNode })
     <>
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-foreground">{children}</dd>
+    </>
+  );
+}
+
+function RevisionText({ previous, current }: { previous: string | undefined; current: string }) {
+  if (previous === undefined || previous === current) return current;
+  const change = changedWords(previous, current);
+  return (
+    <>
+      {change.before}
+      <mark className="rounded-sm bg-success/15 text-foreground">{change.added}</mark>
+      {change.after}
     </>
   );
 }
@@ -95,10 +111,12 @@ export function EmailCard({
   const key = emailCardKey(draft);
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
+  const revisions = use(EmailRevisions);
+  const { previous, superseded, ambiguousCode } = emailRevision(revisions, draft);
   const commands = use(EmailSendCommands);
   const receipts = use(SuperhumanReceipts);
   const execution =
-    atlas === null
+    atlas === null || ambiguousCode
       ? undefined
       : commands.findLast(
           ({ item }) =>
@@ -118,18 +136,22 @@ export function EmailCard({
   const fetched = detail.data?.item;
   const outcome =
     atlas === null
-      ? state === "sent"
-        ? receiptForEmail(receipts, draft)
-        : null
+      ? receiptForEmail(receipts, draft)
       : readEmailSendOutcome(
           fetched?.type === "command_execution" ? fetched.output : command?.output,
           atlas,
         );
+  const pendingSend = atlas === null && hasPendingEmailSend(receipts, draft);
   const confirmed = outcome?.state === "sent" || outcome?.state === "scheduled";
+  const receiptItem = confirmed
+    ? (command ?? receipts.evidence.get(matchingDraftKey(receipts, draft) ?? ""))
+    : undefined;
   const detailsVisible = !confirmed || detailsExpanded;
   const detailsRevealRef = findRevealRef(() => setDetailsExpanded(true));
   const pendingAtlas = (approveAllDrafts ?? []).filter(
     (candidate) =>
+      !emailRevision(revisions, candidate).superseded &&
+      !emailRevision(revisions, candidate).ambiguousCode &&
       states[emailCardKey(candidate)] === undefined &&
       !commands.some(
         ({ item }) =>
@@ -137,7 +159,13 @@ export function EmailCard({
       ),
   );
   const quietHours = isEasternQuietHours(now);
-  const disabled = busy || state !== undefined || execution !== undefined;
+  const disabled =
+    busy ||
+    superseded ||
+    ambiguousCode ||
+    pendingSend ||
+    state !== undefined ||
+    execution !== undefined;
   const stateLabel = busy
     ? gt("Submitting")
     : outcome?.state === "scheduled"
@@ -150,13 +178,17 @@ export function EmailCard({
           ? gt("Send held")
           : outcome?.state === "uncertain"
             ? gt("Check Superhuman")
-            : state === "approved" || state === "sent" || execution !== undefined
-              ? gt("Awaiting send confirmation")
-              : state === "skipped"
-                ? gt("Skipped", { $context: "email draft state" })
-                : state === "edit-sent"
-                  ? gt("Edit sent", { $context: "email draft state" })
-                  : null;
+            : superseded
+              ? gt("Superseded")
+              : ambiguousCode
+                ? gt("A new approval code is required")
+                : pendingSend || state === "approved" || state === "sent" || execution !== undefined
+                  ? gt("Awaiting send confirmation")
+                  : state === "skipped"
+                    ? gt("Skipped", { $context: "email draft state" })
+                    : state === "edit-sent"
+                      ? gt("Edit sent", { $context: "email draft state" })
+                      : null;
 
   const send = (prompt: string, next: EmailCardState, keys: ReadonlyArray<string>) => {
     if (!onSend || busy) return;
@@ -285,13 +317,22 @@ export function EmailCard({
                 aria-controls={detailsId}
                 onClick={() => setDetailsExpanded(!detailsExpanded)}
               >
-                {gt("Details")}
+                {gt("View receipt")}
                 <ChevronDownIcon aria-hidden="true" />
               </Button>
             ) : null}
           </span>
         </div>
         <div id={detailsId} ref={detailsRevealRef} hidden={!detailsVisible}>
+          {confirmed && receiptItem && (
+            <p className="px-3 pt-2 text-xs text-muted-foreground">
+              {gt("Confirmed by {source} · {time}", {
+                source:
+                  receiptItem.type === "dynamic_tool" ? receiptItem.toolName : "send_approved.py",
+                time: formatEmailReceiptTime(DateTime.toDateUtc(receiptItem.updatedAt)),
+              })}
+            </p>
+          )}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 px-3 pt-2 text-xs">
             {draft.to.length > 0 ? (
               <EmailField label={gt("To", { $context: "email recipients field" })}>
@@ -310,13 +351,15 @@ export function EmailCard({
             ) : null}
             {editing === null || confirmed ? (
               <EmailField label={gt("Subject", { $context: "email subject field" })}>
-                <span className="font-medium">{draft.subject}</span>
+                <span className="font-medium">
+                  <RevisionText previous={previous?.subject} current={draft.subject} />
+                </span>
               </EmailField>
             ) : null}
           </dl>
           {editing === null || confirmed ? (
             <div className="px-3 pt-2 pb-2.5 text-sm whitespace-pre-wrap text-foreground">
-              {draft.body}
+              <RevisionText previous={previous?.body} current={draft.body} />
             </div>
           ) : (
             <div className="flex flex-col gap-2 px-3 pt-2 pb-2.5">
@@ -333,6 +376,27 @@ export function EmailCard({
               />
             </div>
           )}
+          {previous && detailsVisible && !editing && !confirmed ? (
+            <details className="mx-3 mb-2 text-xs text-muted-foreground">
+              <summary className="cursor-pointer">{gt("Compare with previous draft")}</summary>
+              <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+                <EmailField label={gt("To", { $context: "email recipients field" })}>
+                  {previous.to.join(", ")}
+                </EmailField>
+                <EmailField label={gt("CC", { $context: "email carbon copy field" })}>
+                  {previous.cc.join(", ")}
+                </EmailField>
+                <EmailField label={gt("BCC", { $context: "email blind carbon copy field" })}>
+                  {previous.bcc.join(", ")}
+                </EmailField>
+                <EmailField label={gt("Subject", { $context: "email subject field" })}>
+                  {previous.subject}
+                </EmailField>
+                <EmailField label={gt("Attachments")}>{previous.attachments.join(", ")}</EmailField>
+              </dl>
+              <p className="whitespace-pre-wrap">{previous.body}</p>
+            </details>
+          ) : null}
           {draft.attachments.length > 0 ? (
             <ul className="flex flex-wrap gap-1.5 px-3 pb-2.5 text-xs text-muted-foreground">
               {draft.attachments.map((name) => (
@@ -406,7 +470,7 @@ export function EmailCard({
                   <Button
                     size="xs"
                     variant="outline"
-                    disabled={busy}
+                    disabled={busy || superseded || ambiguousCode}
                     onClick={() => send(approvePrompt(atlas), "approved", [key])}
                   >
                     {gt("Retry this email")}

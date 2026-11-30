@@ -20,6 +20,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { useTouchLayout } from "../../touch/touchLayout";
+import { EmailEvidenceProvider } from "../chat/EmailEvidenceProvider";
 import ChatMarkdown from "../ChatMarkdown";
 import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
@@ -94,18 +95,20 @@ function SessionPinnedMessage(props: {
       data-assistant-citation-environment={props.threadRef.environmentId}
       data-assistant-citation-thread={props.threadRef.threadId}
     >
-      <QuoteReplySourceContext value>
-        <ChatMarkdown
-          text={props.message.text}
-          renderInsights
-          cwd={cwd}
-          threadRef={props.threadRef}
-          isStreaming={props.message.streaming}
-          streamingId={`session-pin:${props.message.id}`}
-          lineBreaks={shouldPreserveAssistantLineBreaks(props.message.text)}
-          onEmailAction={canOperate ? sendToThread : undefined}
-        />
-      </QuoteReplySourceContext>
+      <EmailEvidenceProvider threadRef={props.threadRef}>
+        <QuoteReplySourceContext value>
+          <ChatMarkdown
+            text={props.message.text}
+            renderInsights
+            cwd={cwd}
+            threadRef={props.threadRef}
+            isStreaming={props.message.streaming}
+            streamingId={`session-pin:${props.message.id}`}
+            lineBreaks={shouldPreserveAssistantLineBreaks(props.message.text)}
+            onEmailAction={canOperate ? sendToThread : undefined}
+          />
+        </QuoteReplySourceContext>
+      </EmailEvidenceProvider>
     </div>
   );
 }

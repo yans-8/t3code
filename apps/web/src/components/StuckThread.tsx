@@ -9,6 +9,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import type { RunId } from "@t3tools/contracts";
 import { msg, useGT, useMessages } from "gt-react";
 import { TimerOffIcon } from "lucide-react";
@@ -154,18 +155,39 @@ function useRestartStuckThread() {
 /** The open thread's "No progress for N min · Restart · Dismiss" notice above the composer. */
 export function useStuckThreadBannerItem(
   thread: EnvironmentThreadShell | null,
+  rows: readonly ThreadStructureVisibleTurnItem[],
 ): ComposerBannerStackItem | null {
   const stuck = useStuckThread(thread);
   const { restart, restarting } = useRestartStuckThread();
   const messages = useMessages();
   if (thread === null || stuck === null) return null;
+  const lastItem = rows.findLast(
+    ({ item }) =>
+      item.runId === stuck.runId &&
+      (item.title || item.type === "dynamic_tool" || item.type === "command_execution"),
+  )?.item;
+  const label =
+    lastItem?.title ||
+    (lastItem?.type === "dynamic_tool"
+      ? lastItem.toolName
+      : lastItem?.type === "command_execution"
+        ? lastItem.input.split("\n")[0]?.slice(0, 120)
+        : null);
+  const time = new Date(stuck.lastEventAt).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
   return {
     id: `stuck-thread:${stuck.runId}`,
     variant: "warning",
     icon: <TimerOffIcon aria-hidden className="size-4" />,
     title: <StuckForLabel thread={thread} stuck={stuck} />,
-    description: messages(
-      msg("The run has sent nothing new. Restart stops it and sends continue."),
+    description: (
+      <>
+        {messages(msg("Last event at {time}", { time }))}
+        {label ? <> · {label}</> : null}.{" "}
+        {messages(msg("Restart stops the run and sends continue."))}
+      </>
     ),
     actions: (
       <Button

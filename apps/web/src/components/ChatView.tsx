@@ -72,12 +72,9 @@ import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { contextContinueBannerItem } from "./chat/ComposerContextMeter";
 import { contextUsedPercent, shouldSuggestContinue } from "./chat/contextContinue.logic";
 import { deriveReopenHandoff } from "./chat/reopenHandoff.logic";
+import { formatDayAwareTimestamp } from "../timestampFormat";
 import { ThreadReopenHandoff } from "./chat/ThreadReopenHandoff";
-import {
-  collectSuperhumanReceipts,
-  EmailSendCommands,
-  SuperhumanReceipts,
-} from "./chat/EmailSendOutcome";
+import { EmailEvidenceProvider } from "./chat/EmailEvidenceProvider";
 import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { useUiStateStore } from "../uiStateStore";
@@ -1297,7 +1294,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeProjectScripts = activeProject ? resolveProjectScripts(settings, activeProject) : [];
   const { projectCloneBannerItem, projectCloneSendBlockReason } =
     useProjectCloneBanner(activeProjectRef);
-  const stuckThreadBannerItem = useStuckThreadBannerItem(activeThreadShell);
+  const stuckThreadBannerItem = useStuckThreadBannerItem(activeThreadShell, serverVisibleTurnItems);
   const activeProjectDefaultModelSelection =
     !isServerThread && draftFallback
       ? draftFallback.selection
@@ -3672,19 +3669,26 @@ export default function ChatView(props: ChatViewProps) {
   );
   const [reopenCapture, setReopenCapture] = useState<{
     readonly threadKey: string;
+    readonly returningAnotherDay: boolean;
     readonly runId: RunId | null;
   } | null>(null);
   if (activeThreadShell !== null && reopenCapture?.threadKey !== routeThreadKey) {
-    const unseen = hasUnseenCompletion({
-      ...activeThreadShell,
-      lastVisitedAt: resolveThreadLastVisitedAt(
-        activeThreadShell.lastVisitedAt,
-        localLastVisitedAt,
-      ),
-    });
+    const lastVisit = resolveThreadLastVisitedAt(
+      activeThreadShell.lastVisitedAt,
+      localLastVisitedAt,
+    );
+    const lastRun = activeThreadShell.latestRun;
+    const returningAnotherDay = Boolean(
+      lastVisit &&
+      lastRun?.completedAt &&
+      lastRun.status === "completed" &&
+      new Date(lastVisit).toDateString() !== new Date(`${nowMinute}:00Z`).toDateString(),
+    );
+    const unseen = hasUnseenCompletion({ ...activeThreadShell, lastVisitedAt: lastVisit });
     setReopenCapture({
       threadKey: routeThreadKey,
-      runId: unseen ? (activeThreadShell.latestRun?.runId ?? null) : null,
+      returningAnotherDay,
+      runId: unseen || returningAnotherDay ? (lastRun?.runId ?? null) : null,
     });
   }
   const [dismissedReopenKeys, setDismissedReopenKeys] = useState<ReadonlySet<string>>(
@@ -3731,9 +3735,12 @@ export default function ChatView(props: ChatViewProps) {
   const replyToReveal = unseenReplyId ?? reopenReplyToReveal;
   const openReopenReply =
     reopenReply && reopenHandoff
-      ? () => {
+      ? (selectedExcerpt?: string) => {
           const excerpt =
-            reopenHandoff.next ?? reopenHandoff.done ?? reopenReply.text.trim().slice(0, 120);
+            selectedExcerpt ??
+            reopenHandoff.next ??
+            reopenHandoff.done ??
+            reopenReply.text.trim().slice(0, 120);
           const text = excerpt.trim();
           if (!text) return;
           const start = Math.max(0, reopenReply.text.indexOf(text));
@@ -3768,6 +3775,11 @@ export default function ChatView(props: ChatViewProps) {
         {reopenHandoff === null || reopenKey === null ? null : (
           <ThreadReopenHandoff
             handoff={reopenHandoff}
+            resultDate={
+              reopenCapture?.returningAnotherDay && activeThreadShell?.latestRun?.completedAt
+                ? formatDayAwareTimestamp(activeThreadShell.latestRun.completedAt, timestampFormat)
+                : undefined
+            }
             onOpenReply={openReopenReply}
             onDismiss={() => setDismissedReopenKeys((current) => new Set(current).add(reopenKey))}
           />
@@ -3954,10 +3966,6 @@ export default function ChatView(props: ChatViewProps) {
     addFolders: addDroppedFoldersToComposer,
   });
 
-  const emailSendCommands = serverVisibleTurnItems.filter(
-    ({ item }) => item.type === "command_execution" && item.input.includes("send_approved.py"),
-  );
-  const superhumanReceipts = collectSuperhumanReceipts(serverVisibleTurnItems);
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4219,7 +4227,11 @@ export default function ChatView(props: ChatViewProps) {
                     if (replyToReveal !== null) {
                       setSeenReply({ threadKey: routeThreadKey, messageId: replyToReveal });
                       if (unseenReplyId === null) {
-                        setReopenCapture({ threadKey: routeThreadKey, runId: null });
+                        setReopenCapture({
+                          threadKey: routeThreadKey,
+                          runId: null,
+                          returningAnotherDay: false,
+                        });
                       }
                       if (timelineNavigationRef.current?.revealReply?.(replyToReveal)) return;
                     }
@@ -4797,9 +4809,7 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      <EmailSendCommands value={emailSendCommands}>
-        <SuperhumanReceipts value={superhumanReceipts}>{content}</SuperhumanReceipts>
-      </EmailSendCommands>
+      <EmailEvidenceProvider threadRef={routeThreadDetailRef}>{content}</EmailEvidenceProvider>
     </FileMetadataThreadProvider>
   );
 }

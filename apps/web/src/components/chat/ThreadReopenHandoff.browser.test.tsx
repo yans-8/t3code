@@ -24,6 +24,27 @@ describe("thread handoff", () => {
     expect(page.getByText("Nothing is running").elements()).toHaveLength(0);
   });
 
+  it("returns to the dated original reply when resuming another day", async () => {
+    const open = vi.fn();
+    await using _screen = await render(
+      <ThreadReopenHandoff
+        resultDate="Yesterday, 4:30 PM"
+        handoff={{
+          done: "Two invoices matched.",
+          next: "Review the surcharges.",
+          approvals: 0,
+          questions: 0,
+          queued: 0,
+          running: { run: false, subagents: 0, backgroundTasks: 0 },
+        }}
+        onOpenReply={open}
+        onDismiss={vi.fn()}
+      />,
+    );
+    await expect.element(page.getByText("Two invoices matched.")).toBeVisible();
+    await page.getByRole("button", { name: "View source" }).click();
+    expect(open).toHaveBeenCalledWith("Two invoices matched.");
+  });
   it("leaves a completion-only reply in the conversation", async () => {
     await using screen = await render(
       <ThreadReopenHandoff

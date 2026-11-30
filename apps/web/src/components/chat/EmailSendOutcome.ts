@@ -25,6 +25,11 @@ export function collectSuperhumanReceipts(rows: readonly ThreadStructureVisibleT
   const appDrafts = new Map<string, string>();
   const outcomes = new Map<string, ConfirmedSend>();
   const pending = new Map<string, string>();
+  const evidence = new Map<
+    string,
+    Extract<ThreadStructureVisibleTurnItem["item"], { type: "dynamic_tool" }>
+  >();
+  const pendingDrafts = new Set<string>();
   for (const { item, sourceItemId } of rows) {
     if (
       item.type !== "dynamic_tool" ||
@@ -35,10 +40,18 @@ export function collectSuperhumanReceipts(rows: readonly ThreadStructureVisibleT
     }
     const result = readProjectedSuperhumanEvidence(item.output);
     if (result?.kind === "draft") {
-      if (result.written) outcomes.delete(result.key);
+      if (
+        result.written ||
+        (drafts.has(result.key) && drafts.get(result.key)?.fingerprint !== result.fingerprint)
+      ) {
+        outcomes.delete(result.key);
+        pendingDrafts.delete(result.key);
+      }
       drafts.set(result.key, result);
       appDrafts.set(sourceItemId, result.key);
     } else if (result?.kind === "delivered" || result?.kind === "scheduled") {
+      pendingDrafts.delete(result.key);
+      evidence.set(result.key, item);
       outcomes.set(
         result.key,
         result.kind === "delivered"
@@ -47,22 +60,27 @@ export function collectSuperhumanReceipts(rows: readonly ThreadStructureVisibleT
       );
     } else if (result?.kind === "reset" || result?.kind === "pending") {
       outcomes.delete(result.key);
+      if (result.kind === "pending") pendingDrafts.add(result.key);
+      else pendingDrafts.delete(result.key);
       if (result.kind === "pending" && result.undoKey) pending.set(result.undoKey, result.key);
     } else if (result?.kind === "undo") {
       const key = pending.get(result.undoKey);
-      if (key) outcomes.delete(key);
+      if (key) {
+        outcomes.delete(key);
+        pendingDrafts.delete(key);
+        pending.delete(result.undoKey);
+      }
     }
   }
-  return { drafts, appDrafts, outcomes };
+  return { drafts, appDrafts, outcomes, pendingDrafts, evidence };
 }
 
 export const SuperhumanReceipts = createContext(collectSuperhumanReceipts([]));
 
-export function receiptForEmail(
+export function matchingDraftKey(
   receipts: ReturnType<typeof collectSuperhumanReceipts>,
   draft: EmailDraft,
 ) {
-  if (receipts.outcomes.size === 0) return null;
   const fingerprint = emailEnvelopeFingerprint(draft);
   if (!fingerprint) return null;
   const thread = draft.thread === null ? null : superhumanThreadKey(draft.thread);
@@ -72,7 +90,24 @@ export function receiptForEmail(
     if (match) return null;
     match = snapshot.key;
   }
-  return (match && receipts.outcomes.get(match)) || null;
+  return match ?? null;
+}
+
+export function receiptForEmail(
+  receipts: ReturnType<typeof collectSuperhumanReceipts>,
+  draft: EmailDraft,
+) {
+  const key = matchingDraftKey(receipts, draft);
+  return key ? (receipts.outcomes.get(key) ?? null) : null;
+}
+
+export function hasPendingEmailSend(
+  receipts: ReturnType<typeof collectSuperhumanReceipts>,
+  draft: EmailDraft,
+) {
+  if (!receipts.pendingDrafts.size) return false;
+  const key = matchingDraftKey(receipts, draft);
+  return key !== null && receipts.pendingDrafts.has(key);
 }
 
 export function formatEmailReceiptTime(date: Date) {

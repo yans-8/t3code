@@ -7,6 +7,7 @@ import * as DateTime from "effect/DateTime";
 import { isAtlasDraft, parseEmailBlock } from "./EmailCard.logic";
 import {
   collectSuperhumanReceipts,
+  hasPendingEmailSend,
   isApprovedEmailCommand,
   readEmailSendOutcome,
   receiptForEmail,
@@ -160,6 +161,15 @@ describe("Superhuman receipts", () => {
     expect(
       receiptForEmail(collectSuperhumanReceipts([draftItem, pendingSend]), reviewed),
     ).toBeNull();
+    expect(hasPendingEmailSend(collectSuperhumanReceipts([draftItem, pendingSend]), reviewed)).toBe(
+      true,
+    );
+    expect(
+      hasPendingEmailSend(collectSuperhumanReceipts([draftItem, pendingSend]), {
+        ...reviewed,
+        body: "changed",
+      }),
+    ).toBe(false);
     const receipts = collectSuperhumanReceipts([draftItem, pendingSend, delivered]);
     expect(receiptForEmail(receipts, reviewed)).toEqual({ state: "sent" });
     expect(receipts.outcomes.get(receipts.appDrafts.get(draftItem.sourceItemId)!)).toEqual({
