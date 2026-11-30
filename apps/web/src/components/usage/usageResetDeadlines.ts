@@ -1,3 +1,4 @@
+import type { ServerProviderResetCredits } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import {
   collectHttpQuotaSources,
@@ -17,6 +18,30 @@ export interface UsageResetDeadline {
   readonly kind: "expiry" | "refill";
   readonly at: number;
   readonly label: string;
+}
+
+function bankedResetExpirations(credits: ServerProviderResetCredits | undefined) {
+  if (!credits?.availableCount) return [];
+  if (credits.options?.length) {
+    return credits.options
+      .filter((option) => option.availableCount > 0)
+      .map((option) => ({ at: option.expiresAt, option }));
+  }
+  return [...(credits.expiresAt ?? []), credits.nextExpiresAt].map((at) => ({
+    at,
+    option: undefined,
+  }));
+}
+
+export function upcomingBankedResetExpiry(
+  credits: ServerProviderResetCredits | undefined,
+  now: number,
+): number | null {
+  const cutoff = now + 7 * 24 * 60 * RESET_MINUTE;
+  const earliest = bankedResetExpirations(credits)
+    .map(({ at }) => (at === undefined ? NaN : Date.parse(at)))
+    .reduce((next, at) => (at > now && at <= cutoff ? Math.min(next, at) : next), Infinity);
+  return Number.isFinite(earliest) ? earliest : null;
 }
 
 export function collectUsageResetDeadlines(
@@ -50,22 +75,13 @@ export function collectUsageResetDeadlines(
         add(`${account.key}:${window.id}`, "refill", window.resetsAt, `${label} · ${window.label}`);
       }
     }
-    const credits = account.limits.resetCredits;
-    if (!credits?.availableCount) continue;
-    if (credits.options?.length) {
-      for (const option of credits.options) {
-        if (option.availableCount > 0) {
-          add(
-            `${account.key}:${option.creditId}`,
-            "expiry",
-            option.expiresAt,
-            `${label} · ${option.label}`,
-          );
-        }
-      }
-    } else {
-      for (const at of credits.expiresAt ?? []) add(account.key, "expiry", at, label);
-      add(account.key, "expiry", credits.nextExpiresAt, label);
+    for (const { at, option } of bankedResetExpirations(account.limits.resetCredits)) {
+      add(
+        option ? `${account.key}:${option.creditId}` : account.key,
+        "expiry",
+        at,
+        option ? `${label} · ${option.label}` : label,
+      );
     }
   }
   for (const source of quotaSources) {

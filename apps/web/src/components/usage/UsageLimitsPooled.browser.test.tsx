@@ -122,6 +122,9 @@ describe("UsageLimitsPooled next refill", () => {
     );
     await expect.element(screen.getByText("32% spare", { exact: true })).toBeVisible();
     await expect
+      .element(screen.getByText("Reset expires in 13h 0m", { exact: true }))
+      .toBeVisible();
+    await expect
       .element(
         screen.getByRole("button", { name: /Sonam: 40% left.*8% pace to banked reset expiry/ }),
       )
@@ -131,10 +134,17 @@ describe("UsageLimitsPooled next refill", () => {
   it("skips elapsed resets while waiting for refreshed account data", async () => {
     function account(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {
       return {
-        ...managedChatGpt(instanceId, instanceId),
+        ...managedChatGpt(instanceId, `${instanceId} Account`),
         usageLimits: {
           checkedAt,
           windows: [{ id: "weekly", label: "Weekly", kind: "weekly", usedPercent, resetsAt }],
+          resetCredits: {
+            availableCount: 2,
+            expiresAt: [
+              "2026-10-25T17:29:00.000Z",
+              instanceId === "Work" ? "2026-11-01T17:30:00.000Z" : "2026-11-01T18:01:00.000Z",
+            ],
+          },
         },
       };
     }
@@ -155,6 +165,27 @@ describe("UsageLimitsPooled next refill", () => {
     await using screen = await render(
       <UsageLimitsPooled presentations={presentations} now={Date.parse("2026-10-25T17:30:00Z")} />,
     );
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    try {
+      for (const width of [760, 390]) {
+        await page.viewport(width, 800);
+        const work = screen.getByRole("button", { name: /^Work Account: 80% left/ });
+        const personal = screen.getByRole("button", { name: /^Personal Account: 40% left/ });
+        const workName = work.getByText("Work Account", { exact: true });
+        const personalName = personal.getByText("Personal Account", { exact: true });
+        await expect.element(work.getByText("80%", { exact: true })).toBeVisible();
+        await expect.element(personal.getByText("40%", { exact: true })).toBeVisible();
+        await expect.element(work.getByText("Reset expires in 7d 0h")).toBeVisible();
+        await expect.element(personal.getByText(/Reset expires in/)).not.toBeInTheDocument();
+        for (const name of [workName, personalName]) {
+          await expect.element(name).toBeVisible();
+          const label = name.element();
+          expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+        }
+      }
+    } finally {
+      await page.viewport(viewport.width, viewport.height);
+    }
     await expect.element(screen.getByText("↻ +30%", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("↻ +30% in 30m")).toBeVisible();
 

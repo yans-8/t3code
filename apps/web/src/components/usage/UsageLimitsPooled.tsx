@@ -79,7 +79,7 @@ import {
   type LimitVisibilityItem,
 } from "./usageLimitVisibility";
 
-import { collectUsageResetDeadlines } from "./usageResetDeadlines";
+import { collectUsageResetDeadlines, upcomingBankedResetExpiry } from "./usageResetDeadlines";
 import { UsageResetWarnings } from "./UsageResetWarnings";
 
 function accountInitials(email: string): string {
@@ -422,6 +422,17 @@ function SegmentTriggers({
   const refillIn = formatResetsIn(window, now, m, "refill");
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
+  const expiry = upcomingBankedResetExpiry(account.limits.resetCredits, now);
+  const expiryLabel =
+    expiry === null
+      ? null
+      : gt("Reset expires in {duration}", { duration: formatDuration(expiry - now, m) });
+  const expiryTag = expiryLabel ? (
+    <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
+      <TicketIcon className="size-3" aria-hidden />
+      {expiryLabel}
+    </span>
+  ) : null;
   const segmentLabel = [
     gt("{name}: {remaining}% left", {
       name:
@@ -429,6 +440,7 @@ function SegmentTriggers({
       remaining,
     }),
     resetsIn,
+    expiryLabel,
     timeLeft === null
       ? null
       : pacingWindow === window
@@ -521,6 +533,7 @@ function SegmentTriggers({
               {remaining}%
             </span>
           ) : null}
+          {expiryTag}
           {resetsIn || credits ? (
             <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
               {refillIn ?? ""}
@@ -541,7 +554,9 @@ function SegmentTriggers({
           ) : null}
         </div>
       </PopoverTrigger>
-      {stacked ? null : <LegendRow payload={payload} color={color} now={now} index={index} />}
+      {stacked ? null : (
+        <LegendRow payload={payload} color={color} now={now} index={index} expiryTag={expiryTag} />
+      )}
     </>
   );
 }
@@ -551,11 +566,13 @@ function LegendRow({
   color,
   now,
   index,
+  expiryTag,
 }: {
   readonly payload: SegmentPayload;
   readonly color: string;
   readonly now: number;
   readonly index: number;
+  readonly expiryTag: ReactNode;
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const { account, window } = payload;
@@ -583,7 +600,8 @@ function LegendRow({
       </span>
       <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
       <span className="shrink-0 font-semibold text-foreground tabular-nums">{remaining}%</span>
-      <span className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
+      {expiryTag}
+      <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-muted-foreground tabular-nums">
         {resetsIn ?? ""}
         {credits ? (
           <>
@@ -645,7 +663,9 @@ function PoolBar({
               now={now}
               index={position + 1}
               showAccountName={pool.columns.length > 1 || accountCodes !== undefined}
-              accountCode={accountCodes?.get(member.account.key)}
+              accountCode={
+                member.account.displayName ? undefined : accountCodes?.get(member.account.key)
+              }
               stacked={accountCodes !== undefined || pool.columns.length === 1}
             />
           ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
