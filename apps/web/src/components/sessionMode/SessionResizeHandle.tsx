@@ -37,17 +37,23 @@ export function SessionResizeHandle(props: {
     const handle = handleRef.current;
     const before = handle?.previousElementSibling as HTMLElement | null;
     const after = handle?.nextElementSibling as HTMLElement | null;
-    if (!handle || !before || !after || props.storageKey === undefined) return;
+    if (!handle || !before || !after) return;
+    const reset = () => {
+      before.style.flex = "";
+      before.style.maxHeight = "";
+      after.style.flex = "";
+    };
+    if (props.storageKey === undefined) return reset;
     let stored: number;
     try {
       stored = Number(window.localStorage.getItem(props.storageKey));
     } catch {
-      return;
+      return reset;
     }
-    if (stored <= 0 || !Number.isFinite(stored)) return;
+    if (stored <= 0 || !Number.isFinite(stored)) return reset;
     const beforeSize = props.horizontal ? before.offsetHeight : before.offsetWidth;
     const afterSize = props.horizontal ? after.offsetHeight : after.offsetWidth;
-    if (beforeSize + afterSize < props.minBefore + props.minAfter) return;
+    if (beforeSize + afterSize < props.minBefore + props.minAfter) return reset;
     const size = Math.max(
       props.minBefore,
       Math.min(stored, beforeSize + afterSize - props.minAfter),
@@ -55,11 +61,7 @@ export function SessionResizeHandle(props: {
     if (props.horizontal) before.style.maxHeight = "none";
     before.style.flex = `0 0 ${size}px`;
     after.style.flex = `1 1 ${beforeSize + afterSize - size}px`;
-    return () => {
-      before.style.flex = "";
-      before.style.maxHeight = "";
-      after.style.flex = "";
-    };
+    return reset;
   }, [props.horizontal, props.minAfter, props.minBefore, props.storageKey]);
   return (
     <div
@@ -99,24 +101,20 @@ export function SessionResizeHandle(props: {
       onLostPointerCapture={() => {
         drag.current = null;
       }}
-      onDoubleClick={
-        props.horizontal
-          ? (event) => {
-              const before = event.currentTarget.previousElementSibling as HTMLElement | null;
-              const after = event.currentTarget.nextElementSibling as HTMLElement | null;
-              if (!before || !after) return;
-              before.style.flex = "";
-              before.style.maxHeight = "";
-              after.style.flex = "";
-              if (props.storageKey === undefined) return;
-              try {
-                window.localStorage.removeItem(props.storageKey);
-              } catch {
-                // The current layout still resets when storage is unavailable.
-              }
-            }
-          : undefined
-      }
+      onDoubleClick={(event) => {
+        const before = event.currentTarget.previousElementSibling as HTMLElement | null;
+        const after = event.currentTarget.nextElementSibling as HTMLElement | null;
+        if (!before || !after) return;
+        before.style.flex = "";
+        before.style.maxHeight = "";
+        after.style.flex = "";
+        if (props.storageKey === undefined) return;
+        try {
+          window.localStorage.removeItem(props.storageKey);
+        } catch {
+          // The current layout still resets when storage is unavailable.
+        }
+      }}
       onKeyDown={(event) => {
         const negative = props.horizontal ? "ArrowUp" : "ArrowLeft";
         const positive = props.horizontal ? "ArrowDown" : "ArrowRight";

@@ -1170,6 +1170,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   const image = page.getByRole("img", { name: "shot.png" });
   const sendImageToSideChat = async () => {
     await userEvent.click(editor);
+    await insertText("/side what is this?");
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
     editor
@@ -1178,7 +1179,9 @@ it("/side sends the draft's attachments and context, and keeps them when it does
         new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
       );
     await expect.element(image).toBeVisible();
-    await insertText("/side what is this?");
+    expect(editor.element().textContent).toBe("/side what is this?");
+    await page.getByRole("button", { name: "Preview shot.png" }).hover();
+    await expect.element(page.getByText(/shot\.png · /)).toBeVisible();
     await userEvent.keyboard("{Enter}");
     await expect.element(image).not.toBeInTheDocument();
   };

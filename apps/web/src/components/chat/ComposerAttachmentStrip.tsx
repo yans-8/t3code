@@ -227,36 +227,41 @@ export function ComposerAttachmentMediaRow({
               )}
             >
               {!ready || ready.previewUrl ? (
-                <button
-                  type="button"
-                  className={cn("h-full w-full", ready && "cursor-zoom-in")}
-                  aria-label={gt("Preview {name}", { name: image.name })}
-                  disabled={!ready}
-                  onClick={() => {
-                    const preview = buildExpandedImagePreview(images, image.id, onCopySnapshot);
-                    if (!preview) return;
-                    onExpandImage(preview);
-                  }}
-                >
-                  <ComposerImageThumbnail
-                    file={image.file}
-                    alt={image.name}
-                    className="h-full w-full object-cover"
-                    fallback={
-                      ready && isHeicImageFile({ name: ready.name, type: ready.mimeType }) ? (
-                        <AttachmentImage
-                          name={ready.name}
-                          mimeType={ready.mimeType}
-                          src={ready.previewUrl}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <ComposerImageFallback />
-                      )
-                    }
-                  />
-                </button>
+                <SharedTooltipTrigger
+                  label={`${image.name} · ${formatAttachmentSize(image.file.size, messages)}`}
+                  render={
+                    <button
+                      type="button"
+                      className={cn("h-full w-full", ready && "cursor-zoom-in")}
+                      aria-label={gt("Preview {name}", { name: image.name })}
+                      disabled={!ready}
+                      onClick={() => {
+                        const preview = buildExpandedImagePreview(images, image.id, onCopySnapshot);
+                        if (!preview) return;
+                        onExpandImage(preview);
+                      }}
+                    >
+                      <ComposerImageThumbnail
+                        file={image.file}
+                        alt={image.name}
+                        className="h-full w-full object-cover"
+                        fallback={
+                          ready && isHeicImageFile({ name: ready.name, type: ready.mimeType }) ? (
+                            <AttachmentImage
+                              name={ready.name}
+                              mimeType={ready.mimeType}
+                              src={ready.previewUrl}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <ComposerImageFallback />
+                          )
+                        }
+                      />
+                    </button>
+                  }
+                />
               ) : (
                 <ComposerImageFallback />
               )}
@@ -608,55 +613,61 @@ export function ComposerRestingImagePreviews({
   readonly onShowMore: () => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const counts = getRestingComposerImagePreviewCounts(images.length);
   const visibleImages = images.slice(0, counts.visibleCount);
   return (
     <div data-chat-composer-resting-images="true" className="flex shrink-0 items-center gap-1 ps-1">
       {visibleImages.map((image) => (
-        <button
+        <SharedTooltipTrigger
           key={image.id}
-          type="button"
-          className="relative size-7 shrink-0 cursor-zoom-in overflow-hidden rounded-md border border-border/70 bg-muted/60"
-          aria-label={gt("Preview {name}", { name: image.name })}
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => {
-            const preview = buildExpandedImagePreview(allImages, image.id, onCopySnapshot);
-            if (preview) onExpandImage(preview);
-          }}
-        >
-          {image.previewUrl ? (
-            <ComposerImageThumbnail
-              file={image.file}
-              alt=""
-              className="size-full object-cover"
-              fallback={
-                isHeicImageFile({ name: image.name, type: image.mimeType }) ? (
-                  <AttachmentImage
-                    name={image.name}
-                    mimeType={image.mimeType}
-                    src={image.previewUrl}
-                    alt=""
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  <PierreEntryIcon
-                    pathValue={image.name}
-                    kind="file"
-                    theme={resolvedTheme}
-                    className="m-auto size-3.5"
-                  />
-                )
-              }
-            />
-          ) : (
-            <PierreEntryIcon
-              pathValue={image.name}
-              kind="file"
-              theme={resolvedTheme}
-              className="m-auto size-3.5"
-            />
-          )}
-        </button>
+          label={`${image.name} · ${formatAttachmentSize(image.file.size, messages)}`}
+          render={
+            <button
+              type="button"
+              className="relative size-7 shrink-0 cursor-zoom-in overflow-hidden rounded-md border border-border/70 bg-muted/60"
+              aria-label={gt("Preview {name}", { name: image.name })}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => {
+                const preview = buildExpandedImagePreview(allImages, image.id, onCopySnapshot);
+                if (preview) onExpandImage(preview);
+              }}
+            >
+              {image.previewUrl ? (
+                <ComposerImageThumbnail
+                  file={image.file}
+                  alt=""
+                  className="size-full object-cover"
+                  fallback={
+                    isHeicImageFile({ name: image.name, type: image.mimeType }) ? (
+                      <AttachmentImage
+                        name={image.name}
+                        mimeType={image.mimeType}
+                        src={image.previewUrl}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <PierreEntryIcon
+                        pathValue={image.name}
+                        kind="file"
+                        theme={resolvedTheme}
+                        className="m-auto size-3.5"
+                      />
+                    )
+                  }
+                />
+              ) : (
+                <PierreEntryIcon
+                  pathValue={image.name}
+                  kind="file"
+                  theme={resolvedTheme}
+                  className="m-auto size-3.5"
+                />
+              )}
+            </button>
+          }
+        />
       ))}
       {counts.overflowCount > 0 ? (
         <button

@@ -8,6 +8,7 @@ import { CheckIcon, ChevronDownIcon, ExternalLinkIcon, PanelTopCloseIcon } from 
 import { useState } from "react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
@@ -135,13 +136,13 @@ export function EmbeddedSessionChat(props: {
   };
   if (shell === null) {
     return (
-      <p className="p-3 text-xs text-muted-foreground" role="status">
+      <p className="min-w-0 flex-1 p-3 text-xs text-muted-foreground" role="status">
         {snapshotLoaded ? gt("This thread is no longer there.") : gt("Loading the thread…")}
       </p>
     );
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <BackgroundThreadContext value>
         <ComposerHandleContext value={null}>
           <ChatView
@@ -262,6 +263,7 @@ export function SessionLane(props: {
 }) {
   const gt = useGT();
   const { touch, phone } = useTouchLayout();
+  const wide = useMediaQuery({ min: 1200 }) && !phone;
   const openThreadPage = useOpenThreadPage();
   const shell = useQuietThreadShell(props.threadRef);
   const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "item");
@@ -363,31 +365,45 @@ export function SessionLane(props: {
           <T>Finish</T>
         </Button>
       </div>
-      {artifact === null || collapsed ? null : (
-        <div
-          className={cn("flex min-h-0 shrink-0 flex-col", phone ? "max-h-[40dvh]" : "max-h-[50%]")}
-        >
-          <ScrollArea className="flex h-auto flex-auto flex-col">
-            <div className="chat-composer-lane py-3">
-              <SessionPinnedMessage
-                threadRef={props.threadRef}
-                message={artifact}
-                className="chat-content-lane overflow-x-clip"
-              />
+      <div className={cn("flex min-h-0 min-w-0 flex-1", wide ? "flex-row" : "flex-col")}>
+        {artifact === null || collapsed ? null : (
+          <>
+            <div
+              className={cn(
+                "flex min-h-0 min-w-0 shrink-0 flex-col",
+                wide
+                  ? "basis-3/5 max-w-[calc(100%_-_324px)]"
+                  : phone
+                    ? "max-h-[40dvh]"
+                    : "max-h-[50%]",
+              )}
+            >
+              <ScrollArea className="flex h-auto flex-auto flex-col">
+                <div className="chat-composer-lane py-3">
+                  <SessionPinnedMessage
+                    threadRef={props.threadRef}
+                    message={artifact}
+                    className="chat-content-lane overflow-x-clip"
+                  />
+                </div>
+              </ScrollArea>
             </div>
-          </ScrollArea>
-        </div>
-      )}
-      {artifact !== null && !collapsed ? (
-        <SessionResizeHandle
-          horizontal
-          label={gt("Resize pinned item and conversation")}
-          minBefore={80}
-          minAfter={160}
-          storageKey={props.resizeStorageKey}
-        />
-      ) : null}
-      <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+            <SessionResizeHandle
+              key={wide ? "columns" : "stacked"}
+              horizontal={!wide}
+              label={gt("Resize pinned item and conversation")}
+              minBefore={wide ? 320 : 80}
+              minAfter={wide ? 320 : 160}
+              storageKey={
+                wide && props.resizeStorageKey
+                  ? `${props.resizeStorageKey}:columns`
+                  : props.resizeStorageKey
+              }
+            />
+          </>
+        )}
+        <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+      </div>
     </section>
   );
 }
