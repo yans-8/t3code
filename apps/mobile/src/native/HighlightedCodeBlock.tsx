@@ -103,6 +103,7 @@ export function HighlightedCodeBlock(props: {
   );
   return (
     <CodeBlockFrame
+      sticky
       label={FENCE_DISPLAY_NAMES[fence] ?? fence.charAt(0).toUpperCase() + fence.slice(1)}
       textStyle={textStyle}
       actions={

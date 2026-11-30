@@ -1,9 +1,20 @@
+import { requireNativeView, requireOptionalNativeModule } from "expo";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type ViewProps } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../components/ui/AppSymbol";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
 import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText.types";
+
+const stickyHeaderModule =
+  Platform.OS === "ios"
+    ? requireOptionalNativeModule<{
+        readonly ViewPrototypes?: { readonly T3NativeControls_StickyCodeHeader?: unknown };
+      }>("T3NativeControls")
+    : null;
+const StickyHeader = stickyHeaderModule?.ViewPrototypes?.T3NativeControls_StickyCodeHeader
+  ? requireNativeView<ViewProps>("T3NativeControls", "StickyCodeHeader")
+  : null;
 
 /**
  * The native code block's border and header, for a fence drawn in React once it closes.
@@ -13,11 +24,14 @@ export function CodeBlockFrame(props: {
   readonly label: string;
   readonly textStyle: NativeMarkdownTextStyle;
   readonly actions: ReactNode;
+  readonly sticky?: boolean;
   readonly children: ReactNode;
 }) {
   const { textStyle } = props;
+  const Header = (props.sticky && StickyHeader) || View;
   return (
     <View
+      collapsable={false}
       style={[
         styles.block,
         {
@@ -26,9 +40,13 @@ export function CodeBlockFrame(props: {
         },
       ]}
     >
-      <View
+      <Header
         style={[
           styles.header,
+          Header === StickyHeader && {
+            backgroundColor: textStyle.codeBlockBackgroundColor,
+            zIndex: 1,
+          },
           { borderBottomColor: themeColorWithAlpha(textStyle.codeColor, 0.2) },
         ]}
       >
@@ -44,7 +62,7 @@ export function CodeBlockFrame(props: {
           {props.label}
         </Text>
         <View style={styles.actions}>{props.actions}</View>
-      </View>
+      </Header>
       {props.children}
     </View>
   );

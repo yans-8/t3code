@@ -1,0 +1,138 @@
+From e978d5c9453d3afcb8a3f270a405f938d8cd0ecb Mon Sep 17 00:00:00 2001
+From: Yan Sim <yans-8@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 00:03:30 -0500
+Subject: [PATCH] fix(ios): keep code actions in view while reading long fences
+
+---
+ .../ios/segments/ENRMCodeBlockContainerView.m | 79 ++++++++++++++++++-
+ 1 file changed, 75 insertions(+), 4 deletions(-)
+
+diff --git a/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m b/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m
+index 5db8db4c..4e9ce8cd 100644
+--- a/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m
++++ b/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m
+@@ -395,6 +395,10 @@ @interface ENRMCodeBlockContainerView () <UIContextMenuInteractionDelegate, UIGe
+ @end
+ #endif
+
++#if !TARGET_OS_OSX
++static void *ENRMCodeToolbarScrollContext = &ENRMCodeToolbarScrollContext;
++#endif
++
+ @implementation ENRMCodeBlockContainerView {
+   NSAttributedString *_attributedCode;
+   NSString *_cachedCode;
+@@ -414,6 +418,8 @@ @implementation ENRMCodeBlockContainerView {
+   UIFont *_headerFont;
+   UIButton *_copyButton;
+   UIButton *_wrapButton;
++  UIView *_toolbar;
++  __weak UIScrollView *_conversationScrollView;
+   UITapGestureRecognizer *_tapRecognizer;
+ #else
+   NSFont *_headerFont;
+@@ -464,13 +470,15 @@ - (instancetype)initWithConfig:(StyleConfig *)config
+     UIContextMenuInteraction *contextMenu = [[UIContextMenuInteraction alloc] initWithDelegate:self];
+     [self addInteraction:contextMenu];
+
++    _toolbar = [[UIView alloc] init];
++    [self addSubview:_toolbar];
+     _copyButton = [UIButton buttonWithType:UIButtonTypeSystem];
+     UIImageSymbolConfiguration *symbolConfig = ENRMCodeBlockHeaderSymbolConfiguration(config);
+     [_copyButton setImage:[UIImage systemImageNamed:@"doc.on.doc" withConfiguration:symbolConfig]
+                  forState:UIControlStateNormal];
+     _copyButton.tintColor = [[config codeBlockColor] colorWithAlphaComponent:kENRMHeaderSecondaryAlpha];
+     [_copyButton addTarget:self action:@selector(copyCodeToPasteboard) forControlEvents:UIControlEventTouchUpInside];
+-    [self addSubview:_copyButton];
++    [_toolbar addSubview:_copyButton];
+
+     _tapRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleCodeBlockTap:)];
+     _tapRecognizer.delegate = self;
+@@ -565,13 +573,76 @@ - (void)layoutHeaderButton
+   CGFloat iconSlack = (headerH - iconWidth) / 2;
+   CGFloat buttonLeft = MAX(self.bounds.size.width - [self contentInset] - headerH + iconSlack, 0);
+   CGFloat buttonTop = MAX([self headerCenterY] - headerH / 2, 0);
+-  _copyButton.frame = CGRectMake(buttonLeft, buttonTop, headerH, headerH);
+ #if !TARGET_OS_OSX
+-  _wrapButton.frame = CGRectMake(MAX(buttonLeft - headerH, 0), buttonTop, headerH, headerH);
++  CGFloat toolbarLeft = MAX(buttonLeft - (_showsWrapButton ? headerH : 0), 0);
++  _toolbar.transform = CGAffineTransformIdentity;
++  _toolbar.backgroundColor = nil;
++  _toolbar.frame = CGRectMake(toolbarLeft, 0, self.bounds.size.width - toolbarLeft, headerH);
++  _copyButton.frame = CGRectMake(buttonLeft - toolbarLeft, buttonTop, headerH, headerH);
++  _wrapButton.frame = CGRectMake(0, buttonTop, headerH, headerH);
++  [self updateToolbarPosition];
++#else
++  _copyButton.frame = CGRectMake(buttonLeft, buttonTop, headerH, headerH);
+ #endif
+ }
+
+ #if !TARGET_OS_OSX
++- (void)updateToolbarPosition
++{
++  UIScrollView *scrollView = _conversationScrollView;
++  CGFloat offset = 0;
++  if (scrollView) {
++    CGFloat topInset = MAX(scrollView.adjustedContentInset.top, scrollView.verticalScrollIndicatorInsets.top);
++    CGFloat visibleTop = CGRectGetMinY(scrollView.bounds) + topInset;
++    CGFloat blockTop = CGRectGetMinY([self convertRect:self.bounds toView:scrollView]);
++    offset = MIN(MAX(visibleTop - blockTop, 0), MAX(CGRectGetHeight(self.bounds) - [self headerHeight], 0));
++  }
++  CGAffineTransform transform = CGAffineTransformMakeTranslation(0, offset);
++  if (!CGAffineTransformEqualToTransform(_toolbar.transform, transform)) {
++    _toolbar.transform = transform;
++    _toolbar.backgroundColor = offset > 0 ? [[_config codeBlockBackgroundColor] colorWithAlphaComponent:1] : nil;
++  }
++}
++
++- (void)observeConversationScrollView
++{
++  UIView *ancestor = self.window ? self.superview : nil;
++  while (ancestor && ![ancestor isKindOfClass:UIScrollView.class]) {
++    ancestor = ancestor.superview;
++  }
++  UIScrollView *scrollView = (UIScrollView *)ancestor;
++  if (scrollView == _conversationScrollView) {
++    return;
++  }
++  [_conversationScrollView removeObserver:self forKeyPath:@"contentOffset" context:ENRMCodeToolbarScrollContext];
++  _conversationScrollView = scrollView;
++  [scrollView addObserver:self forKeyPath:@"contentOffset" options:0 context:ENRMCodeToolbarScrollContext];
++  [self updateToolbarPosition];
++}
++
++- (void)didMoveToWindow
++{
++  [super didMoveToWindow];
++  [self observeConversationScrollView];
++}
++
++- (void)dealloc
++{
++  [_conversationScrollView removeObserver:self forKeyPath:@"contentOffset" context:ENRMCodeToolbarScrollContext];
++}
++
++- (void)observeValueForKeyPath:(NSString *)keyPath
++                      ofObject:(id)object
++                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change
++                       context:(void *)context
++{
++  if (context == ENRMCodeToolbarScrollContext) {
++    [self updateToolbarPosition];
++  } else {
++    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
++  }
++}
++
+ - (void)setShowsWrapButton:(BOOL)showsWrapButton
+ {
+   if (_showsWrapButton == showsWrapButton) {
+@@ -584,7 +655,7 @@ - (void)setShowsWrapButton:(BOOL)showsWrapButton
+                                   withConfiguration:ENRMCodeBlockHeaderSymbolConfiguration(_config)]
+                  forState:UIControlStateNormal];
+     [_wrapButton addTarget:self action:@selector(toggleWrap) forControlEvents:UIControlEventTouchUpInside];
+-    [self addSubview:_wrapButton];
++    [_toolbar addSubview:_wrapButton];
+     [self updateWrapButtonAppearance];
+   }
+   _wrapButton.hidden = !showsWrapButton;
