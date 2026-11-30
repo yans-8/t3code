@@ -58,19 +58,22 @@ function mount(detail: string) {
     responseCapability: "live",
     detail,
   };
-  act(() =>
-    root.render(
-      <PendingApprovalCard
-        approval={approval}
-        canOperateThread
-        respondingApprovalId={null}
-        onRespond={onRespond}
-      />,
-    ),
-  );
+  const render = (next: PendingApproval) =>
+    act(() =>
+      root.render(
+        <PendingApprovalCard
+          approval={next}
+          canOperateThread
+          respondingApprovalId={null}
+          onRespond={onRespond}
+        />,
+      ),
+    );
+  render(approval);
   return {
     container,
     requestId: approval.requestId,
+    replaceRequest: (requestId: RuntimeRequestId) => render({ ...approval, requestId }),
     onRespond,
     button: (label: string) =>
       Array.from(container.querySelectorAll("button")).find(
@@ -101,6 +104,19 @@ it("shows every part in full review and keeps acceptance out of the abbreviated 
     ).toBe(detail);
     act(() => app.button("Allow once")?.click());
     expect(app.onRespond).toHaveBeenLastCalledWith(app.requestId, "accept");
+  } finally {
+    app.unmount();
+  }
+});
+
+it("requires a fresh review when a different request has the same details", () => {
+  const app = mount("Long approval ".repeat(700));
+  try {
+    act(() => app.button("Review full details")?.click());
+    expect(app.button("Allow once")?.disabled).toBe(false);
+    app.replaceRequest("next-approval-review" as RuntimeRequestId);
+    expect(app.container.querySelector('[role="dialog"]')).toBeNull();
+    expect(app.button("Allow once")).toBeUndefined();
   } finally {
     app.unmount();
   }

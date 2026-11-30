@@ -56,13 +56,19 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
-  const [reviewedDetail, setReviewedDetail] = useState<string | null>(null);
+  const [review, setReview] = useState<{
+    readonly requestId: RuntimeRequestId;
+    readonly detail: string;
+  } | null>(null);
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = props.approval;
   const detailText = pushHooks ? undefined : props.approval.detail;
   const detail = detailText ? approvalTextParts(detailText, APPROVAL_PREVIEW_LIMIT) : null;
   const needsFullReview = (detail?.hiddenLength ?? 0) > 0;
-  const reviewOpen = needsFullReview && detailText !== undefined && detailText === reviewedDetail;
+  const reviewOpen =
+    needsFullReview &&
+    review?.requestId === props.approval.requestId &&
+    review.detail === detailText;
   const renderOptions = (available: ReadonlyArray<ProviderApprovalOption>) => (
     <View className="gap-2">
       {available.map((option) => (
@@ -121,7 +127,11 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
               <Button
                 label={gt("Review full details")}
                 tone="secondary"
-                onPress={() => setReviewedDetail(detailText ?? null)}
+                onPress={() => {
+                  if (detailText !== undefined) {
+                    setReview({ requestId: props.approval.requestId, detail: detailText });
+                  }
+                }}
                 fullWidth
               />
             </>
@@ -175,7 +185,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
         </Text>
       ) : null}
       {reviewOpen ? (
-        <Sheet title={gt("Approval details")} onClose={() => setReviewedDetail(null)}>
+        <Sheet title={gt("Approval details")} onClose={() => setReview(null)}>
           <LegendList
             data={approvalTextRanges(detailText)}
             keyExtractor={(range) => String(range.start)}
