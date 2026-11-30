@@ -578,6 +578,7 @@ export type ChatTableBlock =
       readonly markdown: string;
       readonly headers: readonly string[];
       readonly rows: ReadonlyArray<readonly string[]>;
+      readonly visibleRows: ReadonlyArray<readonly string[]>;
     };
 
 function chatTableLabel(node: PhrasingContent): string {
@@ -635,6 +636,9 @@ export function splitChatTables(markdown: string): readonly ChatTableBlock[] | n
       markdown: source.slice(start, end),
       headers: header.children.map((cell) => cell.children.map(chatTableLabel).join("").trim()),
       rows: rows.map(cells),
+      visibleRows: rows.map((row) =>
+        row.children.map((cell) => cell.children.map(chatTableLabel).join("").trim()),
+      ),
     });
     offset = end;
   }

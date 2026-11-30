@@ -5,14 +5,42 @@ import { SelectableMarkdownText } from "./SelectableMarkdownText";
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios", isPad: false },
-  StyleSheet: { hairlineWidth: 1 },
+  StyleSheet: { hairlineWidth: 1, create: (styles: object) => styles },
+  useAnimatedValue: () => 0,
+  useWindowDimensions: () => ({ width: 360, fontScale: 1 }),
+  Animated: {
+    ScrollView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    View: ({
+      children,
+      style,
+    }: {
+      children: ReactNode;
+      style: { width: number; transform?: unknown };
+    }) => (
+      <div data-cell-width={style.width} data-pinned={Boolean(style.transform)}>
+        {children}
+      </div>
+    ),
+    event: () => () => {},
+  },
+  ScrollView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
     <button type="button" onClick={onPress}>
       {children}
     </button>
   ),
-  Text: ({ children, style }: { children: ReactNode; style: { color?: string } }) => (
-    <span data-color={style.color}>{children}</span>
+  Text: ({
+    children,
+    style,
+    numberOfLines,
+  }: {
+    children: ReactNode;
+    style: { color?: string; textAlign?: string };
+    numberOfLines?: number;
+  }) => (
+    <span data-color={style.color} data-lines={numberOfLines} data-align={style.textAlign}>
+      {children}
+    </span>
   ),
   View: ({ children, style }: { children: ReactNode; style?: { width?: string } }) => (
     <div data-width={style?.width}>{children}</div>
@@ -21,6 +49,24 @@ vi.mock("react-native", () => ({
 vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
 vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),
+}));
+vi.mock("../components/ui/Sheet", () => ({
+  Sheet: ({
+    children,
+    onClose,
+    title,
+  }: {
+    children: ReactNode;
+    onClose: () => void;
+    title: string;
+  }) => (
+    <section aria-label={title}>
+      {children}
+      <button type="button" onClick={onClose}>
+        Close
+      </button>
+    </section>
+  ),
 }));
 vi.mock("../components/AssistantCitationSheet", () => ({ AssistantCitationSheet: () => null }));
 vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
@@ -40,7 +86,9 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
-  const first = "| Category | Why |\n| --- | --- |\n| Playback | [IINA][player] |";
+  const explanation =
+    "You already picked [IINA][player] for the Mac setup, so these two players overlap.";
+  const first = `| Category | Size | Why |\n| --- | --- | --- |\n| Playback | 141 MB | ${explanation} |`;
   const second =
     "| App | Size | Use | Last used | Owner | Status | Notes |\n| --- | --- | --- | --- | --- | --- | --- |\n| VLC | 141 MB | Video | Nov 18 | Yan | Remove | Duplicate |";
   const definition = "[player]: https://iina.io";
@@ -67,11 +115,12 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
       labels.find((label) => label.textContent === "Category")?.getAttribute("data-color"),
     ).toBe("#93baff");
     expect(labels.find((label) => label.textContent === "Why")?.getAttribute("data-color")).toBe(
-      "#78dcb0",
+      "#ffa1a7",
     );
     const wideTableLabels = labels.filter((label) =>
       ["App", "Size", "Use", "Last used", "Owner", "Status", "Notes"].includes(label.textContent!),
     );
+    wideTableLabels.shift(); // The first table also has a Size label.
     expect(wideTableLabels).toHaveLength(7);
     expect(new Set(wideTableLabels.map((label) => label.getAttribute("data-color"))).size).toBe(7);
     expect(wideTableLabels.every((label) => label.parentElement?.dataset.width === "30%")).toBe(
@@ -80,13 +129,27 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
     expect(container.textContent).toContain(definition);
 
     act(() => buttons()[0]!.click());
-    expect(buttons().map((button) => button.textContent)).toEqual([
-      "View stacked rows",
-      "View grid",
-    ]);
-    expect(container.textContent).toContain(first);
-    expect(container.textContent).not.toContain(second);
+    expect(buttons()[0]?.textContent).toBe("View stacked rows");
+    expect(buttons().at(-1)?.textContent).toBe("View grid");
     expect(container.textContent).toContain("Between");
+    expect(container.querySelectorAll('[data-pinned="true"]')).toHaveLength(2);
+    expect(
+      Number(container.querySelector('[data-pinned="true"]')?.getAttribute("data-cell-width")),
+    ).toBeLessThanOrEqual(328 * 0.3);
+    expect(container.querySelector('[data-align="right"]')?.textContent).toBe("Size");
+    const preview = container.querySelector('[data-lines="2"]');
+    expect(preview?.textContent).toContain("You already picked IINA");
+    expect(container.textContent).not.toContain(explanation);
+    act(() => preview?.closest("button")?.click());
+    expect(container.querySelector('section[aria-label="Why"]')?.textContent).toContain(
+      explanation,
+    );
+    expect(container.querySelector('section[aria-label="Why"]')?.textContent).toContain(definition);
+    act(() =>
+      buttons()
+        .find((button) => button.textContent === "Close")
+        ?.click(),
+    );
 
     act(() => buttons()[0]!.click());
     expect(container.querySelector('pre[data-cell="primary"]')?.textContent).toBe("Playback");

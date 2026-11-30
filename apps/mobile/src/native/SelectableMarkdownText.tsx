@@ -14,6 +14,7 @@ import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
+import { CompactChatGrid } from "./CompactChatGrid";
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
@@ -171,9 +172,11 @@ function ChatTable({
         </Text>
       </Pressable>
       {grid ? (
-        <MobileEnrichedMarkdownText
-          {...textProps}
-          markdown={withReferenceDefinitions(table.markdown, definitions)}
+        <CompactChatGrid
+          labels={labels}
+          table={table}
+          definitions={definitions}
+          textProps={textProps}
         />
       ) : (
         table.rows.map((row, rowIndex) => (

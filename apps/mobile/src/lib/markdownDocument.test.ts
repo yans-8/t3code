@@ -61,6 +61,10 @@ describe("iPhone chat tables", () => {
         offset: intro.length,
         markdown: grid,
         headers: ["Category", "Apps", "Why"],
+        visibleRows: [
+          ["Browsing", "Firefox|Chrome", "Read more"],
+          ["Playback", "VLC|IINA"],
+        ],
         rows: [
           ["Browsing", "Firefox\\|Chrome", "[Read more][details]"],
           ["Playback", "`VLC|IINA`"],
