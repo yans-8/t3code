@@ -8,17 +8,19 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 
 type ThreadCycleRow = { readonly key: string; readonly title: string };
 
-/** Cycle immediately, keeping a short companion list visible while Control is held. */
+/** Cycle immediately, optionally showing a companion list while Control is held. */
 export function useThreadCycle({
   rows,
   currentKey,
   onSelect,
   enabled = true,
+  showOverlay = true,
 }: {
   readonly rows: readonly ThreadCycleRow[];
   readonly currentKey: string | null;
   readonly onSelect: (key: string) => void;
   readonly enabled?: boolean;
+  readonly showOverlay?: boolean;
 }) {
   const gt = useGT();
   const [previewKey, setPreviewKey] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function useThreadCycle({
     };
   }, [enabled]);
 
-  const activeIndex = enabled ? rows.findIndex((row) => row.key === previewKey) : -1;
+  const activeIndex = enabled && showOverlay ? rows.findIndex((row) => row.key === previewKey) : -1;
   if (activeIndex < 0) return null;
   const start = Math.max(0, Math.min(activeIndex - 2, rows.length - 5));
   const visible = rows.slice(start, start + 5);

@@ -76,7 +76,17 @@ test(
     await screen.getByRole("textbox").fill("Compare the bundles");
     await app.screenshot("session-lane-tabs");
 
-    await screen.getByRole("tab", "General").tap();
+    const activeTab = browser.locator('[role="tab"][aria-selected="true"]');
+    await browser.keyboard.press("Control+Tab");
+    await expect(activeTab).toHaveText("General");
     await expect(screen.getByRole("textbox")).toHaveText("Bring up the introduction email");
+    await browser.keyboard.press("Control+Shift+Tab");
+    await expect(activeTab).toHaveText("Baby purchases");
+    await expect(screen.getByRole("textbox")).toHaveText("Compare the bundles");
+    await browser.keyboard.press("Control+Shift+Tab");
+    await expect(activeTab).toHaveText("Plate");
+    await expect(screen.getByRole("table")).toBeVisible();
+    await browser.keyboard.press("Control+Tab");
+    await expect(activeTab).toHaveText("Baby purchases");
   },
 );

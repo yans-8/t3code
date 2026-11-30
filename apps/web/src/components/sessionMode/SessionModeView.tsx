@@ -30,6 +30,7 @@ import {
 import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason, resolveSidebarThreadStatus } from "../Sidebar.logic";
+import { ThreadCycle } from "../chat/useThreadCycle";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
@@ -382,6 +383,17 @@ export function SessionModeView(props: {
           <T>Exit session mode</T>
         </Button>
       </WorkspacePageHeader>
+      <ThreadCycle
+        rows={tabs}
+        currentKey={activePane}
+        showOverlay={false}
+        onSelect={(key) =>
+          selectTab(
+            tabs.findIndex((tab) => tab.key === key),
+            true,
+          )
+        }
+      />
       <div
         ref={tabListRef}
         role="tablist"
