@@ -2597,7 +2597,7 @@ export function ThreadsSettingsPanel() {
             settingKeys={["linkPreviewCommand"]}
             {...setting("link-preview-command")}
             description={gt(
-              "A program on this machine that reads a pasted Superhuman, Slack or LinkedIn link. It runs once per pasted link with the link as its only argument and prints JSON with title, source, people, when, messages (from, at, text) and summary. The composer shows a preview card and sends the preview to the agent with your message. Leave empty to turn it off.",
+              "Set the program that reads Superhuman, Slack and LinkedIn links. While previews are enabled, public websites also show a preview in the composer. Leave empty to turn off link previews.",
             )}
             resetAction={
               mixedLinkPreviewCommand || settings.linkPreviewCommand !== "" ? (

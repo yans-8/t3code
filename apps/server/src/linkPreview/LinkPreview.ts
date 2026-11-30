@@ -7,6 +7,7 @@ import {
   LinkPreviewError,
   type LinkPreviewInput,
   type LinkPreviewMessage,
+  previewableLinkSource,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -17,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { publicLinkFallback, readPublicLinkPreview } from "./PublicLinkPreview.ts";
 
 const TIMEOUT = "20 seconds";
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -95,6 +97,19 @@ const make = Effect.gen(function* () {
     )).linkPreviewCommand;
     if (configured === "") {
       return yield* new LinkPreviewError({ reason: "not-configured" });
+    }
+    const source = previewableLinkSource(input.url);
+    if (source === null) return yield* new LinkPreviewError({ reason: "failed" });
+    if (source === "web") {
+      return yield* Effect.tryPromise({
+        try: (signal) => readPublicLinkPreview(input.url, signal),
+        catch: () => new LinkPreviewError({ reason: "failed" }),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: "7 seconds",
+          orElse: () => Effect.succeed(publicLinkFallback(input.url)),
+        }),
+      );
     }
     const home = yield* HostProcess.HomeDirectory;
     const command = expandHomePath(configured, home);

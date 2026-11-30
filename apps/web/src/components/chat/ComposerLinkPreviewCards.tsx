@@ -94,7 +94,8 @@ function LinkPreviewCard({
         ? "Slack"
         : source === "linkedin"
           ? "LinkedIn"
-          : new URL(entry.url).hostname;
+          : ((entry.status === "ready" ? entry.preview.siteName : undefined) ??
+            new URL(entry.url).hostname);
   const openLink = () => {
     void ensureLocalApi()
       .shell.openExternal(entry.url)
@@ -111,7 +112,9 @@ function LinkPreviewCard({
         <SourceIcon source={source ?? ""} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-xs text-secondary-label">{sourceLabel}</span>
+        {entry.status !== "ready" || entry.preview.title !== sourceLabel ? (
+          <span className="truncate text-xs text-secondary-label">{sourceLabel}</span>
+        ) : null}
         {entry.status === "ready" ? (
           <PreviewBody preview={entry.preview} />
         ) : (
@@ -135,6 +138,18 @@ function LinkPreviewCard({
           </div>
         )}
       </div>
+      {entry.status === "ready" && entry.preview.thumbnail ? (
+        <img
+          src={entry.preview.thumbnail}
+          alt=""
+          width={48}
+          height={48}
+          className="size-12 shrink-0 self-center rounded-md object-cover"
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+      ) : null}
       <SharedTooltipTrigger
         label={gt("Open source link")}
         render={
@@ -162,7 +177,7 @@ function LinkPreviewCard({
   );
 }
 
-/** Previews of pasted links the agent will receive with the message, while their link is in it. */
+/** Previews shown while their link is still in the composer. */
 export function ComposerLinkPreviewCards({
   draftKey,
   prompt,

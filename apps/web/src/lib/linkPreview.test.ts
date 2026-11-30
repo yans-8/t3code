@@ -28,8 +28,10 @@ describe("previewableLinkSource", () => {
     expect(previewableLinkSource("https://app.slack.com/client/T1/C1")).toBe("slack");
     expect(previewableLinkSource("https://acme.slack.com/archives/C1/p1")).toBe("slack");
     expect(previewableLinkSource("https://www.LinkedIn.com/in/someone")).toBe("linkedin");
-    expect(previewableLinkSource("https://notslack.com/x")).toBeNull();
-    expect(previewableLinkSource("https://slack.com.evil.example/x")).toBeNull();
+    expect(previewableLinkSource("https://notslack.com/x")).toBe("web");
+    expect(previewableLinkSource("https://slack.com.evil.example/x")).toBe("web");
+    expect(previewableLinkSource("https://www.instagram.com/p/example/")).toBe("web");
+    expect(previewableLinkSource("https://user:secret@example.com/")).toBeNull();
     expect(previewableLinkSource("ftp://slack.com/x")).toBeNull();
     expect(previewableLinkSource("not a url")).toBeNull();
   });
@@ -41,7 +43,11 @@ describe("previewableLinksInText", () => {
       previewableLinksInText(
         "See https://acme.slack.com/archives/C1/p1. Also [mail](https://mail.superhuman.com/t/1), https://github.com/x and https://acme.slack.com/archives/C1/p1 again",
       ),
-    ).toEqual(["https://acme.slack.com/archives/C1/p1", "https://mail.superhuman.com/t/1"]);
+    ).toEqual([
+      "https://acme.slack.com/archives/C1/p1",
+      "https://mail.superhuman.com/t/1",
+      "https://github.com/x",
+    ]);
   });
 
   it("reads at most five links from one paste", () => {

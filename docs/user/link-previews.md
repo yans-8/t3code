@@ -1,6 +1,6 @@
 # Link previews
 
-When you paste a Superhuman, Slack, or LinkedIn link into the composer, T3 Code can show a short preview of what the link points to (who, when, the last few messages) and send that preview to the agent with your message. T3 Code cannot read those services itself: you point it at a preview program on the host, and it shows what that program prints.
+T3 Code can show a compact card when you paste a web link into the composer. For public pages it reads published metadata. Superhuman, Slack, and LinkedIn use the configured preview program to read messages or contact information.
 
 ## Set it up
 
@@ -11,9 +11,10 @@ Choosing the program and reading a preview both need a connection that can run t
 
 ## Use it
 
-- Paste a link whose host is `superhuman.com`, `slack.com`, or `linkedin.com` (or a subdomain such as `mail.superhuman.com` or `acme.slack.com`). A card appears above the message while the program runs, then shows the preview, or **Preview unavailable** with the reason on hover.
-- The program runs once per pasted link while that link stays in the draft, never while you type. One paste reads at most 5 links.
-- When you send, each ready preview whose link is still in the message is added after your text in a `<link-preview url="…" source="…">` block. The link itself stays in your message. Remove a card with its **×**, or delete the link, and nothing is added; previews that are still loading, failed, or marked display-only also add nothing.
+- Paste an HTTP or HTTPS link. Public pages show a title, site name, short description, and a small thumbnail when available. A blocked page or one without metadata gets a domain card. T3 uses public requests that carry no browser session.
+- Superhuman, Slack, and LinkedIn keep their source-specific cards. If the configured program cannot read those links, the composer shows **Preview unavailable** with the reason on hover.
+- The composer looks up new links on paste, once per link while it stays in the draft. One paste reads at most 5 links.
+- Public-page cards are display-only. When you send, each eligible source-specific preview whose link is still in the message is added after your text in a `<link-preview url="…" source="…">` block. The link itself stays in your message. Remove a card with its **×**, or delete the link, and nothing is added; previews that are still loading, failed, or marked display-only also add nothing.
 - Previews live in memory: reloading the app drops the cards but keeps your text. Paste the link again to read it again.
 
 ## Output contract

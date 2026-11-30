@@ -127,6 +127,31 @@ describe("LinkPreview", () => {
     }),
   );
 
+  it.effect(
+    "returns a display-only domain card for a web link without calling the private adapter",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<ProcessRunner.ProcessRunInput> = [];
+        const url = "http://127.0.0.1/";
+        const result = yield* fetchPreview(url, {
+          command: "/usr/local/bin/link-preview",
+          runner: runnerReturning({ stdout: "{}" }, calls),
+        });
+        assert.deepEqual(result, {
+          url,
+          source: "web",
+          title: "127.0.0.1",
+          siteName: "127.0.0.1",
+          displayOnly: true,
+          people: [],
+          when: null,
+          messages: [],
+          summary: null,
+        });
+        assert.strictEqual(calls.length, 0);
+      }),
+  );
+
   it.effect("refuses to run when no command is set or the path is relative", () =>
     Effect.gen(function* () {
       const calls: Array<ProcessRunner.ProcessRunInput> = [];

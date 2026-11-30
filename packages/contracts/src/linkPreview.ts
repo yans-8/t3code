@@ -6,6 +6,32 @@ const LINK_PREVIEW_URL_MAX_LENGTH = 2048;
 /** Messages past this many are dropped; the composer shows only the last few. */
 export const LINK_PREVIEW_MESSAGE_LIMIT = 20;
 
+export type PreviewableLinkSource = "superhuman" | "slack" | "linkedin" | "web";
+
+const PREVIEWABLE_DOMAINS: ReadonlyArray<readonly [string, PreviewableLinkSource]> = [
+  ["superhuman.com", "superhuman"],
+  ["slack.com", "slack"],
+  ["linkedin.com", "linkedin"],
+];
+
+/** The service a web link belongs to, matching the domain and any of its subdomains. */
+export function previewableLinkSource(rawUrl: string): PreviewableLinkSource | null {
+  if (rawUrl.length > LINK_PREVIEW_URL_MAX_LENGTH) return null;
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password)
+    return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/u, "");
+  for (const [domain, source] of PREVIEWABLE_DOMAINS) {
+    if (host === domain || host.endsWith(`.${domain}`)) return source;
+  }
+  return "web";
+}
+
 export const LinkPreviewInput = Schema.Struct({
   /** Only web links, so the command never receives something it could read as an option. */
   url: TrimmedString.check(
@@ -24,7 +50,7 @@ export const LinkPreviewMessage = Schema.Struct({
 export type LinkPreviewMessage = typeof LinkPreviewMessage.Type;
 
 /**
- * What the external preview command read behind a pasted link. The server bounds every field;
+ * What the server or configured command read behind a pasted link.
  * see docs/user/link-previews.md for the command's output contract.
  */
 export const LinkPreview = Schema.Struct({
@@ -32,6 +58,14 @@ export const LinkPreview = Schema.Struct({
   /** `superhuman`, `slack`, `linkedin`, or another name the command chose. */
   source: Schema.String,
   title: Schema.String,
+  siteName: Schema.optionalKey(Schema.String),
+  /** Small raster image fetched by the host and embedded without a client-side request. */
+  thumbnail: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isMaxLength(525000),
+      Schema.isPattern(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/u),
+    ),
+  ),
   /** Render in the composer without appending its contents to the message. */
   displayOnly: Schema.optionalKey(Schema.Literal(true)),
   people: Schema.Array(Schema.String),
