@@ -23,7 +23,7 @@ import {
   composerAttachmentsStillUploading,
 } from "./composer-attachment-uploads";
 import { useAtomValue } from "@effect/atom-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   type EnvironmentId,
@@ -35,7 +35,6 @@ import {
   type PendingThreadRequests,
   type ThreadUserInputQuestion,
   onThreadRequestsResolved,
-  pruneResolvedUserInputDrafts,
   resolvedQuestionDraftKeys,
   seedUserInputDraftAnswers,
   userInputDraftKey,
@@ -55,12 +54,19 @@ import { useSelectedThreadPendingRequests } from "./use-thread-detail";
 import { useThreadSelection } from "./use-thread-selection";
 import { useAtomCommand } from "./use-atom-command";
 import { readEnvironmentScope } from "./session";
+import { createUserInputDraftStore, mobileUserInputDraftStorage } from "./user-input-draft-storage";
 
 const EMPTY_PENDING_REQUESTS: PendingThreadRequests = { approvals: [], userInputs: [] };
 
 const userInputDraftsByRequestKeyAtom = Atom.make<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-drafts"));
+
+const userInputDraftStore = createUserInputDraftStore({
+  storage: mobileUserInputDraftStorage,
+  read: () => appAtomRegistry.get(userInputDraftsByRequestKeyAtom),
+  write: (next) => appAtomRegistry.set(userInputDraftsByRequestKeyAtom, next),
+});
 
 // Writes start from the suggested answer the user was looking at.
 function seededDraft(
@@ -75,18 +81,14 @@ function setUserInputDraftOption(
   question: ThreadUserInputQuestion,
   value: string,
 ): void {
-  const current = appAtomRegistry.get(userInputDraftsByRequestKeyAtom);
-  appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {
+  userInputDraftStore.updateRequest(requestKey, (current) => ({
     ...current,
-    [requestKey]: {
-      ...current[requestKey],
-      [question.id]: togglePendingUserInputOptionSelection(
-        question,
-        seededDraft(current[requestKey], question),
-        value,
-      ),
-    },
-  });
+    [question.id]: togglePendingUserInputOptionSelection(
+      question,
+      seededDraft(current, question),
+      value,
+    ),
+  }));
 }
 
 function setUserInputDraftCustomAnswer(
@@ -94,18 +96,14 @@ function setUserInputDraftCustomAnswer(
   question: ThreadUserInputQuestion,
   customAnswer: string,
 ): void {
-  const current = appAtomRegistry.get(userInputDraftsByRequestKeyAtom);
-  appAtomRegistry.set(userInputDraftsByRequestKeyAtom, {
+  userInputDraftStore.updateRequest(requestKey, (current) => ({
     ...current,
-    [requestKey]: {
-      ...current[requestKey],
-      [question.id]: setPendingUserInputCustomAnswer(
-        question,
-        seededDraft(current[requestKey], question),
-        customAnswer,
-      ),
-    },
-  });
+    [question.id]: setPendingUserInputCustomAnswer(
+      question,
+      seededDraft(current, question),
+      customAnswer,
+    ),
+  }));
 }
 
 /** Drops a thread's answer and attachment drafts for every request outside `pendingRequestIds`. */
@@ -115,14 +113,7 @@ function pruneResolvedRequestDrafts(
   pendingRequestIds: ReadonlyArray<RuntimeRequestId>,
   unansweredRequestIds: ReadonlyArray<RuntimeRequestId> = [],
 ): void {
-  const drafts = appAtomRegistry.get(userInputDraftsByRequestKeyAtom);
-  const prunedDrafts = pruneResolvedUserInputDrafts(
-    drafts,
-    environmentId,
-    threadId,
-    pendingRequestIds,
-  );
-  if (prunedDrafts !== drafts) appAtomRegistry.set(userInputDraftsByRequestKeyAtom, prunedDrafts);
+  userInputDraftStore.pruneThread(environmentId, threadId, pendingRequestIds);
 
   const prefix = questionAttachmentDraftPrefix(environmentId, threadId);
   const attachmentDrafts = appAtomRegistry.get(questionAttachmentDraftsAtom(prefix));
@@ -220,6 +211,10 @@ export function useScopedThreadRequests(
     "thread user input dismissal",
   );
   const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads persisted pending-question answers from native storage on first use
+  useEffect(() => {
+    void userInputDraftStore.ensureLoaded();
+  }, []);
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingApprovalId, setRespondingApprovalId] = useState<RuntimeRequestId | null>(null);
   const [respondingUserInputId, setRespondingUserInputId] = useState<RuntimeRequestId | null>(null);

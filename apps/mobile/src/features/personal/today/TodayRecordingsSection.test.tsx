@@ -11,6 +11,8 @@ const commands = vi.hoisted(() => ({
   importRecordings: vi.fn(),
   getRecording: vi.fn(),
   enqueue: vi.fn(),
+  openThread: vi.fn(),
+  queuedThreadKeys: new Set<string>(),
 }));
 
 vi.mock("@react-navigation/native", async () => {
@@ -62,7 +64,10 @@ vi.mock("../../../components/ui/ListSection", () => ({
 }));
 vi.mock("../../../lib/uuid", () => ({ uuidv4: () => "test-uuid" }));
 vi.mock("../../../state/atom-registry", () => ({
-  appAtomRegistry: { get: () => new Map() },
+  appAtomRegistry: {
+    get: (atom: unknown) =>
+      atom === "queuedThreadKeysAtom" ? commands.queuedThreadKeys : new Map(),
+  },
 }));
 vi.mock("../../../state/presentation", () => ({ connectedEnvironmentIdsAtom: ["mac"] }));
 vi.mock("../../../state/server", () => ({
@@ -81,6 +86,10 @@ vi.mock("../../../state/threads", () => ({ threadEnvironment: { unarchive: vi.fn
 vi.mock("../../../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => command,
 }));
+vi.mock("../../../state/use-thread-outbox", () => ({
+  queuedThreadKeysAtom: "queuedThreadKeysAtom",
+  useQueuedThreadKeys: () => commands.queuedThreadKeys,
+}));
 vi.mock("../../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: () => {},
 }));
@@ -88,7 +97,12 @@ vi.mock("../personalSettings", () => ({ readConnectedServerConfigs: commands.hos
 
 function setup() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  for (const command of Object.values(commands)) command.mockReset();
+  commands.hosts.mockReset();
+  commands.importRecordings.mockReset();
+  commands.getRecording.mockReset();
+  commands.enqueue.mockReset();
+  commands.openThread.mockReset();
+  commands.queuedThreadKeys.clear();
   commands.hosts.mockReturnValue([]);
   commands.enqueue.mockResolvedValue(undefined);
   const container = document.createElement("div");
@@ -106,7 +120,7 @@ function setup() {
           <TodayRecordingsSection
             threads={threads}
             nowMs={Date.parse("2026-11-30T12:00:00Z")}
-            onOpenThread={() => {}}
+            onOpenThread={commands.openThread}
             onArchiveThread={async () => true}
             onToast={() => {}}
             onRegisterRefresh={onRegisterRefresh}
@@ -233,4 +247,39 @@ it("rechecks missing metadata when the user asks to draft a follow-up", async ()
   await act(async () => draft!.click());
   expect(commands.getRecording).toHaveBeenCalledTimes(2);
   expect(commands.enqueue).toHaveBeenCalledTimes(1);
+});
+
+it("opens the thread instead of re-enqueueing when a follow-up is already queued", async () => {
+  using section = setup();
+  const thread = recordingThread("already-queued");
+  commands.getRecording.mockResolvedValue(recordingResponse(thread));
+  commands.queuedThreadKeys.add(`${thread.environmentId}:${thread.id}`);
+  section.render([thread]);
+  await act(async () => {});
+
+  const button = [...section.container.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent === "Follow-up queued",
+  );
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+  expect(commands.enqueue).not.toHaveBeenCalled();
+  expect(commands.openThread).toHaveBeenCalledWith(thread.environmentId, thread.id);
+});
+
+it("suppresses enqueue if the thread becomes queued while metadata is loading", async () => {
+  using section = setup();
+  const pending = Promise.withResolvers<ReturnType<typeof recordingResponse>>();
+  commands.getRecording.mockReturnValue(pending.promise);
+  const thread = recordingThread("queued-mid-flight");
+  section.render([thread]);
+  await act(async () => {});
+
+  const draft = [...section.container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Draft follow-up",
+  );
+  await act(async () => draft!.click());
+  commands.queuedThreadKeys.add(`${thread.environmentId}:${thread.id}`);
+  await act(async () => pending.resolve(recordingResponse(thread)));
+  expect(commands.enqueue).not.toHaveBeenCalled();
+  expect(commands.openThread).toHaveBeenCalledWith(thread.environmentId, thread.id);
 });

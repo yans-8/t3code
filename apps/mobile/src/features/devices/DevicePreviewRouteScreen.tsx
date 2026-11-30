@@ -154,6 +154,21 @@ export function DevicePreviewScreen({
     }
   };
 
+  const confirmShutDownDevice = () => {
+    if (!preview || shuttingDown) return;
+    Dialog.confirm({
+      title: gt("Shut down {device}?", { device: preview.name }),
+      message: gt(
+        "This stops the simulator or emulator on the host. Close the preview instead to leave it running.",
+      ),
+      confirmText: gt("Shut down"),
+      destructive: true,
+      onConfirm: () => {
+        void shutDownDevice();
+      },
+    });
+  };
+
   const controls: AppBarMenuItem[] = [
     ...(state.data?.hosts
       .filter(
@@ -248,8 +263,9 @@ export function DevicePreviewScreen({
       id: "shutdown",
       title: shuttingDown ? gt("Shutting down…") : gt("Shut down device"),
       icon: "power",
+      destructive: true,
       disabled: !preview || shuttingDown,
-      onPress: () => void shutDownDevice(),
+      onPress: confirmShutDownDevice,
     },
   ];
   const pressHome = () => streamRef.current?.home();

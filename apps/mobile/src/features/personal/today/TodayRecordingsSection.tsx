@@ -27,6 +27,7 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { m } from "../../../i18n/messages";
+import { scopedThreadKey } from "../../../lib/scopedEntities";
 import { relativeTime } from "../../../lib/time";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -36,6 +37,7 @@ import { readEnvironmentScope, useEnvironmentsWithScope } from "../../../state/s
 import { enqueueThreadOutboxMessage } from "../../../state/thread-outbox";
 import { threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { queuedThreadKeysAtom, useQueuedThreadKeys } from "../../../state/use-thread-outbox";
 import { refreshArchivedThreadsForEnvironment } from "../../archive/useArchivedThreadSnapshots";
 import { readConnectedServerConfigs } from "../personalSettings";
 import {
@@ -103,6 +105,7 @@ export function TodayRecordingsSection(props: {
   const [recordingMetadata, setRecordingMetadata] = useState(() => new Map(recordingMetadataCache));
   const importBatch = useRef<Promise<void> | null>(null);
   const unarchive = useAtomCommand(threadEnvironment.unarchive, { reportFailure: false });
+  const queuedThreadKeys = useQueuedThreadKeys();
   const waiting = useMemo(() => recordingsAwaitingFollowUp(props.threads), [props.threads]);
   const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
   const scopedEnvironments = useMemo(
@@ -193,7 +196,12 @@ export function TodayRecordingsSection(props: {
   }, [operable, waiting]);
 
   const enqueueFollowUp = async (thread: EnvironmentThreadShell, recording: Recording | null) => {
-    const key = `${thread.environmentId}:${thread.id}`;
+    const key = scopedThreadKey(thread.environmentId, thread.id);
+    if (appAtomRegistry.get(queuedThreadKeysAtom).has(key)) {
+      setBusyKey(null);
+      props.onOpenThread(thread.environmentId, thread.id);
+      return;
+    }
     setBusyKey(key);
     const template =
       appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)?.settings
@@ -233,7 +241,12 @@ export function TodayRecordingsSection(props: {
   };
 
   const draftFollowUp = async (thread: EnvironmentThreadShell, recordingId: string) => {
-    const key = `${thread.environmentId}:${thread.id}`;
+    const key = scopedThreadKey(thread.environmentId, thread.id);
+    if (appAtomRegistry.get(queuedThreadKeysAtom).has(key)) {
+      props.onOpenThread(thread.environmentId, thread.id);
+      return;
+    }
+    if (busyKey !== null) return;
     setBusyKey(key);
     const recording = await loadRecordingMetadata(thread.environmentId, recordingId, true);
     if (recording != null) {
@@ -245,6 +258,10 @@ export function TodayRecordingsSection(props: {
       return;
     }
     setBusyKey(null);
+    if (appAtomRegistry.get(queuedThreadKeysAtom).has(key)) {
+      props.onOpenThread(thread.environmentId, thread.id);
+      return;
+    }
     Dialog.confirm({
       title: gt("Recording details unavailable"),
       message: gt(
@@ -320,11 +337,12 @@ export function TodayRecordingsSection(props: {
       footer={importFailure ?? undefined}
     >
       {waiting.map(({ thread, recordingId }, index) => {
-        const key = `${thread.environmentId}:${thread.id}`;
+        const key = scopedThreadKey(thread.environmentId, thread.id);
         const cacheKey = `${thread.environmentId}:${recordingId}`;
         const metadata = recordingMetadata.get(cacheKey);
         const canOperate = operable.has(thread.environmentId);
         const busy = busyKey === key;
+        const queued = queuedThreadKeys.has(key);
         const when = metadata?.recordedAt ?? thread.createdAt;
         return (
           <View key={key} className={index > 0 ? "border-t border-border-subtle" : undefined}>
@@ -345,12 +363,16 @@ export function TodayRecordingsSection(props: {
                   onPress={() => void dismissRecording(thread)}
                 />
                 <Button
-                  label={gt("Draft follow-up")}
-                  tone="primary"
+                  label={queued ? gt("Follow-up queued") : gt("Draft follow-up")}
+                  tone={queued ? "secondary" : "primary"}
                   size="compact"
                   loading={busy}
                   disabled={busyKey !== null && !busy}
-                  onPress={() => void draftFollowUp(thread, recordingId)}
+                  onPress={() =>
+                    queued
+                      ? props.onOpenThread(thread.environmentId, thread.id)
+                      : void draftFollowUp(thread, recordingId)
+                  }
                 />
               </View>
             ) : null}

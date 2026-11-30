@@ -26,7 +26,10 @@ import { environmentPresentations } from "../../state/presentation";
 import { ConnectionDiagnosisDetails, useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
 import { ConnectionFormField } from "./ConnectionFormField";
 import { ConnectionStatusDot } from "./ConnectionStatusDot";
-import { environmentStatusText } from "./environmentStatusText";
+import {
+  environmentStatusText,
+  formatEnvironmentRowAccessibilityLabel,
+} from "./environmentStatusText";
 import type { MessageResolver } from "../../i18n/messages";
 
 function connectionStatusLabel(
@@ -116,6 +119,17 @@ export function ConnectionEnvironmentRow(props: {
       : gt("Expand details for {environment}", {
           environment: props.environment.environmentLabel,
         });
+  const retryLabel =
+    diagnosis && connectionState.attempt > 0
+      ? gt("Retrying · attempt {attempt}", { attempt: connectionState.attempt })
+      : null;
+  const rowAccessibilityLabel = formatEnvironmentRowAccessibilityLabel({
+    toggleLabel,
+    diagnosisHeadline: diagnosis?.headline ?? null,
+    retryLabel,
+    statusLabel,
+    freezeTitle: freeze?.title ?? null,
+  });
 
   return (
     <Animated.View layout={LinearTransition.duration(250)} className="bg-grouped-card">
@@ -123,7 +137,7 @@ export function ConnectionEnvironmentRow(props: {
         <Pressable
           className="min-w-0 flex-1 gap-0.5 active:opacity-70"
           accessibilityRole="button"
-          accessibilityLabel={toggleLabel}
+          accessibilityLabel={rowAccessibilityLabel}
           onPress={props.onToggle}
         >
           <View className="flex-row items-center gap-1.5">

@@ -310,12 +310,27 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     );
   };
 
-  const promptSignIn = () => {
+  const promptSignIn = (reason: "liveActivity" | "notifications") => {
     Dialog.alert(
       gt("Sign in to {product}", { product: "T3 Connect" }),
-      gt("Live Activity updates require {product} so relay can deliver updates to this device.", {
-        product: "T3 Connect",
-      }),
+      reason === "notifications"
+        ? gt(
+            "Device notifications require {product} so relay can deliver updates to this device.",
+            {
+              product: "T3 Connect",
+            },
+          )
+        : Platform.OS === "android"
+          ? gt(
+              "Ongoing activity updates require {product} so relay can deliver updates to this device.",
+              { product: "T3 Connect" },
+            )
+          : gt(
+              "Live Activity updates require {product} so relay can deliver updates to this device.",
+              {
+                product: "T3 Connect",
+              },
+            ),
       [
         { text: gt("Cancel"), style: "cancel" },
         {
@@ -328,7 +343,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
 
   const linkEnvironments = async () => {
     if (!isSignedIn) {
-      promptSignIn();
+      promptSignIn("liveActivity");
       return;
     }
 
@@ -377,7 +392,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
       return;
     }
     if (!tokenResult.value) {
-      promptSignIn();
+      promptSignIn("liveActivity");
       setLiveActivityStatus("signed-out");
       return;
     }
@@ -449,7 +464,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const handleDeviceNotificationsChange = (enabled: boolean) => {
     if (enabled) {
       if (!isSignedIn) {
-        promptSignIn();
+        promptSignIn("notifications");
         return;
       }
       void requestNotifications();
@@ -542,7 +557,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     }
 
     if (!isSignedIn) {
-      promptSignIn();
+      promptSignIn("liveActivity");
       return;
     }
 

@@ -30,3 +30,24 @@ export function environmentStatusText(
     ? error
     : connectionStatusText(connection, resolve);
 }
+
+/** Combines the row action with connection state and actionable reasons for screen readers. */
+export function formatEnvironmentRowAccessibilityLabel(input: {
+  readonly toggleLabel: string;
+  readonly diagnosisHeadline?: string | null;
+  readonly retryLabel?: string | null;
+  readonly statusLabel?: string | null;
+  readonly freezeTitle?: string | null;
+}): string {
+  const parts = [input.toggleLabel];
+  if (input.diagnosisHeadline) {
+    parts.push(input.diagnosisHeadline);
+    if (input.retryLabel) parts.push(input.retryLabel);
+  } else if (input.statusLabel) {
+    parts.push(input.statusLabel);
+  }
+  if (input.freezeTitle) {
+    parts.push(input.freezeTitle);
+  }
+  return parts.join(", ");
+}
