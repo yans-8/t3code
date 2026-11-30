@@ -318,7 +318,6 @@ export function buildThreadActionMenuItems(
       label: resolve(msg("Rename thread")),
       icon: "pencil",
       disabled: state.canRename === false,
-      separatorBefore: true,
     },
     ...(state.supports.titleRegeneration
       ? [
@@ -384,7 +383,6 @@ export function buildThreadActionMenuItems(
       id: "copy",
       label: resolve(msg("Copy", { $context: "submenu of things to copy" })),
       icon: "copy",
-      separatorBefore: true,
       children: [
         {
           id: "copy-path",
@@ -414,7 +412,6 @@ export function buildThreadActionMenuItems(
       label: resolve(msg("Archive thread")),
       icon: "archive",
       disabled: state.isRunning,
-      separatorBefore: true,
     },
     {
       id: "delete",
@@ -423,9 +420,10 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const menu = orderDefaultThreadMenuItems(items);
   return state.canOperate
-    ? items
-    : items.map((item) =>
+    ? menu
+    : menu.map((item) =>
         threadActionRequiresOperate(item.id) &&
         !(state.canTriage === true && isThreadTriageAction(item.id))
           ? {
@@ -439,30 +437,36 @@ export function buildThreadActionMenuItems(
       );
 }
 
-/** One customizable entry of the thread menu; toggled pairs such as pin and unpin share a slot. */
-const THREAD_MENU_SLOTS = [
-  "find",
-  "open-session-mode",
-  "new-thread-on-branch",
-  "continue-in-new-thread",
-  "pin",
-  "settle",
-  "snooze",
-  "move-to-folder",
-  "rename",
-  "regenerate-title",
-  "mark-unread",
-  "share-guest",
-  "filter-by-project",
-  "turn-into-project",
-  "auto-settle",
-  "copy",
-  "project-settings",
-  "archive",
-  "delete",
+const THREAD_MENU_GROUPS = [
+  ["find", "open-session-mode", "new-thread-on-branch", "continue-in-new-thread"],
+  ["rename", "regenerate-title", "pin", "settle", "snooze", "mark-unread", "move-to-folder"],
+  ["copy", "share-guest"],
+  ["filter-by-project", "turn-into-project", "project-settings", "auto-settle"],
+  ["archive", "delete"],
 ] as const;
 
-export type ThreadMenuSlot = (typeof THREAD_MENU_SLOTS)[number];
+/** Toggled pairs, such as pin and unpin, share a customizable slot. */
+export type ThreadMenuSlot = (typeof THREAD_MENU_GROUPS)[number][number];
+
+const THREAD_MENU_SLOTS: ReadonlyArray<ThreadMenuSlot> = THREAD_MENU_GROUPS.flat();
+
+export const THREAD_MENU_SETTINGS_DESTINATION = {
+  to: "/settings/appearance",
+  hash: "thread-menu-layout",
+  hashScrollIntoView: false,
+  state: { settingsTargetHighlight: true },
+} as const;
+
+export function buildCustomizeThreadMenuItem(
+  resolve: MessageResolver = m,
+): ContextMenuItem<"customize-menu"> {
+  return {
+    id: "customize-menu",
+    label: resolve(msg("Customize menu…")),
+    icon: "settings",
+    separatorBefore: true,
+  };
+}
 
 /** Rename, archive and delete can be moved but never hidden. */
 export const THREAD_MENU_ESSENTIAL_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
@@ -479,6 +483,26 @@ const SLOT_BY_ITEM_ID: Readonly<Record<string, string>> = {
 
 function threadMenuSlot(id: string): string {
   return SLOT_BY_ITEM_ID[id] ?? id;
+}
+
+function orderDefaultThreadMenuItems(
+  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const bySlot = new Map(items.map((item) => [threadMenuSlot(item.id), item]));
+  const ordered: Array<ContextMenuItem<ThreadActionMenuId>> = [];
+  for (const slots of THREAD_MENU_GROUPS) {
+    const groupStart = ordered.length;
+    for (const slot of slots) {
+      const item = bySlot.get(slot);
+      if (item)
+        ordered.push(
+          ordered.length === groupStart && groupStart > 0
+            ? { ...item, separatorBefore: true }
+            : item,
+        );
+    }
+  }
+  return ordered;
 }
 
 /** The slots in menu order: the saved order first, then the rest in default order. */

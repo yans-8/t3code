@@ -23,9 +23,11 @@ import { msg } from "gt-react";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   applyThreadMenuLayout,
+  buildCustomizeThreadMenuItem,
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
+  THREAD_MENU_SETTINGS_DESTINATION,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
@@ -174,7 +176,7 @@ export function useThreadActionMenu(input: {
   });
 
   /** The thread's menu as of now, and a runner for its actions. Null until the thread loads. */
-  const readMenu = () => {
+  const readMenu = ({ includeHiddenSlots = false }: { includeHiddenSlots?: boolean } = {}) => {
     if (threadRef === null) return null;
     const thread = readThreadShell(threadRef);
     if (!thread) return null;
@@ -427,7 +429,15 @@ export function useThreadActionMenu(input: {
           return;
       }
     };
-    return { items, run };
+    return {
+      items: applyThreadMenuLayout(
+        items,
+        includeHiddenSlots && threadMenuLayout?.hidden.length
+          ? { order: threadMenuLayout.order, hidden: [] }
+          : threadMenuLayout,
+      ),
+      run,
+    };
   };
 
   const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
@@ -443,10 +453,14 @@ export function useThreadActionMenu(input: {
         return;
       }
       const clicked = await settlePromise(() =>
-        api.contextMenu.show(applyThreadMenuLayout(menu.items, threadMenuLayout), position, source),
+        api.contextMenu.show([...menu.items, buildCustomizeThreadMenuItem()], position, source),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
-      await menu.run(clicked.value);
+      if (clicked.value === "customize-menu") {
+        void router.navigate(THREAD_MENU_SETTINGS_DESTINATION);
+      } else {
+        await menu.run(clicked.value);
+      }
     })();
   };
 

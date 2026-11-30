@@ -17,6 +17,10 @@ import {
 } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import { MCP_APP_OUTPUT_KEY, readMcpAppReference } from "@t3tools/shared/mcpApp";
 import {
+  isSuperhumanReceiptTool,
+  readProjectedSuperhumanEvidence,
+} from "@t3tools/shared/superhumanReceipt";
+import {
   commandIndicatesFailure,
   compactDynamicToolOutput,
   omitToolOutputImageData,
@@ -189,11 +193,22 @@ export function projectTurnItemForWire(item: OrchestrationV2TurnItem): Orchestra
       };
     case "dynamic_tool": {
       const { output: rawOutput, ...projected } = item;
-      const output = compactDynamicToolOutput(rawOutput);
+      const output = compactDynamicToolOutput(rawOutput, {
+        name: item.toolName,
+        input: item.input,
+      });
+      const receipt =
+        item.outputOmitted && isSuperhumanReceiptTool(item.toolName)
+          ? readProjectedSuperhumanEvidence(rawOutput)
+          : undefined;
       return {
         ...projected,
         input: summarizeDynamicValue(item.input),
-        ...(output === undefined ? {} : { output }),
+        ...(receipt
+          ? { output: { ...output, superhumanReceipt: receipt } }
+          : output === undefined
+            ? {}
+            : { output }),
         ...(hasDynamicValue(rawOutput) ? { outputOmitted: true } : {}),
       };
     }

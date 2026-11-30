@@ -432,25 +432,99 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
   return theme === LEGACY_T3_CHAT_DARK_THEME_ID ? "dark" : null;
 }
 
+// Web and Electron use the surfaces in index.css; native and server defaults are shared separately.
+const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
+  light: {
+    canvas: "#f8fafb",
+    chrome: "#f8fafb",
+    toolbar: "#f8fafb",
+    toolbarForeground: "#20262e",
+    toolbarBorder: "#dfe4ea",
+    toolbarControlForeground: "#20262e",
+    toolbarControlHover: "#e8edf2",
+    surface: "#fcfdfe",
+    surfaceRaised: "#ffffff",
+    text: "#20262e",
+    textMuted: "#495461",
+    border: "#dfe4ea",
+    input: "#cad2dc",
+    secondary: "#eff2f5",
+    secondaryForeground: "#495461",
+    muted: "#eff2f5",
+    mutedForeground: "#495461",
+    placeholder: "#495461",
+    secondaryLabel: "#596575",
+    iconMuted: "#596575",
+    accentSurface: "#e8edf2",
+    accentSurfaceForeground: "#20262e",
+    messageSurface: "#e6ebf1",
+    messageForeground: "#20262e",
+    codeBackground: "#fcfdfe",
+    codeForeground: "#20262e",
+    sidebar: "#f0f3f5",
+    sidebarForeground: "#20262e",
+    sidebarMutedForeground: "#596575",
+    sidebarControlSurface: "#e8edf2",
+    sidebarRowHover: "#e8edf2",
+    sidebarRowActive: "#dbe6f3",
+    sidebarRowSelected: "#e2ebf5",
+    sidebarBorder: "#dfe4ea",
+    terminalBackground: "#f8fafb",
+    terminalForeground: "#20262e",
+  },
+  dark: {
+    canvas: "#111418",
+    chrome: "#111418",
+    toolbar: "#111418",
+    toolbarForeground: "#e7ebf0",
+    toolbarBorder: "#2b323b",
+    toolbarControl: "#20262e",
+    toolbarControlForeground: "#e7ebf0",
+    toolbarControlHover: "#212a35",
+    surface: "#171b20",
+    surfaceRaised: "#1c2128",
+    surfaceOverlay: "#20262e",
+    text: "#e7ebf0",
+    textMuted: "#bec7d1",
+    border: "#2b323b",
+    input: "#3d4856",
+    secondary: "#1c2128",
+    secondaryForeground: "#bec7d1",
+    muted: "#1c2128",
+    mutedForeground: "#bec7d1",
+    placeholder: "#bec7d1",
+    secondaryLabel: "#9ca8b7",
+    iconMuted: "#9ca8b7",
+    accentSurface: "#212a35",
+    accentSurfaceForeground: "#e7ebf0",
+    messageSurface: "#202934",
+    messageForeground: "#e7ebf0",
+    codeBackground: "#171b20",
+    codeForeground: "#e7ebf0",
+    sidebar: "#0d1014",
+    sidebarForeground: "#e7ebf0",
+    sidebarMutedForeground: "#9ca8b7",
+    sidebarControlSurface: "#212a35",
+    sidebarRowHover: "#212a35",
+    sidebarRowActive: "#26364a",
+    sidebarRowSelected: "#202b39",
+    sidebarBorder: "#2b323b",
+    terminalBackground: "#111418",
+    terminalForeground: "#e7ebf0",
+  },
+};
+
 export function getStandardThemeColors(appearance: ThemeAppearance): ThemeColors {
   if (appearance === "dark") {
     return (standardDarkThemeColors ??= decodeThemeColors({
       ...T3_CODE_DARK_THEME_COLORS,
-      canvas: "#000000",
+      ...STANDARD_WEB_PAINTED_COLORS.dark,
     }));
   }
-  return (standardLightThemeColors ??= decodeThemeColors(T3_CODE_LIGHT_THEME_COLORS));
-}
-
-// index.css paints the light bubble a step darker than the shared palette mobile uses.
-const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
-  light: { messageSurface: "#ebebed" },
-  dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
-};
-
-/** The standard theme as index.css paints it, for solves that measure the page. */
-export function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
-  return { ...getStandardThemeColors(appearance), ...STANDARD_WEB_PAINTED_COLORS[appearance] };
+  return (standardLightThemeColors ??= decodeThemeColors({
+    ...T3_CODE_LIGHT_THEME_COLORS,
+    ...STANDARD_WEB_PAINTED_COLORS.light,
+  }));
 }
 
 type ThemeRgbColor = {
@@ -1766,7 +1840,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);
   }
-  applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
+  applyContextChipVariables(root, getStandardThemeColors(appearance ?? "light"));
 }
 
 export function resolveThemeAppearance(

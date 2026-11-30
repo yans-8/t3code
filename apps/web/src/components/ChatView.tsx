@@ -73,7 +73,11 @@ import { contextContinueBannerItem } from "./chat/ComposerContextMeter";
 import { contextUsedPercent, shouldSuggestContinue } from "./chat/contextContinue.logic";
 import { deriveReopenHandoff } from "./chat/reopenHandoff.logic";
 import { ThreadReopenHandoff } from "./chat/ThreadReopenHandoff";
-import { EmailSendCommands } from "./chat/EmailSendOutcome";
+import {
+  collectSuperhumanReceipts,
+  EmailSendCommands,
+  SuperhumanReceipts,
+} from "./chat/EmailSendOutcome";
 import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { useThreadActions } from "../hooks/useThreadActions";
 import { useUiStateStore } from "../uiStateStore";
@@ -3953,6 +3957,7 @@ export default function ChatView(props: ChatViewProps) {
   const emailSendCommands = serverVisibleTurnItems.filter(
     ({ item }) => item.type === "command_execution" && item.input.includes("send_approved.py"),
   );
+  const superhumanReceipts = collectSuperhumanReceipts(serverVisibleTurnItems);
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4792,7 +4797,9 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      <EmailSendCommands value={emailSendCommands}>{content}</EmailSendCommands>
+      <EmailSendCommands value={emailSendCommands}>
+        <SuperhumanReceipts value={superhumanReceipts}>{content}</SuperhumanReceipts>
+      </EmailSendCommands>
     </FileMetadataThreadProvider>
   );
 }

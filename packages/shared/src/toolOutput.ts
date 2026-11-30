@@ -16,6 +16,11 @@ import {
   type McpAppReference,
 } from "./mcpApp.ts";
 import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import {
+  isSuperhumanReceiptTool,
+  superhumanEvidence,
+  type SuperhumanEvidence,
+} from "./superhumanReceipt.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
@@ -46,6 +51,7 @@ interface ResultEnvelope {
 
 interface CompactToolOutput {
   isError?: true;
+  superhumanReceipt?: SuperhumanEvidence;
   threadId?: string;
   messageId?: string;
   taskId?: string;
@@ -147,7 +153,10 @@ function readEntries<T>(
   return entries;
 }
 
-export function compactDynamicToolOutput(value: unknown): CompactToolOutput | undefined {
+export function compactDynamicToolOutput(
+  value: unknown,
+  mailTool?: { readonly name: string | null; readonly input: unknown },
+): CompactToolOutput | undefined {
   const budget: ResultReadBudget = {
     remainingBytes: MAX_PARSED_BYTES,
     remainingNodes: MAX_ENVELOPE_NODES,
@@ -156,6 +165,15 @@ export function compactDynamicToolOutput(value: unknown): CompactToolOutput | un
   const result = readResult(value, budget);
   const output: CompactToolOutput = result.failed ? { isError: true } : {};
   const data = budget.exceeded ? undefined : result.data;
+  if (mailTool && isSuperhumanReceiptTool(mailTool.name) && !result.failed) {
+    const envelope = data?.result;
+    const mail = envelope === undefined ? result : readResult(envelope, budget);
+    const receipt =
+      budget.exceeded || mail.failed
+        ? undefined
+        : superhumanEvidence(mailTool.name, mailTool.input, mail.data);
+    if (receipt) output.superhumanReceipt = receipt;
+  }
   if (data !== undefined) {
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);

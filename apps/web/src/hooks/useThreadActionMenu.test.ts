@@ -3,6 +3,7 @@ import {
   EnvironmentId,
   ThreadId,
   type ContextMenuItem,
+  type ThreadMenuLayout,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -21,6 +22,7 @@ const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
+  layout: { order: [], hidden: [] } as ThreadMenuLayout,
   completed: deferred<void>(),
   show: vi.fn<
     (
@@ -119,6 +121,7 @@ vi.mock("./useSettings", () => ({
       confirmThreadDelete: true,
       confirmThreadArchive: true,
       timestampFormat: "12-hour",
+      threadMenuLayout: state.layout,
     }),
 }));
 vi.mock("./useThreadActions", () => ({
@@ -165,8 +168,22 @@ beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.layout = { order: [], hidden: [] };
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
+});
+
+it("follows the saved order while keeping hidden menu commands searchable", () => {
+  state.layout = { order: ["archive", "pin"], hidden: ["pin"] };
+  const menu = createMenu();
+  menu.openMenu(position);
+  const shown = state.show.mock.calls[0]![0].map((item) => item.id);
+  expect(shown[0]).toBe("archive");
+  expect(shown).not.toContain("pin");
+  expect(shown.at(-1)).toBe("customize-menu");
+
+  const searchable = menu.readMenu({ includeHiddenSlots: true })?.items.map((item) => item.id);
+  expect(searchable?.slice(0, 2)).toEqual(["archive", "pin"]);
 });
 
 describe("thread menu permissions", () => {

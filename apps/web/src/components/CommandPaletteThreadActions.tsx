@@ -69,7 +69,7 @@ export function useCommandPaletteThreadActions(input: {
   readonly projectCwd: string | null;
 }): Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> {
   const { readMenu } = useThreadActionMenu({ ...input, canShareWithGuest: false });
-  const menu = readMenu();
+  const menu = readMenu({ includeHiddenSlots: true });
   if (!menu) return [];
 
   const toPaletteItem = (

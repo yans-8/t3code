@@ -2,6 +2,7 @@ import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwarene
 import { applyOrchestrationV2ThreadVisit, pendingGuestMessageCount } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
+import { isSuperhumanReceiptTool } from "@t3tools/shared/superhumanReceipt";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -3257,7 +3258,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ${event.payload.status},
                 ${updatedAt},
                 ${payloadJson},
-                ${event.payload.type === "dynamic_tool" && isInlineWorkOutput(payloadJson) ? 1 : 0}
+                ${
+                  event.payload.type === "dynamic_tool" &&
+                  (isInlineWorkOutput(payloadJson) ||
+                    isSuperhumanReceiptTool(event.payload.toolName))
+                    ? 1
+                    : 0
+                }
               )
               ON CONFLICT(turn_item_id)
               DO UPDATE SET

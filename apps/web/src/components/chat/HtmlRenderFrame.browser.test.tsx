@@ -32,6 +32,26 @@ const sizeChanged = (height: number) => ({
 });
 
 describe("HtmlRenderFrame", () => {
+  it("collapses a timeline preview without reloading the document", async () => {
+    setup();
+    await using screen = await render(
+      <HtmlRenderFrame
+        environmentId={EnvironmentId.make("environment")}
+        htmlRender={{ attachmentId: "collapsible", title: "Report", height: 200 }}
+        threadRef={undefined}
+        collapsible
+      />,
+    );
+    const frame = screen.getByTitle("Report");
+    await expect.element(frame).toBeVisible();
+    const original = frame.element();
+    await userEvent.click(screen.getByRole("button", { name: "Collapse preview" }));
+    await expect.element(frame).not.toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Show preview" }));
+    await expect.element(frame).toBeVisible();
+    expect(frame.element()).toBe(original);
+  });
+
   it("reports leaving full screen when it unmounts while expanded", async () => {
     setup();
     const onFullscreenChange = vi.fn();

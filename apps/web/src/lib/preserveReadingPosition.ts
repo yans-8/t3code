@@ -1,5 +1,14 @@
 import { observeResize } from "./observeResize";
 
+function readingGeometry(scroller: HTMLElement) {
+  const { paddingLeft, paddingRight } = getComputedStyle(scroller);
+  const left = Number.parseFloat(paddingLeft);
+  return {
+    width: scroller.clientWidth - left - Number.parseFloat(paddingRight),
+    left: scroller.clientLeft + left,
+  };
+}
+
 /** Native anchoring keeps a paragraph's start fixed, losing the visible line in a long paragraph. */
 export function preserveReadingPosition(
   scroller: HTMLElement,
@@ -8,12 +17,13 @@ export function preserveReadingPosition(
   // Seeded by the observer's first report or an earlier scroll, never read here: that would force
   // a layout mid-commit. A resize before either is not corrected.
   let width: number | null = null;
-  let anchor: { range: Range; top: number } | null = null;
+  let anchor: { range: Range; top: number; restoredScrollTop?: number } | null = null;
   let frame: number | null = null;
 
   const capture = () => {
-    width ??= scroller.clientWidth;
-    if (frame !== null || scroller.clientWidth !== width) return;
+    const geometry = readingGeometry(scroller);
+    width ??= geometry.width;
+    if (frame !== null || geometry.width !== width) return;
     anchor = null;
     if (!enabled() || scroller.scrollTop === 0) return;
     const box = scroller.getBoundingClientRect();
@@ -34,7 +44,7 @@ export function preserveReadingPosition(
       }
     }
     // A point near the top captures text rather than the paragraph's bounding box.
-    const x = box.left + box.width / 2;
+    const x = box.left + geometry.left + geometry.width / 2;
     // The first point can land in paragraph spacing. Look only within the first few lines.
     for (let inset = Math.min(24, box.height / 2); inset < Math.min(64, box.height); inset += 8) {
       const y = box.top + inset;
@@ -60,6 +70,9 @@ export function preserveReadingPosition(
       }
     }
   };
+  const captureOnScroll = () => {
+    if (scroller.scrollTop !== anchor?.restoredScrollTop) capture();
+  };
   const restore = () => {
     if (
       !enabled() ||
@@ -71,12 +84,14 @@ export function preserveReadingPosition(
     const delta =
       anchor.range.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
     if (Math.abs(delta) > 0.5) scroller.scrollTop += delta;
+    anchor.restoredScrollTop = scroller.scrollTop;
   };
   const stop = observeResize(scroller, () => {
-    const nextWidth = scroller.clientWidth;
+    // Canvas insets can reflow the text while leaving the scroll container's clientWidth fixed.
+    const nextWidth = readingGeometry(scroller).width;
     if (width === null) width = nextWidth;
     if (nextWidth === width) {
-      capture();
+      captureOnScroll();
       return;
     }
     width = nextWidth;
@@ -86,10 +101,10 @@ export function preserveReadingPosition(
     frame = requestAnimationFrame(() => {
       restore();
       frame = null;
-      capture();
+      captureOnScroll();
     });
   });
-  scroller.addEventListener("scroll", capture, { passive: true });
+  scroller.addEventListener("scroll", captureOnScroll, { passive: true });
   scroller.addEventListener("input", capture);
   const captureSelection = () => {
     if (document.activeElement === scroller) capture();
@@ -101,7 +116,7 @@ export function preserveReadingPosition(
     // Scrolling wins over a pending resize correction; the next frame captures the reader's new place.
     frame = requestAnimationFrame(() => {
       frame = null;
-      width = scroller.clientWidth;
+      width = readingGeometry(scroller).width;
       capture();
     });
   };
@@ -110,7 +125,7 @@ export function preserveReadingPosition(
   return () => {
     stop();
     if (frame !== null) cancelAnimationFrame(frame);
-    scroller.removeEventListener("scroll", capture);
+    scroller.removeEventListener("scroll", captureOnScroll);
     scroller.removeEventListener("input", capture);
     document.removeEventListener("selectionchange", captureSelection);
     scroller.removeEventListener("wheel", interrupt);

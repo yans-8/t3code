@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
+import { ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
+import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import * as DateTime from "effect/DateTime";
 
 import { isAtlasDraft, parseEmailBlock } from "./EmailCard.logic";
-import { isApprovedEmailCommand, readEmailSendOutcome } from "./EmailSendOutcome";
+import {
+  collectSuperhumanReceipts,
+  isApprovedEmailCommand,
+  readEmailSendOutcome,
+  receiptForEmail,
+} from "./EmailSendOutcome";
 
 const draft = parseEmailBlock(
   JSON.stringify({
@@ -49,5 +58,164 @@ describe("email send results", () => {
       state: "uncertain",
       reason: "Check mailbox",
     });
+  });
+});
+
+const linkId = "account";
+const draftId = "draft";
+const emailThreadId = "mail-thread";
+const reviewed = parseEmailBlock(
+  JSON.stringify({
+    subject: "Reviewed note",
+    body: "The approved text.",
+    to: ["person@example.com"],
+    attachments: ["quote.pdf"],
+    thread: emailThreadId,
+  }),
+)!;
+
+function mailItem(
+  tool: string,
+  id: string,
+  input: Record<string, unknown>,
+  result: unknown,
+): ThreadStructureVisibleTurnItem {
+  const toolName = `codex_apps.superhuman_mail.${tool}`;
+  const threadId = ThreadId.make("chat");
+  const itemId = TurnItemId.make(id);
+  return {
+    position: 0,
+    visibility: "local",
+    sourceThreadId: threadId,
+    sourceItemId: itemId,
+    item: {
+      id: itemId,
+      threadId,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe("2026-11-29T20:00:00Z"),
+      type: "dynamic_tool",
+      toolName,
+      input,
+      output: compactDynamicToolOutput(result, { name: toolName, input }),
+    },
+  };
+}
+
+function savedDraft(id = draftId, body = "<p>The approved text.</p>") {
+  return mailItem(
+    "create_or_update_draft",
+    id,
+    { link_id: linkId },
+    {
+      result: {
+        structuredContent: {
+          draft: {
+            draft_id: id,
+            thread_id: emailThreadId,
+            subject: reviewed.subject,
+            body,
+            to: [{ email: "person@EXAMPLE.COM" }],
+            attachments: [{ name: "quote.pdf" }],
+          },
+        },
+      },
+    },
+  );
+}
+
+const pendingSend = mailItem(
+  "send_draft",
+  "send",
+  { link_id: linkId, draft_id: draftId },
+  {
+    success: true,
+    message_id: "message",
+    status: "pending_undo",
+    undo_token: "undo",
+  },
+);
+const delivered = mailItem(
+  "get_draft_send_status",
+  "delivered",
+  { link_id: linkId, draft_id: draftId },
+  { state: "closed", closed_reason: "delivered", draft_id: draftId, message_id: "message" },
+);
+
+describe("Superhuman receipts", () => {
+  it("matches a verified send while keeping pending, unrelated, changed, or ambiguous drafts open", () => {
+    const draftItem = savedDraft();
+    expect(
+      JSON.stringify(draftItem.item.type === "dynamic_tool" && draftItem.item.output),
+    ).not.toMatch(/approved text|person@|quote\.pdf|mail-thread/);
+    expect(
+      receiptForEmail(collectSuperhumanReceipts([draftItem, pendingSend]), reviewed),
+    ).toBeNull();
+    const receipts = collectSuperhumanReceipts([draftItem, pendingSend, delivered]);
+    expect(receiptForEmail(receipts, reviewed)).toEqual({ state: "sent" });
+    expect(receipts.outcomes.get(receipts.appDrafts.get(draftItem.sourceItemId)!)).toEqual({
+      state: "sent",
+    });
+    expect(receiptForEmail(receipts, { ...reviewed, attachments: [] })).toBeNull();
+    expect(receiptForEmail(receipts, { ...reviewed, thread: "other-thread" })).toBeNull();
+    expect(
+      receiptForEmail(
+        collectSuperhumanReceipts([draftItem, delivered, savedDraft("second")]),
+        reviewed,
+      ),
+    ).toBeNull();
+    expect(
+      receiptForEmail(
+        collectSuperhumanReceipts([draftItem, delivered, savedDraft(draftId, "Changed.")]),
+        reviewed,
+      ),
+    ).toBeNull();
+  });
+
+  it("shows explicit scheduling and clears a cancelled or unrelated send", () => {
+    const schedule = mailItem(
+      "send_draft",
+      "schedule",
+      { link_id: linkId, draft_id: draftId },
+      {
+        success: true,
+        message_id: "message",
+        status: "scheduled",
+        scheduled_for: "2026-11-30T13:00:00Z",
+      },
+    );
+    const idle = mailItem(
+      "get_draft_send_status",
+      "idle",
+      { link_id: linkId, draft_id: draftId },
+      { state: "idle", draft_id: draftId },
+    );
+    const other = mailItem(
+      "send_draft",
+      "wrong",
+      { link_id: "other-account", draft_id: draftId },
+      {
+        success: true,
+        message_id: "message",
+        status: "sent",
+      },
+    );
+    expect(receiptForEmail(collectSuperhumanReceipts([savedDraft(), schedule]), reviewed)).toEqual({
+      state: "scheduled",
+      date: new Date("2026-11-30T13:00:00Z"),
+    });
+    expect(
+      receiptForEmail(collectSuperhumanReceipts([savedDraft(), schedule, idle]), reviewed),
+    ).toBeNull();
+    expect(receiptForEmail(collectSuperhumanReceipts([savedDraft(), other]), reviewed)).toBeNull();
   });
 });

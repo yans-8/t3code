@@ -14,8 +14,11 @@ import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-de
 import { useTurnItemDetail } from "../../state/queries";
 import {
   EmailSendCommands,
+  SuperhumanReceipts,
+  formatEmailReceiptTime,
   isApprovedEmailCommand,
   readEmailSendOutcome,
+  receiptForEmail,
 } from "./EmailSendOutcome";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -93,6 +96,7 @@ export function EmailCard({
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
   const commands = use(EmailSendCommands);
+  const receipts = use(SuperhumanReceipts);
   const execution =
     atlas === null
       ? undefined
@@ -114,7 +118,9 @@ export function EmailCard({
   const fetched = detail.data?.item;
   const outcome =
     atlas === null
-      ? null
+      ? state === "sent"
+        ? receiptForEmail(receipts, draft)
+        : null
       : readEmailSendOutcome(
           fetched?.type === "command_execution" ? fetched.output : command?.output,
           atlas,
@@ -136,13 +142,7 @@ export function EmailCard({
     ? gt("Submitting")
     : outcome?.state === "scheduled"
       ? gt("Scheduled for {time} ET", {
-          time: outcome.date.toLocaleString(undefined, {
-            timeZone: "America/New_York",
-            month: "short",
-            day: "numeric",
-            hour: "numeric",
-            minute: "2-digit",
-          }),
+          time: formatEmailReceiptTime(outcome.date),
         })
       : outcome?.state === "sent"
         ? gt("Sent")

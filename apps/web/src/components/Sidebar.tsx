@@ -191,11 +191,13 @@ import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
   buildDraftActionMenuItems,
   applyThreadMenuLayout,
+  buildCustomizeThreadMenuItem,
   buildThreadActionMenuItems,
   buildMoveToFolderMenuItem,
   canMarkLatestRunUnread,
   isThreadTriageAction,
   parseMoveToFolderChoice,
+  THREAD_MENU_SETTINGS_DESTINATION,
   threadActionRequiresOperate,
   type MoveToFolderChoice,
   type MoveToFolderMenuState,
@@ -3333,12 +3335,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 }),
                 threadMenuLayout,
               ),
-              {
-                id: "customize-menu" as const,
-                label: m(msg("Customize menu…")),
-                icon: "settings",
-                separatorBefore: true,
-              },
+              buildCustomizeThreadMenuItem(),
             ],
             position,
             source,
@@ -3371,12 +3368,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "customize-menu":
             if (isMobile) setOpenMobile(false);
-            void router.navigate({
-              to: "/settings/appearance",
-              hash: "thread-menu-layout",
-              hashScrollIntoView: false,
-              state: { settingsTargetHighlight: true },
-            });
+            void router.navigate(THREAD_MENU_SETTINGS_DESTINATION);
             return;
           case "open-session-mode":
             await resumeSession(threadRef);

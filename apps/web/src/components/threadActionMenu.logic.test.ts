@@ -64,7 +64,12 @@ describe("buildThreadActionMenuItems", () => {
             "archive",
             "delete",
           ];
-      expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(expected);
+      expect(
+        items
+          .filter((item) => item.disabled)
+          .map((item) => item.id)
+          .sort(),
+      ).toEqual(expected.sort());
       expect(
         items.find((item) => item.id === "snooze")?.children?.every((child) => child.disabled) ??
           true,
@@ -109,6 +114,26 @@ describe("buildThreadActionMenuItems", () => {
   it("disables only rename where no inline title editor exists", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
+  });
+
+  it("keeps common commands in the same order when the sidebar has contextual actions", () => {
+    const header = buildThreadActionMenuItems({ ...baseState, canFind: true });
+    const sidebar = buildThreadActionMenuItems({
+      ...baseState,
+      folderMenu: { folders: [], currentFolderId: null, anyInFolder: false },
+      projectFilter: { label: "Project", isActive: false },
+    });
+    const headerIds = header.map((item) => item.id);
+    expect(sidebar.flatMap(({ id }) => (headerIds.includes(id) ? [id] : []))).toEqual(
+      headerIds.filter((id) => id !== "find"),
+    );
+    expect(sidebar[0]).toMatchObject({ id: "rename" });
+    expect(sidebar[0]?.separatorBefore).toBeUndefined();
+    expect(sidebar.filter((item) => item.separatorBefore).map((item) => item.id)).toEqual([
+      "copy",
+      "filter-by-project",
+      "archive",
+    ]);
   });
 });
 
@@ -170,7 +195,7 @@ describe("applyThreadMenuLayout", () => {
 
   it("matches the default menu when the order lists every slot in default order", () => {
     const laidOut = applyThreadMenuLayout(items, {
-      order: ["find", "new-thread-on-branch", "pin"],
+      order: ["find", "new-thread-on-branch", "rename"],
       hidden: [],
     });
     expect(laidOut).toEqual(items);
@@ -215,12 +240,12 @@ describe("applyThreadMenuLayout", () => {
   });
 
   it("separates runs from different default groups", () => {
-    expect(separators(items)).toEqual(["rename", "copy", "archive"]);
+    expect(separators(items)).toEqual(["rename", "copy", "project-settings", "archive"]);
     const laidOut = applyThreadMenuLayout(items, {
       order: [],
       hidden: ["copy", "project-settings"],
     });
-    expect(separators(laidOut)).toEqual(["rename", "archive"]);
+    expect(separators(laidOut)).toEqual(["rename", "auto-settle", "archive"]);
   });
 
   it("recomputes separators when an item moves to another group", () => {
@@ -228,7 +253,7 @@ describe("applyThreadMenuLayout", () => {
     expect(ids(laidOut).slice(0, 3)).toEqual(["delete", "pin", "find"]);
     expect(laidOut[0]?.separatorBefore).toBeUndefined();
     expect(laidOut[1]?.separatorBefore).toBe(true);
-    expect(laidOut[2]?.separatorBefore).toBeUndefined();
+    expect(laidOut[2]?.separatorBefore).toBe(true);
   });
 
   it("drops a separator that would lead the menu", () => {

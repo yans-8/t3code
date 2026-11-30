@@ -694,6 +694,10 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./superhumanReceipt": {
+      "types": "./src/superhumanReceipt.ts",
+      "import": "./src/superhumanReceipt.ts"
     }
   },
   "scripts": {

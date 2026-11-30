@@ -1,8 +1,10 @@
 import type { Element as HastElement, Root as HastRoot, RootContent } from "hast";
+import { emailBodyToPlainText } from "@t3tools/shared/superhumanReceipt";
 
 import { fnv1a32 } from "../../lib/diffRendering";
 import { markdownTree } from "../../markdown/wordsHast";
 import { hastPlainTextDeep } from "./markdownHast.logic";
+export { emailBodyToPlainText } from "@t3tools/shared/superhumanReceipt";
 
 export interface EmailDraft {
   readonly subject: string;
@@ -36,23 +38,6 @@ export function isAtlasDraft(draft: EmailDraft): draft is AtlasEmailDraft {
     COMMAND_TOKEN.test(draft.taskId) &&
     COMMAND_TOKEN.test(draft.code)
   );
-}
-
-export function emailBodyToPlainText(body: string): string {
-  return body
-    .replace(/\r\n?/g, "\n")
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, "\n")
-    .replace(/<\/?[A-Za-z][^<>]*>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/^\n+|\s+$/g, "");
 }
 
 function safeHttpUrl(value: string | null): string | null {
