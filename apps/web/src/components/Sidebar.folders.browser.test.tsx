@@ -150,30 +150,56 @@ async function dragThread(
 describe("sidebar personal folders", () => {
   it("reopens a saved session from its icon and opens the conversation from the row", async () => {
     using stack = new DisposableStack();
+    const styles = document.createElement("style");
+    // The app mounts the sidebar in a fixed-width column.
+    styles.textContent = appCss + "\n[data-slot=sidebar-wrapper] { flex-direction: column; }";
+    document.head.append(styles);
+    stack.defer(() => styles.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
     const workspace = ProjectId.make("workspace");
-    const lane = thread("lane", workspace, [sessionThreadTag("atlas")]);
+    const lane = {
+      ...thread("lane", workspace, [sessionThreadTag("atlas")]),
+      title: "Drippy Dip & MH Logistics — Replies and follow-ups",
+    };
     const { screen } = await renderSidebar([
       thread("atlas", workspace, [threadFolderTag(clients.id)]),
       thread("saved-session", workspace, [SESSION_COORDINATOR_TAG]),
       thread("ordinary", workspace),
-      { ...lane, settledOverride: "settled" },
+      lane,
     ]);
     await using _ownedScreen = screen;
+    screen.container.style.inlineSize = "256px";
 
     const shortcuts = screen.getByRole("button", { name: "Open in session mode", exact: true });
     await expect.element(shortcuts.nth(1)).toBeVisible();
     await expect.element(shortcuts.nth(2)).not.toBeInTheDocument();
 
-    const atlasRow = screen.getByRole("button", { name: /atlas/i });
-    await atlasRow.getByRole("button", { name: "Open in session mode" }).click();
+    const atlasRow = screen.getByRole("button", { name: "atlas, workspace", exact: true });
+    const laneRow = screen.getByRole("button", { name: `${lane.title}, workspace`, exact: true });
+    const shortcut = atlasRow.getByRole("button", { name: "Open in session mode" });
+    const disclosure = atlasRow.getByRole("button", { name: "Session lanes for atlas" });
+
+    await expect.element(shortcut).toBeVisible();
+    await expect.element(laneRow).toBeVisible();
+    expect(atlasRow.element().getBoundingClientRect().width).toBeLessThanOrEqual(256);
+    expect(laneRow.element().getBoundingClientRect().right).toBeCloseTo(
+      atlasRow.element().getBoundingClientRect().right,
+    );
+    await disclosure.click();
+    await expect.element(laneRow).not.toBeInTheDocument();
+    await expect.element(shortcut).toBeVisible();
+    await disclosure.click();
+    await expect.element(laneRow).toBeVisible();
+    await shortcut.click();
     await vi.waitFor(() =>
       expect(screen.router?.state.location.pathname).toBe("/session/local/atlas"),
     );
     await screen.getByText("atlas", { exact: true }).click();
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/atlas"));
+    await laneRow.click();
+    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/lane"));
   });
 
   it("lists a filed thread in its folder instead of its project's, and keeps empty folders", async () => {

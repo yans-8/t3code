@@ -625,7 +625,7 @@ type SidebarThreadRowProps = {
   variant: "card" | "slim" | "folder" | "folder-multiline" | "needs-you";
   needsYouEntry?: NeedsYouEntry | undefined;
   navigationParent?: string | undefined;
-  sessionLaneDepth?: number | undefined;
+  isSessionLane?: boolean | undefined;
   sessionLanesExpanded?: boolean | undefined;
   onToggleSessionLanes?: ((key: string) => void) | undefined;
   variantAction: SidebarSweepAction;
@@ -1285,7 +1285,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           event.stopPropagation();
           props.onToggleSessionLanes?.(threadKey);
         }}
-        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn(
+          "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          (variant === "folder" || variant === "folder-multiline") &&
+            "absolute start-2.5 top-1/2 -translate-y-1/2",
+        )}
       >
         <ChevronRightIcon
           aria-hidden
@@ -1330,7 +1334,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 flex-1 text-start text-sm transition-opacity motion-reduce:transition-none",
-        shouldRecede ? "font-normal" : "font-medium",
+        props.sessionLanesExpanded !== undefined || (props.isSessionLane && props.isActive)
+          ? "font-semibold"
+          : shouldRecede
+            ? "font-normal"
+            : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
@@ -1618,6 +1626,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
+          props.isSessionLane && !multiline && "[contain-intrinsic-size:auto_--spacing(8)]",
           (needsYou || (metaLine !== null && multiline)) &&
             "[contain-intrinsic-size:auto_--spacing(13.5)]",
           sortable?.isDragging && "relative z-20",
@@ -1643,16 +1652,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   rowSurfaceClassName,
                   multiline
                     ? "flex flex-col justify-center px-2.5 py-1.5"
-                    : "flex h-9 items-center gap-2.5 px-2.5",
+                    : cn("flex items-center gap-2.5 px-2.5", props.isSessionLane ? "h-8" : "h-9"),
                   // Lines titles up with the folder name, past its chevron and icon.
-                  inFolder && "ps-9",
-                  props.sessionLaneDepth && "border-s border-sidebar-border",
+                  inFolder && (props.isSessionLane ? "ps-6" : "ps-9"),
                 )}
-                style={
-                  props.sessionLaneDepth
-                    ? { marginInlineStart: Math.min(props.sessionLaneDepth, 4) * 16 }
-                    : undefined
-                }
                 onClick={handleClick}
                 onPointerEnter={intentPrefetch.onPointerEnter}
                 onPointerLeave={intentPrefetch.onPointerLeave}
@@ -1695,7 +1698,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 <span
                   className={cn(
                     "relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
-                    variantAction === "settle" && props.settlementSupported && "min-w-12",
+                    ((variantAction === "settle" && props.settlementSupported) ||
+                      props.isSessionLane ||
+                      resumeSession !== undefined) &&
+                      "min-w-12",
                     props.sweepAction !== null && "hidden",
                     jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                   )}
@@ -1750,7 +1756,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         {topStatus.label}
                       </span>
                     ) : (
-                      <span className="text-xs">
+                      <span className="whitespace-nowrap text-xs">
                         <RelativeTimeLabel
                           timestamp={
                             variantAction === "unsettle"

@@ -4180,7 +4180,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           needsYouEntry={needsYou}
-                          sessionLaneDepth={lane?.depth}
+                          isSessionLane={lane !== undefined}
                           sessionLanesExpanded={
                             lanesByParent.has(threadKey)
                               ? !collapsedSessions.has(threadKey)
@@ -4280,12 +4280,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (!children?.length) return row;
                       return [
                         row,
-                        ...children.map((child) =>
-                          renderThreadRow(child, section, folderRow, undefined, {
-                            parentKey: threadKey,
-                            depth: (lane?.depth ?? 0) + 1,
-                          }),
-                        ),
+                        <li
+                          key={`session-lanes:${threadKey}`}
+                          role="presentation"
+                          className="mb-1 list-none"
+                        >
+                          <ul
+                            role="presentation"
+                            className={cn(
+                              "flex min-w-0 flex-col gap-px",
+                              lane === undefined
+                                ? "ms-5 border-s border-sidebar-border ps-2"
+                                : lane.depth < 4 && "ms-2 border-s border-sidebar-border ps-1.75",
+                            )}
+                          >
+                            {children.map((child) =>
+                              renderThreadRow(child, section, folderRow, undefined, {
+                                parentKey: threadKey,
+                                depth: (lane?.depth ?? 0) + 1,
+                              }),
+                            )}
+                          </ul>
+                        </li>,
                       ];
                     };
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
