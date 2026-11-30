@@ -235,6 +235,61 @@ describe("sidebar personal folders", () => {
   });
 
   it.each([true, false])(
+    "provides a pinned shortcut to a lane and preserves its Session home (folders: %s)",
+    async (boringSidebarEnabled) => {
+      using stack = new DisposableStack();
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled });
+      const workspace = ProjectId.make("workspace");
+      const atlas = thread("atlas", workspace, [threadFolderTag(clients.id)]);
+      const lane = {
+        ...thread("venchi", workspace, [sessionThreadTag(atlas.id)]),
+        title: "Venchi Gift Address",
+      };
+      const filed = thread("Filed conversation", workspace, [threadFolderTag(clients.id)]);
+      const pin = (item: EnvironmentThreadShell) => ({
+        ...item,
+        pinnedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const shells = [atlas, pin(lane), pin(filed)];
+      const { screen } = await renderSidebar(shells);
+      await using _screen = screen;
+
+      const laneShortcut = screen.getByTestId("sidebar-row-card").getByText(lane.title);
+      const laneHome = screen.getByTestId("sidebar-row-folder").getByText(lane.title);
+      await expect.element(laneShortcut).toBeVisible();
+      await expect.element(laneHome).toBeVisible();
+      const disclosure = screen.getByRole("button", { name: "Session lanes for atlas" });
+      await disclosure.click();
+      await expect.element(laneHome).not.toBeInTheDocument();
+      await expect.element(laneShortcut).toBeVisible();
+      await disclosure.click();
+      await laneHome.click();
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/venchi"));
+      await screen.getByText("atlas", { exact: true }).click();
+      await laneShortcut.click();
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/venchi"));
+      if (boringSidebarEnabled) {
+        await expect
+          .element(screen.getByTestId("sidebar-row-folder").getByText(filed.title))
+          .toBeVisible();
+        await expect
+          .element(screen.getByTestId("sidebar-row-card").getByText(filed.title))
+          .toBeVisible();
+      }
+      vi.mocked(useQuietThreadShells).mockReturnValue([atlas, lane, filed]);
+      await screen.rerender(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+      );
+      await expect.element(laneShortcut).not.toBeInTheDocument();
+      await expect.element(laneHome).toBeVisible();
+    },
+  );
+
+  it.each([true, false])(
     "keeps the title-drift dot fixed on hover and keyboard focus (compact sidebar: %s)",
     async (boringSidebarEnabled) => {
       using stack = new DisposableStack();

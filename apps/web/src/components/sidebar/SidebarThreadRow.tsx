@@ -629,6 +629,7 @@ type SidebarThreadRowProps = {
   variant: "card" | "slim" | "folder" | "folder-multiline" | "needs-you";
   needsYouEntry?: NeedsYouEntry | undefined;
   navigationParent?: string | undefined;
+  rowId?: string | undefined;
   isSessionLane?: boolean | undefined;
   sessionLanesExpanded?: boolean | undefined;
   onToggleSessionLanes?: ((key: string) => void) | undefined;
@@ -1683,7 +1684,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 ref={rowRef}
                 role="button"
                 tabIndex={0}
-                data-sidebar-row={threadKey}
+                data-sidebar-row={props.rowId ?? threadKey}
                 data-sidebar-parent={props.navigationParent}
                 aria-label={accessibility.label}
                 data-sidebar-thread-surface
@@ -1900,7 +1901,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ref={rowRef}
               role="button"
               tabIndex={0}
-              data-sidebar-row={threadKey}
+              data-sidebar-row={props.rowId ?? threadKey}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               data-sidebar-thread-surface

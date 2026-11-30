@@ -567,7 +567,7 @@ function useSidebarThreads(input: {
     ...partition.workingThreads,
   ]);
   const isRoot = (thread: EnvironmentThreadShell) => !parentByLane.has(threadShellKey(thread));
-  const pinnedThreads = partition.pinnedThreads.filter(isRoot);
+  const pinnedThreads = partition.pinnedThreads;
   const activeThreads = partition.activeThreads.filter(isRoot);
   const workingThreads = partition.workingThreads.filter(isRoot);
   const activeSessionPath = new Set<string>();
@@ -621,7 +621,10 @@ function useSidebarThreads(input: {
     : routeThreadOnly(workingThreads, routeRoot);
   const needsYouQueue = useNeedsYouQueue();
   const attentionCandidates = new Map(
-    [...activeThreads, ...pinnedThreads].map((thread) => [threadShellKey(thread), thread]),
+    [...activeThreads, ...pinnedThreads.filter(isRoot)].map((thread) => [
+      threadShellKey(thread),
+      thread,
+    ]),
   );
   const reviewQueue = useStableReviewQueue(
     needsYouQueue.filter((entry) => attentionCandidates.has(entry.key)),
@@ -635,7 +638,6 @@ function useSidebarThreads(input: {
           return thread ? [{ entry, thread }] : [];
         });
   const needsYouThreads = needsYouEntries.map(({ thread }) => thread);
-  const needsYouKeys = new Set(needsYouEntries.map(({ entry }) => entry.key));
   const folderedActiveThreads =
     needsYouThreads.length === 0
       ? activeThreads
@@ -662,7 +664,12 @@ function useSidebarThreads(input: {
     };
   };
   const filed =
-    folderGroups === null ? null : groupThreadsByFolder(personalFolders, folderedActiveThreads);
+    folderGroups === null
+      ? null
+      : groupThreadsByFolder(
+          personalFolders,
+          sortWorkingThreadsBySend([...folderedActiveThreads, ...pinnedThreads.filter(isRoot)]),
+        );
   // A project filter shows only the personal folders holding its threads.
   const personalFolderList =
     filed === null
@@ -689,18 +696,21 @@ function useSidebarThreads(input: {
     ...(visibleLanes.get(threadShellKey(thread)) ?? []).flatMap(withSessionLanes),
   ];
   const orderedThreads = [
-    ...pinnedThreads.filter((thread) => !needsYouKeys.has(threadShellKey(thread))),
+    ...pinnedThreads.flatMap((thread) =>
+      folderGroups === null && isRoot(thread) ? withSessionLanes(thread) : [thread],
+    ),
     ...(projectFolders === null
       ? activeThreads
       : [
           ...needsYouThreads,
           ...(personalFolderList ?? []).flatMap((folder) => folder.threads),
           ...projectFolders.flatMap((folder) => folder.threads),
-        ]),
-    ...visibleWorkingThreads,
+        ]
+    ).flatMap(withSessionLanes),
+    ...visibleWorkingThreads.flatMap(withSessionLanes),
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
-  ].flatMap(withSessionLanes);
+  ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
     [partition.pinnedThreads, "pinned"],
@@ -716,6 +726,7 @@ function useSidebarThreads(input: {
     pinnedThreads,
     activeThreads,
     workingThreads,
+    sessionLaneKeys: new Set(parentByLane.keys()),
     lanesByParent,
     visibleLanes,
     collapsedSessions,
@@ -752,7 +763,6 @@ function useSidebarThreads(input: {
     projectFolders,
     reviewQueue,
     needsYouEntries,
-    needsYouKeys,
     personalFolders: personalFolderList,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -771,7 +781,7 @@ function useSidebarThreads(input: {
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
-    orderedThreadKeys: orderedThreads.map(threadShellKey),
+    orderedThreadKeys: [...new Set(orderedThreads.map(threadShellKey))],
     threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
@@ -1612,6 +1622,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeReorderableThreadKeys,
     activeThreads,
     workingThreads,
+    sessionLaneKeys,
     lanesByParent,
     visibleLanes,
     collapsedSessions,
@@ -1634,7 +1645,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders,
     reviewQueue,
     needsYouEntries,
-    needsYouKeys,
     personalFolders,
     toggleProjectFolder,
     togglePersonalFolder,
@@ -4163,6 +4173,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
+                      const pinnedShortcut =
+                        section === "pinned" && folderRow === undefined && !needsYou && !lane;
+                      const duplicate = thread.pinnedAt != null && !pinnedShortcut;
+                      const rowId = duplicate
+                        ? `${needsYou ? "attention" : "home"}:${threadKey}`
+                        : threadKey;
+                      const showSessionTree =
+                        (!pinnedShortcut ||
+                          (projectFolders === null && !sessionLaneKeys.has(threadKey))) &&
+                        !(duplicate && needsYou);
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const rowVariant = needsYou
@@ -4176,12 +4196,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             : "slim";
                       const row = (
                         <SortableThreadRow
-                          key={threadKey}
-                          sortableId={threadKey}
+                          key={rowId}
+                          sortableId={rowId}
+                          rowId={rowId}
                           contextDrag={isContextDrag}
                           sortableDisabled={
                             // Touch drags the list's scroll; rows are filed by swipe instead.
                             touch ||
+                            duplicate ||
                             lane !== undefined ||
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
@@ -4192,7 +4214,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           needsYouEntry={needsYou}
                           isSessionLane={lane !== undefined}
                           sessionLanesExpanded={
-                            lanesByParent.has(threadKey)
+                            showSessionTree && lanesByParent.has(threadKey)
                               ? !collapsedSessions.has(threadKey)
                               : undefined
                           }
@@ -4235,10 +4257,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                           isActive={routeRowThreadKey === threadKey}
-                          revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
+                          revealRef={
+                            !duplicate && routeRowThreadKey === threadKey
+                              ? revealActiveRow
+                              : undefined
+                          }
                           isRouteThread={routeThreadKey === threadKey}
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
-                          jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
+                          jumpLabel={
+                            showJumpHints && !duplicate
+                              ? (jumpLabelByKey.get(threadKey) ?? null)
+                              : null
+                          }
                           environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
                           rowEnvironment={rowEnvironmentByKey.get(threadKey) ?? "hidden"}
                           environmentMachine={
@@ -4266,7 +4296,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onRenameTitleChange={setRenamingTitle}
                           onCommitRename={commitThreadRename}
                           onCancelRename={cancelThreadRename}
-                          isRenaming={renamingThreadKey === threadKey}
+                          isRenaming={!duplicate && renamingThreadKey === threadKey}
                           renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
                           onContextMenu={handleThreadContextMenu}
                           onRegenerateTitle={regenerateTitleFromRow}
@@ -4286,12 +4316,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                         />
                       );
-                      const children = visibleLanes.get(threadKey);
+                      const children = showSessionTree ? visibleLanes.get(threadKey) : undefined;
                       if (!children?.length) return row;
                       return [
                         row,
                         <li
-                          key={`session-lanes:${threadKey}`}
+                          key={`session-lanes:${rowId}`}
                           role="presentation"
                           className="mb-1 list-none"
                         >
@@ -4306,7 +4336,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           >
                             {children.map((child) =>
                               renderThreadRow(child, section, folderRow, undefined, {
-                                parentKey: threadKey,
+                                parentKey: rowId,
                                 depth: (lane?.depth ?? 0) + 1,
                               }),
                             )}
@@ -4371,11 +4401,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     for (const item of sidebarListItems) {
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
-                        if (
-                          projectFolders !== null &&
-                          (item.section === "active" || needsYouKeys.has(item.key))
-                        )
-                          continue;
+                        if (projectFolders !== null && item.section === "active") continue;
                         items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;
                       }
