@@ -47,6 +47,37 @@ export function sessionCoordinatorKeys(threads: ReadonlyArray<LaneThread>): Read
   return keys;
 }
 
+export function sidebarSessionLanes<T extends LaneThread>(threads: ReadonlyArray<T>) {
+  const keyOf = (thread: T) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const keys = new Set(threads.map(keyOf));
+  const parentByLane = new Map<string, string>();
+  const lanesByParent = new Map<string, T[]>();
+  for (const thread of threads) {
+    const key = keyOf(thread);
+    for (const tag of thread.source.tags ?? []) {
+      const parentId = sessionCoordinatorIdFromTag(tag);
+      if (!parentId) continue;
+      const parent = scopedThreadKey(scopeThreadRef(thread.environmentId, ThreadId.make(parentId)));
+      if (!keys.has(parent)) continue;
+      let ancestor: string | undefined = parent;
+      while (ancestor !== undefined && ancestor !== key) ancestor = parentByLane.get(ancestor);
+      if (ancestor === key) continue;
+      parentByLane.set(key, parent);
+      const lanes = lanesByParent.get(parent);
+      if (lanes) lanes.push(thread);
+      else lanesByParent.set(parent, [thread]);
+      break;
+    }
+  }
+  for (const lanes of lanesByParent.values()) {
+    lanes.sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+    );
+  }
+  return { parentByLane, lanesByParent };
+}
+
 /**
  * A session's open lanes: threads beside the coordinator tagged with its session, oldest first.
  * A lane closes when it is settled, archived or deleted.

@@ -200,7 +200,7 @@ import {
   type MoveToFolderChoice,
   type MoveToFolderMenuState,
 } from "./threadActionMenu.logic";
-import { sessionCoordinatorKeys } from "./sessionMode/sessionMode.logic";
+import { sessionCoordinatorKeys, sidebarSessionLanes } from "./sessionMode/sessionMode.logic";
 import { openSessionMode } from "./sessionMode/sessionModeNavigation";
 import {
   applySidebarThreadDrop,
@@ -534,6 +534,7 @@ function useSidebarThreads(input: {
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [collapsedSessions, setCollapsedSessions] = useState<ReadonlySet<string>>(() => new Set());
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: SETTLED_TAIL_INITIAL_COUNT,
@@ -556,8 +557,33 @@ function useSidebarThreads(input: {
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const { snoozedThreads, settledThreads } = partition;
+  const { parentByLane, lanesByParent } = sidebarSessionLanes([
+    ...partition.pinnedThreads,
+    ...partition.activeThreads,
+    ...partition.workingThreads,
+  ]);
+  const isRoot = (thread: EnvironmentThreadShell) => !parentByLane.has(threadShellKey(thread));
+  const pinnedThreads = partition.pinnedThreads.filter(isRoot);
+  const activeThreads = partition.activeThreads.filter(isRoot);
+  const workingThreads = partition.workingThreads.filter(isRoot);
+  const activeSessionPath = new Set<string>();
+  let routeRoot = routeRowThreadKey;
+  while (routeRoot !== null) {
+    const parent = parentByLane.get(routeRoot);
+    if (parent === undefined) break;
+    activeSessionPath.add(routeRoot);
+    routeRoot = parent;
+  }
+  const visibleLanes = new Map<string, readonly EnvironmentThreadShell[]>();
+  for (const [key, lanes] of lanesByParent) {
+    visibleLanes.set(
+      key,
+      collapsedSessions.has(key)
+        ? lanes.filter((lane) => activeSessionPath.has(threadShellKey(lane)))
+        : lanes,
+    );
+  }
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
@@ -589,7 +615,7 @@ function useSidebarThreads(input: {
     : routeThreadOnly(snoozedThreads, shelfRouteThreadKey);
   const visibleWorkingThreads = workingShelfExpanded
     ? workingThreads
-    : routeThreadOnly(workingThreads, routeRowThreadKey);
+    : routeThreadOnly(workingThreads, routeRoot);
   const needsYouQueue = useNeedsYouQueue();
   const attentionCandidates = new Map(
     [...activeThreads, ...pinnedThreads].map((thread) => [threadShellKey(thread), thread]),
@@ -617,13 +643,13 @@ function useSidebarThreads(input: {
     // A closed folder previews nothing; either way the open thread stays listed.
     const previewCount = collapsed ? 0 : FOLDER_PREVIEW_COUNT;
     const tail = folderThreads.slice(previewCount);
-    const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
+    const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRoot);
     const listsAll = showAll || hidden.length === 0;
     return {
       collapsed,
       threads: listsAll
         ? folderThreads
-        : [...folderThreads.slice(0, previewCount), ...routeThreadOnly(tail, routeRowThreadKey)],
+        : [...folderThreads.slice(0, previewCount), ...routeThreadOnly(tail, routeRoot)],
       hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
       canShowLess: showAll && hidden.length > 0,
     };
@@ -651,6 +677,10 @@ function useSidebarThreads(input: {
             folder.threads,
           ),
         }));
+  const withSessionLanes = (thread: EnvironmentThreadShell): EnvironmentThreadShell[] => [
+    thread,
+    ...(visibleLanes.get(threadShellKey(thread)) ?? []).flatMap(withSessionLanes),
+  ];
   const orderedThreads = [
     ...pinnedThreads.filter((thread) => !needsYouKeys.has(threadShellKey(thread))),
     ...(projectFolders === null
@@ -663,12 +693,12 @@ function useSidebarThreads(input: {
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
-  ];
+  ].flatMap(withSessionLanes);
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
-    [pinnedThreads, "pinned"],
-    [activeThreads, "active"],
-    [workingThreads, "working"],
+    [partition.pinnedThreads, "pinned"],
+    [partition.activeThreads, "active"],
+    [partition.workingThreads, "working"],
     [snoozedThreads, "snoozed"],
     [settledThreads, "settled"],
   ] as const) {
@@ -676,12 +706,24 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    pinnedThreads,
+    activeThreads,
+    workingThreads,
+    lanesByParent,
+    visibleLanes,
+    collapsedSessions,
+    toggleSession: (key: string) =>
+      setCollapsedSessions((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
     threads,
     workingShelfEnabled,
     searchableThreads: [
-      ...pinnedThreads,
-      ...activeThreads,
-      ...workingThreads,
+      ...partition.pinnedThreads,
+      ...partition.activeThreads,
+      ...partition.workingThreads,
       ...snoozedThreads,
       ...settledThreads,
     ],
@@ -1562,6 +1604,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeReorderableThreadKeys,
     activeThreads,
     workingThreads,
+    lanesByParent,
+    visibleLanes,
+    collapsedSessions,
+    toggleSession,
     snoozedThreads,
     settledThreads,
     snoozeNow,
@@ -4102,7 +4148,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
                       needsYou?: NeedsYouEntry,
-                    ) => {
+                      lane?: { parentKey: string; depth: number },
+                    ): ReactNode => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
@@ -4110,14 +4157,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         section === "active" || section === "pinned" || section === "working";
                       const rowVariant = needsYou
                         ? "needs-you"
-                        : folderRow
+                        : folderRow || lane
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
                           : isCard
                             ? "card"
                             : "slim";
-                      return (
+                      const row = (
                         <SortableThreadRow
                           key={threadKey}
                           sortableId={threadKey}
@@ -4125,6 +4172,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           sortableDisabled={
                             // Touch drags the list's scroll; rows are filed by swipe instead.
                             touch ||
+                            lane !== undefined ||
                             renamingThreadKey === threadKey ||
                             !draggableThreadKeys.has(threadKey) ||
                             optimisticDrop !== null
@@ -4132,7 +4180,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           needsYouEntry={needsYou}
+                          sessionLaneDepth={lane?.depth}
+                          sessionLanesExpanded={
+                            lanesByParent.has(threadKey)
+                              ? !collapsedSessions.has(threadKey)
+                              : undefined
+                          }
+                          onToggleSessionLanes={toggleSession}
                           navigationParent={
+                            lane?.parentKey ??
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
                               ? `shelf:${section}`
@@ -4220,6 +4276,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                         />
                       );
+                      const children = visibleLanes.get(threadKey);
+                      if (!children?.length) return row;
+                      return [
+                        row,
+                        ...children.map((child) =>
+                          renderThreadRow(child, section, folderRow, undefined, {
+                            parentKey: threadKey,
+                            depth: (lane?.depth ?? 0) + 1,
+                          }),
+                        ),
+                      ];
                     };
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [

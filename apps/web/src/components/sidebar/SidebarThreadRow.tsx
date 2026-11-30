@@ -45,6 +45,7 @@ import {
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   ArchiveIcon,
+  ChevronRightIcon,
   RefreshCwIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -624,6 +625,9 @@ type SidebarThreadRowProps = {
   variant: "card" | "slim" | "folder" | "folder-multiline" | "needs-you";
   needsYouEntry?: NeedsYouEntry | undefined;
   navigationParent?: string | undefined;
+  sessionLaneDepth?: number | undefined;
+  sessionLanesExpanded?: boolean | undefined;
+  onToggleSessionLanes?: ((key: string) => void) | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
   snoozeSupported: boolean;
@@ -1268,6 +1272,30 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   ) : null;
 
   const resumeSession = props.onResumeSession;
+  const sessionDisclosure =
+    props.sessionLanesExpanded === undefined || isRenaming || sortable?.isDragging ? null : (
+      <button
+        type="button"
+        data-sidebar-disclosure
+        aria-label={gt("Session lanes for {title}", { title: thread.title })}
+        aria-expanded={props.sessionLanesExpanded}
+        onPointerDown={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          props.onToggleSessionLanes?.(threadKey);
+        }}
+        className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <ChevronRightIcon
+          aria-hidden
+          className={cn(
+            "size-3.5 rtl:-rotate-180",
+            props.sessionLanesExpanded && "rotate-90 rtl:rotate-90",
+          )}
+        />
+      </button>
+    );
   const sessionShortcut =
     resumeSession && !isRenaming && !sortable?.isDragging && props.sweepAction === null ? (
       <SharedTooltipTrigger
@@ -1618,7 +1646,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                     : "flex h-9 items-center gap-2.5 px-2.5",
                   // Lines titles up with the folder name, past its chevron and icon.
                   inFolder && "ps-9",
+                  props.sessionLaneDepth && "border-s border-sidebar-border",
                 )}
+                style={
+                  props.sessionLaneDepth
+                    ? { marginInlineStart: Math.min(props.sessionLaneDepth, 4) * 16 }
+                    : undefined
+                }
                 onClick={handleClick}
                 onPointerEnter={intentPrefetch.onPointerEnter}
                 onPointerLeave={intentPrefetch.onPointerLeave}
@@ -1631,6 +1665,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           >
             {/* `contents` keeps one-line rows a single flex row. */}
             <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+              {sessionDisclosure}
               {inFolder ? null : (
                 <span
                   className={cn(
@@ -1990,6 +2025,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <div
               className={cn("flex min-w-0 items-center gap-1.5", compactPinned ? "flex-1" : "mt-1")}
             >
+              {sessionDisclosure}
               {lineageMarker}
               {title}
               {titleDriftDot}
