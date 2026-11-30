@@ -810,6 +810,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  // Expanded work can remeasure several times during a live update, moving the
+  // end while a browser scroll animation is still targeting the previous layout.
+  const hasExpandedWork =
+    paintedExpandedRunIds.size > 0 ||
+    paintedExpandedWorkGroupIds.size > 0 ||
+    paintedExpandedAttemptIds.size > 0;
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1737,7 +1743,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 !liveFollowEnabled ||
                 fullscreenAppRowId !== null
                   ? false
-                  : isWorking && !syncing && !prefersReducedMotion && settlingListIdentity === null
+                  : isWorking &&
+                      !hasExpandedWork &&
+                      !syncing &&
+                      !prefersReducedMotion &&
+                      settlingListIdentity === null
                     ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
                     : TIMELINE_MAINTAIN_SCROLL_AT_END
               }
