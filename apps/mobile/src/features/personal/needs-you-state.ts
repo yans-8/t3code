@@ -28,6 +28,7 @@ import {
 } from "../layout/workspace/workspace-detail-selection";
 import { personalClientSettingsAtom, readPersonalClientSettings } from "./host-client-settings";
 import { openThreadKeyFromState } from "./open-thread-key";
+import { emailHoldsAtom } from "./email-review-holds";
 import { PERSONAL_SHELL } from "./personal-shell";
 
 export { openThreadKeyFromState } from "./open-thread-key";
@@ -58,6 +59,7 @@ export const needsYouQueueAtom = createNeedsYouQueueAtom({
   stuckThreadsAtom: stuckWatch.stuckThreadsAtom,
   clockAtom: snoozeWakeTickAtom,
   includeCompletions: true,
+  holdsAtom: emailHoldsAtom,
 }).pipe(Atom.keepAlive);
 
 export function useNeedsYouQueue(): ReadonlyArray<NeedsYouEntry> {
@@ -146,6 +148,7 @@ const nextSession = createNextNeedsYouSession({
       new Date().toISOString(),
       appAtomRegistry.get(stuckWatch.stuckThreadsAtom),
       true,
+      appAtomRegistry.get(emailHoldsAtom),
     ),
   open: (entry) => openThreadDetail(entry.ref),
   autoAdvanceDelayMs: AUTO_ADVANCE_DELAY_MS,

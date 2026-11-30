@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
@@ -63,12 +64,28 @@ export function NeedsYouList(props: {
   readonly surface?: "screen" | "drawer";
 }) {
   const gt = useGT();
+  const navigation = useNavigation();
+  const [listed, setListed] = useState(() => props.queue.map((entry) => entry.key));
+  const visible = listed.flatMap((key) => props.queue.find((entry) => entry.key === key) ?? []);
+  const hasList = visible.length > 0;
+  const fresh = hasList ? props.queue.length - visible.length : 0;
+  if (!hasList && props.queue.length > 0) setListed(props.queue.map((entry) => entry.key));
+  const reveal =
+    fresh > 0 ? (
+      <Pressable
+        accessibilityRole="button"
+        className="min-h-11 justify-center px-5"
+        onPress={() => setListed(props.queue.map((entry) => entry.key))}
+      >
+        <Text textRole="footnote">{gt("Show new items ({count})", { count: fresh })}</Text>
+      </Pressable>
+    ) : null;
   const openSwipeable = useRef<SwipeableMethods | null>(null);
   const actions = useThreadListActions();
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const { restart, restartingKeys } = useRestartStuckThread();
   const surface = props.surface ?? "screen";
-  const { blocking, completions } = partitionNeedsYouQueue(props.queue);
+  const { blocking, completions } = partitionNeedsYouQueue(hasList ? visible : props.queue);
   const showSections = blocking.length > 0 && completions.length > 0;
 
   const markRead = (thread: EnvironmentThreadShell, sinceMs: number) => {
@@ -92,6 +109,12 @@ export function NeedsYouList(props: {
           surface={surface}
           selected={props.selectedKey === entry.key}
           restarting={restartingKeys.has(entry.key)}
+          onPeek={() =>
+            navigation.navigate("ThreadInspectorFullscreen", {
+              environmentId: entry.ref.environmentId,
+              threadId: entry.ref.threadId,
+            })
+          }
           onOpen={() => {
             openSwipeable.current?.close();
             props.onOpen(entry);
@@ -115,7 +138,12 @@ export function NeedsYouList(props: {
     ));
 
   if (!showSections) {
-    return <View>{renderGroup(blocking.length > 0 ? blocking : completions)}</View>;
+    return (
+      <View>
+        {renderGroup(blocking.length > 0 ? blocking : completions)}
+        {reveal}
+      </View>
+    );
   }
 
   return (
@@ -134,6 +162,7 @@ export function NeedsYouList(props: {
         <Text className="text-xs text-foreground-muted">{String(completions.length)}</Text>
       </View>
       {renderGroup(completions)}
+      {reveal}
     </View>
   );
 }
@@ -145,6 +174,7 @@ function NeedsYouRow(props: {
   readonly selected: boolean;
   readonly restarting: boolean;
   readonly onOpen: () => void;
+  readonly onPeek: () => void;
   readonly onArchive: (thread: EnvironmentThreadShell) => void;
   readonly onSnooze: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
   readonly onMarkRead: (thread: EnvironmentThreadShell) => void;
@@ -188,13 +218,17 @@ function NeedsYouRow(props: {
     ? Math.max(1, Math.floor((minuteNowMs - stuck.lastEventAt) / 60_000))
     : 0;
   const reason = resolveNeedsYouReason(thread);
-  const reasonText = isStuck
-    ? gt("Stuck · {minutes}m", { minutes: stuckMinutes })
-    : reason !== null
-      ? m(reason)
-      : isCompletion
-        ? gt("Review the result")
-        : gt("No progress", { $context: "a running thread that has sent nothing new for a while" });
+  const reasonText =
+    props.entry.heldReason ??
+    (isStuck
+      ? gt("Stuck · {minutes}m", { minutes: stuckMinutes })
+      : reason !== null
+        ? m(reason)
+        : isCompletion
+          ? gt("Review the result")
+          : gt("No progress", {
+              $context: "a running thread that has sent nothing new for a while",
+            }));
   const projectName =
     project === null ? null : project.isScratch ? gt("No project") : project.title;
   const sinceIso = new Date(props.entry.sinceMs).toISOString();
@@ -324,6 +358,11 @@ function NeedsYouRow(props: {
         }
         className="min-w-0 flex-1 gap-0.5 py-1 active:opacity-70"
         style={{ minHeight: TOUCH_TARGET, justifyContent: "center" }}
+        onLongPress={props.onPeek}
+        accessibilityActions={[{ name: "longpress", label: gt("Preview thread") }]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === "longpress") props.onPeek();
+        }}
         onPress={props.onOpen}
       >
         <Text className="font-t3-medium text-base text-foreground" numberOfLines={1}>

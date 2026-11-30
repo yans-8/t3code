@@ -6,6 +6,8 @@ import {
   atlasRevisionPrompt,
   emailBodyToPlainText,
   emailCardKey,
+  emailRevisionHistory,
+  emailVersion,
   emailDraftsInMarkdown,
   isAtlasDraft,
   isEasternQuietHours,
@@ -39,6 +41,17 @@ function atlasDraft(): AtlasEmailDraft {
   if (draft === null || !isAtlasDraft(draft)) throw new Error("Expected an Atlas draft");
   return draft;
 }
+
+it("keeps exact revisions even if the draft repeats the same code", () => {
+  const original = JSON.parse(atlasJson);
+  const revised = { ...original, attachments: ["revised.pdf"] };
+  const fence = (draft: typeof original) => ["```email", JSON.stringify(draft), "```"].join("\n");
+  const history = emailRevisionHistory([fence(original), fence(original), fence(revised)]);
+  const versions = history.get(original.task_id)!;
+  expect(versions).toHaveLength(2);
+  expect(versions[0]!.code).toBe(versions[1]!.code);
+  expect(emailVersion(versions[0]!)).not.toBe(emailVersion(versions[1]!));
+});
 
 describe("parseEmailBlock", () => {
   it("reads the JSON form", () => {

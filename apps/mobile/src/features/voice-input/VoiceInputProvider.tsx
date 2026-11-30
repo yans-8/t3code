@@ -1,3 +1,4 @@
+import { stopReading } from "../threads/personal/readAloudPlayer";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { AudioModule, RecordingPresets, type RecordingStatus } from "expo-audio";
@@ -134,6 +135,7 @@ export const voiceInputAtom = Atom.make((get) => {
     },
     requestPermission: permission.requestPermission,
     configureRecording: async () => {
+      stopReading();
       const token = acquireAudioSession("recording");
       audioToken = token;
       try {

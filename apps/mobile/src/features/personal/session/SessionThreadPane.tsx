@@ -1,6 +1,11 @@
+import { SessionRequests } from "./SessionRequests";
 import { PersonalThreadContext } from "../../threads/personal/PersonalThreadContext";
 import { MessageMoreButton } from "../../threads/personal/MessageMoreButton";
-import { SessionReadingPositions } from "./sessionReadingPosition";
+import {
+  readSessionPassage,
+  saveSessionPassage,
+  visibleSessionAnchor,
+} from "./sessionReadingPosition";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { parseEmailBlock } from "@t3tools/client-runtime/personal/email-cards";
 import {
@@ -18,8 +23,9 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { type ReactNode, useContext, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import {
+  AppState,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -31,7 +37,7 @@ import {
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Button } from "../../../components/ui/Button";
+
 import { scopedThreadKey } from "../../../lib/scopedEntities";
 import { useQuietThreadShell } from "../../../state/entities";
 import { readEnvironmentScope } from "../../../state/session";
@@ -159,15 +165,20 @@ export function SessionThreadBody(props: {
   const config = useAtomValue(serverEnvironment.configValueAtom(props.threadRef.environmentId));
   const send = useLaneSend(props.threadRef);
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-  const openLaneThread = useOpenLaneThread();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const inputRef = useRef<TextInputInstance>(null);
   const threadKey = scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId);
-  const readingPositions = useContext(SessionReadingPositions);
-  const [initialPosition] = useState(() => readingPositions?.get(threadKey));
+  const [initialPosition] = useState(() => readSessionPassage(threadKey));
+  const rowLayouts = useRef(new Map<string, { y: number; height: number }>());
+  const restoreAnchor = useRef(initialPosition?.followingEnd ? undefined : initialPosition?.anchor);
+  const dragged = useRef(false);
+
   const nearBottomRef = useRef(initialPosition?.followingEnd ?? true);
   const offsetRef = useRef(initialPosition?.offset ?? 0);
-  const [expanded, setExpanded] = useState(initialPosition?.expanded ?? false);
+  const [expanded, setExpanded] = useState(
+    initialPosition?.expanded === true ||
+      (!!initialPosition?.anchor && !initialPosition.followingEnd),
+  );
   const [actionTarget, setActionTarget] = useState<MessageActionTarget | null>(null);
 
   const hiddenIds = new Set(props.artifact === null ? [] : [props.artifact.id]);
@@ -188,7 +199,6 @@ export function SessionThreadBody(props: {
       shell.hasPendingUserInput ||
       shell.hasActionableProposedPlan ||
       (shell.pendingSubagentRequest ?? null) !== null);
-  const openThread = () => openLaneThread(props.threadRef);
   const focusComposer = () => inputRef.current?.focus();
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -196,16 +206,31 @@ export function SessionThreadBody(props: {
     const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
     nearBottomRef.current = distanceFromBottom <= 64;
     offsetRef.current = Math.max(0, contentOffset.y);
-    readingPositions?.set(threadKey, {
+  };
+
+  const saveReading = () => {
+    if (!dragged.current) return;
+    saveSessionPassage(threadKey, {
       offset: offsetRef.current,
       followingEnd: nearBottomRef.current,
       expanded,
+      anchor: visibleSessionAnchor(rowLayouts.current, offsetRef.current),
     });
   };
-
+  const saveReadingRef = useRef(saveReading);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush the current passage when the OS backgrounds or unmounts the pane.
+  useEffect(() => {
+    saveReadingRef.current = saveReading;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") saveReadingRef.current();
+    });
+    return () => subscription.remove();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a lane unmounted by the pager keeps its last reading position.
+  useEffect(() => () => saveReadingRef.current(), []);
   const showEarlier = (next: boolean) => {
     setExpanded(next);
-    readingPositions?.set(threadKey, {
+    saveSessionPassage(threadKey, {
       offset: offsetRef.current,
       followingEnd: nearBottomRef.current,
       expanded: next,
@@ -283,10 +308,22 @@ export function SessionThreadBody(props: {
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             contentOffset={
-              initialPosition === undefined ? undefined : { x: 0, y: initialPosition.offset }
+              initialPosition == null ? undefined : { x: 0, y: initialPosition.offset }
             }
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
             scrollEventThrottle={100}
+            onScrollBeginDrag={() => {
+              dragged.current = true;
+              restoreAnchor.current = undefined;
+            }}
+            onScrollEndDrag={(e) => {
+              handleScroll(e);
+              saveReading();
+            }}
+            onMomentumScrollEnd={(e) => {
+              handleScroll(e);
+              saveReading();
+            }}
             onScroll={handleScroll}
             onContentSizeChange={() => {
               if (!expanded && nearBottomRef.current) {
@@ -315,39 +352,54 @@ export function SessionThreadBody(props: {
                 </Text>
               </Pressable>
             ) : null}
-            {window.entries.map((entry) =>
-              entry.item.type === "user_message" ? (
-                <View
-                  key={entry.item.id}
-                  className="max-w-[88%] self-end rounded-2xl bg-secondary px-3 py-2"
-                >
-                  <Text selectable textRole="body" className="text-foreground">
-                    {entry.item.text}
-                  </Text>
-                  <View className="self-end">
-                    <MessageMoreButton
-                      target={{
-                        messageId: entry.item.id,
-                        itemId: entry.item.id,
-                        role: "user",
-                        text: entry.item.text,
-                        streaming: false,
-                      }}
-                      iconSize={16}
-                    />
+            {window.entries.map((entry) => (
+              <View
+                key={entry.item.id}
+                onLayout={(event) => {
+                  const { y, height } = event.nativeEvent.layout;
+                  rowLayouts.current.set(entry.item.id, { y, height });
+                  const anchor = restoreAnchor.current;
+                  if (anchor?.id === entry.item.id) {
+                    scrollRef.current?.scrollTo({
+                      y: y + Math.min(anchor.inset, Math.max(0, height - 1)),
+                      animated: false,
+                    });
+                  }
+                }}
+              >
+                {entry.item.type === "user_message" ? (
+                  <View
+                    key={entry.item.id}
+                    className="max-w-[88%] self-end rounded-2xl bg-secondary px-3 py-2"
+                  >
+                    <Text selectable textRole="body" className="text-foreground">
+                      {entry.item.text}
+                    </Text>
+                    <View className="self-end">
+                      <MessageMoreButton
+                        target={{
+                          messageId: entry.item.id,
+                          itemId: entry.item.id,
+                          role: "user",
+                          text: entry.item.text,
+                          streaming: false,
+                        }}
+                        iconSize={16}
+                      />
+                    </View>
                   </View>
-                </View>
-              ) : (
-                <AssistantReply
-                  key={entry.item.id}
-                  threadRef={props.threadRef}
-                  item={entry.item}
-                  send={send}
-                  onQuoteIntoComposer={focusComposer}
-                  onOpenMessageActions={setActionTarget}
-                />
-              ),
-            )}
+                ) : (
+                  <AssistantReply
+                    key={entry.item.id}
+                    threadRef={props.threadRef}
+                    item={entry.item}
+                    send={send}
+                    onQuoteIntoComposer={focusComposer}
+                    onOpenMessageActions={setActionTarget}
+                  />
+                )}
+              </View>
+            ))}
             {working ? (
               <View className="flex-row items-center gap-2" accessibilityRole="progressbar">
                 <AppActivityIndicator size="small" />
@@ -356,14 +408,7 @@ export function SessionThreadBody(props: {
                 </Text>
               </View>
             ) : null}
-            {waitingOnRequest ? (
-              <View className="gap-2 rounded-2xl border border-border bg-card p-3">
-                <Text textRole="footnote" className="text-foreground">
-                  {gt("This thread is waiting on an approval, plan or answer.")}
-                </Text>
-                <Button tone="secondary" label={gt("Open thread")} onPress={openThread} />
-              </View>
-            ) : null}
+            {waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
           </ScrollView>
           <LaneComposer
             threadRef={props.threadRef}

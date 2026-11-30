@@ -447,3 +447,34 @@ export function isEasternQuietHours(now: Date | number): boolean {
 
 /** For tests: the rule-based hour, without the runtime's time zone data. */
 export const easternHourByRuleForTest = easternHourByRule;
+
+/** Authorization covers all of these fields, even when an upstream draft repeats its approval code. */
+export function emailVersion(draft: EmailDraft): string {
+  return JSON.stringify([
+    draft.code,
+    draft.thread,
+    draft.threadUrl,
+    draft.to,
+    draft.cc,
+    draft.bcc,
+    draft.subject,
+    draft.body,
+    draft.attachments,
+    draft.send,
+  ]);
+}
+
+export function emailRevisionHistory(messages: Iterable<string>): Map<string, EmailDraft[]> {
+  const history = new Map<string, EmailDraft[]>();
+  for (const text of messages) {
+    if (!text.includes("email")) continue;
+    for (const draft of emailDraftsInMarkdown(text)) {
+      if (!isAtlasDraft(draft)) continue;
+      const versions = history.get(draft.taskId) ?? [];
+      const last = versions.at(-1);
+      if (!last || emailVersion(last) !== emailVersion(draft)) versions.push(draft);
+      history.set(draft.taskId, versions);
+    }
+  }
+  return history;
+}

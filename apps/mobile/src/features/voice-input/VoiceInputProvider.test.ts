@@ -1,6 +1,9 @@
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
+vi.mock("../threads/personal/readAloudPlayer", () => ({ stopReading: vi.fn() }));
+import { stopReading } from "../threads/personal/readAloudPlayer";
+
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   AppState: { addEventListener: () => ({ remove() {} }) },
@@ -97,6 +100,10 @@ it("uses the loaded microphone order when recording starts before preferences hy
       }),
     );
     await start;
+    expect(stopReading).toHaveBeenCalledOnce();
+    expect(vi.mocked(stopReading).mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(setAudioModeAsync).mock.invocationCallOrder[0]!,
+    );
     expect(setAudioModeAsync).toHaveBeenCalledWith(
       expect.objectContaining({ allowsRecording: true, allowBluetoothRecording: false }),
     );

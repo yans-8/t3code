@@ -229,6 +229,13 @@ describe("pickLaneArtifact", () => {
   const table = "| # | Item |\n| --- | --- |\n| 1 | Acme |";
   const card = '```email\n{"to": "a@b.c", "subject": "Hi"}\n```';
 
+  it("keeps the published plate when a newer reply includes a generic comparison table", () => {
+    const published = reply(table);
+    const comparison = reply("| Option | Cost |\n| --- | --- |\n| B | 20 |");
+    expect(pickLaneArtifact([published, comparison], "plate")).toBe(published.item);
+    expect(pickLaneArtifact([comparison], "plate")).toBeNull();
+  });
+
   it("pins the newest plate table, not a newer reply without one", () => {
     const old = reply(table);
     const refreshed = reply(`Updated\n\n${table}`);

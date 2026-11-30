@@ -94,6 +94,7 @@ export interface NeedsYouEntry {
   /** When the thread started waiting on the user, in epoch milliseconds. */
   readonly sinceMs: number;
   readonly reviewCompletion?: true;
+  readonly heldReason?: string;
 }
 
 type NeedsYouThread = NeedsYouInput & Pick<EnvironmentThreadShell, "updatedAt">;
@@ -165,6 +166,7 @@ export function listNeedsYouThreads(
   now: string,
   stuck: ReadonlyMap<string, StuckThread>,
   includeCompletions = false,
+  holds?: ReadonlyMap<string, { readonly reason: string; readonly sinceMs: number }>,
 ): NeedsYouEntry[] {
   const entries: NeedsYouEntry[] = [];
   for (const thread of threads) {
@@ -174,7 +176,10 @@ export function listNeedsYouThreads(
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
     const key = scopedThreadKey(ref);
     const stuckRun = stuck.get(key);
-    if (resolveNeedsYouReason(thread) !== null || stuckRun !== undefined) {
+    const hold = holds?.get(key);
+    if (hold) {
+      entries.push({ key, ref, sinceMs: hold.sinceMs, heldReason: hold.reason });
+    } else if (resolveNeedsYouReason(thread) !== null || stuckRun !== undefined) {
       entries.push({ key, ref, sinceMs: stuckRun?.lastEventAt ?? needsYouSinceMs(thread) });
     } else if (
       includeCompletions &&
@@ -220,6 +225,9 @@ export function createNeedsYouQueueAtom(input: {
   /** Optional revision/tick atom bumped when a snooze expires so the queue recomputes. */
   readonly clockAtom?: Atom.Atom<number>;
   readonly includeCompletions?: boolean;
+  readonly holdsAtom?: Atom.Atom<
+    ReadonlyMap<string, { readonly reason: string; readonly sinceMs: number }>
+  >;
 }): Atom.Atom<ReadonlyArray<NeedsYouEntry>> {
   let previous: ReadonlyArray<NeedsYouEntry> = [];
   return Atom.make((get): ReadonlyArray<NeedsYouEntry> => {
@@ -230,6 +238,7 @@ export function createNeedsYouQueueAtom(input: {
       new Date().toISOString(),
       get(input.stuckThreadsAtom),
       input.includeCompletions,
+      input.holdsAtom && get(input.holdsAtom),
     );
     if (
       next.length === previous.length &&
@@ -237,6 +246,7 @@ export function createNeedsYouQueueAtom(input: {
         (entry, index) =>
           entry.key === previous[index]?.key &&
           entry.sinceMs === previous[index]?.sinceMs &&
+          entry.heldReason === previous[index]?.heldReason &&
           entry.reviewCompletion === previous[index]?.reviewCompletion,
       )
     ) {

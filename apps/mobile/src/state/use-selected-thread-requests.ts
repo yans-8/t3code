@@ -198,6 +198,15 @@ function collectAnsweredRequestDrafts(
 }
 
 export function useSelectedThreadRequests() {
+  const { selectedThread } = useThreadSelection();
+  const pending = useSelectedThreadPendingRequests();
+  return useScopedThreadRequests(selectedThread, pending);
+}
+
+export function useScopedThreadRequests(
+  selectedThreadShell: { readonly environmentId: EnvironmentId; readonly id: ThreadId } | null,
+  pendingRequests: PendingThreadRequests | null,
+) {
   const respondToApproval = useAtomCommand(
     threadEnvironment.respondToApproval,
     "thread approval response",
@@ -210,8 +219,6 @@ export function useSelectedThreadRequests() {
     threadEnvironment.dismissUserInput,
     "thread user input dismissal",
   );
-  const { selectedThread: selectedThreadShell } = useThreadSelection();
-  const pendingRequests = useSelectedThreadPendingRequests();
   const userInputDraftsByRequestKey = useAtomValue(userInputDraftsByRequestKeyAtom);
   const userInputResponsesInFlight = useRef(new Set<string>());
   const [respondingApprovalId, setRespondingApprovalId] = useState<RuntimeRequestId | null>(null);

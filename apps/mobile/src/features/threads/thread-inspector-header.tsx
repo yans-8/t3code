@@ -6,7 +6,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 /** A thread shown outside its route: in the inspector pane, or presented full screen with a close. */
 export type ThreadInspectorPresentation =
   | { readonly onMaximize: () => void }
-  | { readonly onClose: () => void };
+  | { readonly onClose: () => void; readonly returnTitle?: string | undefined };
 
 export function ThreadInspectorHeader(
   props: ThreadInspectorPresentation & { readonly title: string; readonly subtitle?: string },
@@ -30,9 +30,15 @@ export function ThreadInspectorHeader(
   return (
     <SheetHeader
       title={props.title}
-      subtitle={props.subtitle}
+      subtitle={
+        props.returnTitle ? gt("Return to {thread}", { thread: props.returnTitle }) : props.subtitle
+      }
       onClose={props.onClose}
-      accessibilityLabel={gt("Close thread")}
+      accessibilityLabel={
+        props.returnTitle
+          ? gt("Return to {thread}", { thread: props.returnTitle })
+          : gt("Close thread")
+      }
     />
   );
 }

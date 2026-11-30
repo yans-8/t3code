@@ -1,3 +1,4 @@
+import { SessionPlateCard } from "./SessionPlateCard";
 import { useAtomValue } from "@effect/atom-react";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -105,7 +106,7 @@ function CoordinatorContent(props: {
         threadRef={props.threadRef}
         items={items}
         artifact={artifact}
-        PinnedCard={SessionPinnedCard}
+        PinnedCard={SessionPlateCard}
         pinCollapsed={collapsed}
         pinMaxHeight={props.compact ? "48%" : "55%"}
         emptyPin={gt("The plate shows here when the coordinator posts a table.")}

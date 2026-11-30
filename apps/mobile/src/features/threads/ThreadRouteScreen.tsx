@@ -1167,6 +1167,7 @@ export function FullscreenThreadRouteScreen(
   props: StaticScreenProps<{
     readonly environmentId: string;
     readonly threadId: string;
+    readonly returnTitle?: string;
   }>,
 ) {
   const navigation = useNavigation();
@@ -1174,7 +1175,10 @@ export function FullscreenThreadRouteScreen(
     <InspectorContentScope>
       <ThreadRouteScreen
         route={props.route}
-        inspectorPresentation={{ onClose: () => navigation.goBack() }}
+        inspectorPresentation={{
+          onClose: () => navigation.goBack(),
+          returnTitle: props.route.params.returnTitle,
+        }}
       />
     </InspectorContentScope>
   );

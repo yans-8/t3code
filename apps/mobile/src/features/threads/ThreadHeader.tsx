@@ -1,3 +1,6 @@
+import { useNavigation } from "@react-navigation/native";
+import { resolveNextNeedsYou } from "@t3tools/client-runtime/personal/needs-you";
+import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
 import { useState } from "react";
@@ -19,7 +22,7 @@ import { useEnvironmentThread } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
 import {
   goToNextNeedsYou,
-  useNextNeedsYouCount,
+  useNeedsYouQueue,
   useShowNextNeedsYouButton,
 } from "../personal/needs-you-state";
 import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
@@ -59,7 +62,11 @@ export function ThreadHeader(props: {
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
-  const nextCount = useNextNeedsYouCount(props.threadKey ?? null);
+  const queue = useNeedsYouQueue();
+  const nextCount = queue.filter((entry) => entry.key !== props.threadKey).length;
+  const next = resolveNextNeedsYou(queue, props.threadKey ?? null);
+  const navigation = useNavigation();
+  const openInspector = useOpenThreadInspector();
   const showNextButton = useShowNextNeedsYouButton();
   const { environments, state: workspaceState } = useWorkspaceState();
   const threadRef = props.threadKey ? parseScopedThreadKey(props.threadKey) : null;
@@ -115,6 +122,21 @@ export function ThreadHeader(props: {
           accessibilityRole="button"
           accessibilityLabel={gt("Next thread that needs you ({count})", { count: nextCount })}
           hitSlop={6}
+          accessibilityHint={gt("Hold to review without leaving this conversation.")}
+          onLongPress={() => {
+            if (!next || !props.thread) return;
+            const target = { environmentId: next.ref.environmentId, threadId: next.ref.threadId };
+            if (
+              !openInspector(
+                { environmentId: props.thread.environmentId, threadId: props.thread.id },
+                { type: "thread", ...target },
+              )
+            )
+              navigation.navigate("ThreadInspectorFullscreen", {
+                ...target,
+                returnTitle: props.title,
+              });
+          }}
           onPress={goToNextNeedsYou}
           className="flex-row items-center gap-0.5 rounded-full bg-subtle-strong px-2.5 py-1.5 active:opacity-60"
         >

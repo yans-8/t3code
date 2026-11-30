@@ -42,6 +42,7 @@ import {
   useSelectedThreadVisibleTurnItems,
 } from "../../../state/use-thread-detail";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
+import { readDeviceMark, writeDeviceMark } from "./deviceMarks";
 import { waitForThreadShell } from "../threadForkNavigation";
 
 const RADIUS = 7;
@@ -126,6 +127,9 @@ export function useContextWindowContinue(input: {
     disabledReason ??
     (canReviewContext ? null : gt("This connection cannot save project context."));
 
+  const retryMark =
+    "t3code:continuation-context:" +
+    JSON.stringify([input.environmentId, input.shell.id, sourceRun?.id]);
   const reviewContext = async (targetThreadId: ThreadId, retryContextOnly: boolean) => {
     const result = await continueWithContext({
       environmentId: input.environmentId,
@@ -145,7 +149,10 @@ export function useContextWindowContinue(input: {
       );
       return;
     }
-    if (!retryContextOnly) await openThread(result.value.targetThreadId);
+    const successor = result.value.targetThreadId;
+    if (result.value.sourceArchived) writeDeviceMark(retryMark, null);
+    else writeDeviceMark(retryMark, successor);
+    if (!retryContextOnly) await openThread(successor);
     if (result.value.sourceArchived) return;
 
     const { status, error } = result.value.contextUpdate;
@@ -163,7 +170,7 @@ export function useContextWindowContinue(input: {
             { text: gt("Close"), style: "cancel" },
             {
               text: gt("Retry context save"),
-              onPress: () => void runContinuation(() => reviewContext(targetThreadId, true)),
+              onPress: () => void runContinuation(() => reviewContext(successor, true)),
             },
           ]
         : undefined,
@@ -224,7 +231,10 @@ export function useContextWindowContinue(input: {
     const targetThreadId = ThreadId.make(uuidv4());
     await runContinuation(async () => {
       if (mode === "review") {
-        await reviewContext(targetThreadId, false);
+        const saved = readDeviceMark(retryMark);
+        if (typeof saved === "string" && saved.length > 0)
+          await reviewContext(ThreadId.make(saved), true);
+        else await reviewContext(targetThreadId, false);
         return;
       }
       const result = await continueInNewThread({

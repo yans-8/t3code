@@ -27,7 +27,7 @@ function storage(): KeyValueStore | null {
 const cache = new Map<string, unknown>();
 const listeners = new Map<string, Set<() => void>>();
 
-function readRaw(key: string): unknown {
+export function readDeviceMark(key: string): unknown {
   if (cache.has(key)) return cache.get(key);
   let value: unknown = null;
   try {
@@ -40,7 +40,7 @@ function readRaw(key: string): unknown {
   return value;
 }
 
-function write(key: string, value: unknown): void {
+export function writeDeviceMark(key: string, value: unknown): void {
   cache.set(key, value);
   try {
     if (value === null) storage()?.removeItemSync(key);
@@ -68,7 +68,7 @@ const decoded = new Map<string, { readonly raw: unknown; readonly value: unknown
 
 /** One decoded value per stored value, so every reader gets the same object until it changes. */
 function readDecoded<T>(key: string, decode: (raw: unknown) => T): T {
-  const raw = readRaw(key);
+  const raw = readDeviceMark(key);
   const previous = decoded.get(key);
   if (previous && previous.raw === raw) return previous.value as T;
   const value = decode(raw);
@@ -109,7 +109,7 @@ export function updateEmailCardStates(
 ): void {
   const key = emailCardStatesKey(threadKey);
   const next = update(readDecoded(key, decodeCardStates));
-  write(key, Object.keys(next).length === 0 ? null : next);
+  writeDeviceMark(key, Object.keys(next).length === 0 ? null : next);
 }
 
 // Starred messages: per thread, per device, as on the web.
@@ -137,7 +137,7 @@ export function toggleStarredMessage(
   const next = new Set(readDecoded(key, decodeStars));
   if (next.has(messageId)) next.delete(messageId);
   else next.add(messageId);
-  write(key, next.size === 0 ? null : [...next]);
+  writeDeviceMark(key, next.size === 0 ? null : [...next]);
 }
 
 // The pinned reply: one per thread, read live from the thread by its turn item id.
@@ -151,8 +151,8 @@ export function usePinnedReply(threadKey: string): string | null {
 }
 
 export function setPinnedReply(threadKey: string, itemId: string | null): void {
-  write(pinnedReplyKey(threadKey), itemId);
+  writeDeviceMark(pinnedReplyKey(threadKey), itemId);
 }
 
 /** For tests: the stored value behind a key, as this session holds it. */
-export const readDeviceMarkForTest = (key: string): unknown => readRaw(key);
+export const readDeviceMarkForTest = (key: string): unknown => readDeviceMark(key);

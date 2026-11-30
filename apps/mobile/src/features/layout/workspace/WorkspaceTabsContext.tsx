@@ -1,3 +1,4 @@
+import { readDeviceMark, writeDeviceMark } from "../../threads/personal/deviceMarks";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
@@ -120,10 +121,17 @@ export function WorkspaceTabsProvider(props: {
   readonly initialTab?: WorkspaceTab;
 }) {
   const registry = use(RegistryContext);
-  const [model] = useState(() =>
-    createWorkspaceTabsModel(props.initialTab ?? (PERSONAL_SHELL ? "needsYou" : undefined)),
+  const [resumeSession] = useState(
+    () => PERSONAL_SHELL && readDeviceMark("session.foreground") === true,
   );
-  const startupTabPending = useRef(PERSONAL_SHELL && props.initialTab === undefined);
+  const [model] = useState(() =>
+    createWorkspaceTabsModel(
+      props.initialTab ?? (resumeSession ? "session" : PERSONAL_SHELL ? "needsYou" : undefined),
+    ),
+  );
+  const startupTabPending = useRef(
+    PERSONAL_SHELL && !resumeSession && props.initialTab === undefined,
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves the launch tab once Needs you items appear or the first live snapshot / 600ms window settles empty
   useLayoutEffect(() => {
     if (!startupTabPending.current) return;
@@ -192,7 +200,11 @@ export function WorkspaceTabsProvider(props: {
     personalTab === resolved.selectedTab ? resolved : { ...resolved, selectedTab: personalTab };
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
-    if (action.type === "select" || action.type === "search") startupTabPending.current = false;
+    if (action.type === "select" || action.type === "search") {
+      startupTabPending.current = false;
+      if (PERSONAL_SHELL)
+        writeDeviceMark("session.foreground", action.type === "select" && action.tab === "session");
+    }
     if (action.type === "select" && !(props.settingsOpen ?? false)) {
       const currentResolved = registry.get(model.resolved).selectedTab;
       const currentActive = PERSONAL_SHELL

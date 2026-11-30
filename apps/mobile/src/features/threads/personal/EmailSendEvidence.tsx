@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AtlasEmailDraft, EmailDraft } from "@t3tools/client-runtime/personal/email-cards";
+import {
+  emailRevisionHistory,
+  emailVersion,
+  type AtlasEmailDraft,
+  type EmailDraft,
+} from "@t3tools/client-runtime/personal/email-cards";
 import {
   collectSuperhumanReceipts,
   isApprovedEmailCommand,
@@ -15,6 +20,7 @@ import { environmentThreadDetails } from "../../../state/threads";
 
 const EvidenceContext = createContext<{
   readonly threadRef: ScopedThreadRef;
+  readonly revisions: ReturnType<typeof emailRevisionHistory>;
   readonly commands: readonly OrchestrationV2ProjectedTurnItem[];
   readonly receipts: ReturnType<typeof collectSuperhumanReceipts>;
 } | null>(null);
@@ -40,9 +46,18 @@ function ThreadEmailSendEvidence(props: {
     [rows],
   );
   const receipts = useMemo(() => collectSuperhumanReceipts(rows), [rows]);
+  const revisions = useMemo(
+    () =>
+      emailRevisionHistory(
+        rows.flatMap(({ item }) =>
+          item.type === "assistant_message" && !item.streaming ? [item.text] : [],
+        ),
+      ),
+    [rows],
+  );
   const value = useMemo(
-    () => ({ threadRef: props.threadRef, commands, receipts }),
-    [props.threadRef, commands, receipts],
+    () => ({ threadRef: props.threadRef, commands, receipts, revisions }),
+    [props.threadRef, commands, receipts, revisions],
   );
   return <EvidenceContext value={value}>{props.children}</EvidenceContext>;
 }
@@ -78,5 +93,29 @@ export function useEmailSendEvidence(draft: EmailDraft, atlas: AtlasEmailDraft |
             atlas,
           )
         : null;
-  return { outcome, hasExecution: command !== null, findExecution };
+  const versions = atlas ? evidence?.revisions.get(atlas.taskId) : undefined;
+  const index =
+    versions?.findLastIndex((version) => emailVersion(draft) === emailVersion(version)) ?? -1;
+  const latest = versions?.at(-1);
+  const superseded = (candidate: EmailDraft) => {
+    const newest = candidate.taskId ? evidence?.revisions.get(candidate.taskId)?.at(-1) : undefined;
+    return !!newest && emailVersion(newest) !== emailVersion(candidate);
+  };
+  const requiresReview = (candidate: AtlasEmailDraft) =>
+    (evidence?.revisions.get(candidate.taskId)?.length ?? 0) > 1;
+  const reusedCode =
+    atlas != null &&
+    !!versions?.some(
+      (version) => version.code === atlas.code && emailVersion(version) !== emailVersion(atlas),
+    );
+  return {
+    outcome: reusedCode ? null : outcome,
+    reusedCode,
+    requiresReview,
+    hasExecution: command !== null,
+    findExecution,
+    previous: index > 0 ? versions?.[index - 1] : undefined,
+    superseded,
+    latest,
+  };
 }

@@ -1,3 +1,4 @@
+import { diffWordsWithSpace } from "diff";
 import { formatEmailReceiptTime } from "@t3tools/client-runtime/personal/email-send-outcome";
 import {
   approveAction,
@@ -26,6 +27,7 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { updateEmailCardStates, useEmailCardStates } from "./deviceMarks";
+import { recordEmailHold } from "../../personal/email-review-holds";
 import { useEmailSendEvidence } from "./EmailSendEvidence";
 import { usePersonalThreadActions } from "./PersonalThreadContext";
 
@@ -149,15 +151,32 @@ export function EmailCard(props: {
   const key = emailCardKey(draft);
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
-  const { outcome, hasExecution, findExecution } = useEmailSendEvidence(draft, atlas);
+  const { outcome, hasExecution, findExecution, previous, superseded, requiresReview, reusedCode } =
+    useEmailSendEvidence(draft, atlas);
+  const outdated = superseded(draft);
   const confirmed = outcome?.state === "sent" || outcome?.state === "scheduled";
-  const collapsible = confirmed || state === "skipped" || state === "edit-sent";
+  const heldReason =
+    outcome?.state === "held" || outcome?.state === "uncertain"
+      ? outcome.reason || gt("Review send status")
+      : !confirmed && previous
+        ? gt("Review revised email")
+        : null;
+  const taskId = atlas?.taskId;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persist authoritative send receipts and revisions for the device-wide review queue.
+  useEffect(() => {
+    if (!outdated && threadKey && taskId && (confirmed || heldReason)) {
+      recordEmailHold(threadKey, taskId, heldReason);
+    }
+  }, [threadKey, taskId, outdated, confirmed, heldReason]);
+  const collapsible = confirmed || (!reusedCode && (state === "skipped" || state === "edit-sent"));
   const pendingAtlas = pendingAtlasDrafts(props.approveAllDrafts ?? [], states).filter(
-    (candidate) => !findExecution(candidate),
+    (candidate) =>
+      !findExecution(candidate) && !superseded(candidate) && !requiresReview(candidate),
   );
-  const canSend = actions !== null && actions.canOperate;
+  const canSend = !outdated && actions !== null && actions.canOperate;
   const busy = busyAction !== null || threadBusy;
-  const disabled = busy || state !== undefined || hasExecution || confirmed || !canSend;
+  const disabled =
+    reusedCode || busy || state !== undefined || hasExecution || confirmed || !canSend;
 
   const [now, setNow] = useState(() => Date.now());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the quiet-hours badge accurate across 10pm/8am ET boundaries while visible
@@ -190,7 +209,7 @@ export function EmailCard(props: {
                   : null;
 
   const send = (action: EmailCardAction, kind: BusyAction) => {
-    if (actions === null || busy) return;
+    if (actions === null || busy || !canSend) return;
     if (!acquireThreadEmailLock(threadKey)) return;
     setBusyAction(kind);
     const finish = () => {
@@ -401,6 +420,18 @@ export function EmailCard(props: {
             <SymbolView name="doc.on.doc" size={14} tintColorClassName="accent-foreground" />
           </Pressable>
         </View>
+        {outdated && !confirmed ? (
+          <Text className="px-3 py-2 text-sm font-t3-semibold text-warning-foreground">
+            {gt("A newer revision is ready. Review the latest draft.")}
+          </Text>
+        ) : null}
+        {outcome &&
+        (outcome.state === "held" || outcome.state === "uncertain") &&
+        outcome.reason ? (
+          <Text selectable className="px-3 py-2 text-sm text-warning-foreground">
+            {outcome.reason}
+          </Text>
+        ) : null}
         {!collapsible && stateLabel ? (
           <Text className="border-b border-border-subtle px-3 py-2 text-xs font-t3-medium text-foreground-secondary">
             {stateLabel}
@@ -412,6 +443,39 @@ export function EmailCard(props: {
             <Text className="font-t3-medium text-xs text-warning-foreground">
               {gt("Schedules 8:00 AM ET")}
             </Text>
+          </View>
+        ) : null}
+        {reusedCode && !outdated ? (
+          <Text className="px-3 py-2" textRole="footnote">
+            {gt("Request a fresh approval code for this revision.")}
+          </Text>
+        ) : null}
+        {previous ? (
+          <View className="gap-1 px-3 pt-2">
+            <Text textRole="caption" className="font-t3-bold">
+              {gt("Changes since the previous draft")}
+            </Text>
+            {(
+              [
+                ["To", previous.to, draft.to],
+                ["CC", previous.cc, draft.cc],
+                ["BCC", previous.bcc, draft.bcc],
+                [gt("Subject"), [previous.subject], [draft.subject]],
+                [gt("Attachments"), previous.attachments, draft.attachments],
+                [
+                  gt("Thread"),
+                  [previous.threadUrl ?? previous.thread ?? ""],
+                  [draft.threadUrl ?? draft.thread ?? ""],
+                ],
+                [gt("Timing"), [previous.send ?? ""], [draft.send ?? ""]],
+              ] as const
+            )
+              .filter(([, left, right]) => JSON.stringify(left) !== JSON.stringify(right))
+              .map(([label, left, right]) => (
+                <Text key={label} selectable textRole="caption">
+                  {label} · {left.join(", ") || gt("None")} → {right.join(", ") || gt("None")}
+                </Text>
+              ))}
           </View>
         ) : null}
         <View className="gap-0.5 px-3 pt-2">
@@ -433,7 +497,27 @@ export function EmailCard(props: {
           <Field label={gt("Subject", { $context: "email subject field" })}>{draft.subject}</Field>
         </View>
         <Text selectable className="px-3 pb-2.5 pt-2 text-sm text-foreground">
-          {draft.body}
+          {previous && previous.body !== draft.body
+            ? (
+                diffWordsWithSpace(previous.body, draft.body, { timeout: 20 }) ?? [
+                  { value: draft.body, added: true },
+                ]
+              ).map((part, i) => (
+                <Text
+                  // oxlint-disable-next-line react/no-array-index-key -- immutable word spans preserve repeated identical text in a single version.
+                  key={i}
+                  className={
+                    part.added
+                      ? "bg-warning font-t3-semibold"
+                      : part.removed
+                        ? "line-through text-foreground-tertiary"
+                        : undefined
+                  }
+                >
+                  {part.value}
+                </Text>
+              ))
+            : draft.body}
         </Text>
         {draft.attachments.length > 0 ? (
           <View className="flex-row flex-wrap gap-2 px-3 pb-2.5">
@@ -445,7 +529,7 @@ export function EmailCard(props: {
             ))}
           </View>
         ) : null}
-        {actions !== null && !confirmed ? (
+        {actions !== null && !confirmed && !outdated ? (
           <View
             accessibilityRole="toolbar"
             accessibilityLabel={gt("Email actions")}

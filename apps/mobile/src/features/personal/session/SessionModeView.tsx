@@ -1,5 +1,7 @@
+import { OpenPlateLaneContext } from "./SessionPlateCard";
+import { ReadingStopButton } from "../../threads/personal/ReadingStopButton";
 import { useStableCallback } from "../../../lib/useStableCallback";
-import { SessionReadingPositions, type SessionReadingPosition } from "./sessionReadingPosition";
+import { lanePosition, saveLanePosition } from "./sessionReadingPosition";
 import { useIsFocused } from "@react-navigation/native";
 import { useCallback } from "react";
 import {
@@ -146,15 +148,18 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const { sessionLanes, lanes } = useSessionLanes(coordinator, source);
   const [width, setWidth] = useState<number | null>(null);
   const sideBySide = width !== null && width >= SIDE_BY_SIDE_MIN_WIDTH;
-  const [positions, setPositions] = useState<Record<SessionLaneSource, LanePagerPosition>>({
-    session: { key: null, index: 0 },
-    "needs-you": { key: null, index: 0 },
-  });
-  const [readingPositions] = useState(() => new Map<string, SessionReadingPosition>());
+  const coordinatorKey = scopedThreadKey(coordinator);
+  const [positions, setPositions] = useState<Record<SessionLaneSource, LanePagerPosition>>(() => ({
+    session: lanePosition(coordinatorKey, "session"),
+    "needs-you": lanePosition(coordinatorKey, "needs-you"),
+  }));
   const position = positions[source];
   const setPosition = useCallback(
-    (next: LanePagerPosition) => setPositions((current) => ({ ...current, [source]: next })),
-    [source],
+    (next: LanePagerPosition) => {
+      saveLanePosition(coordinatorKey, source, next);
+      setPositions((current) => ({ ...current, [source]: next }));
+    },
+    [coordinatorKey, source],
   );
   const cycleLane = useStableCallback((command: HardwareKeyboardCommand) => {
     if (!focused || lanes.length < 2) return false;
@@ -272,8 +277,25 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
       ) : null}
     </View>
   );
-  const coordinatorPane = (
-    <SessionCoordinatorPane threadRef={coordinator} settled={shellsLive} compact={!sideBySide} />
+  const coordinatorPane = (close?: () => void) => (
+    <OpenPlateLaneContext
+      value={(ref) => {
+        const key = scopedThreadKey(ref);
+        const next = {
+          key,
+          index: Math.max(
+            0,
+            sessionLanes.findIndex((lane) => lane.key === key),
+          ),
+        };
+        saveLanePosition(coordinatorKey, "session", next);
+        setPositions((current) => ({ ...current, session: next }));
+        if (source !== "session") setSource("session");
+        close?.();
+      }}
+    >
+      <SessionCoordinatorPane threadRef={coordinator} settled={shellsLive} compact={!sideBySide} />
+    </OpenPlateLaneContext>
   );
 
   return (
@@ -283,11 +305,12 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       <NativeStackScreenOptions options={{ headerShown: false }} />
-      <SessionReadingPositions value={readingPositions}>
+      <>
         <View
           className="min-h-0 flex-1"
           style={{ paddingTop: insets.top, paddingBottom: bottomInset }}
         >
+          <ReadingStopButton />
           {width === null ? null : sideBySide ? (
             <WideSession
               title={coordinatorShell?.title ?? null}
@@ -319,7 +342,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
             />
           )}
         </View>
-      </SessionReadingPositions>
+      </>
       {notice === null ? null : (
         <View
           className="absolute z-[100] left-4 right-4"
@@ -395,7 +418,7 @@ function WideSession(props: {
   readonly lanes: ReadonlyArray<Lane>;
   readonly closingKeys: ReadonlySet<string>;
   readonly sourceToggle: ReactNode;
-  readonly coordinatorPane: ReactNode;
+  readonly coordinatorPane: (close?: () => void) => ReactNode;
   readonly emptyLanes: ReactNode;
   readonly onDone: (lane: Lane) => void;
   readonly onExit: () => void;
@@ -458,7 +481,7 @@ function WideSession(props: {
       <View className="min-h-0 flex-1 flex-row">
         {rail ? laneSelector : null}
         <View className="border-e border-border" style={{ width: PLATE_COLUMN_WIDTH }}>
-          {props.coordinatorPane}
+          {props.coordinatorPane()}
         </View>
         <View
           className="min-h-0 min-w-0 flex-1 flex-row"
@@ -491,7 +514,7 @@ function PhoneSession(props: {
   readonly lanes: ReadonlyArray<Lane>;
   readonly closingKeys: ReadonlySet<string>;
   readonly sourceToggle: ReactNode;
-  readonly coordinatorPane: ReactNode;
+  readonly coordinatorPane: (close?: () => void) => ReactNode;
   readonly emptyLanes: ReactNode;
   readonly onDone: (lane: Lane) => void;
   readonly onExit: () => void;
@@ -681,7 +704,7 @@ function PhoneSession(props: {
         </View>
       ) : null}
       {showInlineCoordinator ? (
-        <View className="min-h-0 flex-1">{props.coordinatorPane}</View>
+        <View className="min-h-0 flex-1">{props.coordinatorPane()}</View>
       ) : props.lanes.length === 0 ? (
         props.emptyLanes
       ) : (
@@ -743,7 +766,7 @@ function PhoneSession(props: {
           <View className="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
             {props.sourceToggle}
           </View>
-          <View className="min-h-0 flex-1">{props.coordinatorPane}</View>
+          <View className="min-h-0 flex-1">{props.coordinatorPane(() => togglePlate(false))}</View>
           {/* Pushing the grabber up puts the plate away. */}
           <GestureDetector gesture={pullUp}>
             <Pressable

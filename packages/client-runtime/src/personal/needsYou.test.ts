@@ -200,6 +200,21 @@ describe("listNeedsYouThreads", () => {
     expect(entries.map((entry) => entry.key)).toEqual(["env:approval", "env:stuck"]);
   });
 
+  it("retains a held send after the other batch item completes, until the receipt clears it", () => {
+    const holds = new Map([["env:mail", { reason: "Recipient changed", sinceMs: 1 }]]);
+    const rows = [thread("mail"), thread("review", { hasPendingApprovals: true })];
+    const read = (threads: typeof rows) =>
+      listNeedsYouThreads(threads, new Set(), now, new Map(), true, holds);
+    expect(read(rows).map((row) => row.key)).toEqual(["env:mail", "env:review"]);
+    const remaining = read([thread("mail"), thread("review")]);
+    expect(remaining).toMatchObject([{ key: "env:mail", heldReason: "Recipient changed" }]);
+    expect(
+      shouldAdvanceNextNeedsYou({ sessionKey: "env:mail", openKey: "env:mail", queue: remaining }),
+    ).toBe(false);
+    holds.clear();
+    expect(read([thread("mail")])).toEqual([]);
+  });
+
   it("queues unseen completions for review when enabled", () => {
     const completedAt = "2026-01-02T12:00:00.000Z";
     const latestRun = { status: "completed", completedAt, runId: "finished" };

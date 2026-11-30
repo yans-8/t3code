@@ -1,3 +1,5 @@
+import { readSessionPlate } from "./sessionPlate.ts";
+export { readSessionPlate, plateLaneIdentity, type SessionPlate } from "./sessionPlate.ts";
 /**
  * Session mode, shared by web and mobile: a coordinator thread pins its plate, and the threads
  * tagged with its session open beside it as lanes. Everything here is pure; the clients render.
@@ -344,7 +346,8 @@ export function pickLaneArtifact(
     if (item.type !== "assistant_message" || item.phase === "commentary" || item.delivery) {
       continue;
     }
-    if (kind === "plate" ? hasMarkdownTable(item.text) : hasEmailFence(item.text)) return item;
+    if (kind === "plate" ? readSessionPlate(item.text) !== null : hasEmailFence(item.text))
+      return item;
     if (newestReply === null) newestReply = item;
   }
   return kind === "item" ? newestReply : null;
