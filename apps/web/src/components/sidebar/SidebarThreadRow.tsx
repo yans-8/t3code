@@ -1011,62 +1011,65 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     thread.source.titleDrift === true && canOperateThread && !isRegeneratingTitle && !isRenaming
       ? gt("Title may be out of date")
       : null;
-  const titleDriftDot = titleDriftLabel ? (
-    <span
-      role="img"
-      aria-label={titleDriftLabel}
-      className="size-1.5 shrink-0 rounded-full bg-warning group-has-[:focus-visible]/sidebar-row:opacity-0 group-any-hover/sidebar-row:opacity-0"
-    />
-  ) : null;
-  const hoverActions = (
-    <>
-      <SharedTooltipTrigger
-        side="right"
-        render={
-          <button
-            type="button"
-            aria-label={gt("Regenerate title")}
-            aria-description={titleDriftLabel ?? undefined}
-            disabled={!canOperateThread || isRegeneratingTitle}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onRegenerateTitle(threadRef);
-            }}
-            className="relative inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
-          />
-        }
-        label={titleDriftLabel ?? gt("Regenerate title")}
-      >
-        <RefreshCwIcon className="size-3.5" />
-        {titleDriftLabel ? (
-          <span aria-hidden className="absolute top-1 right-0.5 size-1.5 rounded-full bg-warning" />
-        ) : null}
-      </SharedTooltipTrigger>
-      <SharedTooltipTrigger
-        side="right"
-        render={
-          <button
-            type="button"
-            aria-label={gt("Archive thread")}
-            disabled={
-              !canOperateThread || !threadRuntimeCanArchive(thread.runtime) || !props.onArchive
-            }
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              props.onArchive?.(threadRef);
-            }}
-            className="inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
-          />
-        }
-        label={gt("Archive thread")}
-      >
-        <ArchiveIcon className="size-3.5" />
-      </SharedTooltipTrigger>
-    </>
+  const titleAction = (
+    <span className="relative grid h-6 w-6 shrink-0 place-items-center">
+      {isRegeneratingTitle ? (
+        <ThreadTitleRegeneratingSpinner />
+      ) : (
+        <SharedTooltipTrigger
+          side="right"
+          render={
+            <button
+              type="button"
+              aria-label={gt("Regenerate title")}
+              aria-description={titleDriftLabel ?? undefined}
+              disabled={!canOperateThread || isRenaming}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onRegenerateTitle(threadRef);
+              }}
+              className="pointer-events-none inline-flex h-full w-full cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100 disabled:cursor-default"
+            />
+          }
+          label={titleDriftLabel ?? gt("Regenerate title")}
+        >
+          <RefreshCwIcon className="size-3.5" />
+        </SharedTooltipTrigger>
+      )}
+      {titleDriftLabel ? (
+        <span
+          role="img"
+          aria-label={titleDriftLabel}
+          className="pointer-events-none absolute end-0.5 top-1 size-1.5 rounded-full bg-warning"
+        />
+      ) : null}
+    </span>
+  );
+  const archiveAction = (
+    <SharedTooltipTrigger
+      side="right"
+      render={
+        <button
+          type="button"
+          aria-label={gt("Archive thread")}
+          disabled={
+            !canOperateThread || !threadRuntimeCanArchive(thread.runtime) || !props.onArchive
+          }
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            props.onArchive?.(threadRef);
+          }}
+          className="inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
+        />
+      }
+      label={gt("Archive thread")}
+    >
+      <ArchiveIcon className="size-3.5" />
+    </SharedTooltipTrigger>
   );
   const handleActionPointerDown = (event: ReactPointerEvent) => {
     if (!event.isPrimary || event.button !== 0) return;
@@ -1710,13 +1713,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {draftIndicator}
               {lineageMarker}
               {title}
-              {titleDriftDot}
               {sessionShortcut}
               {multiline && !needsYou ? titleLineIcons : null}
               {pinIndicator}
               {multiline ? null : terminalStatusIcon}
               {multiline ? null : issueBadge}
-              {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
+              {!isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
               {sortable?.isDragging ? (
                 dragDestination
               ) : (
@@ -1836,12 +1838,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           "ml-1 group-any-hover/sidebar-row:static group-has-[:focus-visible]/sidebar-row:static",
                       )}
                     >
-                      {hoverActions}
+                      {archiveAction}
                     </span>
                   )}
                   {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
                 </span>
               )}
+              {isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
               {props.sweepAction !== null ? dragDestination : null}
             </div>
             {needsYou ? needsYouLine : multiline ? metaLine : null}
@@ -2044,7 +2047,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           environmentId={thread.environmentId}
                         />
                       ) : null}
-                      {props.settlementSupported ? hoverActions : null}
+                      {props.settlementSupported ? archiveAction : null}
                     </span>
                   ) : null}
                   {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
@@ -2064,10 +2067,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {sessionDisclosure}
               {lineageMarker}
               {title}
-              {titleDriftDot}
               {sessionShortcut}
-              {isRegeneratingTitle ? <ThreadTitleRegeneratingSpinner /> : null}
               {titleLineIcons}
+              {!sortable?.isDragging &&
+              props.sweepAction === null &&
+              (props.settlementSupported || titleDriftLabel || isRegeneratingTitle)
+                ? titleAction
+                : null}
             </div>
             {metaLine}
           </div>

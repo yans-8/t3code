@@ -234,34 +234,71 @@ describe("sidebar personal folders", () => {
     }
   });
 
-  it("shows the title-drift hint on a flagged folder row", async () => {
-    using stack = new DisposableStack();
-    const styles = document.createElement("style");
-    styles.textContent = appCss;
-    document.head.append(styles);
-    stack.defer(() => styles.remove());
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
-    vi.mocked(readEnvironmentScope).mockReturnValue(true);
-    const workspace = ProjectId.make("workspace");
-    const flagged = thread("Contract review", workspace, [threadFolderTag(hiring.id)]);
-    const { screen } = await renderSidebar([
-      { ...flagged, source: { ...flagged.source, titleDrift: true } },
-      thread("Invoice cleanup", workspace, [threadFolderTag(hiring.id)]),
-    ]);
-    await using _screen = screen;
+  it.each([true, false])(
+    "keeps the title-drift dot fixed on hover and keyboard focus (compact sidebar: %s)",
+    async (boringSidebarEnabled) => {
+      using stack = new DisposableStack();
+      const styles = document.createElement("style");
+      styles.textContent = appCss;
+      document.head.append(styles);
+      stack.defer(() => styles.remove());
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled });
+      vi.mocked(readEnvironmentScope).mockReturnValue(true);
+      const workspace = ProjectId.make("workspace");
+      const flagged = thread(
+        "Contract review",
+        workspace,
+        boringSidebarEnabled ? [threadFolderTag(hiring.id)] : [],
+      );
+      const { screen } = await renderSidebar([
+        {
+          ...flagged,
+          ...(!boringSidebarEnabled ? { pinnedAt: "2026-01-01T00:00:00Z" } : {}),
+          source: { ...flagged.source, titleDrift: true },
+        },
+        thread("Invoice cleanup", workspace, [threadFolderTag(hiring.id)]),
+      ]);
+      await using _screen = screen;
 
-    await expect
-      .element(screen.getByRole("img", { name: "Title may be out of date" }))
-      .toBeVisible();
-    expect(
-      screen
-        .getByRole("button", { name: "Regenerate title" })
-        .elements()
-        .filter((button) => button.getAttribute("aria-description") === "Title may be out of date"),
-    ).toHaveLength(1);
-  });
+      const dot = screen.getByRole("img", { name: "Title may be out of date" });
+      const row = screen
+        .getByTestId(boringSidebarEnabled ? "sidebar-row-folder" : "sidebar-row-card")
+        .filter({ hasText: "Contract review" });
+      const action = row.getByRole("button", { name: "Regenerate title" });
+      const title = row.getByText("Contract review", { exact: true });
+      await expect.element(dot).toBeVisible();
+      const position = (element: Element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      const originalDot = dot.element();
+      const bounds = position(originalDot);
+      const titleBounds = position(title.element());
+      const expectFixed = () => {
+        expect(dot.element()).toBe(originalDot);
+        expect(position(originalDot)).toEqual(bounds);
+        expect(position(title.element())).toEqual(titleBounds);
+        expect(getComputedStyle(originalDot).opacity).toBe("1");
+      };
+      expect(getComputedStyle(action.element()).opacity).toBe("0");
+
+      await userEvent.hover(row);
+      expect(getComputedStyle(action.element()).opacity).toBe("1");
+      expectFixed();
+
+      await userEvent.unhover(row);
+      (row.element() as HTMLElement).focus();
+      for (let tab = 0; tab < 5 && document.activeElement !== action.element(); tab++) {
+        await userEvent.keyboard("{Tab}");
+      }
+      expect(document.activeElement).toBe(action.element());
+      expect(action.element().matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(action.element()).opacity).toBe("1");
+      expectFixed();
+    },
+  );
 
   it("moves a thread from its menu, with its current folder checked", async () => {
     using stack = new DisposableStack();
