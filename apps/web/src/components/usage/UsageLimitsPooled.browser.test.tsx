@@ -5,15 +5,34 @@ import {
   UsageLimitSourceId,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
+import { CHATGPT_USAGE_URL, type LimitPresentations } from "@t3tools/shared/usageLimits";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import type { AnyRouter } from "@tanstack/react-router";
 import { useState } from "react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render, stubGlobal } from "../../../test/render";
 import { page } from "vite-plus/test/browser";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
+
+import { ToastProvider } from "../ui/toast";
+import { startUsageResetNotifications } from "./usageResetNotifications";
+
+const presentationsAtom = Atom.make<LimitPresentations>(new Map());
+vi.mock(import("../../state/presentation"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentPresentations: {
+      ...actual.environmentPresentations,
+      get presentationsWithProvidersAtom() {
+        return presentationsAtom as never;
+      },
+    },
+  };
+});
 
 const checkedAt = "2026-10-25T16:00:00.000Z";
 
@@ -203,4 +222,91 @@ it("hides and restores quota windows, model groups, and providers independently"
   await expect.element(screen.getByRole("heading", { name: "Watch" })).not.toBeInTheDocument();
   await page.getByRole("menuitem", { name: "Show all limits" }).click();
   await expect.element(session).toBeVisible();
+});
+
+it("shows live reset warnings and opens Limits from a timed pop-up", async () => {
+  using _timers = fakeTimers();
+  const now = Date.parse("2026-11-30T20:00:00Z");
+  vi.setSystemTime(now);
+  const systemAlerts: { title: string; body: string | undefined }[] = [];
+  using _notification = stubGlobal(
+    "Notification",
+    class extends EventTarget {
+      static readonly permission = "granted";
+      constructor(title: string, options: NotificationOptions) {
+        super();
+        systemAlerts.push({ title, body: options.body });
+      }
+    },
+  );
+  const at = new Date(now + 38 * 60_000).toISOString();
+  const provider = {
+    ...managedChatGpt("sonam", "Sonam"),
+    usageLimits: {
+      checkedAt: new Date(now).toISOString(),
+      windows: [
+        { id: "weekly", label: "Weekly", kind: "weekly" as const, usedPercent: 90, resetsAt: at },
+      ],
+      resetCredits: { availableCount: 4, nextExpiresAt: at, expiresAt: [at] },
+    },
+  };
+  const presentations = new Map([
+    [
+      EnvironmentId.make("desk"),
+      {
+        entry: { target: { label: "Desk" } },
+        serverConfig: { providers: [provider] },
+      },
+    ],
+  ]);
+  const registry = AtomRegistry.make({
+    initialValues: [[presentationsAtom, presentations]],
+  });
+  const navigate = vi.fn();
+  await using screen = await render(
+    <ToastProvider>
+      <UsageLimitsPooled presentations={presentations} now={now} />
+    </ToastProvider>,
+  );
+  const stop = startUsageResetNotifications(registry, { navigate } as unknown as AnyRouter);
+  try {
+    const banner = screen.getByRole("group", { name: "Upcoming usage resets" });
+    await expect.element(banner.getByText("Banked reset expires in 38 min")).toBeVisible();
+    await expect.element(banner.getByText("Quota refills in 38 min")).toBeVisible();
+    const action = screen.getByRole("button", { name: "View limits" });
+    await expect.element(action.first()).toBeVisible();
+    await action.first().click();
+    expect(navigate).toHaveBeenCalledWith({ to: "/usage", search: { view: "limits" } });
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      for (const [previous, minutes] of [
+        [38, 30],
+        [30, 15],
+        [15, 5],
+        [5, 2],
+      ] as const) {
+        await vi.advanceTimersByTimeAsync((previous - minutes) * 60_000);
+        await expect
+          .element(banner.getByText(`Banked reset expires in ${minutes} min`))
+          .toBeVisible();
+        await expect
+          .element(
+            page
+              .elementLocator(document.querySelector('[data-slot="toast-viewport"]')!)
+              .getByText(`Banked reset expires in ${minutes} min`, { exact: true }),
+          )
+          .toBeVisible();
+        expect(
+          systemAlerts.filter((alert) => alert.title === `Banked reset expires in ${minutes} min`),
+        ).toEqual([{ title: `Banked reset expires in ${minutes} min`, body: "Codex · Sonam" }]);
+      }
+    } finally {
+      focus.mockRestore();
+    }
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await expect.element(banner).not.toBeInTheDocument();
+  } finally {
+    stop();
+    registry.dispose();
+  }
 });

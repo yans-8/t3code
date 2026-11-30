@@ -79,6 +79,9 @@ import {
   type LimitVisibilityItem,
 } from "./usageLimitVisibility";
 
+import { collectUsageResetDeadlines } from "./usageResetDeadlines";
+import { UsageResetWarnings } from "./UsageResetWarnings";
+
 function accountInitials(email: string): string {
   const [local = "", domain = ""] = email.split("@");
   return `${local[0] ?? ""}${domain[0] ?? ""}`.toUpperCase() || "?";
@@ -986,6 +989,13 @@ export function UsageLimitsPooled({
 
   return (
     <div className="flex flex-col gap-4">
+      <UsageResetWarnings
+        deadlines={collectUsageResetDeadlines(
+          visibleAccounts,
+          quotaSources,
+          (account, window) => !hidden.has(limitWindowKey(account.driver, window)),
+        )}
+      />
       <CapacitySummary verdict={verdict} />
       {pools.length === 0 &&
       notices.length === 0 &&

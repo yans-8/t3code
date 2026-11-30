@@ -16,7 +16,7 @@ type QuotaSource = ReturnType<typeof collectHttpQuotaSources>[number];
 export const limitProviderKey = (driver: Driver) => `provider:${driver}`;
 export const limitAccountKey = (account: LimitAccount) =>
   `account:${account.driver}:${account.key}`;
-export const limitWindowKey = (driver: Driver, window: LimitPoolWindow) =>
+export const limitWindowKey = (driver: Driver, window: Pick<LimitPoolWindow, "kind" | "id">) =>
   `window:${driver}:${window.kind}:${window.id}`;
 export const limitSourceKey = (sourceKey: string) => `source:${sourceKey}`;
 export const quotaGroupKey = (source: QuotaSource, accountId: string) =>

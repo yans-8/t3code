@@ -29,6 +29,7 @@ import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEvery
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startEndOfDayReminder } from "./components/endOfDay/endOfDayReminder";
+import { startUsageResetNotifications } from "./components/usage/usageResetNotifications";
 import { startStuckThreadWatch } from "./stuckThreads";
 import { startHostClientSettingsImport } from "./hostClientSettings";
 import { startWebPushNavigation } from "./webPush/webPushDevice";
@@ -333,6 +334,7 @@ export function startAppServices(): AppRouter {
   startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
   startEndOfDayReminder(router);
+  startUsageResetNotifications(appAtomRegistry, router);
   startStuckThreadWatch(appAtomRegistry, router);
   startWebPushNavigation(router);
   startHostClientSettingsImport();
