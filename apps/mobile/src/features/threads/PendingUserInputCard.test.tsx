@@ -37,7 +37,21 @@ vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Children) => <span>{children}</span>,
 }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
-vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("../../components/ui/Button", () => ({
+  Button: ({
+    label,
+    disabled,
+    onPress,
+  }: {
+    label: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
+      {label}
+    </button>
+  ),
+}));
 vi.mock("./QuestionAttachments", () => ({ QuestionAttachments: () => null }));
 vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
@@ -70,14 +84,15 @@ vi.mock("@react-navigation/native", () => ({
 
 import { PendingUserInputCard } from "./PendingUserInputCard";
 
-function setup(questionMarkdown: string) {
+function setup(questionMarkdown: string, { canOperateThread = true, dismissible = false } = {}) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   harness.navigate = [];
   harness.openedUrls = [];
 
   const pendingUserInput = {
     requestId: "request-1" as RuntimeRequestId,
-    responseCapability: "resumable",
+    responseCapability: "message",
+    dismissible,
     questions: [
       {
         id: "question-1",
@@ -90,13 +105,14 @@ function setup(questionMarkdown: string) {
   } as unknown as PendingUserInput;
   const container = document.createElement("div");
   const root = createRoot(container);
+  const onDismiss = vi.fn(async () => {});
   act(() =>
     root.render(
       <PendingUserInputCard
         environmentId={"env-1" as EnvironmentId}
         threadId={"thread-1" as ThreadId}
         workspaceRoot="/repo"
-        canOperateThread
+        canOperateThread={canOperateThread}
         pendingUserInput={pendingUserInput}
         maxHeight={{ value: 600 } as never}
         cardProgress={{ value: 1, set: () => {} } as never}
@@ -109,17 +125,22 @@ function setup(questionMarkdown: string) {
         onSelectOption={() => {}}
         onChangeCustomAnswer={() => {}}
         onSubmit={async () => {}}
-        onDismiss={async () => {}}
+        onDismiss={onDismiss}
       />,
     ),
   );
+  const getButton = (label: string) => {
+    const button = [...container.querySelectorAll("button")].find(
+      (candidate) => candidate.textContent === label,
+    );
+    if (!button) throw new Error(`No button labelled ${label}`);
+    return button;
+  };
   return {
-    async pressLink(label: string) {
-      const link = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === label,
-      );
-      if (!link) throw new Error(`No link labelled ${label}`);
-      await act(async () => link.click());
+    onDismiss,
+    getButton,
+    async pressButton(label: string) {
+      await act(async () => getButton(label).click());
     },
     [Symbol.dispose]() {
       act(() => root.unmount());
@@ -130,7 +151,7 @@ function setup(questionMarkdown: string) {
 it("opens a workspace file link in a question in the thread's file viewer", async () => {
   using screen = setup("Should I update [probe.md](docs/probe.md:12)?");
 
-  await screen.pressLink("probe.md");
+  await screen.pressButton("probe.md");
 
   expect(harness.openedUrls).toEqual([]);
   expect(harness.navigate).toEqual([
@@ -140,3 +161,15 @@ it("opens a workspace file link in a question in the thread's file viewer", asyn
     ],
   ]);
 });
+
+it.each([false, true])(
+  "requires operate permission to dismiss a question (%s)",
+  async (canOperateThread) => {
+    using screen = setup("Review this proposal?", { canOperateThread, dismissible: true });
+
+    const dismiss = screen.getButton("Dismiss without answering");
+    expect(dismiss.disabled).toBe(!canOperateThread);
+    await screen.pressButton("Dismiss without answering");
+    expect(screen.onDismiss).toHaveBeenCalledTimes(canOperateThread ? 1 : 0);
+  },
+);

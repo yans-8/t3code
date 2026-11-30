@@ -104,7 +104,7 @@ function PairingForm({
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
-  const connectDisabled = connecting || hostInput.trim().length === 0;
+  const connectDisabled = connecting || !hostInput.trim() || !codeInput.trim();
 
   const clearError = () => {
     setSubmitError(null);
@@ -156,6 +156,7 @@ function PairingForm({
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
+      clearError();
       onChangeConnectionPairingUrl(pairingUrl);
       setScanComplete(true);
       setScannerLocked(false);

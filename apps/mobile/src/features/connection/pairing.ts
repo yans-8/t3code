@@ -76,20 +76,16 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
 }
 
 export function extractPairingUrlFromQrPayload(payload: string): string {
-  const trimmed = payload.trim();
-  if (!trimmed) {
-    throw new PairingQrPayloadEmptyError({});
-  }
-
+  let pairingUrl = payload.trim();
   try {
-    const url = new URL(trimmed);
+    const url = new URL(pairingUrl);
     if (url.protocol === "t3code:") {
-      const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
-      if (pairingUrl.length > 0) {
-        return pairingUrl;
-      }
+      pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
     }
+    const { host, code } = parsePairingUrl(pairingUrl);
+    const protocol = new URL(host).protocol;
+    if ((protocol === "http:" || protocol === "https:") && code.trim()) return pairingUrl;
   } catch {}
 
-  return trimmed;
+  throw new PairingQrPayloadEmptyError({});
 }

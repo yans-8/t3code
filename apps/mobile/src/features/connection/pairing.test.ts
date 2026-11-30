@@ -38,6 +38,18 @@ describe("buildPairingUrl", () => {
 });
 
 describe("extractPairingUrlFromQrPayload", () => {
+  it.each(["", "unrelated text", "https://example.com/menu", "ftp://example.com/#token=abc"])(
+    "rejects an unrelated scan without a usable pairing URL: %s",
+    (payload) => {
+      expect(() => extractPairingUrlFromQrPayload(payload)).toThrow();
+    },
+  );
+
+  it("accepts a direct pairing URL with a code", () => {
+    const url = "http://192.168.1.100:3773/pair#token=pairing-token";
+    expect(extractPairingUrlFromQrPayload(url)).toBe(url);
+  });
+
   it("unwraps mobile deep links that carry an encoded pairing url", () => {
     expect(
       extractPairingUrlFromQrPayload(

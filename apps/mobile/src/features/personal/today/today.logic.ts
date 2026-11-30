@@ -140,6 +140,20 @@ export function releaseRecordingsImport(lastImportAt: Map<string, number>, key: 
   lastImportAt.delete(key);
 }
 
+export function sharePendingRecordingRequest<T>(
+  pending: Map<string, Promise<T>>,
+  key: string,
+  request: () => Promise<T>,
+): Promise<T> {
+  const active = pending.get(key);
+  if (active !== undefined) return active;
+  const started = Promise.resolve()
+    .then(request)
+    .finally(() => pending.delete(key));
+  pending.set(key, started);
+  return started;
+}
+
 /** Toggles `key` in a set without mutating it. */
 export function toggledKey(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
   const next = new Set(set);

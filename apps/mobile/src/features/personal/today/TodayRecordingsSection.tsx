@@ -42,14 +42,38 @@ import {
   claimRecordingsImport,
   recordingsAwaitingFollowUp,
   releaseRecordingsImport,
+  sharePendingRecordingRequest,
   type TodayToast,
 } from "./today.logic";
 
 /** Last import per host and recordings setting, for the whole app session. */
 const lastImportAt = new Map<string, number>();
+const pendingImports = new Map<string, Promise<string | null>>();
 
 /** Cached recording metadata fetched for waiting follow-up rows. */
 const recordingMetadataCache = new Map<string, Recording | null>();
+const pendingMetadata = new Map<string, Promise<Recording | null | undefined>>();
+
+function loadRecordingMetadata(
+  environmentId: EnvironmentThreadShell["environmentId"],
+  recordingId: string,
+  refreshMissing = false,
+): Promise<Recording | null | undefined> {
+  const key = `${environmentId}:${recordingId}`;
+  const cached = recordingMetadataCache.get(key);
+  if (cached !== undefined && !(refreshMissing && cached === null)) return Promise.resolve(cached);
+  return sharePendingRecordingRequest(pendingMetadata, key, async () => {
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.getRecording,
+      { environmentId, input: { id: recordingId } },
+      { reportFailure: false },
+    );
+    if (result._tag !== "Success") return undefined;
+    recordingMetadataCache.set(key, result.value);
+    return result.value;
+  });
+}
 
 function formatRecordingMeta(recording: Recording | null | undefined): string | undefined {
   if (!recording) return undefined;
@@ -76,10 +100,10 @@ export function TodayRecordingsSection(props: {
   const [importFailure, setImportFailure] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [metadataVersion, setMetadataVersion] = useState(0);
-  const inFlightMetadata = useRef(new Set<string>());
+  const [recordingMetadata, setRecordingMetadata] = useState(() => new Map(recordingMetadataCache));
+  const importBatch = useRef<Promise<void> | null>(null);
   const unarchive = useAtomCommand(threadEnvironment.unarchive, { reportFailure: false });
-  const waiting = recordingsAwaitingFollowUp(props.threads);
+  const waiting = useMemo(() => recordingsAwaitingFollowUp(props.threads), [props.threads]);
   const connectedIds = useAtomValue(connectedEnvironmentIdsAtom);
   const scopedEnvironments = useMemo(
     () => connectedIds.map((environmentId) => ({ environmentId })),
@@ -87,7 +111,8 @@ export function TodayRecordingsSection(props: {
   );
   const operable = useEnvironmentsWithScope(scopedEnvironments, AuthOrchestrationOperateScope);
 
-  const runImport = useCallback(async (force: boolean) => {
+  const runImport = useCallback((force: boolean) => {
+    if (importBatch.current !== null) return importBatch.current;
     const nowMs = Date.now();
     const tasks: Array<Promise<string | null>> = [];
     for (const { environmentId, label, config } of readConnectedServerConfigs()) {
@@ -96,14 +121,20 @@ export function TodayRecordingsSection(props: {
       if (recordingsCommand === "" || recordingsProject === "") continue;
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) continue;
       const key = `${environmentId}\n${recordingsCommand}\n${recordingsProject}`;
+      const active = pendingImports.get(key);
+      if (active !== undefined) {
+        tasks.push(active);
+        continue;
+      }
       if (!claimRecordingsImport(lastImportAt, key, nowMs, force)) continue;
       tasks.push(
-        runAtomCommand(
-          appAtomRegistry,
-          serverEnvironment.importRecordings,
-          { environmentId, input: {} },
-          { reportFailure: false },
-        ).then((result) => {
+        sharePendingRecordingRequest(pendingImports, key, async () => {
+          const result = await runAtomCommand(
+            appAtomRegistry,
+            serverEnvironment.importRecordings,
+            { environmentId, input: {} },
+            { reportFailure: false },
+          );
           if (result._tag === "Success") return null;
           releaseRecordingsImport(lastImportAt, key);
           if (isAtomCommandInterrupted(result)) return null;
@@ -114,11 +145,19 @@ export function TodayRecordingsSection(props: {
         }),
       );
     }
-    if (tasks.length === 0) return;
+    if (tasks.length === 0) return Promise.resolve();
     setImporting(true);
-    const errors = (await Promise.all(tasks)).filter((error): error is string => error !== null);
-    setImporting(false);
-    setImportFailure(errors.length > 0 ? errors.join("\n") : null);
+    const current = Promise.all(tasks)
+      .then((results) => {
+        const errors = results.filter((error): error is string => error !== null);
+        setImportFailure(errors.length > 0 ? errors.join("\n") : null);
+      })
+      .finally(() => {
+        importBatch.current = null;
+        setImporting(false);
+      });
+    importBatch.current = current;
+    return current;
   }, []);
 
   useFocusEffect(
@@ -140,26 +179,18 @@ export function TodayRecordingsSection(props: {
     let active = true;
     for (const { thread, recordingId } of waiting) {
       const cacheKey = `${thread.environmentId}:${recordingId}`;
-      if (recordingMetadataCache.has(cacheKey) || inFlightMetadata.current.has(cacheKey)) continue;
-      if (!readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)) continue;
-      inFlightMetadata.current.add(cacheKey);
-      void runAtomCommand(
-        appAtomRegistry,
-        serverEnvironment.getRecording,
-        { environmentId: thread.environmentId, input: { id: recordingId } },
-        { reportFailure: false },
-      ).then((result) => {
-        inFlightMetadata.current.delete(cacheKey);
-        if (result._tag === "Success") {
-          recordingMetadataCache.set(cacheKey, result.value);
-          if (active) setMetadataVersion((version) => version + 1);
-        }
+      if (!operable.has(thread.environmentId)) continue;
+      void loadRecordingMetadata(thread.environmentId, recordingId).then((recording) => {
+        if (!active || recording === undefined) return;
+        setRecordingMetadata((current) =>
+          current.get(cacheKey) === recording ? current : new Map(current).set(cacheKey, recording),
+        );
       });
     }
     return () => {
       active = false;
     };
-  }, [waiting]);
+  }, [operable, waiting]);
 
   const enqueueFollowUp = async (thread: EnvironmentThreadShell, recording: Recording | null) => {
     const key = `${thread.environmentId}:${thread.id}`;
@@ -203,23 +234,14 @@ export function TodayRecordingsSection(props: {
 
   const draftFollowUp = async (thread: EnvironmentThreadShell, recordingId: string) => {
     const key = `${thread.environmentId}:${thread.id}`;
-    const cacheKey = `${thread.environmentId}:${recordingId}`;
-    const cached = recordingMetadataCache.get(cacheKey);
-    if (cached !== undefined && cached !== null) {
-      await enqueueFollowUp(thread, cached);
-      return;
-    }
     setBusyKey(key);
-    const read = await runAtomCommand(
-      appAtomRegistry,
-      serverEnvironment.getRecording,
-      { environmentId: thread.environmentId, input: { id: recordingId } },
-      { reportFailure: false },
-    );
-    if (read._tag === "Success" && read.value !== null) {
-      recordingMetadataCache.set(cacheKey, read.value);
-      setMetadataVersion((version) => version + 1);
-      await enqueueFollowUp(thread, read.value);
+    const recording = await loadRecordingMetadata(thread.environmentId, recordingId, true);
+    if (recording != null) {
+      const cacheKey = `${thread.environmentId}:${recordingId}`;
+      setRecordingMetadata((current) =>
+        current.get(cacheKey) === recording ? current : new Map(current).set(cacheKey, recording),
+      );
+      await enqueueFollowUp(thread, recording);
       return;
     }
     setBusyKey(null);
@@ -291,9 +313,6 @@ export function TodayRecordingsSection(props: {
     );
   }
 
-  // Keep metadataVersion referenced so React re-renders enriched rows when metadata arrives.
-  void metadataVersion;
-
   return (
     <ListSection
       title={`${gt("Recordings waiting for follow-up")} (${waiting.length})`}
@@ -303,7 +322,7 @@ export function TodayRecordingsSection(props: {
       {waiting.map(({ thread, recordingId }, index) => {
         const key = `${thread.environmentId}:${thread.id}`;
         const cacheKey = `${thread.environmentId}:${recordingId}`;
-        const metadata = recordingMetadataCache.get(cacheKey);
+        const metadata = recordingMetadata.get(cacheKey);
         const canOperate = operable.has(thread.environmentId);
         const busy = busyKey === key;
         const when = metadata?.recordedAt ?? thread.createdAt;

@@ -71,10 +71,13 @@ export function WorkspaceToolbar(props: {
   const isTabActive = (tab: typeof selectedTab) =>
     tab === "settings" ? tabActive : isListTabActive(tab);
   const foldedSearch = deviceType === "duo-folded";
+  // UIKit's integrated phone search can collapse without notifying the search bar delegate.
+  const phoneSearch = NATIVE_LIQUID_GLASS_SUPPORTED && deviceType === "phone";
+  const explicitSearchButton = foldedSearch || phoneSearch;
   const primaryColumn = use(NativePrimaryColumnContext);
   // UIKit hosts integrated search outside the sidebar's sliding content.
   // Mount it after native appearance so it cannot precede the pane's reveal.
-  const searchVisible = foldedSearch
+  const searchVisible = explicitSearchButton
     ? tab.searchMode !== "resting"
     : deviceType !== "duo-unfolded" || primaryColumn?.presented !== false;
   const enterSearch = useCallback(() => {
@@ -88,7 +91,7 @@ export function WorkspaceToolbar(props: {
   }, [workspace, selectedTab, props.sidebar, panes.primarySidebarVisible, togglePrimarySidebar]);
   const focusSearch = () => {
     if (!isTabActive(selectedTab)) return false;
-    if (duoSearch || !NATIVE_LIQUID_GLASS_SUPPORTED) enterSearch();
+    if (explicitSearchButton || duoSearch || !NATIVE_LIQUID_GLASS_SUPPORTED) enterSearch();
     searchRef.current?.focus();
     return true;
   };
@@ -144,12 +147,19 @@ export function WorkspaceToolbar(props: {
       separateBackground
     />
   ) : null;
-  const searchButton = foldedSearch ? (
+  const searchButton = explicitSearchButton ? (
     <Toolbar.Button
       identifier="workspace-search"
       accessibilityLabel={searchVisible ? gt("Close search") : searchLabel}
       icon={searchVisible ? "xmark" : "magnifyingglass"}
-      onPress={searchVisible ? () => searchRef.current?.cancelSearch() : focusSearch}
+      onPress={
+        searchVisible
+          ? () => {
+              cancelSearch();
+              searchRef.current?.cancelSearch();
+            }
+          : focusSearch
+      }
       separateBackground
     />
   ) : null;
@@ -173,17 +183,18 @@ export function WorkspaceToolbar(props: {
                   hideNavigationBar: false,
                   hideWhenScrolling: false,
                   obscureBackground: false,
-                  placement: NATIVE_LIQUID_GLASS_SUPPORTED
-                    ? bottomSearch
-                      ? "integrated"
-                      : "integratedButton"
-                    : "stacked",
+                  placement:
+                    phoneSearch || !NATIVE_LIQUID_GLASS_SUPPORTED
+                      ? "stacked"
+                      : bottomSearch
+                        ? "integrated"
+                        : "integratedButton",
                   allowToolbarIntegration:
                     NATIVE_LIQUID_GLASS_SUPPORTED &&
                     deviceType !== "phone" &&
                     sidebarTabs !== "picker",
                   placeholder: searchLabel,
-                  cancelButtonHidden: foldedSearch,
+                  cancelButtonHidden: explicitSearchButton,
                   onFocus: searchFocused,
                   onBlur: () => workspace.dispatch({ type: "expand", tab: selectedTab }),
                   onSearchButtonPress: () => {

@@ -16,7 +16,7 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -52,8 +52,6 @@ interface SearchEntry {
 }
 
 interface SearchRun {
-  /** One search, so a slower earlier one cannot replace a newer one's results. */
-  readonly token: object;
   readonly query: string;
   readonly pending: boolean;
   readonly entries: ReadonlyArray<SearchEntry>;
@@ -276,15 +274,26 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
   const [run, setRun] = useState<SearchRun | null>(null);
   const [previewEntry, setPreviewEntry] = useState<SearchEntry | null>(null);
   const startingEntry = useRef<SearchEntry | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel an in-flight draft creation when navigation unmounts the search panel.
-  useEffect(
+  const activeSearch = useRef<{ query: string; controller: AbortController } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel asynchronous panel work when the panel unmounts
+  useLayoutEffect(
     () => () => {
       startingEntry.current = null;
+      activeSearch.current?.controller.abort();
+      activeSearch.current = null;
     },
     [],
   );
   const nowMs = useNowMinuteMs();
   const query = searchableConversationQuery(props.query);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops host work and clears the spinner when the user edits a submitted query
+  useLayoutEffect(() => {
+    const active = activeSearch.current;
+    if (active === null || active.query === query) return;
+    activeSearch.current = null;
+    active.controller.abort();
+    setRun(null);
+  }, [query]);
   const connectedEnvironmentIds = useMemo(
     () =>
       new Set(
@@ -297,18 +306,24 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
 
   const search = useStableCallback(async () => {
     if (searchable.length === 0 || !canSearchConversations(query)) return;
-    const token = {};
-    setRun({ token, query, pending: true, entries: [], failures: [] });
+    if (activeSearch.current?.query === query) return;
+    activeSearch.current?.controller.abort();
+    const request = { query, controller: new AbortController() };
+    activeSearch.current = request;
+    setRun({ query, pending: true, entries: [], failures: [] });
     const entries: SearchEntry[] = [];
     const failures: string[] = [];
     let index: string | undefined;
     const seen = new Set<string>();
     // Query only the primary searchable host so multi-Mac setups don't double embedding/search calls.
     for (const environment of searchable) {
-      const response = await searchConversations({
-        environmentId: environment.environmentId,
-        input: { query },
-      });
+      const response = await searchConversations(
+        { environmentId: environment.environmentId, input: { query } },
+        { signal: request.controller.signal },
+      );
+      // The transport may settle an old call after cancellation. Never fall back to another
+      // host or publish its result after the user has moved on.
+      if (activeSearch.current !== request) return;
       if (isAtomCommandInterrupted(response)) continue;
       if (response._tag === "Success") {
         index = environment.label;
@@ -334,11 +349,17 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
           : message,
       );
     }
-    setRun((previous) =>
-      previous?.token === token
-        ? { token, query, pending: false, entries, failures, ...(index ? { index } : {}) }
-        : previous,
-    );
+    activeSearch.current = null;
+    setRun({
+      query,
+      pending: false,
+      entries,
+      ...(index === undefined ? {} : { index }),
+      failures:
+        index === undefined && failures.length === 0
+          ? [gt("Search was interrupted. Try again.")]
+          : failures,
+    });
   });
 
   const searchSubmitRevision = workspace?.searchSubmitRevision;
