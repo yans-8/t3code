@@ -34,7 +34,7 @@ function ContextRing({
     <svg
       aria-hidden="true"
       viewBox="0 0 14 14"
-      className="size-3.5 -rotate-90"
+      className="size-4 -rotate-90"
       data-composer-control-icon
     >
       <circle
@@ -43,7 +43,7 @@ function ContextRing({
         r={RING_RADIUS}
         fill="none"
         strokeWidth="2"
-        className="stroke-current opacity-25"
+        className="stroke-current opacity-40"
       />
       {percent > 0 ? (
         <circle

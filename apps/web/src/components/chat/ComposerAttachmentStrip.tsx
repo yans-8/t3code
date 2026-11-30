@@ -492,7 +492,12 @@ export function ComposerAttachmentFileList({
             >
               {file.name}
             </button>
-            <span className="shrink-0 text-xs text-secondary-label">
+            <span
+              className={cn(
+                "shrink-0 text-xs text-secondary-label",
+                upload?.status === "failed" && "text-error-foreground",
+              )}
+            >
               {needsReattach ? (
                 canReattachFile ? (
                   gt("Attach again")
@@ -505,6 +510,8 @@ export function ComposerAttachmentFileList({
                   upload={upload}
                   fallback={formatAttachmentSize(file.sizeBytes, messages)}
                 />
+              ) : upload?.status === "failed" ? (
+                gt("upload failed")
               ) : (
                 formatAttachmentSize(file.sizeBytes, messages)
               )}

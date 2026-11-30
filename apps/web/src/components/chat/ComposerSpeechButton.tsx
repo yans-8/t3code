@@ -1,7 +1,7 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
 import { msg, useGT, useMessages } from "gt-react";
-import { CheckIcon, MicIcon, XIcon } from "lucide-react";
+import { MicIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type PointerEvent, type ReactElement } from "react";
 
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
@@ -218,7 +218,14 @@ export function ComposerSpeechRecordingPill(props: {
       >
         {showRecordingLayout ? (
           <>
-            {starting && <span className="sr-only">{presentation.status}</span>}
+            <span
+              className={cn(
+                "shrink-0 text-xs font-medium",
+                starting ? "sr-only" : "text-error-foreground",
+              )}
+            >
+              {presentation.status}
+            </span>
             <RecordingStatus
               preparing={starting}
               level={starting ? 0 : props.level}
@@ -257,7 +264,7 @@ export function ComposerSpeechRecordingPill(props: {
             onClick={props.onStop}
             className="shrink-0"
           >
-            {starting ? <Spinner aria-hidden /> : <CheckIcon />}
+            {starting ? <Spinner aria-hidden /> : <SquareIcon className="size-3 fill-current" />}
           </Button>
         </ShortcutTooltip>
       ) : null}

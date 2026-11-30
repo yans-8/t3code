@@ -144,7 +144,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     instanceId?: ProviderInstanceId;
   };
 }) {
-  const composerFloatingLayerProps = useComposerMenuProps();
+  const composerFloatingLayerProps = useComposerMenuProps({ preserveDraftCaret: true });
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
   const [showAll, setShowAll] = useState(false);

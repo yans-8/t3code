@@ -351,6 +351,7 @@ function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
 }
 
 export interface ChatComposerHandle {
+  restoreDraftFocus: () => void;
   focusAtEnd: () => void;
   focusAt: (cursor: number) => void;
   addDroppedFiles: (files: File[]) => void;
@@ -2963,7 +2964,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           description: (
             <button
               type="button"
-              className="cursor-pointer hover:text-foreground"
+              className="cursor-pointer border-s-2 border-primary/45 ps-2 text-start text-muted-foreground hover:text-foreground focus-visible:outline-2"
               onClick={() => {
                 const { citation } = replyTo;
                 const source = readThreadShell(
@@ -3537,6 +3538,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useImperativeHandle(
     composerRef,
     () => ({
+      restoreDraftFocus: () => composerEditorRef.current?.focus(),
       focusAtEnd: () => {
         composerEditorRef.current?.focusAtEnd();
       },
@@ -4012,9 +4014,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
-              "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
-              isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
+              "rounded-2xl transition-colors duration-100 ease-out motion-reduce:transition-none",
+              "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-2 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
+              isDragOverComposer ? "bg-accent/45 ring-2 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
               composerProviderState.composerSurfaceClassName,
             )}

@@ -1242,6 +1242,31 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   );
 });
 
+it("returns typing to the draft caret after closing the model picker", async () => {
+  const thread = threadWithHistory("picker-caret", 0);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using screen = await render(<AppRoot router={router} />, { router: false });
+  const editor = screen.getByTestId("composer-editor");
+  await editor.click();
+  await userEvent.keyboard("cost estimate{ArrowLeft}");
+  const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
+  if (!trigger) throw new Error("composer model picker trigger missing");
+  await userEvent.click(trigger);
+  await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(editor).toHaveFocus();
+  await userEvent.keyboard("!");
+  await expect.element(editor).toHaveTextContent("cost estimat!e");
+});
+
 it("opening Settings without a page event closes the composer model picker and permissions menu", async () => {
   using _environment = installFakeEnvironment([]);
   __setClientSettingsForTests({
