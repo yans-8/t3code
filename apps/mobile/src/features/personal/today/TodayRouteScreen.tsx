@@ -11,6 +11,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { RefreshControl } from "../../../components/ui/RefreshControl";
 import { ScreenScrollView as ScrollView } from "../../../components/ui/ScreenScrollView";
 import { Toast } from "../../../components/ui/Toast";
+import { useContentTopInset } from "../../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useProjects } from "../../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../../state/threads";
@@ -42,9 +43,11 @@ export function TodayRouteScreen() {
   const route = useRoute();
   const isTabRoot = route.name !== "SettingsToday";
   const insets = useSafeAreaInsets();
+  const contentTopInset = useContentTopInset();
   const workspace = useWorkspaceTabs();
-  const reselectRevision = (workspace as { readonly reselectRevision?: number } | null)
-    ?.reselectRevision;
+  const reselectRevision = workspace?.reselectRevision;
+  const canReselect =
+    isTabRoot && workspace?.state.selectedTab === "today" && !workspace.settingsOpen;
   const nowMs = useNowMinuteMs();
   const { dayStartHour } = usePersonalClientSettings();
   const projects = useProjects();
@@ -66,8 +69,9 @@ export function TodayRouteScreen() {
   useEffect(() => {
     if (reselectRevision === undefined || reselectRevision === lastReselectRef.current) return;
     lastReselectRef.current = reselectRevision;
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
-  }, [reselectRevision]);
+    if (!canReselect) return;
+    scrollRef.current?.scrollTo({ y: -contentTopInset, animated: true });
+  }, [canReselect, contentTopInset, reselectRevision]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-dismisses the floating Undo/result toast after 5 seconds
   useEffect(() => {
@@ -115,7 +119,9 @@ export function TodayRouteScreen() {
       <View className="flex-1">
         <ScrollView
           ref={scrollRef}
-          contentInsetAdjustmentBehavior="automatic"
+          contentInsetAdjustmentBehavior={isTabRoot ? "never" : "automatic"}
+          contentInset={isTabRoot ? { top: contentTopInset } : undefined}
+          contentOffset={isTabRoot ? { x: 0, y: -contentTopInset } : undefined}
           showsVerticalScrollIndicator={false}
           className="flex-1"
           contentContainerClassName="gap-6 px-5 pt-4"
