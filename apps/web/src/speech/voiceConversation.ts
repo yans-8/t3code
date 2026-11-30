@@ -3,7 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { markdownPlainText } from "../components/chat/timelineMinimapItems";
 import { getClientSettings } from "../hooks/useSettings";
 import { readPrimaryEnvironmentId } from "../state/environments";
-import { canReadWithCommand, speakWithReadingCommand } from "./readingVoice";
+import { type ReadingPlayback, canReadWithCommand, speakWithReadingCommand } from "./readingVoice";
 
 /** Microphone levels from the capture worklet (0-1): above this the person is talking. */
 export const VOICE_SPEECH_LEVEL = 0.12;
@@ -194,7 +194,7 @@ export function speakText(
   voiceName: string = getClientSettings().voiceReplyVoice,
   environmentId: EnvironmentId | null = readPrimaryEnvironmentId(),
   onStart?: () => void,
-): () => void {
+): ReadingPlayback {
   const speed = getClientSettings().voiceReadingSpeed;
   if (canSpeakReplies()) window.speechSynthesis.cancel();
   if (environmentId !== null && canReadWithCommand(environmentId)) {
@@ -217,7 +217,7 @@ function speakWithSystemVoice(
   voiceName: string,
   speed: number,
   onStart?: () => void,
-): () => void {
+): ReadingPlayback {
   if (!canSpeakReplies()) {
     onEnd();
     return () => {};
@@ -257,8 +257,19 @@ function speakWithSystemVoice(
     synth.speak(utterance);
   };
   next();
-  return () => {
-    stopped = true;
-    synth.cancel();
-  };
+  return Object.assign(
+    () => {
+      stopped = true;
+      synth.cancel();
+      if (synth.paused) synth.resume();
+    },
+    {
+      setPaused: (paused: boolean) => {
+        if (!stopped) {
+          if (paused) synth.pause();
+          else synth.resume();
+        }
+      },
+    },
+  );
 }

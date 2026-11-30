@@ -14,6 +14,8 @@ import { readEnvironment } from "../state/environments";
 import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
 
+export type ReadingPlayback = (() => void) & { setPaused?: (paused: boolean) => void };
+
 let warnedFallback = false;
 
 /** The host has a reading voice command and this client may run it. */
@@ -59,12 +61,14 @@ export function speakWithReadingCommand(input: {
   readonly speed: number;
   readonly onStart?: (() => void) | undefined;
   readonly onEnd: () => void;
-  readonly fallback: (text: string, onEnd: () => void) => () => void;
-}): () => void {
+  readonly fallback: (text: string, onEnd: () => void) => ReadingPlayback;
+}): ReadingPlayback {
   const { chunks } = input;
   let stopped = false;
   let audio: HTMLAudioElement | null = null;
-  let stopFallback: (() => void) | null = null;
+  let stopFallback: ReadingPlayback | null = null;
+  let paused = false;
+  let pendingFallback: number | null = null;
   const urls = new Set<string>();
   const requests = new Map<number, Promise<string | null>>();
 
@@ -126,6 +130,10 @@ export function speakWithReadingCommand(input: {
   const fallBack = (index: number) => {
     if (stopped) return;
     release();
+    if (paused) {
+      pendingFallback = index;
+      return;
+    }
     stopFallback = input.fallback(chunks.slice(index).join(" "), finish);
   };
 
@@ -160,15 +168,39 @@ export function speakWithReadingCommand(input: {
           if (audio === element && !stopped) input.onStart?.();
         };
       }
-      element.play().catch(() => settle(() => fallBack(index)));
+      if (!paused)
+        void element.play().catch(() => {
+          if (!paused) settle(() => fallBack(index));
+        });
     });
   };
 
   play(0);
-  return () => {
-    stopped = true;
-    release();
-    stopFallback?.();
-    stopFallback = null;
-  };
+  return Object.assign(
+    () => {
+      stopped = true;
+      release();
+      stopFallback?.();
+      stopFallback = null;
+    },
+    {
+      setPaused: (value: boolean) => {
+        if (stopped || paused === value) return;
+        paused = value;
+        if (stopFallback) stopFallback.setPaused?.(value);
+        else if (!value && pendingFallback !== null) {
+          const index = pendingFallback;
+          pendingFallback = null;
+          fallBack(index);
+        } else if (audio) {
+          const element = audio;
+          if (value) element.pause();
+          else
+            void element.play().catch(() => {
+              if (!paused && audio === element) element.dispatchEvent(new Event("error"));
+            });
+        }
+      },
+    },
+  );
 }

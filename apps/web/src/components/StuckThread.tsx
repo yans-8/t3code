@@ -161,18 +161,26 @@ export function useStuckThreadBannerItem(
   const { restart, restarting } = useRestartStuckThread();
   const messages = useMessages();
   if (thread === null || stuck === null) return null;
-  const lastItem = rows.findLast(
-    ({ item }) =>
-      item.runId === stuck.runId &&
-      (item.title || item.type === "dynamic_tool" || item.type === "command_execution"),
-  )?.item;
-  const label =
-    lastItem?.title ||
-    (lastItem?.type === "dynamic_tool"
-      ? lastItem.toolName
-      : lastItem?.type === "command_execution"
-        ? lastItem.input.split("\n")[0]?.slice(0, 120)
-        : null);
+  const recentActivity = rows
+    .filter(
+      ({ item }) =>
+        item.runId === stuck.runId &&
+        (item.type === "dynamic_tool" ||
+          item.type === "command_execution" ||
+          item.type === "file_change"),
+    )
+    .slice(-3)
+    .map(({ item }) => ({
+      id: item.id,
+      label:
+        item.title ||
+        (item.type === "command_execution"
+          ? item.input.split("\n")[0]?.slice(0, 160)
+          : item.type === "dynamic_tool"
+            ? item.toolName
+            : messages(msg("File change"))),
+    }));
+  const label = recentActivity.at(-1)?.label;
   const time = new Date(stuck.lastEventAt).toLocaleTimeString(undefined, {
     hour: "numeric",
     minute: "2-digit",
@@ -188,6 +196,18 @@ export function useStuckThreadBannerItem(
         {label ? <> · {label}</> : null}.{" "}
         {messages(msg("Restart stops the run and sends continue."))}
       </>
+    ),
+    children: recentActivity.length > 0 && (
+      <details className="mt-1">
+        <summary className="cursor-pointer">{messages(msg("View activity"))}</summary>
+        <ul className="my-1 list-disc ps-4">
+          {recentActivity.map((entry) => (
+            <li key={entry.id} className="break-words">
+              {entry.label}
+            </li>
+          ))}
+        </ul>
+      </details>
     ),
     actions: (
       <Button

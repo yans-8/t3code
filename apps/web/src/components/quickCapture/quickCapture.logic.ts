@@ -52,6 +52,7 @@ export function quickCaptureTargetOptions(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly selected: QuickCaptureTarget | null;
   readonly threadLimit?: number;
+  readonly selectedKey?: string;
 }) {
   const projectTitles = new Map(
     input.projects.map((project) => [`${project.environmentId}:${project.id}`, project.title]),
@@ -76,7 +77,8 @@ export function quickCaptureTargetOptions(input: {
         projectTitle: null,
       };
     });
-  const selectedKey = input.selected ? quickCaptureTargetKey(input.selected) : null;
+  const selectedKey =
+    input.selectedKey || (input.selected ? quickCaptureTargetKey(input.selected) : null);
   const limit = input.threadLimit ?? 20;
   const threads: QuickCaptureOption[] = [];
   for (const thread of input.threads

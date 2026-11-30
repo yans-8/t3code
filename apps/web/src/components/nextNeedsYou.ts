@@ -16,6 +16,10 @@ import { environmentThreadShells } from "../state/threads";
 import { stuckThreads } from "../stuckThreads";
 import type { StuckThread } from "../stuckThreads.logic";
 import { buildThreadRouteParams } from "../threadRoutes";
+import {
+  openSessionMode,
+  sessionCoordinatorRefFromParams,
+} from "./sessionMode/sessionModeNavigation";
 import { readOpenThreadKey } from "./BackgroundThreadAnnouncer";
 import {
   filterSidebarV2VisibleThreads,
@@ -221,6 +225,7 @@ export function startNextNeedsYou(
       stuckThreads.getSnapshot(),
       registry.get(needsYouScopeAtom),
     );
+    openKey = readOpenThreadKey(router);
     const next = resolveNextNeedsYou(queue, openKey);
     if (next === null) {
       sessionKey = null;
@@ -234,6 +239,11 @@ export function startNextNeedsYou(
     }
     // Opening a review marks it read immediately. Leave it on screen for the user.
     sessionKey = next.kind === "review" ? null : next.key;
+    const coordinator = sessionCoordinatorRefFromParams(router.state.matches.at(-1)?.params ?? {});
+    if (coordinator) {
+      void openSessionMode(router, coordinator, next.ref);
+      return;
+    }
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(next.ref),

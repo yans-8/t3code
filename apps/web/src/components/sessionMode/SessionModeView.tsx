@@ -1,4 +1,10 @@
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { requestThreadReview } from "../threadReview";
+import { useStableReviewQueue } from "../useStableReviewQueue";
+import {
+  parseScopedThreadKey,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -31,6 +37,7 @@ import {
 import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason, resolveSidebarThreadStatus } from "../Sidebar.logic";
+import { NextNeedsYouButton } from "../chat/NextNeedsYouButton";
 import { ThreadCycle } from "../chat/useThreadCycle";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
@@ -63,6 +70,7 @@ export function SessionModeView(props: {
   const router = useRouter();
   const { touch, phone } = useTouchLayout();
   const verticalTabs = useMediaQuery("md");
+  const showNext = useClientSettings((settings) => settings.showNextNeedsYouButton);
   const source = useClientSettings((settings) => settings.sessionLaneSource);
   const coordinatorKey = scopedThreadKey(coordinatorRef);
   const coordinator = useQuietThreadShell(coordinatorRef);
@@ -97,16 +105,26 @@ export function SessionModeView(props: {
       return { key: scopedThreadKey(ref), ref, title: thread.title };
     },
   );
-  const needsYouLanes: ReadonlyArray<Omit<Lane, "title">> = needsYouQueue.filter(
+  const reviewQueue = useStableReviewQueue(needsYouQueue, coordinatorKey);
+  const needsYouLanes: ReadonlyArray<Omit<Lane, "title">> = reviewQueue.visible.filter(
     (entry) => entry.key !== coordinatorKey,
   );
-  const requestedSessionLane = sessionLanes.find((lane) => lane.key === pane);
+  const requested = pane ? parseScopedThreadKey(pane) : null;
+  const requestedShell = requested ? readThreadShell(requested) : null;
+  const candidates = source === "session" ? sessionLanes : needsYouLanes;
+  // Next can select another environment or an unread result that becomes read on entry.
   const lanes =
-    source === "session"
-      ? sessionLanes
-      : requestedSessionLane && !needsYouLanes.some((lane) => lane.key === pane)
-        ? [...needsYouLanes, requestedSessionLane]
-        : needsYouLanes;
+    requested &&
+    requestedShell &&
+    !requestedShell.archivedAt &&
+    !requestedShell.deletedAt &&
+    pane !== coordinatorKey &&
+    !candidates.some((lane) => lane.key === pane)
+      ? [...candidates, { key: scopedThreadKey(requested), ref: requested }]
+      : candidates;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const composerLanes = useRef(new Set<string>());
+  const restoreEditorIn = useRef<string | null>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const tabId = useId();
   const activePane =
@@ -164,6 +182,8 @@ export function SessionModeView(props: {
   const selectTab = (index: number, focus = false) => {
     const tab = tabs[index];
     if (!tab) return;
+    restoreEditorIn.current =
+      !focus && !touch && composerLanes.current.has(tab.key) ? tab.key : null;
     props.onSelectPane(tab.key === PLATE_TAB ? undefined : tab.key);
     if (focus) tabListRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
   };
@@ -174,6 +194,27 @@ export function SessionModeView(props: {
       inline: verticalTabs ? "start" : "nearest",
     });
   }, [activeTabIndex, tabListRef, verticalTabs]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores focus after an explicitly selected lane and its lazy composer have mounted
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || restoreEditorIn.current !== activePane) return;
+    const restore = () => {
+      const editor = panel.querySelector<HTMLElement>(
+        '[data-chat-composer-form] [contenteditable="true"][role="textbox"]',
+      );
+      if (!editor) return false;
+      editor.focus({ preventScroll: true });
+      restoreEditorIn.current = null;
+      return true;
+    };
+    if (restore()) return;
+    const observer = new MutationObserver(() => {
+      if (restore()) observer.disconnect();
+    });
+    observer.observe(panel, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [activePane, panelRef, restoreEditorIn]);
 
   const { unsettleThread, unarchiveThread } = useThreadActions();
   const settleThread = useOrchestrationCommand(
@@ -355,57 +396,108 @@ export function SessionModeView(props: {
   }
 
   const tabButtons = tabs.map((tab, index) => (
-    <SharedTooltipTrigger
-      key={tab.key}
-      label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
-      side={verticalTabs ? "right" : "bottom"}
-      render={
-        <button
-          type="button"
-          role="tab"
-          id={`${tabId}-${index}`}
-          aria-selected={tab.key === activePane}
-          aria-controls={`${tabId}-panel`}
-          aria-label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
-          tabIndex={tab.key === activePane ? 0 : -1}
-          onClick={() => selectTab(index)}
-          onKeyDown={(event) => {
-            const rtl = !verticalTabs && getComputedStyle(event.currentTarget).direction === "rtl";
-            const forward = verticalTabs ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight";
-            const backward = verticalTabs ? "ArrowUp" : rtl ? "ArrowRight" : "ArrowLeft";
-            const next =
-              event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? tabs.length - 1
-                  : event.key === forward
-                    ? (index + 1) % tabs.length
-                    : event.key === backward
-                      ? (index + tabs.length - 1) % tabs.length
-                      : null;
-            if (next === null) return;
-            event.preventDefault();
-            selectTab(next, true);
-          }}
-          className={cn(
-            "flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:max-w-60 md:w-full",
-            tab.key === activePane && "bg-accent font-semibold text-accent-foreground",
-            touch && "min-h-11",
-          )}
-        />
-      }
-    >
-      {tab.status !== null ? (
-        <span
-          aria-hidden
-          className={cn(
-            "size-1.5 shrink-0 rounded-full bg-muted-foreground",
-            tab.attention && "bg-primary",
-          )}
-        />
-      ) : null}
-      <span className="min-w-0 max-md:truncate md:line-clamp-2">{tab.title}</span>
-    </SharedTooltipTrigger>
+    <div key={tab.key} className="group/lane flex min-w-0 items-center gap-0.5">
+      <SharedTooltipTrigger
+        key={tab.key}
+        label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+        side={verticalTabs ? "right" : "bottom"}
+        render={
+          <button
+            type="button"
+            role="tab"
+            id={`${tabId}-${index}`}
+            aria-selected={tab.key === activePane}
+            aria-controls={`${tabId}-panel`}
+            aria-label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+            tabIndex={tab.key === activePane ? 0 : -1}
+            data-thread-review-trigger={index >= 2 || undefined}
+            onPointerEnter={() => {
+              if (source === "needs-you") reviewQueue.hold(tab.key);
+            }}
+            onFocus={() => {
+              if (source === "needs-you") reviewQueue.hold(tab.key);
+            }}
+            onClick={() => selectTab(index)}
+            onKeyDown={(event) => {
+              const lane = index >= 2 ? lanes[index - 2] : undefined;
+              if (
+                lane &&
+                (event.key === " " || event.key === "Enter") &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey
+              ) {
+                event.preventDefault();
+                if (!event.repeat)
+                  requestThreadReview({
+                    ref: lane.ref,
+                    mode: event.key === " " ? "peek" : "review",
+                    openThread: () => selectTab(index),
+                  });
+                return;
+              }
+              const rtl =
+                !verticalTabs && getComputedStyle(event.currentTarget).direction === "rtl";
+              const forward = verticalTabs ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight";
+              const backward = verticalTabs ? "ArrowUp" : rtl ? "ArrowRight" : "ArrowLeft";
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? tabs.length - 1
+                    : event.key === forward
+                      ? (index + 1) % tabs.length
+                      : event.key === backward
+                        ? (index + tabs.length - 1) % tabs.length
+                        : null;
+              if (next === null) return;
+              event.preventDefault();
+              selectTab(next, true);
+            }}
+            className={cn(
+              "flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:max-w-60 md:w-full",
+              tab.key === activePane && "bg-accent font-semibold text-accent-foreground",
+              touch && "min-h-11",
+            )}
+          />
+        }
+      >
+        {tab.status !== null ? (
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 shrink-0 rounded-full bg-muted-foreground",
+              tab.attention && "bg-primary",
+            )}
+          />
+        ) : null}
+        <span className="min-w-0 max-md:truncate md:line-clamp-2">{tab.title}</span>
+      </SharedTooltipTrigger>
+      {index >= 2 && tab.key !== activePane && (
+        <SharedTooltipTrigger
+          label={gt("Review without leaving this lane")}
+          render={
+            <button
+              type="button"
+              data-thread-review-trigger
+              aria-label={gt("Review {title}", { title: tab.title })}
+              className="shrink-0 rounded px-1 text-xs text-muted-foreground hover:text-foreground md:opacity-0 md:group-hover/lane:opacity-100 md:group-focus-within/lane:opacity-100"
+              onClick={() => {
+                const lane = lanes[index - 2];
+                if (lane)
+                  requestThreadReview({
+                    ref: lane.ref,
+                    mode: "review",
+                    openThread: () => selectTab(index),
+                  });
+              }}
+            />
+          }
+        >
+          {gt("Review")}
+        </SharedTooltipTrigger>
+      )}
+    </div>
   ));
 
   return (
@@ -420,6 +512,7 @@ export function SessionModeView(props: {
           </span>
         ) : null}
         {sourceToggle}
+        {(showNext || touch) && <NextNeedsYouButton threadKey={activePane} />}
         <SharedTooltipTrigger
           render={
             <Button variant="ghost" size="icon-xs" aria-label={laneCostLabel}>
@@ -462,6 +555,11 @@ export function SessionModeView(props: {
             {tabButtons.slice(0, 2)}
           </div>
           <div className="flex gap-1 md:min-h-0 md:flex-col md:overflow-y-auto">
+            {source === "needs-you" && reviewQueue.incoming > 0 && (
+              <Button size="xs" variant="ghost-muted" onClick={reviewQueue.reveal}>
+                {gt("Show {count} new", { count: reviewQueue.incoming })}
+              </Button>
+            )}
             {tabButtons.slice(2)}
           </div>
         </div>
@@ -469,6 +567,12 @@ export function SessionModeView(props: {
           id={`${tabId}-panel`}
           aria-labelledby={`${tabId}-${activeTabIndex}`}
           role="tabpanel"
+          ref={panelRef}
+          onFocusCapture={(event) => {
+            if (event.target.closest('[data-chat-composer-form] [contenteditable="true"]'))
+              composerLanes.current.add(activePane);
+            else composerLanes.current.delete(activePane);
+          }}
           className="flex min-h-0 min-w-0 flex-1"
         >
           {activeLane ? (

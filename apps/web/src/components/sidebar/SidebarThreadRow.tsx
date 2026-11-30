@@ -3,6 +3,7 @@ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { StuckForLabel, useStuckThread } from "../StuckThread";
+import { requestThreadReview } from "../threadReview";
 import type { NeedsYouEntry } from "../nextNeedsYou";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
@@ -974,6 +975,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     }
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
+    if (event.key === " " || props.needsYouEntry) {
+      if (!event.repeat)
+        requestThreadReview({ ref: threadRef, mode: event.key === " " ? "peek" : "review" });
+      return;
+    }
     onThreadActivate(threadRef);
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
@@ -1593,6 +1599,22 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <RelativeTimeLabel timestamp={new Date(props.needsYouEntry.sinceMs).toISOString()} />
           </span>
         ) : null}
+        <SharedTooltipTrigger
+          label={gt("Hold Space on the row to peek")}
+          render={
+            <button
+              type="button"
+              data-thread-review-trigger
+              className="shrink-0 rounded px-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+              onClick={(event) => {
+                event.stopPropagation();
+                requestThreadReview({ ref: threadRef, mode: "review" });
+              }}
+            />
+          }
+        >
+          {gt("Review")}
+        </SharedTooltipTrigger>
         {stuckRun !== null ? (
           <button
             type="button"
@@ -1624,6 +1646,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     return (
       <li
         data-thread-item={threadKey}
+        data-needs-you-row={needsYou || undefined}
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(

@@ -31,6 +31,8 @@ import { useOpenThreadPage } from "../workflows/WorkflowThreadPane";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SessionPlateTable } from "./SessionPlateTable";
+import { readSessionPlate } from "./sessionPlate";
 import { SessionResizeHandle } from "./SessionResizeHandle";
 import { type LaneArtifactKind, pickLaneArtifact, pinnedCardSummary } from "./sessionMode.logic";
 
@@ -114,9 +116,12 @@ function SessionPinnedMessage(props: {
 }
 
 /** The thread's own chat, embedded as side chats are; tool diffs and commands open the thread. */
-function EmbeddedSessionChat(props: {
+export function EmbeddedSessionChat(props: {
   readonly threadRef: ScopedThreadRef;
   readonly timelineWindow?: TimelineWindow;
+  readonly reviewTarget?:
+    | import("../ThreadNotificationCoordinator.logic").ThreadNotificationTarget
+    | undefined;
 }) {
   const gt = useGT();
   const openThreadPage = useOpenThreadPage();
@@ -145,6 +150,7 @@ function EmbeddedSessionChat(props: {
             routeKind="server"
             embedded={panel}
             receiveThreadNotifications
+            reviewTarget={props.reviewTarget}
             {...(props.timelineWindow ? { timelineWindow: props.timelineWindow } : {})}
           />
         </ComposerHandleContext>
@@ -168,6 +174,7 @@ export function SessionCoordinator(props: {
     props.view === "general" ? null : props.threadRef,
     "plate",
   );
+  const plate = artifact && readSessionPlate(artifact.text);
   const postedAt =
     artifact === null
       ? null
@@ -207,8 +214,12 @@ export function SessionCoordinator(props: {
           </div>
           {artifact === null ? (
             <p className="px-3 pb-3 text-xs text-muted-foreground">
-              <T>The plate shows here when the coordinator posts a table.</T>
+              <T>The plate appears when the coordinator publishes a task list.</T>
             </p>
+          ) : plate ? (
+            <div className="mx-auto w-full max-w-4xl px-3 pb-3">
+              <SessionPlateTable plate={plate} coordinator={props.threadRef} />
+            </div>
           ) : (
             <SessionPinnedMessage
               threadRef={props.threadRef}

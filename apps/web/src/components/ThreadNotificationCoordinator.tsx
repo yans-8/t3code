@@ -30,7 +30,7 @@ import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
-import { environmentThreadShells } from "../state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -41,7 +41,14 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
-import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "./Sidebar.logic";
+import { requestThreadReview } from "./threadReview";
+import { isConfirmedMailTurn } from "./threadReviewSummary";
+import { ThreadNotificationDescription } from "./ThreadNotificationDescription";
+import {
+  resolveNeedsYouReason,
+  resolveSidebarThreadStatus,
+  type SidebarThreadStatus,
+} from "./Sidebar.logic";
 import {
   createThreadNotificationGate,
   isSnoozedForNotification,
@@ -172,7 +179,17 @@ export function startThreadNotifications(
               requestId: state.requestId,
             }
           : undefined;
-    const openNotificationThread = () => {
+    const ref = { environmentId, threadId: thread.id };
+    if (
+      kind === "completion" &&
+      isConfirmedMailTurn(
+        registry.get(environmentThreadDetails.visibleTurnItemsAtom(ref)),
+        thread.latestRun?.runId ?? null,
+      )
+    )
+      return;
+    const reason = resolveNeedsYouReason(thread);
+    const navigateToThread = () => {
       const currentThreads = watched.get(environmentId)?.previous;
       const lane = currentThreads?.get(thread.id)?.thread;
       if (
@@ -201,6 +218,19 @@ export function startThreadNotifications(
         params: { environmentId, threadId: thread.id },
         ...(target === undefined ? {} : { state: { threadNotificationTarget: target } }),
       });
+    };
+    const openNotificationThread = (forceReview = false) => {
+      if (
+        (forceReview || status === "approval" || status === "input") &&
+        requestThreadReview({
+          ref: { environmentId, threadId: thread.id },
+          mode: "review",
+          target,
+          openThread: navigateToThread,
+        })
+      )
+        return;
+      navigateToThread();
     };
     if (
       registry
@@ -240,7 +270,21 @@ export function startThreadNotifications(
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: (
+          <ThreadNotificationDescription
+            refToThread={ref}
+            title={thread.title}
+            requestId={state.requestId}
+            reason={reason ? m(reason) : null}
+          />
+        ),
+        actionProps: {
+          children: m(msg("Review")),
+          onClick: () => {
+            toastManager.close(toastId);
+            openNotificationThread(true);
+          },
+        },
         data: {
           hideCopyButton: true,
           onActivate: () => {
@@ -273,7 +317,7 @@ export function startThreadNotifications(
       return;
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body: reason ? `${thread.title} · ${m(reason)}` : thread.title,
         tag: threadNotificationTag(environmentId, thread.id),
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.

@@ -62,6 +62,7 @@ export const SET_SNAP_SHOT_ANIMATION_DESTINATION_CHANNEL =
   "desktop:set-snap-shot-animation-destination";
 export const DISMISS_SNAP_SHOT_ANIMATION_CHANNEL = "desktop:dismiss-snap-shot-animation";
 export const ACKNOWLEDGE_SNAP_SHOT_CHANNEL = "desktop:acknowledge-snap-shot";
+export const GET_QUICK_CAPTURE_SOURCE_CHANNEL = "desktop:get-quick-capture-source";
 export const GET_QUICK_CAPTURE_STATE_CHANNEL = "desktop:get-quick-capture-state";
 export const SET_QUICK_CAPTURE_SHORTCUT_SUPPRESSED_CHANNEL =
   "desktop:set-quick-capture-shortcut-suppressed";

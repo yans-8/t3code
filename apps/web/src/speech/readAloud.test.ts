@@ -1,6 +1,12 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import { claimReading, currentReadingKey, readAloud, stopReading } from "./readAloud";
+import {
+  claimReading,
+  currentReadingKey,
+  readAloud,
+  stopReading,
+  toggleReadingPause,
+} from "./readAloud";
 
 const speech = vi.hoisted(() => ({
   plays: [] as Array<{ text: string; onEnd: () => void; stopped: boolean }>,
@@ -68,4 +74,15 @@ it("does not let a released reading clear the one that replaced it", () => {
   release();
 
   expect(currentReadingKey()).toBe("button");
+});
+
+it("resumes the same reading and releases it after a pause", () => {
+  const pause = vi.fn();
+  const release = claimReading("invoice", vi.fn(), pause);
+  toggleReadingPause("other reply");
+  toggleReadingPause("invoice");
+  toggleReadingPause("invoice");
+  expect(pause.mock.calls).toEqual([[true], [false]]);
+  release();
+  expect(currentReadingKey()).toBeNull();
 });

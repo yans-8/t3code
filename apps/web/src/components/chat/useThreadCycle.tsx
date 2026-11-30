@@ -28,6 +28,7 @@ export function useThreadCycle({
     if (
       event.defaultPrevented ||
       event.isComposing ||
+      (event.target instanceof Element && event.target.closest("[data-thread-review]") !== null) ||
       event.key !== "Tab" ||
       !event.ctrlKey ||
       event.metaKey ||

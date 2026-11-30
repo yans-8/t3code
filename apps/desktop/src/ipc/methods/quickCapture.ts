@@ -6,6 +6,15 @@ import * as DesktopQuickCapture from "../../quickCapture/DesktopQuickCapture.ts"
 import * as IpcChannels from "../channels.ts";
 import { makeIpcMethod } from "../DesktopIpc.ts";
 
+export const getQuickCaptureSource = makeIpcMethod({
+  channel: IpcChannels.GET_QUICK_CAPTURE_SOURCE_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.quickCapture.getSource")(function* (_, event) {
+    return yield* (yield* DesktopQuickCapture.DesktopQuickCapture).sourceFor(event?.sender.id);
+  }),
+});
+
 export const getQuickCaptureState = makeIpcMethod({
   channel: IpcChannels.GET_QUICK_CAPTURE_STATE_CHANNEL,
   payload: Schema.Void,

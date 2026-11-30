@@ -50,6 +50,11 @@ export const SCENARIOS = [
     name: "Session plate",
     file: "./dev-replay/session_plate_transcript.ndjson",
   },
+  {
+    id: "invoice-activity",
+    name: "Invoice evidence",
+    file: "./dev-replay/invoice_activity.ndjson",
+  },
   { id: "session-lane", name: "Session lane", file: "./dev-replay/session_lane_transcript.ndjson" },
   { id: "stall", name: "Goes silent", file: "./dev-replay/stall_transcript.ndjson" },
   {

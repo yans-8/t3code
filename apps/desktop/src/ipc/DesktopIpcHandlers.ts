@@ -81,6 +81,7 @@ import {
 } from "./methods/snapShot.ts";
 import {
   closeQuickCapture,
+  getQuickCaptureSource,
   getQuickCaptureState,
   setQuickCaptureShortcutSuppressed,
 } from "./methods/quickCapture.ts";
@@ -140,6 +141,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setSnapShotAnimationDestination);
   yield* ipc.handle(dismissSnapShotAnimation);
   yield* ipc.handle(acknowledgeSnapShot);
+  yield* ipc.handle(getQuickCaptureSource);
   yield* ipc.handle(getQuickCaptureState);
   yield* ipc.handle(setQuickCaptureShortcutSuppressed);
   yield* ipc.handle(closeQuickCapture);

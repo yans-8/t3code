@@ -22,6 +22,7 @@ import { AppRouteModal } from "../components/AppRouteModal";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { claimReading } from "./readingPlaybackStore";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
 import {
   chooseAudioDestination,
@@ -754,7 +755,10 @@ it("does not resend a failed recording after consent is revoked", async () => {
   setup({ destination: "env-a" });
   mocks.transcripts = [new Error("inference failed")];
   await using screen = await render(<Probe />);
+  const stopReply = vi.fn();
+  claimReading("reply", stopReply);
   await act(() => mocks.voice.start());
+  expect(stopReply).toHaveBeenCalledWith("stopped");
   await act(() => mocks.voice.stop());
   expect(mocks.voice.state.phase).toBe("error");
   setDestination(null);

@@ -1,3 +1,4 @@
+import { useStableReviewQueue } from "./useStableReviewQueue";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
@@ -622,10 +623,14 @@ function useSidebarThreads(input: {
   const attentionCandidates = new Map(
     [...activeThreads, ...pinnedThreads].map((thread) => [threadShellKey(thread), thread]),
   );
+  const reviewQueue = useStableReviewQueue(
+    needsYouQueue.filter((entry) => attentionCandidates.has(entry.key)),
+    projectScopeKey,
+  );
   const needsYouEntries =
     folderGroups === null
       ? []
-      : needsYouQueue.flatMap((entry) => {
+      : reviewQueue.visible.flatMap((entry) => {
           const thread = attentionCandidates.get(entry.key);
           return thread ? [{ entry, thread }] : [];
         });
@@ -745,6 +750,7 @@ function useSidebarThreads(input: {
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
+    reviewQueue,
     needsYouEntries,
     needsYouKeys,
     personalFolders: personalFolderList,
@@ -1626,6 +1632,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfExpanded,
     toggleWorkingShelf,
     projectFolders,
+    reviewQueue,
     needsYouEntries,
     needsYouKeys,
     personalFolders,
@@ -4120,6 +4127,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
                 <ul
                   ref={attachTreeRef}
+                  onPointerOver={(event) => {
+                    const key = (event.target as Element).closest<HTMLElement>(
+                      "[data-needs-you-row]",
+                    )?.dataset.threadItem;
+                    if (key) reviewQueue.hold(key);
+                  }}
+                  onFocusCapture={(event) => {
+                    const key =
+                      event.target.closest<HTMLElement>("[data-needs-you-row]")?.dataset.threadItem;
+                    if (key) reviewQueue.hold(key);
+                  }}
                   // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
                   // controls.
                   role="presentation"
@@ -4373,6 +4391,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <span className="font-normal tabular-nums text-sidebar-muted-foreground">
                                 {needsYouEntries.length}
                               </span>
+                              {reviewQueue.incoming > 0 && (
+                                <button
+                                  type="button"
+                                  className="ms-auto text-xs font-medium text-primary"
+                                  onClick={reviewQueue.reveal}
+                                >
+                                  {gt("Show {count} new", { count: reviewQueue.incoming })}
+                                </button>
+                              )}
                             </li>,
                           );
                         }

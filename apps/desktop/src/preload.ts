@@ -341,6 +341,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   installUpdate: (expectedVersion) =>
     ipcRenderer.invoke(IpcChannels.UPDATE_INSTALL_CHANNEL, expectedVersion),
   quickCapture: {
+    getSource: () => ipcRenderer.invoke(IpcChannels.GET_QUICK_CAPTURE_SOURCE_CHANNEL),
     getState: () => ipcRenderer.invoke(IpcChannels.GET_QUICK_CAPTURE_STATE_CHANNEL),
     setShortcutSuppressed: (suppressed) =>
       ipcRenderer.invoke(IpcChannels.SET_QUICK_CAPTURE_SHORTCUT_SUPPRESSED_CHANNEL, suppressed),

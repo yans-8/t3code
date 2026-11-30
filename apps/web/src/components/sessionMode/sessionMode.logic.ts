@@ -9,6 +9,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 
+import { readSessionPlate } from "./sessionPlate";
 import { findEmailDrafts } from "../chat/EmailCard.logic";
 
 /** Side-by-side lanes: Mac and web with a mouse, or an iPad. A phone pages one lane at a time. */
@@ -248,7 +249,7 @@ export function hasEmailFence(text: string): boolean {
 }
 
 /**
- * The message a lane pins. The plate is the newest reply with a table; an item is the newest
+ * The message a lane pins. The plate is the newest published task table; an item is the newest
  * reply with an email card, else the newest reply. Commentary and delivered notes never pin.
  */
 export function pickLaneArtifact(
@@ -256,15 +257,20 @@ export function pickLaneArtifact(
   kind: LaneArtifactKind,
 ): AssistantMessageItem | null {
   let newestReply: AssistantMessageItem | null = null;
+  let legacyPlate: AssistantMessageItem | null = null;
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index]!.item;
     if (item.type !== "assistant_message" || item.phase === "commentary" || item.delivery) {
       continue;
     }
-    if (kind === "plate" ? hasMarkdownTable(item.text) : hasEmailFence(item.text)) return item;
+    if (kind === "plate") {
+      const plate = readSessionPlate(item.text);
+      if (plate?.published) return item;
+      if (plate && !legacyPlate) legacyPlate = item;
+    } else if (hasEmailFence(item.text)) return item;
     if (newestReply === null) newestReply = item;
   }
-  return kind === "item" ? newestReply : null;
+  return kind === "item" ? newestReply : legacyPlate;
 }
 
 const MARKDOWN_LINE_MARKERS = /^\s{0,3}(#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)+/;

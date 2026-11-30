@@ -1,3 +1,4 @@
+import { stopReading } from "./readingPlaybackStore";
 import {
   cancelEnvironmentSpeechModelDownload,
   downloadEnvironmentSpeechModel,
@@ -397,11 +398,13 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const request = ++startRequestRef.current;
     const owner = latestRef.current.input.ownerKey;
     if (onDevice) {
+      stopReading();
       await session.start(createTarget());
       return;
     }
     if (!prepared) return;
     if (cloudProvider) {
+      stopReading();
       await session.start(createTarget());
       return;
     }
@@ -445,6 +448,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         return;
     }
 
+    stopReading();
     await session.start(createTarget(), (latestStatus) => void handleStatus(latestStatus));
   });
 

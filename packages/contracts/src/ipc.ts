@@ -1251,6 +1251,7 @@ export interface DesktopBridge {
   /** The global quick capture shortcut and its window; absent in older desktop builds. */
   quickCapture?: {
     getState: () => Promise<DesktopQuickCaptureState>;
+    getSource?: () => Promise<string | null>;
     /** Releases the shortcut while Settings records a new one. */
     setShortcutSuppressed: (suppressed: boolean) => Promise<void>;
     /** Closes the capture window, handing focus back to the app that had it. */
