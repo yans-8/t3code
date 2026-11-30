@@ -32,6 +32,8 @@ export function SessionPlateTable({
   const shell = useQuietThreadShell(coordinator);
   const threads = useQuietThreadShells();
   const sessionTag = sessionThreadTag(coordinator.threadId);
+  const atlasPlate =
+    plate.headers.map((header) => header.trim().toLowerCase()).join("|") === "#|item|deal|needs";
   const lanes = threads.filter(
     (thread) =>
       thread.environmentId === coordinator.environmentId &&
@@ -91,6 +93,9 @@ export function SessionPlateTable({
                 ) +
                 "\n\n" +
                 plate.headers.map((h, i) => h + ": " + row.cells[i]).join("\n") +
+                (atlasPlate
+                  ? "\n\nUse the atlas-session skill's Lane workflow. Match this row to the current Atlas desk before acting and settle after verifying completion."
+                  : "") +
                 "\n\nSession thread: " +
                 coordinator.threadId,
               attachments: [],
@@ -107,7 +112,9 @@ export function SessionPlateTable({
         const r = await unsettle({ environmentId, input: { threadId, reason: "user" } });
         if (r._tag === "Failure") throw squashAtomCommandFailure(r);
       }
-      for (const value of [sessionTag, rowTag]) {
+      for (const value of atlasPlate
+        ? [sessionTag, rowTag, "atlas:plate-item"]
+        : [sessionTag, rowTag]) {
         if (current?.source.tags?.includes(value)) continue;
         const result = await tag({ environmentId, input: { threadId, tag: value, tagged: true } });
         if (result._tag === "Failure") throw squashAtomCommandFailure(result);

@@ -4,6 +4,7 @@ import {
   EnvironmentId,
   MessageId,
   type OrchestrationV2Command,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
   ProviderThreadId,
@@ -11,6 +12,7 @@ import {
   ProviderSessionId,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -1007,6 +1009,97 @@ it.effect.each([
     yield* Fiber.join(fiber);
     expect(dispatched).toEqual(settles ? ["thread.settle"] : []);
   }),
+);
+
+it.effect(
+  "batches completed Atlas lanes into one General refresh and ignores manual closes",
+  () => {
+    const projectId = ProjectId.make("project:atlas");
+    const coordinatorId = ThreadId.make("atlas-general");
+    const first = ThreadId.make("atlas-task-lane");
+    const second = ThreadId.make("atlas-plan-lane");
+    const direct = ThreadId.make("atlas-direct-lane");
+    const manual = ThreadId.make("atlas-manual-lane");
+    const tags = new Map([
+      [first, ["session:atlas-general", "atlas:41bd4933-bd47-4d70-90a3-8cc0fcf16404"]],
+      [second, ["session:atlas-general", "atlas:deal-plan-batch"]],
+      [direct, ["session:atlas-general", "atlas:plate-item"]],
+      [manual, ["session:atlas-general", "atlas:needs_call:42"]],
+    ]);
+    const runId = RunId.make("atlas-run");
+    const dispatched: OrchestrationV2ServerCommand[] = [];
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadShell: () =>
+            Effect.succeed({
+              projectId,
+              archivedAt: null,
+              deletedAt: null,
+              settledOverride: null,
+            } as OrchestrationV2ThreadShell),
+          getThreadEventSequence: () => Effect.succeed(0),
+          restartContinuationPending: () => Effect.succeed(false),
+          getThreadRecords: (id) =>
+            Effect.succeed({
+              thread: {
+                id,
+                projectId,
+                deletedAt: null,
+                tags: tags.get(id),
+                modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+              },
+              runs: [{ id: runId, ordinal: 1, status: "completed" }],
+              turnItems: [],
+            } as unknown as OrchestrationV2ThreadProjection),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command);
+              return {
+                sequence: dispatched.length,
+                storedEvents:
+                  command.type === "thread.settle"
+                    ? [{ event: { type: "thread.settled" } } as OrchestrationV2StoredEvent]
+                    : [],
+              };
+            }),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(layerReceiptsTest),
+    );
+    return Effect.gen(function* () {
+      const service = yield* ThreadManagementService.ThreadManagementService;
+      yield* service.settleAfterRun({ projectId, threadId: first, runId });
+      yield* TestClock.adjust("1 second");
+      yield* service.settleAfterRun({ projectId, threadId: second, runId });
+      yield* service.settleAfterRun({ projectId, threadId: direct, runId });
+      yield* service.settleThread({
+        threadId: manual,
+        commandId: CommandId.make("manual-finish"),
+        byOwnAgent: false,
+      });
+      expect(dispatched.map((command) => command.type)).toEqual([
+        "thread.settle",
+        "thread.settle",
+        "thread.settle",
+        "thread.settle",
+      ]);
+      yield* TestClock.adjust("3 seconds");
+      const messages = dispatched.filter((command) => command.type === "message.dispatch");
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        threadId: coordinatorId,
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "system",
+      });
+      expect(messages[0]?.text).toContain(first);
+      expect(messages[0]?.text).toContain(second);
+      expect(messages[0]?.text).toContain(direct);
+      expect(messages[0]?.text).not.toContain(manual);
+    }).pipe(Effect.provide(layerTest));
+  },
 );
 
 // The agent reads a message steered in after it asked to settle and ends on a question.

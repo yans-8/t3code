@@ -51,6 +51,7 @@ import {
   type ProviderSessionId,
   resolveProjectProviderInstanceEnabled,
   RunId,
+  sessionCoordinatorIdFromTag,
   type ScheduledTaskId,
   ThreadId,
   type TurnItemId,
@@ -677,6 +678,7 @@ function latestSteerableRun(
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
+const SESSION_REFILL_BATCH_WINDOW = "3 seconds";
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
 const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
@@ -1291,6 +1293,73 @@ const make = Effect.gen(function* () {
     return settledResult(yield* evaluate((yield* getProjectThreadRecords(input, ["runs"])).runs));
   });
 
+  const pendingSessionRefills = new Map<string, Map<ThreadId, readonly string[]>>();
+  const enqueueSessionRefill = Effect.fn("orchestrationV2.threadManagement.enqueueSessionRefill")(
+    function* (
+      lane: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "projectId" | "tags">,
+      sequence: number,
+    ) {
+      const tags = lane.tags ?? [];
+      const atlasRefs = tags.filter((tag) =>
+        /^atlas:(?:[0-9a-f-]{36}|needs_call:[0-9]+|deal-plan-batch|plate-item)$/i.test(tag),
+      );
+      if (atlasRefs.length === 0) return;
+      const coordinators = tags
+        .map(sessionCoordinatorIdFromTag)
+        .filter((id) => id !== null && id !== "" && id !== lane.id);
+      if (coordinators.length !== 1) return;
+      const coordinatorId = ThreadId.make(coordinators[0]!);
+      const batchKey = `${lane.projectId.length}:${lane.projectId}${coordinatorId}`;
+      const pending = pendingSessionRefills.get(batchKey);
+      if (pending) {
+        pending.set(lane.id, atlasRefs);
+        return;
+      }
+
+      const lanes = new Map([[lane.id, atlasRefs]]);
+      pendingSessionRefills.set(batchKey, lanes);
+      yield* Effect.gen(function* () {
+        yield* Effect.sleep(SESSION_REFILL_BATCH_WINDOW);
+        pendingSessionRefills.delete(batchKey);
+        const coordinator = yield* orchestrator.getThreadShell(coordinatorId);
+        if (
+          !coordinator ||
+          coordinator.projectId !== lane.projectId ||
+          coordinator.archivedAt !== null ||
+          coordinator.deletedAt !== null ||
+          coordinator.settledOverride === "settled"
+        )
+          return;
+        const batchId = `session-refill:${coordinatorId}:${sequence}`;
+        yield* dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`server:${batchId}`),
+          threadId: coordinatorId,
+          messageId: MessageId.make(`message:${batchId}`),
+          text:
+            "Atlas Session automatic refill. These Atlas lanes settled after their agents finished. " +
+            "Follow the atlas-session coordinator refresh workflow once for this entire batch. " +
+            "Verify completion from Atlas before reporting it. For a deal-plan batch or an item opened directly from Plate, use the lane's final result to identify the Atlas items before checking them. " +
+            "Report what was confirmed in one short line and post the full current desk table, keeping other open lanes available. " +
+            "Keep still-open items eligible for picking. Do not change any Atlas records or open lanes as part of this refill. " +
+            "Do not show identifiers in your reply. Settled lanes and Atlas references: " +
+            [...lanes]
+              .map(([threadId, atlasRefs]) => `${threadId} (${atlasRefs.join(", ")})`)
+              .join("; "),
+          notification: {
+            source: { kind: "command" },
+            outcome: "updated",
+            summary: "Refreshing the Atlas Plate",
+          },
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "system",
+          creationSource: "server",
+        });
+      }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
+    },
+  );
+
   const settleAfterRun: ThreadManagementServiceShape["settleAfterRun"] = Effect.fn(
     "orchestrationV2.threadManagement.settleAfterRun",
   )(function* (input) {
@@ -1389,6 +1458,12 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         expectedLatestRunId: latest.id,
       }).pipe(
+        Effect.tap((result) =>
+          !result.replayed &&
+          result.storedEvents.some(({ event }) => event.type === "thread.settled")
+            ? enqueueSessionRefill(records.thread, result.sequence)
+            : Effect.void,
+        ),
         Effect.as(true),
         // A notification can start between the projection read and the guarded dispatch.
         Effect.catchTags({
