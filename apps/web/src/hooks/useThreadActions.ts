@@ -1024,7 +1024,7 @@ export function useThreadActions() {
           description,
         }),
       );
-    const retryContext = async (configureDefault: boolean) => {
+    const retryContext = async (configureDefault: boolean, closeNotice: () => void) => {
       if (configureDefault) {
         const thread = readThreadShell(source);
         const settings = appAtomRegistry.get(
@@ -1065,6 +1065,7 @@ export function useThreadActions() {
         },
       });
       if (retry._tag === "Success") {
+        closeNotice();
         showContextResult(retry.value);
       } else
         reportContextRetryError(
@@ -1122,7 +1123,7 @@ export function useThreadActions() {
       const canConfigureDefault =
         contextUpdate.status === "not_configured" &&
         readEnvironmentScope(source.environmentId, AuthSettingsWriteScope);
-      toastManager.add(
+      const contextToast = toastManager.add(
         stackedThreadToast({
           type: failed || !sourceArchived ? "warning" : "success",
           title: sourceArchived
@@ -1148,7 +1149,8 @@ export function useThreadActions() {
                   children: canConfigureDefault
                     ? m(msg("Use project CONTEXT.md"))
                     : m(msg("Retry context save")),
-                  onClick: () => void retryContext(canConfigureDefault),
+                  onClick: () =>
+                    void retryContext(canConfigureDefault, () => toastManager.close(contextToast)),
                 },
               }
             : {}),
