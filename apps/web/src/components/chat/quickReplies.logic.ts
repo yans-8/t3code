@@ -40,6 +40,19 @@ const MAX_CHOICE_LABEL_LENGTH = 28;
 /** What a chip sends when it is tapped; most chips send their own label. */
 export const quickReplySendText = (label: string) => QUICK_REPLY_SEND_TEXT[label] ?? label;
 
+/** The text Tab inserts from visible quick replies when no provider suggestion is active. */
+export function quickReplyTabText(input: {
+  readonly enabled: boolean;
+  readonly ready: boolean;
+  readonly autoContinueActive: boolean;
+  readonly dismissed: boolean;
+  readonly replies: ReadonlyArray<string>;
+}): string | null {
+  if (!input.enabled || !input.ready || input.autoContinueActive || input.dismissed) return null;
+  const first = input.replies[0];
+  return first === undefined ? null : quickReplySendText(first);
+}
+
 const EMAIL_CARD = /```email\b/i;
 const WH_QUESTION = /^(?:what|which|where|when|who|whom|whose|how|why)\b/;
 const EXPLICIT_ASK =

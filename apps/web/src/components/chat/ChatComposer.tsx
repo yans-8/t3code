@@ -337,6 +337,7 @@ import {
   contextualQuickReplies,
   latestAssistantReplyText,
   quickReplySendText,
+  quickReplyTabText,
   readAutoContinueState,
   setAutoContinueChain,
   settleAutoContinueRun,
@@ -2725,6 +2726,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     fallback: settings.quickRepliesFallback,
   });
   const predictedQuickReply = quickReplySuggestion?.text.trim() || null;
+  const [dismissedQuickReplyTabKey, setDismissedQuickReplyTabKey] = useState<string | null>(null);
+  const quickReplyTabRunKey = activeThread?.latestRun
+    ? autoContinueRunKey(environmentId, activeThread.latestRun.runId)
+    : null;
+  const fallbackQuickReplyTabText =
+    offeredPromptSuggestion === null
+      ? quickReplyTabText({
+          enabled: settings.quickRepliesEnabled,
+          ready: quickRepliesReady,
+          autoContinueActive: autoContinueOffer !== null,
+          dismissed:
+            quickReplyTabRunKey !== null && dismissedQuickReplyTabKey === quickReplyTabRunKey,
+          replies: quickReplyChips,
+        })
+      : null;
+  const tabPromptSuggestion = offeredPromptSuggestion ?? fallbackQuickReplyTabText;
+  const dismissTabSuggestion = () => {
+    if (offeredPromptSuggestion !== null) {
+      dismissPromptSuggestion();
+      return;
+    }
+    if (quickReplyTabRunKey !== null) {
+      setDismissedQuickReplyTabKey(quickReplyTabRunKey);
+    }
+  };
   const sendQuickReply = (text: string) => {
     if (promptRef.current.length > 0) return false;
     promptRef.current = text;
@@ -2794,8 +2820,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readComposerSnapshot,
       applyPromptReplacement,
       submitComposer,
-      promptSuggestion: offeredPromptSuggestion,
-      dismissPromptSuggestion,
+      promptSuggestion: tabPromptSuggestion,
+      dismissPromptSuggestion: dismissTabSuggestion,
     })(key, event, isTaskItem);
   };
 
@@ -3956,6 +3982,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <ComposerQuickReplies
           replies={predictedQuickReply === null ? quickReplyChips : [predictedQuickReply]}
           predicted={predictedQuickReply}
+          canTabInsert={predictedQuickReply !== null || fallbackQuickReplyTabText !== null}
           onSend={sendQuickReplyStable}
           onEdit={editQuickReplyStable}
           onDismiss={dismissPromptSuggestion}

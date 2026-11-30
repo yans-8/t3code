@@ -99,6 +99,31 @@ it("edits instead of sending after a long press", async () => {
   expect(onSend).not.toHaveBeenCalled();
 });
 
+it("shows the Tab shortcut hint for rule-based quick replies when Tab insert is active", async () => {
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <ComposerQuickReplies
+        replies={["Yes", "No"]}
+        predicted={null}
+        canTabInsert
+        onSend={vi.fn()}
+        onEdit={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    </SharedTooltipProvider>,
+  );
+
+  const help = screen.getByRole("button", { name: "Suggested reply shortcuts" });
+  await expect.element(help).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Dismiss suggested reply" }))
+    .not.toBeInTheDocument();
+  await userEvent.hover(help);
+  await expect
+    .element(page.getByText("Tab to insert · Esc to dismiss", { exact: true }))
+    .toBeVisible();
+});
+
 it("counts down once a second and fires when it runs out", async () => {
   using _timers = fakeTimers();
   const onElapsed = vi.fn();

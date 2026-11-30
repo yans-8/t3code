@@ -81,16 +81,22 @@ function QuickReplyButton({
 export function ComposerQuickReplies({
   replies,
   predicted,
+  canTabInsert,
   onSend,
   onEdit,
   onDismiss,
 }: QuickReplyHandlers & {
   readonly replies: ReadonlyArray<string>;
   readonly predicted: string | null;
+  readonly canTabInsert?: boolean;
+  readonly onSend: (text: string) => void;
+  readonly onEdit: (text: string) => void;
   readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
   if (replies.length === 0) return null;
+  const showTabHint = canTabInsert ?? predicted !== null;
+  const showDismiss = predicted !== null && onDismiss !== undefined;
   return (
     <div
       role="group"
@@ -110,23 +116,25 @@ export function ComposerQuickReplies({
           />
         ))}
       </div>
-      {predicted !== null ? (
+      {showTabHint || showDismiss ? (
         <div className="flex shrink-0 items-center gap-1 opacity-0 group-hover/quick-replies:opacity-100 group-focus-within/quick-replies:opacity-100 pointer-coarse:opacity-100">
-          <div className="pointer-coarse:hidden">
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={gt("Suggested reply shortcuts")}
-                />
-              }
-              label={gt("Tab to insert · Esc to dismiss")}
-            >
-              <KeyboardIcon aria-hidden />
-            </SharedTooltipTrigger>
-          </div>
-          {onDismiss ? (
+          {showTabHint ? (
+            <div className="pointer-coarse:hidden">
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt("Suggested reply shortcuts")}
+                  />
+                }
+                label={gt("Tab to insert · Esc to dismiss")}
+              >
+                <KeyboardIcon aria-hidden />
+              </SharedTooltipTrigger>
+            </div>
+          ) : null}
+          {showDismiss ? (
             <Button
               size="icon-xs"
               variant="ghost-muted"

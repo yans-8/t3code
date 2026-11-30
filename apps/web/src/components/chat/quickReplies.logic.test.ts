@@ -13,6 +13,7 @@ import {
   MAX_AUTO_CONTINUE_CHAIN,
   quickReplyPrompts,
   quickReplySendText,
+  quickReplyTabText,
   readAutoContinueState,
   setAutoContinueChain,
   settleAutoContinueRun,
@@ -366,6 +367,23 @@ describe("contextualQuickReplies", () => {
     expect(quickReplySendText("Next")).toBe("What's next?");
     expect(quickReplySendText("Summarize")).toBe("Summarize");
     expect(quickReplySendText("Yes")).toBe("Yes");
+  });
+
+  it("offers the first quick reply for Tab when enabled, ready, and not dismissed", () => {
+    const base = {
+      enabled: true,
+      ready: true,
+      autoContinueActive: false,
+      dismissed: false,
+      replies: ["Yes", "No"],
+    };
+    expect(quickReplyTabText(base)).toBe("Yes");
+    expect(quickReplyTabText({ ...base, replies: ["Next", "Summarize"] })).toBe("What's next?");
+    expect(quickReplyTabText({ ...base, dismissed: true })).toBeNull();
+    expect(quickReplyTabText({ ...base, autoContinueActive: true })).toBeNull();
+    expect(quickReplyTabText({ ...base, enabled: false })).toBeNull();
+    expect(quickReplyTabText({ ...base, ready: false })).toBeNull();
+    expect(quickReplyTabText({ ...base, replies: [] })).toBeNull();
   });
 });
 
