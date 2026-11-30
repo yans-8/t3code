@@ -31,6 +31,7 @@ import {
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
+import { TidyWorkReview } from "./TidyWorkReview";
 import {
   DEFAULT_TIDY_IDLE_DAYS,
   isArchiveRecommendation,
@@ -243,6 +244,7 @@ function TidyDialog() {
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
+          <TidyWorkReview threads={threads} onNavigate={closeTidyDialog} />
           <section aria-labelledby="tidy-retitle" className="flex flex-col gap-2">
             <h3 id="tidy-retitle" className="text-sm font-medium">
               <T>Rename</T>
