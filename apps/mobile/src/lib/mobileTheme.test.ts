@@ -13,6 +13,7 @@ import {
   readGeneratedMobileThemeVariables,
 } from "./mobileTheme.test-support";
 import { getMobileThemeRuntimeVariables } from "./mobileThemeVariables";
+import { threadTitleMarkColor } from "./threadTitleMarkColor";
 
 import {
   createMobileThemeSelectionPatch,
@@ -57,6 +58,24 @@ function compositeOver(overlay: string, background: string): string {
 }
 
 describe("mobile themes", () => {
+  it("keeps colored thread marks distinct and readable in both appearances", () => {
+    for (const appearance of ["light", "dark"] as const) {
+      const theme = getMobileThemeRuntimeVariables(DEFAULT_MOBILE_THEME_ID, appearance, "ios");
+      for (const surface of [
+        "--color-screen",
+        "--color-drawer",
+        "--color-thread-selected",
+      ] as const) {
+        const background = flattenThemeColor(theme[surface], theme["--color-screen"]);
+        const inks = (
+          ["plate", "mail", "presets", "voice", "shipping", "photos", "notes"] as const
+        ).map((subject) => threadTitleMarkColor(subject, appearance, background));
+        expect(new Set(inks).size).toBe(7);
+        for (const ink of inks) expect(contrastRatio(ink, background)).toBeGreaterThanOrEqual(3.5);
+      }
+    }
+  });
+
   it("declares every runtime theme variable in the static stylesheet", () => {
     const generatedVariables = createMobileThemeVariables(T3_CHAT_THEME.colors, "light");
     expect(Object.keys(readDefaultMobileThemeVariables("light")).sort()).toEqual(

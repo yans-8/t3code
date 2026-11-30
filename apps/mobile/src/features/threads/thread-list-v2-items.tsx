@@ -1567,15 +1567,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const titleMark = titlePresentation ? (
     <ThreadTitleMark
       mark={titlePresentation.mark}
-      color={
-        theme[
-          selected
-            ? "--color-thread-selected-foreground-muted"
-            : sidebarPane
-              ? "--color-drawer-foreground-muted"
-              : "--color-foreground-muted"
-        ]
-      }
+      surfaceColor={rowAppearance.providerIconSurfaceColor}
     />
   ) : null;
   const displayTitle = titlePresentation?.displayTitle ?? thread.title;

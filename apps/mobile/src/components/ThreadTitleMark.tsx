@@ -1,10 +1,14 @@
 import type { ThreadTitleMark as Mark } from "@t3tools/shared/threadTitleIcon";
-import { Text, View, type ColorValue } from "react-native";
+import { Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
+
+import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
+import { threadTitleMarkColor } from "../lib/threadTitleMarkColor";
 
 export const THREAD_TITLE_MARK_SIZE = 18;
 
-export function ThreadTitleMark(props: { readonly mark: Mark; readonly color: ColorValue }) {
+export function ThreadTitleMark(props: { readonly mark: Mark; readonly surfaceColor: string }) {
+  const { themeAppearance } = useAppearancePreferences();
   return (
     <View
       accessibilityElementsHidden
@@ -23,7 +27,7 @@ export function ThreadTitleMark(props: { readonly mark: Mark; readonly color: Co
           height={THREAD_TITLE_MARK_SIZE}
           viewBox="0 0 24 24"
           fill="none"
-          stroke={props.color}
+          stroke={threadTitleMarkColor(props.mark.subject, themeAppearance, props.surfaceColor)}
           strokeWidth={1.7}
           strokeLinecap="round"
           strokeLinejoin="round"
