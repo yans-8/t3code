@@ -9,6 +9,7 @@ import {
   collectLimitPools,
   displayLimitWindows,
   paceRemainingPercent,
+  usagePaceWindow,
   remainingPercent,
   type LimitAccount,
   type LimitPoolMember,
@@ -296,7 +297,10 @@ function PoolWindowCard({
             />
           );
         const { account, window } = member;
-        const timeLeft = paceRemainingPercent(window, now);
+        const timeLeft = paceRemainingPercent(
+          usagePaceWindow(account.driver, account.limits, window, now),
+          now,
+        );
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const resetsIn = resetLabels(window, now, m)?.compact;
         return (
@@ -1003,9 +1007,19 @@ export function UsageLimitsSection({
             const key = `account:${pool.driver}:${column.account.key}`;
             const label = accountName(column.account, m);
             const remaining = remainingPercent(column.window);
-            const pacePercent = windowPacePercent(column.window, now);
+            const pacingWindow = usagePaceWindow(
+              column.account.driver,
+              column.account.limits,
+              column.window,
+              now,
+            );
+            const pacePercent = windowPacePercent(pacingWindow, now);
             const paceDelta = windowPaceDelta(remaining, pacePercent);
-            const reset = resetLabels(column.window, now, m);
+            const reset = resetLabels(pacingWindow, now, m);
+            const resetCompact =
+              reset && pacingWindow !== column.window
+                ? gt("Credit expires {time}", { time: reset.compact })
+                : (reset?.compact ?? null);
             items.push({
               key,
               label,
@@ -1018,7 +1032,7 @@ export function UsageLimitsSection({
                 remaining,
                 pacePercent,
                 paceDelta,
-                resetCompact: reset?.compact ?? null,
+                resetCompact,
                 resetsAtMs: windowResetMillis(column.window),
               });
             }
@@ -1034,9 +1048,19 @@ export function UsageLimitsSection({
             pool.driver === "cursor" ? cursorUsageWindowDetails(windowPool.id, pool, m) : undefined;
           const title = details?.label ?? windowPool.label;
           const remaining = remainingPercent(window);
-          const pacePercent = windowPacePercent(window, now);
+          const pacingWindow = usagePaceWindow(
+            member.account.driver,
+            member.account.limits,
+            window,
+            now,
+          );
+          const pacePercent = windowPacePercent(pacingWindow, now);
           const paceDelta = windowPaceDelta(remaining, pacePercent);
-          const reset = resetLabels(window, now, m);
+          const reset = resetLabels(pacingWindow, now, m);
+          const resetCompact =
+            reset && pacingWindow !== window
+              ? gt("Credit expires {time}", { time: reset.compact })
+              : (reset?.compact ?? null);
           items.push({
             key,
             label: title,
@@ -1051,7 +1075,7 @@ export function UsageLimitsSection({
               remaining,
               pacePercent,
               paceDelta,
-              resetCompact: reset?.compact ?? null,
+              resetCompact,
               resetsAtMs: windowResetMillis(window),
             });
           }
@@ -1239,9 +1263,19 @@ export function UsageLimitsSection({
                 <View className="gap-3 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-3">
                   {visibleMembers.map((member) => {
                     const remaining = remainingPercent(member.window);
-                    const pacePercent = windowPacePercent(member.window, now);
+                    const pacingWindow = usagePaceWindow(
+                      member.account.driver,
+                      member.account.limits,
+                      member.window,
+                      now,
+                    );
+                    const pacePercent = windowPacePercent(pacingWindow, now);
                     const paceDelta = windowPaceDelta(remaining, pacePercent);
-                    const reset = resetLabels(member.window, now, m);
+                    const reset = resetLabels(pacingWindow, now, m);
+                    const resetCompact =
+                      reset && pacingWindow !== member.window
+                        ? gt("Credit expires {time}", { time: reset.compact })
+                        : (reset?.compact ?? null);
                     const shortWindow = member.account.limits.windows.find(
                       (candidate) =>
                         candidate.id !== member.window.id &&
@@ -1262,7 +1296,7 @@ export function UsageLimitsSection({
                         remaining={remaining}
                         pacePercent={pacePercent}
                         paceDelta={paceDelta}
-                        resetCompact={reset?.compact ?? null}
+                        resetCompact={resetCompact}
                         subWindow={
                           shortWindow
                             ? {
@@ -1345,9 +1379,19 @@ export function UsageLimitsSection({
                 <View className="gap-3 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-3">
                   {expandedRows.map(({ windowPool, account, window, title }) => {
                     const remaining = remainingPercent(window);
-                    const pacePercent = windowPacePercent(window, now);
+                    const pacingWindow = usagePaceWindow(
+                      account.driver,
+                      account.limits,
+                      window,
+                      now,
+                    );
+                    const pacePercent = windowPacePercent(pacingWindow, now);
                     const paceDelta = windowPaceDelta(remaining, pacePercent);
-                    const reset = resetLabels(window, now, m);
+                    const reset = resetLabels(pacingWindow, now, m);
+                    const resetCompact =
+                      reset && pacingWindow !== window
+                        ? gt("Credit expires {time}", { time: reset.compact })
+                        : (reset?.compact ?? null);
                     const segmentColor =
                       normalizeProviderAccentColor(account.accentColor) ?? poolColor;
                     return (
@@ -1357,7 +1401,7 @@ export function UsageLimitsSection({
                         remaining={remaining}
                         pacePercent={pacePercent}
                         paceDelta={paceDelta}
-                        resetCompact={reset?.compact ?? null}
+                        resetCompact={resetCompact}
                         color={segmentColor}
                         onPress={() =>
                           navigation.navigate("SettingsUsageAccount", {
@@ -1497,7 +1541,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
     .find((candidate) => candidate.driver === account?.driver)
     ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
   const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
-  const evenPace = window ? paceRemainingPercent(window, now) : null;
+  const pacingWindow =
+    account && window ? usagePaceWindow(account.driver, account.limits, window, now) : window;
+  const evenPace = pacingWindow ? paceRemainingPercent(pacingWindow, now) : null;
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
@@ -1565,9 +1611,15 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               ) : null}
               {evenPace !== null ? (
                 <Text className="text-sm text-foreground-muted">
-                  <T>
-                    Even pace: <Var>{evenPace}</Var>% left by now
-                  </T>
+                  {pacingWindow === window ? (
+                    <T>
+                      Even pace: <Var>{evenPace}</Var>% left by now
+                    </T>
+                  ) : (
+                    <T>
+                      Banked reset expiry pace: <Var>{evenPace}</Var>% left by now
+                    </T>
+                  )}
                 </Text>
               ) : null}
               {reset && reset.restoresPercent > 0 ? (

@@ -6163,5 +6163,15 @@
   "e5a6ca332bc141bf": "Conversation index · {host}",
   "48d5f3b784a54b5f": "Queue for {destination}",
   "ebfcc65d339eccee": "Reply to {destination}",
-  "10a062dbe617834e": "Start a project thread"
+  "10a062dbe617834e": "Start a project thread",
+  "3ac5043232ee5d2c": "Credit expires {time}",
+  "f6d22a807f966fad": [
+    "Banked reset expiry pace: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% left by now"
+  ]
 }
