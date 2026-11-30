@@ -1169,8 +1169,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       readonly reorder: readonly MenuAction[];
       readonly pin: readonly MenuAction[];
       readonly secondary: readonly MenuAction[];
-    }) =>
-      layoutThreadRowMenu(
+    }) => [
+      ...layoutThreadRowMenu(
         [
           ...direct,
           ...groups.state,
@@ -1190,7 +1190,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         threadMenuLayout,
         { nested },
         m,
-      );
+      ),
+      ...(PERSONAL_SHELL
+        ? [{ id: "customize-menu", title: gt("Customize menu"), image: "slider.horizontal.3" }]
+        : []),
+    ];
     if (snoozedRow) {
       return layout({
         state: [localized(SNOOZED_MENU_ACTIONS[0]!)],
@@ -1277,6 +1281,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       const folderChoice = parseMoveToFolderChoice(nativeEvent.event);
       if (folderChoice !== null) {
         void applyMoveToFolderChoice([thread], folderChoice);
+        return;
+      }
+      if (nativeEvent.event === "customize-menu") {
+        navigation.navigate("SettingsPersonal");
         return;
       }
       if (nativeEvent.event === "open-session-mode") {

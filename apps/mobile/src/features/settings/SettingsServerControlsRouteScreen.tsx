@@ -636,7 +636,18 @@ function DefaultPresetSettings(props: {
     current === null
       ? undefined
       : presets.find((preset) => modelSelectionsEqual(preset.modelSelection, current));
-  const value = selected?.name ?? current?.model ?? automatic;
+  const provider = config?.providers?.find(
+    (candidate) => candidate.instanceId === current?.instanceId,
+  );
+  const model = provider?.models?.find((candidate) => candidate.slug === current?.model);
+  const value = selected?.name ?? model?.name ?? current?.model ?? automatic;
+  const accountAndModel =
+    current === null
+      ? undefined
+      : gt("{account} · {model}", {
+          account: provider?.displayName ?? current.instanceId,
+          model: model?.name ?? current.model,
+        });
   const canPick = !props.disabled && config != null;
   const footer =
     props.managedReason ??
@@ -644,14 +655,20 @@ function DefaultPresetSettings(props: {
       ? gt("Select one environment to choose its default preset.")
       : presets.length === 0
         ? gt("Save a preset in the model picker to use it here.")
-        : gt("Applies the preset’s model and options to new threads. Projects can override it."));
+        : gt(
+            "The preset sets the account, model, and options for new threads. Choose Automatic to let the host select them. Project settings take precedence.",
+          ));
 
   return (
     <SettingsSection title={gt("New threads")} footer={footer}>
       {canPick ? (
         <Menu
           accessibilityRole="button"
-          accessibilityLabel={gt("{label}, {value}", { label, value })}
+          accessibilityLabel={
+            accountAndModel === undefined
+              ? gt("{label}, {value}", { label, value })
+              : gt("{label}, {value}, {accountAndModel}", { label, value, accountAndModel })
+          }
           actions={[
             { id: "automatic", title: automatic, state: current === null ? "on" : "off" },
             ...presets.map((preset) => {
@@ -681,13 +698,19 @@ function DefaultPresetSettings(props: {
           <ListRowLayout
             label={label}
             detail={value}
+            description={accountAndModel}
             accessory={
               <SymbolView name="chevron.down" size={14} tintColorClassName="accent-chevron" />
             }
           />
         </Menu>
       ) : (
-        <ListRowLayout label={label} detail={props.target === null ? undefined : value} disabled />
+        <ListRowLayout
+          label={label}
+          detail={props.target === null ? undefined : value}
+          description={accountAndModel}
+          disabled
+        />
       )}
     </SettingsSection>
   );

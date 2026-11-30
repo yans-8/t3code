@@ -1,3 +1,4 @@
+import { MessageMoreButton } from "../../threads/personal/MessageMoreButton";
 import {
   emailCardKey,
   emailDraftsInMarkdown,
@@ -24,6 +25,7 @@ export interface SessionPinnedCardProps {
   readonly threadRef: ScopedThreadRef;
   /** The pinned reply's markdown, email fences included. */
   readonly text: string;
+  readonly messageId: string;
   readonly streaming: boolean;
   /** Posts a user message into the pinned reply's thread; null when the connection cannot. */
   readonly send: ((text: string) => Promise<void>) | null;
@@ -111,6 +113,21 @@ export function SessionPinnedCard(props: SessionPinnedCardProps) {
             />
           );
         })}
+        {!props.streaming && props.text.trim().length > 0 ? (
+          <View className="flex-row">
+            <MessageMoreButton
+              target={{
+                messageId: props.messageId,
+                itemId: props.messageId,
+                role: "assistant",
+                text: props.text,
+                streaming: false,
+              }}
+              iconSize={16}
+              hidePin
+            />
+          </View>
+        ) : null}
       </View>
     </PersonalThreadContext.Provider>
   );

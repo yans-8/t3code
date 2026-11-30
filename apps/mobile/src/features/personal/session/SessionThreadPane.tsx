@@ -1,3 +1,6 @@
+import { PersonalThreadContext } from "../../threads/personal/PersonalThreadContext";
+import { MessageMoreButton } from "../../threads/personal/MessageMoreButton";
+import { SessionReadingPositions } from "./sessionReadingPosition";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { parseEmailBlock } from "@t3tools/client-runtime/personal/email-cards";
 import {
@@ -37,6 +40,7 @@ import { environmentThreadDetails, threadEnvironment } from "../../../state/thre
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { getComposerDraftSnapshot, setComposerDraftText } from "../../../state/use-composer-drafts";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
+import { EmailSendEvidence } from "../../threads/personal/EmailSendEvidence";
 import { MessageActionSheet } from "../../threads/personal/MessageActionSheet";
 import type {
   MessageActionTarget,
@@ -97,6 +101,7 @@ function PinnedReply(props: {
     <PinnedCard
       threadRef={props.threadRef}
       text={text}
+      messageId={props.artifact.id}
       streaming={props.artifact.streaming}
       send={props.send}
       onQuoteIntoComposer={props.onQuoteIntoComposer}
@@ -119,6 +124,7 @@ function AssistantReply(props: {
       <SessionPinnedCard
         threadRef={props.threadRef}
         text={text}
+        messageId={props.item.id}
         streaming={props.item.streaming}
         send={props.send}
         onQuoteIntoComposer={props.onQuoteIntoComposer}
@@ -156,11 +162,14 @@ export function SessionThreadBody(props: {
   const openLaneThread = useOpenLaneThread();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const inputRef = useRef<TextInputInstance>(null);
-  const nearBottomRef = useRef(true);
-  const [expanded, setExpanded] = useState(false);
+  const threadKey = scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId);
+  const readingPositions = useContext(SessionReadingPositions);
+  const [initialPosition] = useState(() => readingPositions?.get(threadKey));
+  const nearBottomRef = useRef(initialPosition?.followingEnd ?? true);
+  const offsetRef = useRef(initialPosition?.offset ?? 0);
+  const [expanded, setExpanded] = useState(initialPosition?.expanded ?? false);
   const [actionTarget, setActionTarget] = useState<MessageActionTarget | null>(null);
 
-  const threadKey = scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId);
   const hiddenIds = new Set(props.artifact === null ? [] : [props.artifact.id]);
   const window = windowLastExchange(props.items.filter(isMessageItem), {
     id: (entry) => entry.item.id,
@@ -186,6 +195,21 @@ export function SessionThreadBody(props: {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
     nearBottomRef.current = distanceFromBottom <= 64;
+    offsetRef.current = Math.max(0, contentOffset.y);
+    readingPositions?.set(threadKey, {
+      offset: offsetRef.current,
+      followingEnd: nearBottomRef.current,
+      expanded,
+    });
+  };
+
+  const showEarlier = (next: boolean) => {
+    setExpanded(next);
+    readingPositions?.set(threadKey, {
+      offset: offsetRef.current,
+      followingEnd: nearBottomRef.current,
+      expanded: next,
+    });
   };
 
   const handleStop = () => {
@@ -248,109 +272,129 @@ export function SessionThreadBody(props: {
   }
 
   return (
-    <View className="min-h-0 flex-1">
-      {pin}
-      <ScrollView
-        ref={scrollRef}
-        className="min-h-0 flex-1"
-        contentContainerClassName="gap-3 px-4 py-3"
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        scrollEventThrottle={100}
-        onScroll={handleScroll}
-        onContentSizeChange={() => {
-          if (!expanded && nearBottomRef.current) {
-            scrollRef.current?.scrollToEnd({ animated: false });
-          }
-        }}
-      >
-        {window.earlierCount > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setExpanded(true)}
-            className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
+    <EmailSendEvidence threadRef={props.threadRef}>
+      <PersonalThreadContext value={sheetActions}>
+        <View className="min-h-0 flex-1">
+          {pin}
+          <ScrollView
+            ref={scrollRef}
+            className="min-h-0 flex-1"
+            contentContainerClassName="gap-3 px-4 py-3"
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            contentOffset={
+              initialPosition === undefined ? undefined : { x: 0, y: initialPosition.offset }
+            }
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            scrollEventThrottle={100}
+            onScroll={handleScroll}
+            onContentSizeChange={() => {
+              if (!expanded && nearBottomRef.current) {
+                scrollRef.current?.scrollToEnd({ animated: false });
+              }
+            }}
           >
-            <Text textRole="footnote" className="text-foreground-muted">
-              {gt("Show earlier ({count})", { count: window.earlierCount })}
-            </Text>
-          </Pressable>
-        ) : expanded && totalMessages > 2 ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setExpanded(false)}
-            className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
-          >
-            <Text textRole="footnote" className="text-foreground-muted">
-              {gt("Hide earlier")}
-            </Text>
-          </Pressable>
-        ) : null}
-        {window.entries.map((entry) =>
-          entry.item.type === "user_message" ? (
-            <View
-              key={entry.item.id}
-              className="max-w-[88%] self-end rounded-2xl bg-secondary px-3 py-2"
-            >
-              <Text selectable textRole="body" className="text-foreground">
-                {entry.item.text}
-              </Text>
-            </View>
-          ) : (
-            <AssistantReply
-              key={entry.item.id}
-              threadRef={props.threadRef}
-              item={entry.item}
-              send={send}
-              onQuoteIntoComposer={focusComposer}
-              onOpenMessageActions={setActionTarget}
+            {window.earlierCount > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => showEarlier(true)}
+                className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
+              >
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {gt("Show earlier ({count})", { count: window.earlierCount })}
+                </Text>
+              </Pressable>
+            ) : expanded && totalMessages > 2 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => showEarlier(false)}
+                className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
+              >
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {gt("Hide earlier")}
+                </Text>
+              </Pressable>
+            ) : null}
+            {window.entries.map((entry) =>
+              entry.item.type === "user_message" ? (
+                <View
+                  key={entry.item.id}
+                  className="max-w-[88%] self-end rounded-2xl bg-secondary px-3 py-2"
+                >
+                  <Text selectable textRole="body" className="text-foreground">
+                    {entry.item.text}
+                  </Text>
+                  <View className="self-end">
+                    <MessageMoreButton
+                      target={{
+                        messageId: entry.item.id,
+                        itemId: entry.item.id,
+                        role: "user",
+                        text: entry.item.text,
+                        streaming: false,
+                      }}
+                      iconSize={16}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <AssistantReply
+                  key={entry.item.id}
+                  threadRef={props.threadRef}
+                  item={entry.item}
+                  send={send}
+                  onQuoteIntoComposer={focusComposer}
+                  onOpenMessageActions={setActionTarget}
+                />
+              ),
+            )}
+            {working ? (
+              <View className="flex-row items-center gap-2" accessibilityRole="progressbar">
+                <AppActivityIndicator size="small" />
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {gt("Working")}
+                </Text>
+              </View>
+            ) : null}
+            {waitingOnRequest ? (
+              <View className="gap-2 rounded-2xl border border-border bg-card p-3">
+                <Text textRole="footnote" className="text-foreground">
+                  {gt("This thread is waiting on an approval, plan or answer.")}
+                </Text>
+                <Button tone="secondary" label={gt("Open thread")} onPress={openThread} />
+              </View>
+            ) : null}
+          </ScrollView>
+          <LaneComposer
+            threadRef={props.threadRef}
+            send={send}
+            placeholder={props.composerPlaceholder}
+            working={working}
+            onStop={handleStop}
+            onFocusChange={props.onComposerFocusChange}
+            inputRef={inputRef}
+          />
+          {actionTarget !== null ? (
+            <MessageActionSheet
+              target={actionTarget}
+              thread={sheetActions}
+              reading={readingKey === readingKeyFor(threadKey, actionTarget.messageId)}
+              onReadAloud={(target) =>
+                toggleReadAloud({
+                  key: readingKeyFor(threadKey, target.messageId),
+                  markdown: target.text,
+                  environmentId: props.threadRef.environmentId,
+                  registry,
+                  withCommand,
+                  speed: settings.voiceReadingSpeed,
+                })
+              }
+              onClose={() => setActionTarget(null)}
             />
-          ),
-        )}
-        {working ? (
-          <View className="flex-row items-center gap-2" accessibilityRole="progressbar">
-            <AppActivityIndicator size="small" />
-            <Text textRole="footnote" className="text-foreground-muted">
-              {gt("Working")}
-            </Text>
-          </View>
-        ) : null}
-        {waitingOnRequest ? (
-          <View className="gap-2 rounded-2xl border border-border bg-card p-3">
-            <Text textRole="footnote" className="text-foreground">
-              {gt("This thread is waiting on an approval, plan or answer.")}
-            </Text>
-            <Button tone="secondary" label={gt("Open thread")} onPress={openThread} />
-          </View>
-        ) : null}
-      </ScrollView>
-      <LaneComposer
-        threadRef={props.threadRef}
-        send={send}
-        placeholder={props.composerPlaceholder}
-        working={working}
-        onStop={handleStop}
-        onFocusChange={props.onComposerFocusChange}
-        inputRef={inputRef}
-      />
-      {actionTarget !== null ? (
-        <MessageActionSheet
-          target={actionTarget}
-          thread={sheetActions}
-          reading={readingKey === readingKeyFor(threadKey, actionTarget.messageId)}
-          onReadAloud={(target) =>
-            toggleReadAloud({
-              key: readingKeyFor(threadKey, target.messageId),
-              markdown: target.text,
-              environmentId: props.threadRef.environmentId,
-              registry,
-              withCommand,
-              speed: settings.voiceReadingSpeed,
-            })
-          }
-          onClose={() => setActionTarget(null)}
-        />
-      ) : null}
-    </View>
+          ) : null}
+        </View>
+      </PersonalThreadContext>
+    </EmailSendEvidence>
   );
 }
 

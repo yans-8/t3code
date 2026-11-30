@@ -6037,5 +6037,19 @@
   "10874eafa32bbac3": "Automatic",
   "405ab31fd2f0f5c4": "Select one environment to choose its default preset.",
   "99157d53f7e153f2": "Save a preset in the model picker to use it here.",
-  "a51132bfd5a3381c": "Applies the preset’s model and options to new threads. Projects can override it."
+  "a51132bfd5a3381c": "Applies the preset’s model and options to new threads. Projects can override it.",
+  "d311846298473c16": "In Session, {next} and {previous} switch lanes.",
+  "9d4e0cea21c9ea97": "{account} · {model}",
+  "d6e9e22c7da84492": "The preset sets the account, model, and options for new threads. Choose Automatic to let the host select them. Project settings take precedence.",
+  "a0c2be0a6e3d481f": "{label}, {value}, {accountAndModel}",
+  "0ffb20122fe76426": "Preview {title}",
+  "720e7f98db80b280": "Customize menu",
+  "0c361770fe512f2c": "Thread actions",
+  "4ecf5ec7fe2c260b": "New thread defaults",
+  "2a6c4bf650c248b9": "Choose a default preset for new threads",
+  "45550eccedec46a2": "Suggestion actions",
+  "697903a49b0101d4": "Scheduled for {time} ET",
+  "59e894bc0ece3372": "Send held",
+  "43dc9ada9132bb0b": "Check Superhuman",
+  "f32128c9cced1900": "Awaiting send confirmation"
 }

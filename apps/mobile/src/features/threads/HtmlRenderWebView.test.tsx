@@ -1,3 +1,4 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,6 +10,7 @@ const harness = vi.hoisted(() => ({
   message: null as ((event: { nativeEvent: { data: string } }) => void) | null,
   injectedJavaScript: "",
   preview: null as unknown,
+  asset: { _tag: "Initial" } as { _tag: string; url?: string },
 }));
 
 type Children = { children?: ReactNode };
@@ -16,7 +18,18 @@ type Children = { children?: ReactNode };
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   View: ({ children }: Children) => <div>{children}</div>,
-  Pressable: ({ children }: Children) => <div>{children}</div>,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityState,
+  }: Children & {
+    onPress: () => void;
+    accessibilityState?: { expanded?: boolean };
+  }) => (
+    <button type="button" aria-expanded={accessibilityState?.expanded} onClick={onPress}>
+      {children}
+    </button>
+  ),
 }));
 vi.mock("react-native-webview", () => ({
   WebView: (props: {
@@ -27,7 +40,7 @@ vi.mock("react-native-webview", () => ({
     harness.openWindow = props.onOpenWindow;
     harness.message = props.onMessage;
     harness.injectedJavaScript = props.injectedJavaScript;
-    return null;
+    return <div data-webview />;
   },
 }));
 vi.mock("../../components/ui/FilePreviewModal", () => ({
@@ -48,7 +61,7 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({}),
 }));
 vi.mock("../../state/assets", () => ({
-  useAssetUrlState: () => ({ _tag: "Initial" }),
+  useAssetUrlState: () => harness.asset,
   useRefreshAssetUrl: () => async () => null,
 }));
 vi.mock("../../native/useOpenPullRequest", () => ({
@@ -59,7 +72,7 @@ vi.mock("../../native/useOpenPullRequest", () => ({
 }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 
-import { HtmlRenderWebView } from "./HtmlRenderWebView";
+import { HtmlRenderWebView, ThreadHtmlRender } from "./HtmlRenderWebView";
 
 it("opens a render's issue link the way the thread's own links open", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -104,4 +117,36 @@ it("opens a tapped render image in the image viewer with the page's other images
   const gallery = images.map((image) => ({ kind: "image", uri: image.src, name: image.name }));
   expect(harness.preview).toEqual({ ...gallery[1], gallery });
   await act(async () => root.unmount());
+});
+
+it("keeps the web view mounted when a thread preview is collapsed and reopened", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  harness.asset = { _tag: "Success", url: "https://assets.test/render.html" };
+  try {
+    await act(async () =>
+      root.render(
+        <ThreadHtmlRender
+          environmentId={EnvironmentId.make("env")}
+          threadId={ThreadId.make("thread")}
+          render={{ attachmentId: "html", title: "Links", height: 320 }}
+          frameWidth={375}
+          iconColor="#222222"
+        />,
+      ),
+    );
+    const disclosure = container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    const webView = container.querySelector("[data-webview]");
+    expect(webView).not.toBeNull();
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => disclosure.click());
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => disclosure.click());
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector("[data-webview]")).toBe(webView);
+  } finally {
+    harness.asset = { _tag: "Initial" };
+    await act(async () => root.unmount());
+  }
 });

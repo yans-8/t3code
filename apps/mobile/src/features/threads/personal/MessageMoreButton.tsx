@@ -33,8 +33,9 @@ const fallbackWarned = { current: false };
  */
 export function MessageMoreButton(props: {
   readonly target: MessageActionTarget;
-  readonly iconColor: ColorValue;
+  readonly iconColor?: ColorValue;
   readonly iconSize: number;
+  readonly hidePin?: boolean;
 }) {
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -69,15 +70,15 @@ export function MessageMoreButton(props: {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Message actions")}
-          hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
           onPress={open}
           onLongPress={open}
-          className="h-7 w-7 items-center justify-center"
+          className="size-11 items-center justify-center"
         >
           <SymbolView
             name="ellipsis"
             size={props.iconSize}
             tintColor={props.iconColor}
+            tintColorClassName={props.iconColor === undefined ? "accent-icon-muted" : undefined}
             type="monochrome"
           />
         </Pressable>
@@ -107,7 +108,7 @@ export function MessageMoreButton(props: {
           },
         ]
       : []),
-    ...(actions.includes("pin")
+    ...(!props.hidePin && actions.includes("pin")
       ? [
           {
             id: "pin",
@@ -179,20 +180,17 @@ export function MessageMoreButton(props: {
     <>
       {starIndicator}
       <Menu
+        accessibilityRole="button"
         accessibilityLabel={gt("Message actions")}
         actions={menuActions}
         onPressAction={({ nativeEvent }) => handleAction(nativeEvent.event)}
       >
-        <View
-          accessible
-          accessibilityRole="button"
-          accessibilityLabel={gt("Message actions")}
-          className="h-7 w-7 items-center justify-center"
-        >
+        <View accessibilityElementsHidden className="size-11 items-center justify-center">
           <SymbolView
             name="ellipsis"
             size={props.iconSize}
             tintColor={props.iconColor}
+            tintColorClassName={props.iconColor === undefined ? "accent-icon-muted" : undefined}
             type="monochrome"
           />
         </View>

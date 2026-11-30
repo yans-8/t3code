@@ -1,0 +1,163 @@
+import type { MenuAction } from "@react-native-menu/menu";
+import { useNavigation } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { effectiveSnoozed, canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { parseMoveToFolderChoice } from "@t3tools/client-runtime/state/thread-folders";
+import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
+
+import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
+import * as Dialog from "../../components/ui/Dialog";
+import { useNowAfter } from "../../lib/clock";
+import { resolveThreadListV2SnoozeGateExpiryMs } from "./threadListV2";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { copyThreadReference } from "../../lib/copyThreadReference";
+import { threadCanArchive } from "../home/threadArchive";
+import type { useThreadListActions } from "../home/useThreadListActions";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { applyMoveToFolderChoice } from "../personal/folders/threadFolderActions";
+import {
+  buildMoveToFolderMenuItem,
+  layoutThreadRowMenu,
+  useThreadRowFolders,
+  useThreadRowMenuLayout,
+} from "../personal/folders/threadRowMenu";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { setSessionCoordinator } from "../personal/session/sessionState";
+import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
+
+export function useThreadHeaderMenu(props: {
+  readonly thread: EnvironmentThreadShell | undefined;
+  readonly canOperate: boolean;
+  readonly capabilities: ExecutionEnvironmentCapabilities | undefined;
+  readonly openSnooze: () => void;
+  readonly actions: ReturnType<typeof useThreadListActions>;
+}): AppBarMenu | null {
+  const gt = useGT();
+  const m = useMessages();
+  const navigation = useNavigation();
+  const selectTab = useSelectWorkspaceTab();
+  const layout = useThreadRowMenuLayout();
+  const folders = useThreadRowFolders();
+  const { thread, capabilities, actions } = props;
+  const graceEnd =
+    capabilities?.threadSnooze && thread
+      ? resolveThreadListV2SnoozeGateExpiryMs(thread, { now: thread.latestUserMessageAt ?? "" })
+      : null;
+  const wakesAt = capabilities?.threadSnooze ? thread?.snoozedUntil : null;
+  const nextSnoozeChange = wakesAt ? Date.parse(wakesAt) : graceEnd === null ? null : graceEnd + 1;
+  const nowMs = useNowAfter(nextSnoozeChange);
+  if (!PERSONAL_SHELL || thread === undefined) return null;
+  const entries: MenuAction[] = [
+    { id: "open-session-mode", title: gt("Open in Session"), image: "rectangle.split.2x1" },
+    { id: "copy-thread", title: gt("Copy thread"), image: "text.bubble" },
+    { id: "copy-thread-id", title: gt("Copy thread ID"), image: "doc.on.doc" },
+  ];
+  const callbacks: Record<string, () => void> = {
+    "open-session-mode": () => {
+      setSessionCoordinator(scopeThreadRef(thread.environmentId, thread.id));
+      selectTab("session");
+    },
+    "copy-thread": () => {
+      const target = threadChipCopyTarget(
+        { environmentId: thread.environmentId, threadId: thread.id },
+        thread.title,
+        undefined,
+        m,
+      );
+      void copyThreadReference(target).then((copied) => {
+        if (!copied) Dialog.alert(target.failureTitle, gt("Try copying this thread again."));
+      });
+    },
+    "copy-thread-id": () => copyTextWithHaptic(thread.id, { target: "thread-id" }),
+  };
+
+  if (props.canOperate && thread.archivedAt === null) {
+    entries.push(
+      buildMoveToFolderMenuItem(folders, thread.source.tags, m),
+      {
+        id: "rename",
+        title: gt("Rename", { $context: "verb, thread action" }),
+        image: "square.and.pencil",
+      },
+      ...buildThreadTitleRegenerationMenuItems(
+        {
+          supported: capabilities?.threadTitleRegeneration === true,
+          isRegenerating: thread.titleRegeneration != null,
+        },
+        m,
+      ),
+    );
+    callbacks.rename = () => actions.renameThread(thread);
+    callbacks["regenerate-title"] = () => void actions.regenerateThreadTitle(thread);
+    if (threadCanArchive(thread.runtime)) {
+      entries.push({
+        id: "archive",
+        title: gt("Archive", { $context: "verb, thread action" }),
+        image: "archivebox",
+      });
+      callbacks.archive = () => void actions.archiveThread(thread);
+    }
+    if (capabilities?.threadSnooze) {
+      const now = new Date(nowMs).toISOString();
+      if (effectiveSnoozed(thread, { now })) {
+        entries.push({ id: "unsnooze", title: gt("Wake thread"), image: "clock" });
+        callbacks.unsnooze = () => void actions.unsnoozeThread(thread);
+      } else if (canSnooze(thread, { now })) {
+        entries.push({
+          id: "snooze",
+          title: gt("Snooze", { $context: "verb, thread action" }),
+          image: "clock",
+        });
+        callbacks.snooze = props.openSnooze;
+      }
+    }
+    if (capabilities?.threadPinning) {
+      const pinned = thread.pinnedAt != null;
+      entries.push(
+        pinned
+          ? {
+              id: "unpin",
+              title: gt("Unpin", { $context: "verb, thread action" }),
+              image: "pin.slash",
+            }
+          : { id: "pin", title: gt("Pin", { $context: "verb, thread action" }), image: "pin" },
+      );
+      callbacks.pin = () => void actions.pinThread(thread);
+      callbacks.unpin = () => void actions.unpinThread(thread);
+    }
+  }
+  const menuItem = (entry: MenuAction): AppBarMenuItem => {
+    const id = entry.id ?? entry.title;
+    if (entry.subactions) {
+      return { id, title: entry.title, icon: entry.image, items: entry.subactions.map(menuItem) };
+    }
+    return {
+      id,
+      title: entry.title,
+      icon: entry.image,
+      disabled: entry.attributes?.disabled,
+      selected: entry.state === "on",
+      onPress: () => {
+        const choice = parseMoveToFolderChoice(id);
+        if (choice !== null) void applyMoveToFolderChoice([thread], choice);
+        else callbacks[id]?.();
+      },
+    };
+  };
+  return {
+    title: gt("Thread actions"),
+    icon: "ellipsis",
+    items: [
+      ...layoutThreadRowMenu(entries, layout, { nested: true }, m).map(menuItem),
+      {
+        id: "customize-menu",
+        title: gt("Customize menu"),
+        icon: "slider.horizontal.3",
+        onPress: () => navigation.navigate("SettingsPersonal"),
+      },
+    ],
+  };
+}

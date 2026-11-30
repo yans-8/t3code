@@ -1,3 +1,4 @@
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
@@ -79,6 +80,14 @@ export function SettingsKeyboardRouteScreen() {
         <Text className="px-2 text-sm text-foreground-muted">
           <T>Applies to the composer when a hardware keyboard is connected.</T>
         </Text>
+        {PERSONAL_SHELL ? (
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt("In Session, {next} and {previous} switch lanes.", {
+              next: "Control-Tab",
+              previous: "Control-Shift-Tab",
+            })}
+          </Text>
+        ) : null}
       </ScrollView>
     </SettingsScreen>
   );

@@ -1,3 +1,4 @@
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -287,8 +288,7 @@ import {
 } from "./pending-thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
-import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
-import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
+import { ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
@@ -1616,7 +1616,7 @@ function useMarkdownStyles(): MarkdownStyleSets {
         dividerColor: markdownUserBodyColor,
         contextChipBorderColor,
         fontSize: nativeMarkdownTypography.fontSize,
-        lineHeight: nativeMarkdownTypography.lineHeight,
+        lineHeight: nativeMarkdownTypography.lineHeight + (PERSONAL_SHELL ? 2 : 0),
         headingFontSizes: nativeMarkdownTypography.headingFontSizes,
         fontFamily: regularFontFamily,
         headingFontFamily: boldFontFamily,
@@ -4238,9 +4238,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         ? undefined
         : resolveThreadFeedFixedItemSize("run-fold");
     }
-    if (entry.type === "html-render") {
-      return htmlRenderRowHeight(htmlRenderFrameHeight(entry.render, contentWidth));
-    }
     if (workRowSizing.fixedRowHeight === undefined) {
       return undefined;
     }
@@ -4278,17 +4275,18 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // after the commit that hands it rows at the new geometry; clearing earlier
   // re-caches old sizes.
   const { textSizeKey } = workRowSizing;
-  const hasHtmlRenders = presentedFeed.some((entry) => entry.type === "html-render");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears LegendList size caches after the commit that brings new row geometry
   useLayoutEffect(() => {
     const previous = previousRowGeometry.current;
     if (previous.textSizeKey === textSizeKey && previous.contentWidth === contentWidth) return;
     previousRowGeometry.current = { textSizeKey, contentWidth };
-    if (previous.textSizeKey !== textSizeKey || hasHtmlRenders) {
-      listRef.current?.clearCaches({ mode: "sizes" });
-    }
-  }, [textSizeKey, contentWidth, hasHtmlRenders, listRef]);
+    const list = listRef.current;
+    if (!list) return;
+    const { isAtEnd, isFollowingEnd } = list.getState();
+    if (!isAtEnd && !isFollowingEnd) list.anchorVisibleContent();
+    list.clearCaches({ mode: "sizes" });
+  }, [textSizeKey, contentWidth, listRef]);
 
   const renderItem = (info: { item: GroupedThreadFeedRow; index: number }) => (
     <DisclosureRow

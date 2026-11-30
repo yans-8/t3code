@@ -1054,6 +1054,10 @@ function ThreadRouteContent(
         header={
           props.inspectorPresentation ? null : (
             <ThreadHeader
+              key={routeThreadIdentity ?? undefined}
+              thread={selectedThread}
+              canOperateThread={canOperateThread}
+              capabilities={serverConfig?.environment.capabilities}
               title={selectedThread.title}
               subtitle={threadStatusLabel ?? headerSubtitle}
               gitControls={threadGitControlProps}

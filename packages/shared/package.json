@@ -167,6 +167,10 @@
       "types": "./src/notebookOutput.ts",
       "import": "./src/notebookOutput.ts"
     },
+    "./superhumanReceipt": {
+      "types": "./src/superhumanReceipt.ts",
+      "import": "./src/superhumanReceipt.ts"
+    },
     "./toolOutput": {
       "types": "./src/toolOutput.ts",
       "import": "./src/toolOutput.ts"

@@ -187,7 +187,7 @@ function LaneContent(props: {
             accessibilityState={{ expanded: !collapsed }}
             accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")}
             onPress={() => setPinCollapsed((value) => !value)}
-            className="min-h-10 flex-row items-center gap-1.5 border-b border-border-subtle px-4 active:opacity-70"
+            className="min-h-11 flex-row items-center gap-1.5 border-b border-border-subtle px-4 active:opacity-70"
           >
             <SymbolView
               name={collapsed ? "chevron.right" : "chevron.down"}

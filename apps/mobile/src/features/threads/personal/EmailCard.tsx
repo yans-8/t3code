@@ -1,3 +1,4 @@
+import { formatEmailReceiptTime } from "@t3tools/client-runtime/personal/email-send-outcome";
 import {
   approveAction,
   approveAllAction,
@@ -25,6 +26,7 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { updateEmailCardStates, useEmailCardStates } from "./deviceMarks";
+import { useEmailSendEvidence } from "./EmailSendEvidence";
 import { usePersonalThreadActions } from "./PersonalThreadContext";
 
 const QUIET_HOURS_REFRESH_MS = 60_000;
@@ -147,10 +149,15 @@ export function EmailCard(props: {
   const key = emailCardKey(draft);
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
-  const pendingAtlas = pendingAtlasDrafts(props.approveAllDrafts ?? [], states);
+  const { outcome, hasExecution, findExecution } = useEmailSendEvidence(draft, atlas);
+  const confirmed = outcome?.state === "sent" || outcome?.state === "scheduled";
+  const collapsible = confirmed || state === "skipped" || state === "edit-sent";
+  const pendingAtlas = pendingAtlasDrafts(props.approveAllDrafts ?? [], states).filter(
+    (candidate) => !findExecution(candidate),
+  );
   const canSend = actions !== null && actions.canOperate;
   const busy = busyAction !== null || threadBusy;
-  const disabled = busy || state !== undefined || !canSend;
+  const disabled = busy || state !== undefined || hasExecution || confirmed || !canSend;
 
   const [now, setNow] = useState(() => Date.now());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the quiet-hours badge accurate across 10pm/8am ET boundaries while visible
@@ -166,15 +173,21 @@ export function EmailCard(props: {
   const quietHours = isEasternQuietHours(now);
 
   const stateLabel =
-    state === "approved"
-      ? gt("Approved", { $context: "email draft state" })
-      : state === "skipped"
-        ? gt("Skipped", { $context: "email draft state" })
-        : state === "edit-sent"
-          ? gt("Edit sent", { $context: "email draft state" })
-          : state === "sent"
-            ? gt("Sent to agent", { $context: "email draft state" })
-            : null;
+    outcome?.state === "scheduled"
+      ? gt("Scheduled for {time} ET", { time: formatEmailReceiptTime(outcome.date) })
+      : outcome?.state === "sent"
+        ? gt("Sent")
+        : outcome?.state === "held"
+          ? gt("Send held")
+          : outcome?.state === "uncertain"
+            ? gt("Check Superhuman")
+            : state === "approved" || state === "sent" || hasExecution
+              ? gt("Awaiting send confirmation")
+              : state === "skipped"
+                ? gt("Skipped", { $context: "email draft state" })
+                : state === "edit-sent"
+                  ? gt("Edit sent", { $context: "email draft state" })
+                  : null;
 
   const send = (action: EmailCardAction, kind: BusyAction) => {
     if (actions === null || busy) return;
@@ -273,7 +286,7 @@ export function EmailCard(props: {
       </View>
     ) : null;
 
-  if (state !== undefined && !expandedReceipt) {
+  if (collapsible && !expandedReceipt) {
     return (
       <>
         <View
@@ -305,7 +318,7 @@ export function EmailCard(props: {
           >
             <Text className="font-t3-medium text-xs text-foreground-muted">{gt("Show")}</Text>
           </Pressable>
-          {actions !== null ? (
+          {actions !== null && !confirmed ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("Reopen", {
@@ -344,7 +357,7 @@ export function EmailCard(props: {
           <Text numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-xs text-foreground">
             {draft.title ?? gt("Email draft")}
           </Text>
-          {stateLabel ? (
+          {collapsible ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("Hide email draft")}
@@ -388,7 +401,12 @@ export function EmailCard(props: {
             <SymbolView name="doc.on.doc" size={14} tintColorClassName="accent-foreground" />
           </Pressable>
         </View>
-        {quietHours && atlas !== null && state === undefined ? (
+        {!collapsible && stateLabel ? (
+          <Text className="border-b border-border-subtle px-3 py-2 text-xs font-t3-medium text-foreground-secondary">
+            {stateLabel}
+          </Text>
+        ) : null}
+        {quietHours && atlas !== null && state === undefined && !confirmed && !hasExecution ? (
           <View className="flex-row items-center gap-1.5 border-b border-border-subtle bg-warning px-3 py-1.5">
             <SymbolView name="clock" size={12} tintColorClassName="accent-warning-foreground" />
             <Text className="font-t3-medium text-xs text-warning-foreground">
@@ -427,7 +445,7 @@ export function EmailCard(props: {
             ))}
           </View>
         ) : null}
-        {actions !== null ? (
+        {actions !== null && !confirmed ? (
           <View
             accessibilityRole="toolbar"
             accessibilityLabel={gt("Email actions")}
@@ -443,7 +461,7 @@ export function EmailCard(props: {
                     : gt("Send in Superhuman")
               }
               tone="primary"
-              disabled={disabled}
+              disabled={outcome?.state === "held" ? busy || !canSend : disabled}
               loading={busyAction === "approve"}
               onPress={() => send(approveAction(draft), "approve")}
             />

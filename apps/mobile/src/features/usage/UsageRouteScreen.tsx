@@ -4,7 +4,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
-import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
+import { type RouteProp, useIsFocused, useNavigation, useRoute } from "@react-navigation/native";
 import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
@@ -100,6 +100,7 @@ function UsageScreen(props: {
   readonly tabParam: string | undefined;
 }) {
   const gt = useGT();
+  const navigation = useNavigation();
   const m = useMessages();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({
@@ -271,7 +272,25 @@ function UsageScreen(props: {
             ]
           : undefined
       }
-      menus={showEnvironmentFilter ? [environmentMenu] : undefined}
+      menus={[
+        ...(showEnvironmentFilter ? [environmentMenu] : []),
+        ...(PERSONAL_SHELL && showingLimits
+          ? [
+              {
+                title: gt("New thread defaults"),
+                icon: "ellipsis" as const,
+                items: [
+                  {
+                    id: "new-thread-defaults",
+                    title: gt("Choose a default preset for new threads"),
+                    icon: "slider.horizontal.3",
+                    onPress: () => navigation.navigate("SettingsThreads"),
+                  },
+                ],
+              },
+            ]
+          : []),
+      ]}
       workspaceRoot={props.workspace}
     >
       {headerOnly ? null : (

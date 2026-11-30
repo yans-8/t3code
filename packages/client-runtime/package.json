@@ -723,6 +723,10 @@
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
     },
+    "./personal/email-send-outcome": {
+      "types": "./src/personal/emailSendOutcome.ts",
+      "import": "./src/personal/emailSendOutcome.ts"
+    },
     "./personal/email-cards": {
       "types": "./src/personal/emailCards.ts",
       "default": "./src/personal/emailCards.ts"

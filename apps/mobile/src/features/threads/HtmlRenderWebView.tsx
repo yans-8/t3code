@@ -26,12 +26,7 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 
 const ROW_BOTTOM_MARGIN = 8;
-const ACTION_ROW_HEIGHT = 32;
 const FULL_SCREEN_GUTTER = 16;
-
-export function htmlRenderRowHeight(frameHeight: number) {
-  return ACTION_ROW_HEIGHT + frameHeight + ROW_BOTTOM_MARGIN;
-}
 
 function useHtmlRenderTheme() {
   const { themeId, themeAppearance, themeVariables, systemColorsActive } =
@@ -211,6 +206,7 @@ export function ThreadHtmlRender(props: {
   const gt = useGT();
   const navigation = useNavigation();
   const { attachmentId, title } = props.render;
+  const [expanded, setExpanded] = useState(true);
   const height = htmlRenderFrameHeight(props.render, props.frameWidth);
   const fileName = htmlRenderFileName(title);
   const resource = {
@@ -243,13 +239,28 @@ export function ThreadHtmlRender(props: {
 
   return (
     <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
-      <View style={{ height: ACTION_ROW_HEIGHT }} className="flex-row items-start justify-end">
+      <View className="min-h-11 flex-row items-center border-b border-border-subtle">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("Preview {title}", { title })}
+          accessibilityState={{ expanded }}
+          className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 px-3 active:opacity-70"
+          onPress={() => setExpanded((value) => !value)}
+        >
+          <SymbolView
+            name={expanded ? "chevron.down" : "chevron.right"}
+            size={12}
+            tintColor={props.iconColor}
+          />
+          <Text numberOfLines={2} textRole="footnote" className="min-w-0 flex-1 font-t3-medium">
+            {title}
+          </Text>
+        </Pressable>
         {uri !== null && !failed ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt("Open {title}", { title })}
-            hitSlop={8}
-            className="h-7 w-7 items-center justify-center rounded-full border border-border/60 bg-card/80"
+            className="size-11 items-center justify-center"
             onPress={() =>
               navigation.navigate("ThreadAttachment", {
                 environmentId: String(props.environmentId),
@@ -271,35 +282,42 @@ export function ThreadHtmlRender(props: {
           </Pressable>
         ) : null}
       </View>
-      <View style={{ height }}>
-        {uri !== null && !failed ? (
-          <HtmlRenderWebView
-            key={`${uri}:${attempt}`}
-            uri={uri}
-            title={title}
-            nested
-            onLoadError={handleLoadError}
-          />
-        ) : failed || asset._tag === "Failure" ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt("Reload {title}", { title })}
-            className="flex-1 items-center justify-center"
-            onPress={() => {
-              retried.current = false;
-              setFailed(false);
-              if (uri === null) void refresh().then((next) => next !== null && setUri(next));
-            }}
-          >
-            <Text className="text-sm text-foreground-muted">
-              <T>Page unavailable</T>
-            </Text>
-          </Pressable>
-        ) : (
-          <View className="flex-1 items-center justify-center">
-            <AppActivityIndicator />
-          </View>
-        )}
+      <View
+        style={{ height: expanded ? height : 0, overflow: "hidden" }}
+        accessibilityElementsHidden={!expanded}
+        importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
+        pointerEvents={expanded ? "auto" : "none"}
+      >
+        <View style={{ height }}>
+          {uri !== null && !failed ? (
+            <HtmlRenderWebView
+              key={`${uri}:${attempt}`}
+              uri={uri}
+              title={title}
+              nested
+              onLoadError={handleLoadError}
+            />
+          ) : failed || asset._tag === "Failure" ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Reload {title}", { title })}
+              className="flex-1 items-center justify-center"
+              onPress={() => {
+                retried.current = false;
+                setFailed(false);
+                if (uri === null) void refresh().then((next) => next !== null && setUri(next));
+              }}
+            >
+              <Text className="text-sm text-foreground-muted">
+                <T>Page unavailable</T>
+              </Text>
+            </Pressable>
+          ) : (
+            <View className="flex-1 items-center justify-center">
+              <AppActivityIndicator />
+            </View>
+          )}
+        </View>
       </View>
     </View>
   );

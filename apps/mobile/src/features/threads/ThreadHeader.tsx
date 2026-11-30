@@ -1,3 +1,9 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
+import { useState } from "react";
+import { useThreadListActions } from "../home/useThreadListActions";
+import { useThreadHeaderMenu } from "./useThreadHeaderMenu";
+import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
@@ -30,6 +36,9 @@ import {
 } from "./ThreadGitControls";
 
 export function ThreadHeader(props: {
+  readonly thread?: EnvironmentThreadShell;
+  readonly canOperateThread?: boolean;
+  readonly capabilities?: ExecutionEnvironmentCapabilities | undefined;
   readonly title: string;
   readonly subtitle: string;
   readonly gitControls: ThreadGitControlsProps;
@@ -83,7 +92,17 @@ export function ThreadHeader(props: {
           },
         ]
       : [];
+  const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
+  const threadActions = useThreadListActions();
+  const threadMenu = useThreadHeaderMenu({
+    thread: props.thread,
+    canOperate: props.canOperateThread === true,
+    actions: threadActions,
+    capabilities: props.capabilities,
+    openSnooze: () => setCustomSnoozeOpen(true),
+  });
   const menus = [
+    threadMenu,
     hidesEntryPoint("git") ? null : gitMenu,
     hidesEntryPoint("terminal") ? null : terminalMenu,
   ].filter((menu): menu is AppBarMenu => menu !== null);
@@ -109,43 +128,52 @@ export function ThreadHeader(props: {
       </Toolbar.Custom>
     ) : null;
 
+  const thread = props.thread;
   return (
-    <AppBar
-      title={props.title}
-      titleContent={
-        props.titleRegenerating ? (
-          <View className="min-w-0 flex-row items-center gap-2">
-            <Text
-              numberOfLines={1}
-              className="min-w-0 shrink font-t3-medium text-lg text-foreground"
-            >
-              {props.title}
-            </Text>
-            <AppActivityIndicator size="small" accessibilityLabel={gt("Regenerating title")} />
-          </View>
-        ) : undefined
-      }
-      // The iOS title is the system's own text, so the spinner there is the subtitle's words.
-      subtitle={
-        props.titleRegenerating && !hasActiveConnectionOrSyncStatus
-          ? gt("Regenerating title…")
-          : props.subtitle
-      }
-      onBackToList={goBack}
-      onCompose={props.draft ? undefined : startNewTask}
-      backInSplitView={
-        props.onReturnToThread
-          ? {
-              accessibilityLabel: gt("Return to chat"),
-              icon: "chevron.left",
-              onPress: props.onReturnToThread,
-            }
-          : undefined
-      }
-      actions={actions}
-      menus={menus}
-      trailing={nextButton}
-      hideBottomBorder
-    />
+    <>
+      <AppBar
+        title={props.title}
+        titleContent={
+          props.titleRegenerating ? (
+            <View className="min-w-0 flex-row items-center gap-2">
+              <Text
+                numberOfLines={1}
+                className="min-w-0 shrink font-t3-medium text-lg text-foreground"
+              >
+                {props.title}
+              </Text>
+              <AppActivityIndicator size="small" accessibilityLabel={gt("Regenerating title")} />
+            </View>
+          ) : undefined
+        }
+        // The iOS title is the system's own text, so the spinner there is the subtitle's words.
+        subtitle={
+          props.titleRegenerating && !hasActiveConnectionOrSyncStatus
+            ? gt("Regenerating title…")
+            : props.subtitle
+        }
+        onBackToList={goBack}
+        onCompose={props.draft ? undefined : startNewTask}
+        backInSplitView={
+          props.onReturnToThread
+            ? {
+                accessibilityLabel: gt("Return to chat"),
+                icon: "chevron.left",
+                onPress: props.onReturnToThread,
+              }
+            : undefined
+        }
+        actions={actions}
+        menus={menus}
+        trailing={nextButton}
+        hideBottomBorder
+      />
+      {customSnoozeOpen && thread !== undefined ? (
+        <CustomSnoozeSheet
+          onClose={() => setCustomSnoozeOpen(false)}
+          onSnooze={(until) => void threadActions.snoozeThread(thread, until)}
+        />
+      ) : null}
+    </>
   );
 }

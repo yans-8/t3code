@@ -1,3 +1,4 @@
+import { Menu } from "../../../components/ui/Menu";
 import { shouldSuggestContinue } from "@t3tools/client-runtime/personal/context-meter";
 import {
   AUTO_CONTINUE_DELAY_SECONDS,
@@ -57,10 +58,15 @@ function QuickReplyChip(props: {
   readonly onSend: () => void;
   readonly onEdit: () => void;
 }) {
+  const gt = useGT();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
+      accessibilityActions={[{ name: "edit", label: gt("Edit suggestion") }]}
+      onAccessibilityAction={(event) => {
+        if (!props.disabled && event.nativeEvent.actionName === "edit") props.onEdit();
+      }}
       accessibilityState={{ disabled: Boolean(props.disabled) }}
       disabled={props.disabled}
       delayLongPress={500}
@@ -70,10 +76,10 @@ function QuickReplyChip(props: {
         props.onEdit();
       }}
       className={cn(
-        "min-h-11 justify-center border px-4 active:opacity-70",
+        "min-h-11 justify-center border px-3 active:opacity-70",
         props.disabled && "opacity-50",
         props.predicted
-          ? "min-w-0 flex-1 rounded-xl border-focus bg-card py-2"
+          ? "min-w-0 flex-1 rounded-xl border-border bg-card py-1.5"
           : "rounded-full border-border bg-card",
       )}
     >
@@ -368,7 +374,7 @@ export function ComposerPersonalBar(props: {
     return null;
   }
   return (
-    <View className="gap-2 pb-2">
+    <View className="gap-1.5 pb-1.5">
       {previews.length > 0 && props.draftKey !== null ? (
         <Animated.View entering={FadeInDown.duration(160)} exiting={FadeOut.duration(100)}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -462,31 +468,41 @@ export function ComposerPersonalBar(props: {
                 onSend={() => sendChip(predictionLabel)}
                 onEdit={() => editChip(predictionLabel)}
               />
-              <Pressable
+              <Menu
                 accessibilityRole="button"
-                accessibilityLabel={gt("Edit suggestion")}
-                disabled={sending}
-                className="size-11 items-center justify-center active:opacity-70"
-                onPress={() => {
+                accessibilityLabel={gt("Suggestion actions")}
+                actions={[
+                  {
+                    id: "edit",
+                    title: gt("Edit suggestion"),
+                    image: "pencil",
+                    attributes: { disabled: sending },
+                  },
+                  {
+                    id: "dismiss",
+                    title: gt("Dismiss suggestion"),
+                    image: "xmark",
+                    attributes: { disabled: sending },
+                  },
+                ]}
+                onPressAction={({ nativeEvent }) => {
+                  if (sending) return;
                   void Haptics.selectionAsync();
-                  editChip(predictionLabel);
+                  if (nativeEvent.event === "edit") editChip(predictionLabel);
+                  if (nativeEvent.event === "dismiss") {
+                    settleOffer();
+                    dismissPromptSuggestion(props.environmentId, predicted.runId);
+                  }
                 }}
               >
-                <SymbolView name="pencil" size={14} tintColorClassName="accent-foreground-muted" />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Dismiss suggestion")}
-                disabled={sending}
-                className="size-11 items-center justify-center active:opacity-70"
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  settleOffer();
-                  dismissPromptSuggestion(props.environmentId, predicted.runId);
-                }}
-              >
-                <SymbolView name="xmark" size={12} tintColorClassName="accent-foreground-muted" />
-              </Pressable>
+                <View accessibilityElementsHidden className="size-11 items-center justify-center">
+                  <SymbolView
+                    name="ellipsis"
+                    size={16}
+                    tintColorClassName="accent-foreground-muted"
+                  />
+                </View>
+              </Menu>
             </View>
           ) : null}
           {quickReplyChips.length > 0 ? (
@@ -494,7 +510,6 @@ export function ComposerPersonalBar(props: {
               horizontal
               showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
-              style={{ height: 44 }}
               contentContainerStyle={{ alignItems: "center", gap: 8 }}
             >
               {quickReplyChips.map((chip) => (

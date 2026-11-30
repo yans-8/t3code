@@ -1,3 +1,4 @@
+import { EmailSendEvidence } from "./personal/EmailSendEvidence";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { PersonalThreadContext } from "./personal/PersonalThreadContext";
 import { usePersonalThread } from "./personal/usePersonalThread";
@@ -1629,69 +1630,71 @@ function ThreadDetailBody(
               >
                 <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
                   <PersonalThreadContext value={personal.actions}>
-                    <ColumnWidth width={columnWidth}>
-                      <ThreadFeed
-                        listHeaderAccessory={personal.feedHeader}
-                        listFooterAccessory={personal.feedFooter}
-                        toolCallVisibility={toolCallVisibility}
-                        environmentId={props.environmentId}
-                        threadId={props.selectedThread.id}
-                        detailRef={props.selectedThreadDetailRef}
-                        workspaceRoot={props.threadCwd}
-                        feed={props.selectedThreadFeed}
-                        pendingHandoff={props.pendingHandoff}
-                        statusLines={statusLines}
-                        worktreeSetup={props.worktreeSetup}
-                        preparingWorktree={
-                          props.creationState?.kind === "preparing" &&
-                          props.creationState.preparingWorktree &&
-                          !props.worktreeSetup
-                        }
-                        queuedMessages={props.queuedMessages}
-                        dispatchingMessageId={props.dispatchingMessageId}
-                        // A native subagent has no composer to edit a pending message in;
-                        // Cancel on the edit banner would discard it.
-                        onEditPendingMessage={
-                          isProviderSubagent || pendingMessageEditBlocked
-                            ? null
-                            : handleEditPendingMessage
-                        }
-                        contentPresentation={props.contentPresentation}
-                        threadTitle={props.selectedThread.title}
-                        latestRun={props.activityRun}
-                        activeWorkStartedAt={props.activeWorkStartedAt}
-                        runlessWorkActive={props.runlessWorkActive ?? false}
-                        listRef={listRef}
-                        freeze={freeze}
-                        anchorMessageId={anchorMessageId}
-                        jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
-                        onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
-                        contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
-                        keyboardOffset={composerKeyboardOffset}
-                        sendingWithKeyboard={sendingWithKeyboard}
-                        fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
-                        contentBottomInset={
-                          questionInFlow
-                            ? 0
-                            : estimatedOverlayHeight +
-                              (showFloatingStatus
-                                ? FLOATING_WORKING_CONTROL_COVERAGE
-                                : FEED_END_GAP)
-                        }
-                        contentMaxWidth={contentMaxWidth}
-                        historyControls={props.historyControls}
-                        contentSideInsets={deriveContentSideInsets(nativeMetrics)}
-                        layoutVariant={layoutVariant}
-                        usesAutomaticContentInsets={props.usesAutomaticContentInsets}
-                        onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
-                        onIsAtEndChange={setIsAtEnd}
-                        skills={selectedProviderSkills}
-                        onCiteAssistantText={
-                          canCiteAssistantText ? handleCiteAssistantText : undefined
-                        }
-                        onUseArtifactTemplate={handleUseArtifactTemplate}
-                      />
-                    </ColumnWidth>
+                    <EmailSendEvidence threadRef={props.selectedThreadDetailRef}>
+                      <ColumnWidth width={columnWidth}>
+                        <ThreadFeed
+                          listHeaderAccessory={personal.feedHeader}
+                          listFooterAccessory={personal.feedFooter}
+                          toolCallVisibility={toolCallVisibility}
+                          environmentId={props.environmentId}
+                          threadId={props.selectedThread.id}
+                          detailRef={props.selectedThreadDetailRef}
+                          workspaceRoot={props.threadCwd}
+                          feed={props.selectedThreadFeed}
+                          pendingHandoff={props.pendingHandoff}
+                          statusLines={statusLines}
+                          worktreeSetup={props.worktreeSetup}
+                          preparingWorktree={
+                            props.creationState?.kind === "preparing" &&
+                            props.creationState.preparingWorktree &&
+                            !props.worktreeSetup
+                          }
+                          queuedMessages={props.queuedMessages}
+                          dispatchingMessageId={props.dispatchingMessageId}
+                          // A native subagent has no composer to edit a pending message in;
+                          // Cancel on the edit banner would discard it.
+                          onEditPendingMessage={
+                            isProviderSubagent || pendingMessageEditBlocked
+                              ? null
+                              : handleEditPendingMessage
+                          }
+                          contentPresentation={props.contentPresentation}
+                          threadTitle={props.selectedThread.title}
+                          latestRun={props.activityRun}
+                          activeWorkStartedAt={props.activeWorkStartedAt}
+                          runlessWorkActive={props.runlessWorkActive ?? false}
+                          listRef={listRef}
+                          freeze={freeze}
+                          anchorMessageId={anchorMessageId}
+                          jumpToMessageId={jumpMessageLoaded ? jumpMessageId : null}
+                          onJumpedToMessage={() => finishThreadMessageJump(selectedThreadKey)}
+                          contentInsetEndAdjustment={combinedContentInsetEndAdjustment}
+                          keyboardOffset={composerKeyboardOffset}
+                          sendingWithKeyboard={sendingWithKeyboard}
+                          fitShortFeedToViewport={questionInFlow && !isKeyboardVisible}
+                          contentBottomInset={
+                            questionInFlow
+                              ? 0
+                              : estimatedOverlayHeight +
+                                (showFloatingStatus
+                                  ? FLOATING_WORKING_CONTROL_COVERAGE
+                                  : FEED_END_GAP)
+                          }
+                          contentMaxWidth={contentMaxWidth}
+                          historyControls={props.historyControls}
+                          contentSideInsets={deriveContentSideInsets(nativeMetrics)}
+                          layoutVariant={layoutVariant}
+                          usesAutomaticContentInsets={props.usesAutomaticContentInsets}
+                          onHeaderMaterialVisibilityChange={props.onHeaderMaterialVisibilityChange}
+                          onIsAtEndChange={setIsAtEnd}
+                          skills={selectedProviderSkills}
+                          onCiteAssistantText={
+                            canCiteAssistantText ? handleCiteAssistantText : undefined
+                          }
+                          onUseArtifactTemplate={handleUseArtifactTemplate}
+                        />
+                      </ColumnWidth>
+                    </EmailSendEvidence>
                   </PersonalThreadContext>
                 </WorkspaceMutationIdProvider>
               </RenderErrorBoundary>
