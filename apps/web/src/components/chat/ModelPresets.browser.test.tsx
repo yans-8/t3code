@@ -387,3 +387,105 @@ it("remembers accounts by provider and applies the same named slot to the chosen
     modelSelection: { ...sonnet.modelSelection, instanceId: claudeOther },
   });
 });
+
+it.each([
+  [false, 10, "Yan", "Claude"],
+  [true, 51, "Yan", "Claude"],
+  [true, 50, "Sonam", "Sonam"],
+] as const)(
+  "shows the account the mode shortcut applies (personal limits: %s, shared use: %i)",
+  async (personalTight, sharedUsed, buildAccount, deepAccount) => {
+    const environmentId = EnvironmentId.make("recommended-presets-test");
+    const original = entries[0]!.snapshot;
+    const yan = ProviderInstanceId.make("codex");
+    const sonam = ProviderInstanceId.make("codex_codex_sonam");
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const now = Date.parse("2026-11-30T17:00:00Z");
+    vi.setSystemTime(now);
+    using clock = new DisposableStack();
+    clock.defer(() => vi.useRealTimers());
+    const usage = (usedPercent: number) => ({
+      checkedAt: new Date(now).toISOString(),
+      windows: [
+        {
+          id: "session",
+          label: "5-hour",
+          kind: "session" as const,
+          usedPercent,
+          resetsAt: new Date(now + 60 * 60_000).toISOString(),
+        },
+      ],
+    });
+    const accounts = deriveProviderInstanceEntries([
+      {
+        ...original,
+        instanceId: yan,
+        displayName: "Yan",
+        usageLimits: usage(personalTight ? 90 : 10),
+      },
+      { ...original, instanceId: sonam, displayName: "Sonam", usageLimits: usage(sharedUsed) },
+      {
+        ...original,
+        instanceId: claude,
+        displayName: "Claude",
+        driver: ProviderDriverKind.make("claudeAgent"),
+        usageLimits: usage(personalTight ? 90 : 10),
+      },
+    ]);
+    const presets: ModelPreset[] = [
+      { id: "mode-quick", name: "Quick", modelSelection: { instanceId: yan, model: "terra" } },
+      { id: "mode-build", name: "Build", modelSelection: { instanceId: yan, model: "sol" } },
+      {
+        id: "mode-deep",
+        name: "Deep Build",
+        modelSelection: { instanceId: claude, model: "terra" },
+      },
+      {
+        id: "mode-deep-codex",
+        name: "Deep Build",
+        modelSelection: { instanceId: yan, model: "sol" },
+      },
+    ];
+    presetStore.set(presets);
+    const apply = vi.fn();
+    await using screen = await render(
+      <ProviderModelPicker
+        environmentId={environmentId}
+        quickPresets
+        activeInstanceId={yan}
+        model="sol"
+        lockedProvider={null}
+        instanceEntries={accounts}
+        modelOptionsByInstance={new Map(accounts.map((entry) => [entry.instanceId, entry.models]))}
+        triggerAriaLabel="Choose model"
+        keybindings={compileResolvedKeybindingsConfig([
+          { key: "alt+2", command: "modelPicker.jump.2", when: "modelPickerOpen" },
+        ])}
+        onInstanceModelChange={() => {}}
+        modelPresets={{ current: presets[1]!.modelSelection, onApply: apply }}
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: /Choose model/ });
+    await trigger.click();
+    for (const name of ["Quick", "Build"]) {
+      await expect
+        .element(page.getByRole("button", { name: new RegExp(`^${name} ${buildAccount}`) }))
+        .toBeVisible();
+    }
+    await page.getByRole("button", { name: new RegExp(`^Deep Build ${deepAccount}`) }).click();
+    expect(apply).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        modelSelection: expect.objectContaining({
+          instanceId: deepAccount === "Claude" ? claude : sonam,
+        }),
+      }),
+    );
+    await trigger.click();
+    await userEvent.keyboard("{Alt>}2{/Alt}");
+    expect(apply).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        modelSelection: { instanceId: buildAccount === "Yan" ? yan : sonam, model: "sol" },
+      }),
+    );
+  },
+);

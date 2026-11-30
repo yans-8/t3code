@@ -26,6 +26,11 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PopoverTitle } from "../ui/popover";
+import {
+  modelAccountSpare,
+  SONAM_CODEX_ACCOUNT,
+  SONAM_OVERFLOW_POINTS,
+} from "../usage/usageLimitVisibility";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { modelJumpLabelsByKey, WindowKeyDownListener } from "./ModelPickerContent";
 
@@ -34,6 +39,8 @@ const PresetPickerPreferences = Schema.Struct({
   accounts: Schema.Record(Schema.String, ProviderInstanceId),
 });
 const DEFAULT_PREFERENCES = { provider: null, accounts: {} };
+const RECOMMENDED = "recommended";
+const MODES = ["quick", "build", "deep build"];
 
 type PresetMove = { id: string; direction: -1 | 1 };
 
@@ -67,6 +74,12 @@ export function QuickPresetPicker(props: {
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const slots = modelPresetSlots(edit?.base ?? props.presets, props.entries);
+  const [now] = useState(Date.now);
+  const hasModes = MODES.every((name) =>
+    slots.some((slot) => slot.name.trim().toLowerCase() === name),
+  );
+  const recommended =
+    hasModes && (preferences.provider === null || preferences.provider === RECOMMENDED);
   const mappedDrivers = new Set(slots.flatMap((slot) => [...slot.variants.keys()]));
   const activeInstance = props.entries.find(
     ({ instanceId }) => instanceId === props.activeInstanceId,
@@ -105,8 +118,51 @@ export function QuickPresetPicker(props: {
   const move = (id: string, direction: -1 | 1) => {
     setEdit((current) => current && { ...current, moves: [...current.moves, { id, direction }] });
   };
+  const resolve = (preset: ModelPreset) =>
+    resolveModelPresetState({
+      preset,
+      entries: props.entries,
+      getModelDisabledReason: props.getModelDisabledReason,
+      resolve: messages,
+    });
   const rows = ordered.map((slot) => {
+    const name = slot.name.trim().toLowerCase();
     const original = slot.variants.get(provider) ?? slot.variants.get(undefined);
+    if (recommended && MODES.includes(name)) {
+      const candidates = props.entries.flatMap((entry) => {
+        if (entry.driverKind !== "codex" && entry.driverKind !== "claudeAgent") return [];
+        const variant = slot.variants.get(entry.driverKind);
+        if (!variant) return [];
+        const preset = {
+          ...variant,
+          modelSelection: { ...variant.modelSelection, instanceId: entry.instanceId },
+        };
+        const state = resolve(preset);
+        if (state.kind !== "ready") return [];
+        const spare = modelAccountSpare(entry.snapshot, preset.modelSelection.model, now);
+        const shared = entry.instanceId === SONAM_CODEX_ACCOUNT;
+        const checkedAt = Date.parse(entry.snapshot.usageLimits?.checkedAt ?? "");
+        const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
+        if (shared && (!fresh || spare === null || spare < SONAM_OVERFLOW_POINTS)) return [];
+        return [{ preset, state, spare, shared }];
+      });
+      const preferred = name === "deep build" ? "claudeAgent" : "codex";
+      const personal = candidates.filter((candidate) => !candidate.shared);
+      const preferredAccount = personal.find(({ state }) => state.entry.instanceId === preferred);
+      const available = personal.filter(({ spare }) => spare === null || spare >= 0);
+      const recommendation =
+        available.find((candidate) => candidate === preferredAccount) ??
+        available.toSorted((a, b) => (b.spare ?? 0) - (a.spare ?? 0))[0] ??
+        candidates.find((candidate) => candidate.shared) ??
+        preferredAccount ??
+        personal[0];
+      return {
+        slot,
+        preset: recommendation?.preset,
+        state: recommendation?.state ?? null,
+        recommended: true,
+      };
+    }
     const preset =
       original && account && slot.variants.get(provider) === original
         ? {
@@ -114,18 +170,7 @@ export function QuickPresetPicker(props: {
             modelSelection: { ...original.modelSelection, instanceId: account.instanceId },
           }
         : original;
-    return {
-      slot,
-      preset,
-      state: preset
-        ? resolveModelPresetState({
-            preset,
-            entries: props.entries,
-            getModelDisabledReason: props.getModelDisabledReason,
-            resolve: messages,
-          })
-        : null,
-    };
+    return { slot, preset, state: preset ? resolve(preset) : null, recommended: false };
   });
   const labels = modelJumpLabelsByKey(
     ordered.map((slot) => slot.id),
@@ -244,21 +289,26 @@ export function QuickPresetPicker(props: {
           </Button>
         ) : null}
       </div>
-      {!edit && (providers.length > 1 || accounts.length > 1) ? (
+      {!edit && (hasModes || providers.length > 1 || accounts.length > 1) ? (
         <div className="flex min-w-0 gap-1.5 px-2 pb-1.5">
-          {providers.length > 1 ? (
+          {hasModes || providers.length > 1 ? (
             <div className="min-w-0 flex-1">
               <Select
-                value={provider}
+                value={recommended ? RECOMMENDED : provider}
                 onValueChange={(value) => {
-                  if (!value || value === provider) return;
+                  if (!value || value === preferences.provider) return;
                   setPreferences((previous) => ({ ...previous, provider: value }));
                 }}
               >
                 <SelectTrigger size="compact" aria-label={gt("Preset provider")}>
-                  <SelectValue>{providerLabel}</SelectValue>
+                  <SelectValue>{recommended ? gt("Recommended") : providerLabel}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
+                  {hasModes ? (
+                    <SelectItem value={RECOMMENDED}>
+                      <T>Recommended</T>
+                    </SelectItem>
+                  ) : null}
                   {providers.map((driver) => (
                     <SelectItem key={driver} value={driver}>
                       {providerClients.get(driver)?.label ?? driver}
@@ -268,7 +318,7 @@ export function QuickPresetPicker(props: {
               </Select>
             </div>
           ) : null}
-          {accounts.length > 1 ? (
+          {!recommended && accounts.length > 1 ? (
             <div className="min-w-0 flex-1">
               <Select
                 key={provider}
@@ -305,9 +355,13 @@ export function QuickPresetPicker(props: {
             preset.modelSelection.instanceId === props.activeInstanceId;
           const detail =
             state?.kind === "ready"
-              ? state.summary
+              ? row.recommended
+                ? state.summary.slice(state.entry.displayName.length + " · ".length)
+                : state.summary
               : (state?.reason ??
-                gt("No preset saved for {provider}", { provider: providerLabel }));
+                (row.recommended
+                  ? gt("No eligible account")
+                  : gt("No preset saved for {provider}", { provider: providerLabel })));
           const jumpLabel = labels.get(slot.id);
           const contents = (
             <>
@@ -315,7 +369,14 @@ export function QuickPresetPicker(props: {
                 {selected ? <CheckIcon aria-hidden="true" className="size-3.5" /> : null}
               </span>
               <span className="min-w-0 flex-1 text-start">
-                <span className="block truncate text-sm leading-snug font-medium">{slot.name}</span>
+                <span className="flex items-baseline gap-2 text-sm leading-snug font-medium">
+                  <span className="truncate">{slot.name}</span>
+                  {row.recommended && state?.kind === "ready" ? (
+                    <span className="truncate text-xs font-normal text-muted-foreground">
+                      {state.entry.displayName}
+                    </span>
+                  ) : null}
+                </span>
                 <span className="block truncate text-xs leading-snug text-muted-foreground">
                   {detail}
                 </span>

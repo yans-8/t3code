@@ -4,6 +4,7 @@ import {
   displayLimitWindows,
   paceRemainingPercent,
   remainingPercent,
+  usagePaceWindow,
   type LimitAccount,
   type LimitPool,
   type LimitPoolWindow,
@@ -76,7 +77,7 @@ export interface CapacityLimit {
 }
 
 // Quota-only sources omit a window duration. Use the same known periods as iOS.
-export function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
+function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
   const direct = paceRemainingPercent(window, now);
   if (direct !== null) return direct;
   const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
@@ -92,6 +93,29 @@ export function windowPace(window: ServerProviderUsageWindow, now: number): numb
   return minutes === null
     ? null
     : Math.round(Math.max(0, Math.min(100, ((reset - now) / (minutes * 60_000)) * 100)));
+}
+
+export const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
+export const SONAM_OVERFLOW_POINTS = 30;
+
+export function modelAccountSpare(provider: ServerProvider, model: string, now: number) {
+  const limits = provider.usageLimits;
+  if (!limits || limits.unavailable) return null;
+  const windows = limits.windows.filter(
+    (window) =>
+      (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
+      (!window.modelIds || window.modelIds.includes(model)) &&
+      (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
+  );
+  if (windows.length === 0) return null;
+  return Math.min(
+    ...windows.map((window) => {
+      const remaining = remainingPercent(window);
+      if (remaining <= 15) return -Infinity;
+      const pace = windowPace(usagePaceWindow(provider.driver, limits, window, now), now);
+      return pace === null ? (remaining === 100 ? 0 : -Infinity) : remaining - pace;
+    }),
+  );
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.

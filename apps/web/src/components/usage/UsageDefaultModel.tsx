@@ -12,7 +12,6 @@ import {
   modelSelectionsEqual,
   pickModelSelection,
 } from "@t3tools/shared/model";
-import { remainingPercent, usagePaceWindow } from "@t3tools/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
@@ -38,7 +37,11 @@ import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
-import { windowPace } from "./usageLimitVisibility";
+import {
+  modelAccountSpare,
+  SONAM_CODEX_ACCOUNT,
+  SONAM_OVERFLOW_POINTS,
+} from "./usageLimitVisibility";
 
 interface UsageDefaultModelProps {
   readonly environmentId: EnvironmentId;
@@ -149,8 +152,6 @@ function DefaultModelControls({
       : pickable
           .flatMap((entry) => {
             if (recommendationAccounts && !recommendationAccounts.has(entry.instanceId)) return [];
-            const limits = entry.snapshot.usageLimits;
-            if (!limits || limits.unavailable) return [];
             // Keep the current default's model when this account can run it. Otherwise use a catalog model.
             const models = entry.models.filter(
               (model) => !disabledReason(entry.instanceId, model.slug),
@@ -159,31 +160,10 @@ function DefaultModelControls({
               models.find(({ slug }) => slug === selection?.model) ??
               models.find(({ isLegacy, isCustom }) => !isLegacy && !isCustom);
             if (!model) return [];
-            const windows = limits.windows.filter(
-              (window) =>
-                (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
-                (!window.modelIds || window.modelIds.includes(model.slug)) &&
-                (!window.providerIds ||
-                  window.providerIds.includes(model.slug.split("/")[0] ?? "")),
-            );
-            if (windows.length === 0 || windows.some((window) => remainingPercent(window) <= 15))
-              return [];
-            const spare = Math.min(
-              ...windows.map((window) => {
-                const pace = windowPace(
-                  usagePaceWindow(entry.snapshot.driver, limits, window, now),
-                  now,
-                );
-                return pace === null
-                  ? remainingPercent(window) === 100
-                    ? 0
-                    : -Infinity
-                  : remainingPercent(window) - pace;
-              }),
-            );
-            // Sonam also uses this account. Reserve its quota unless there is substantial surplus.
-            const minimumSpare = entry.instanceId === "codex_codex_sonam" ? 30 : 0;
-            if (spare < minimumSpare) return [];
+            const spare = modelAccountSpare(entry.snapshot, model.slug, now);
+            const minimumSpare =
+              entry.instanceId === SONAM_CODEX_ACCOUNT ? SONAM_OVERFLOW_POINTS : 0;
+            if (spare === null || spare < minimumSpare) return [];
             return [{ entry, model, spare }];
           })
           .toSorted((a, b) => b.spare - a.spare)
