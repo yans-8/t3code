@@ -52,7 +52,7 @@ export function ThreadListFilters(props: {
       >
         {props.leading}
         <ListFilterMenu
-          label={gt("Filter threads")}
+          label={gt("Filters")}
           accessibilityLabel={gt("Filter threads")}
           active={hasFilters}
           icon

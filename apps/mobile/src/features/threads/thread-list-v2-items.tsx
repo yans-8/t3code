@@ -480,6 +480,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 }) {
   const { pendingTask, onSelectPendingTask, onDeletePendingTask } = props;
   const { width: windowWidth, fontScale } = useWindowDimensions();
+  const stackDetails = fontScale >= 1.5;
   const titleTypography = useScaledTextRole("body");
   const metadataTypography = useScaledTextRole("label");
   const projectIconSize = titleTypography.fontSize * 1.25 * fontScale;
@@ -550,6 +551,27 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 
   const iconProject = PERSONAL_SHELL ? null : props.project;
   const titleTextInset = iconProject ? projectIconSize + 8 : 0;
+  const draftBadge = isDraft ? (
+    <View className="flex-row items-center gap-1" style={{ minHeight: titleLineHeight }}>
+      <SymbolView
+        name="square.and.pencil"
+        size={13}
+        tintColorClassName={
+          selected ? selectedThreadRowColors.iconTintClassName : "accent-adaptive-amber-700-300"
+        }
+        type="monochrome"
+        weight="semibold"
+      />
+      <Text
+        className={cn(
+          "text-xs font-t3-bold",
+          selected ? selectedThreadRowColors.foregroundClassName : "text-adaptive-amber-700-300",
+        )}
+      >
+        <T>Draft</T>
+      </Text>
+    </View>
+  ) : null;
   const rowContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -572,7 +594,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               ? selectedThreadRowColors.foregroundClassName
               : rowAppearance.foregroundClassName,
           )}
-          numberOfLines={2}
+          numberOfLines={stackDetails ? 3 : 2}
           onTextLayout={
             Platform.OS === "android"
               ? ({ nativeEvent }) => {
@@ -586,32 +608,11 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
         >
           {pendingTask.title}
         </Text>
-        {isDraft ? (
-          <View className="flex-row items-center gap-1" style={{ minHeight: titleLineHeight }}>
-            <SymbolView
-              name="square.and.pencil"
-              size={13}
-              tintColorClassName={
-                selected
-                  ? selectedThreadRowColors.iconTintClassName
-                  : "accent-adaptive-amber-700-300"
-              }
-              type="monochrome"
-              weight="semibold"
-            />
-            <Text
-              className={cn(
-                "text-xs font-t3-bold",
-                selected
-                  ? selectedThreadRowColors.foregroundClassName
-                  : "text-adaptive-amber-700-300",
-              )}
-            >
-              <T>Draft</T>
-            </Text>
-          </View>
-        ) : null}
+        {!stackDetails ? draftBadge : null}
       </View>
+      {stackDetails && draftBadge ? (
+        <View style={{ paddingLeft: titleTextInset }}>{draftBadge}</View>
+      ) : null}
       {!isDraft || isRecoveredReply ? (
         <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           <Text
