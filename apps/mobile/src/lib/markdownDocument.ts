@@ -570,6 +570,59 @@ export function parseMarkdownDocument(markdown: string): Root {
   return parser.parse(normalizedMarkdown(markdown));
 }
 
+export type ChatTableBlock =
+  | { readonly kind: "markdown"; readonly offset: number; readonly markdown: string }
+  | {
+      readonly kind: "table";
+      readonly offset: number;
+      readonly markdown: string;
+      readonly headers: readonly string[];
+      readonly rows: ReadonlyArray<readonly string[]>;
+    };
+
+export function splitChatTables(markdown: string): readonly ChatTableBlock[] | null {
+  if (!markdown.includes("|")) return null;
+  const [, source] = splitLeadingBom(markdown);
+  const tables = parser.parse(markdown).children.filter((node) => node.type === "table");
+  if (tables.length === 0) return null;
+
+  const blocks: ChatTableBlock[] = [];
+  let offset = 0;
+  for (const table of tables) {
+    const start = table.position?.start.offset;
+    const end = table.position?.end.offset;
+    const [header, ...rows] = table.children;
+    if (start === undefined || end === undefined || !header || rows.length === 0) continue;
+    const cells = (row: typeof header) =>
+      row.children.map((cell) => {
+        const start = cell.children[0]?.position?.start.offset;
+        const end = cell.children.at(-1)?.position?.end.offset;
+        if (start === undefined || end === undefined) return "";
+        const value = source.slice(start, end);
+        // GFM consumes escapes for pipes inside table code spans. Outside a table,
+        // the code span would display that backslash literally.
+        return value.replace(INLINE_CODE_SPAN, (span) => span.replaceAll("\\|", "|"));
+      });
+
+    if (source.slice(offset, start).trim()) {
+      blocks.push({ kind: "markdown", offset, markdown: source.slice(offset, start) });
+    }
+    blocks.push({
+      kind: "table",
+      offset: start,
+      markdown: source.slice(start, end),
+      headers: cells(header),
+      rows: rows.map(cells),
+    });
+    offset = end;
+  }
+  if (blocks.length === 0) return null;
+  if (source.slice(offset).trim()) {
+    blocks.push({ kind: "markdown", offset, markdown: source.slice(offset) });
+  }
+  return blocks;
+}
+
 export function markdownForNativeRendering(markdown: string, fileLink: RegExp): string {
   return transformNativeMarkdown(markdownForNativeParsing(markdown), fileLink, true);
 }

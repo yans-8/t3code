@@ -1532,6 +1532,7 @@ function AssistantMarkdownBlocks(props: {
       if (segment.markdown.trim().length === 0) return null;
       return (
         <SelectableMarkdownText
+          chatTables
           key={`markdown:${offset}`}
           markdown={renderCodexInlineDirectivesAsMarkdown(
             withReferenceDefinitions(segment.markdown, definitions),
@@ -3056,6 +3057,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
   if (!hasReviewComment) {
     return (
       <SelectableMarkdownText
+        chatTables
         markdown={text}
         contextClipboardFragment={contextClipboardFragment}
         skills={props.skills}
@@ -3088,6 +3090,7 @@ function UserMessageMarkdownContent(props: UserMessageContentProps) {
 
         return (
           <SelectableMarkdownText
+            chatTables
             key={segment.id}
             markdown={text}
             contextClipboardFragment={contextClipboardFragment}

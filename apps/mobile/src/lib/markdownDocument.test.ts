@@ -5,6 +5,7 @@ import {
   markdownForNativeRendering,
   markdownWithFileEmbeds,
   markdownWithTextDirection,
+  splitChatTables,
 } from "./markdownDocument";
 
 const BOM = "\uFEFF";
@@ -38,5 +39,38 @@ describe("a leading byte-order mark", () => {
       "Intro text\n\n| a | c |\n|---|---|\n| [./a|b.ts](<./a|b.ts>) | b |",
     );
     expect(render(`${BOM}${markdown}`)).toBe(`${BOM}${render(markdown)}`);
+  });
+});
+
+describe("iPhone chat tables", () => {
+  it("keeps original grids and extracts inline Markdown from existing replies", () => {
+    const grid = [
+      "| Category | Apps | Why |",
+      "| --- | --- | --- |",
+      "| Browsing | Firefox\\|Chrome | [Read more][details] |",
+      "| Playback | `VLC\\|IINA` |",
+    ].join("\r\n");
+    const intro = "The 21 I’d remove\r\n";
+    const outro = "\r\n\r\n[details]: https://example.com";
+    expect(splitChatTables(BOM + intro + grid + outro)).toEqual([
+      { kind: "markdown", offset: 0, markdown: intro },
+      {
+        kind: "table",
+        offset: intro.length,
+        markdown: grid,
+        headers: ["Category", "Apps", "Why"],
+        rows: [
+          ["Browsing", "Firefox\\|Chrome", "[Read more][details]"],
+          ["Playback", "`VLC|IINA`"],
+        ],
+      },
+      { kind: "markdown", offset: intro.length + grid.length, markdown: outro },
+    ]);
+  });
+
+  it("leaves fenced examples and streaming headers without rows alone", () => {
+    const header = "| App | Size |\n| --- | --- |";
+    expect(splitChatTables(header)).toBeNull();
+    expect(splitChatTables(`~~~md\n${header}\n| VLC | 141 MB |\n~~~`)).toBeNull();
   });
 });
