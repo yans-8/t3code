@@ -186,7 +186,7 @@ const splitsCodePoint = (text: string, index: number) =>
  * `namedRuns` runs. `starts[i]` is where part `i` begins in `shown` and `stop` where the parts
  * end. One pass: the work per character does not depend on what surrounds it.
  */
-function scanApprovalText(shown: string, namedRuns: number) {
+function scanApprovalText(shown: string, namedRuns: number, source = shown, offset = 0) {
   const parts: ApprovalTextPart[] = [];
   const starts: number[] = [];
   let stop = shown.length;
@@ -197,7 +197,7 @@ function scanApprovalText(shown: string, namedRuns: number) {
   for (const match of shown.matchAll(UNDRAWN)) {
     const [character] = match;
     const codePoint = character.codePointAt(0) ?? 0;
-    if (isInsideEmoji(shown, match.index, codePoint)) continue;
+    if (isInsideEmoji(source, offset + match.index, codePoint)) continue;
     if (match.index > end || names === "") {
       if (runs === namedRuns) {
         stop = match.index;
@@ -228,6 +228,42 @@ function scanApprovalText(shown: string, namedRuns: number) {
     starts.push(end);
   }
   return { parts, starts, stop };
+}
+
+export interface ApprovalTextRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** Bounded ranges for a virtualized full-text review, preferring line breaks. */
+export function approvalTextRanges(text: string): ReadonlyArray<ApprovalTextRange> {
+  const ranges: ApprovalTextRange[] = [];
+  const length = 4_000;
+  let start = 0;
+  while (start < text.length) {
+    let end = Math.min(start + length, text.length);
+    if (end < text.length) {
+      const midpoint = start + length / 2;
+      const newline = text.slice(midpoint, end).lastIndexOf("\n");
+      if (newline >= 0) end = midpoint + newline + 1;
+      if (splitsCodePoint(text, end)) end -= 1;
+    }
+    ranges.push({ start, end });
+    start = end;
+  }
+  return ranges;
+}
+
+export function approvalTextRangeParts(
+  text: string,
+  range: ApprovalTextRange,
+): ReadonlyArray<ApprovalTextPart> {
+  return scanApprovalText(
+    text.slice(range.start, range.end),
+    Number.POSITIVE_INFINITY,
+    text,
+    range.start,
+  ).parts;
 }
 
 /**

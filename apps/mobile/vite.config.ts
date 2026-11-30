@@ -4,9 +4,11 @@ import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
 const reactTests = [
+  "src/features/personal/session/SessionPlateViewport.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",
   "src/features/personal/FocusedApprovalContent.test.tsx",
   "src/features/personal/FocusedApprovalEntry.test.tsx",
+  "src/features/personal/today/TodayTidySection.test.tsx",
   "src/features/threads/LinkedThreadSheet.test.tsx",
   "src/native/SelectableMarkdownText.test.tsx",
   "src/features/workflows/WorkflowStepCard.test.tsx",
@@ -48,6 +50,7 @@ const reactTests = [
   "src/features/threads/ThreadMarkdownImage.test.tsx",
   "src/components/ui/FilePreviewSession.test.tsx",
   "src/features/threads/UsageLimitRecoveryCard.test.tsx",
+  "src/features/threads/PendingApprovalCard.test.tsx",
   "src/features/threads/PendingUserInputCard.test.tsx",
   "src/features/threads/HtmlRenderWebView.test.tsx",
   "src/features/threads/NewTaskDraftRouteScreen.test.tsx",

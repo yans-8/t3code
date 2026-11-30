@@ -101,10 +101,10 @@ export function TodayTidySection(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const [open, setOpen] = useState(false);
+  const [reviewedRetitleKeys, setReviewedRetitleKeys] = useState<ReadonlySet<string> | null>(null);
+  const open = reviewedRetitleKeys !== null;
   const [idleDays, setIdleDays] = useState<TidyIdleDays>(DEFAULT_TIDY_IDLE_DAYS);
-  // Every rename candidate starts ticked; archive suggestions start unticked.
-  const [retitleSkipped, setRetitleSkipped] = useState<ReadonlySet<string>>(() => new Set());
+  const [retitlePicked, setRetitlePicked] = useState<ReadonlySet<string>>(() => new Set());
   const [archivePicked, setArchivePicked] = useState<ReadonlySet<string>>(() => new Set());
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
@@ -138,13 +138,27 @@ export function TodayTidySection(props: {
       .join(" · ");
   };
 
-  const retitleBatch = sortByRecentActivity(
+  const retitleCandidates = sortByRecentActivity(
     threads.filter(
       (thread) =>
         titleRegenerationEnvironmentIds.has(thread.environmentId) && isRetitleCandidate(thread),
     ),
+  );
+  const retitleCandidatesByKey = new Map(
+    retitleCandidates.map((thread) => [threadKey(thread), thread]),
+  );
+  // Keep the reviewed rows ahead of newer arrivals as the live list changes.
+  const retitleBatch = (
+    reviewedRetitleKeys === null
+      ? retitleCandidates
+      : [
+          ...[...reviewedRetitleKeys]
+            .map((key) => retitleCandidatesByKey.get(key))
+            .filter((thread) => thread !== undefined),
+          ...retitleCandidates.filter((thread) => !reviewedRetitleKeys.has(threadKey(thread))),
+        ]
   ).slice(0, TIDY_RETITLE_BATCH_LIMIT);
-  const retitleSelected = retitleBatch.filter((thread) => !retitleSkipped.has(threadKey(thread)));
+  const retitleSelected = retitleBatch.filter((thread) => retitlePicked.has(threadKey(thread)));
   const suggestions = sortByRecentActivity(
     threads.filter((thread) =>
       isArchiveRecommendation(thread, {
@@ -312,7 +326,15 @@ export function TodayTidySection(props: {
           icon="paintbrush"
           label={open ? gt("Hide suggestions") : gt("Review suggestions")}
           description={summary}
-          onPress={() => setOpen((current) => !current)}
+          onPress={() => {
+            if (open) {
+              setReviewedRetitleKeys(null);
+            } else {
+              const keys = new Set(retitleBatch.map(threadKey));
+              setReviewedRetitleKeys(keys);
+              setRetitlePicked(keys);
+            }
+          }}
         />
       </ListSection>
       {open ? (
@@ -328,9 +350,11 @@ export function TodayTidySection(props: {
                   label={allRetitleSelected ? gt("Clear") : gt("Select all")}
                   onPress={() => {
                     if (allRetitleSelected) {
-                      setRetitleSkipped(new Set(retitleBatch.map(threadKey)));
+                      setRetitlePicked(new Set());
                     } else {
-                      setRetitleSkipped(new Set());
+                      const keys = retitleBatch.map(threadKey);
+                      setReviewedRetitleKeys((current) => new Set([...(current ?? []), ...keys]));
+                      setRetitlePicked(new Set(keys));
                     }
                   }}
                 />
@@ -353,11 +377,15 @@ export function TodayTidySection(props: {
                     key={threadKey(thread)}
                     title={thread.title}
                     subtitle={subtitleOf(thread)}
-                    selected={!retitleSkipped.has(threadKey(thread))}
+                    selected={retitlePicked.has(threadKey(thread))}
                     disabled={busy}
-                    onToggle={() =>
-                      setRetitleSkipped((current) => toggledKey(current, threadKey(thread)))
-                    }
+                    onToggle={() => {
+                      const key = threadKey(thread);
+                      setReviewedRetitleKeys((current) =>
+                        current?.has(key) ? current : new Set([...(current ?? []), key]),
+                      );
+                      setRetitlePicked((current) => toggledKey(current, key));
+                    }}
                     onOpen={() => props.onOpenThread(thread.environmentId, thread.id)}
                   />
                 ))}

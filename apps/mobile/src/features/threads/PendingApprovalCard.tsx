@@ -1,3 +1,4 @@
+import { LegendList } from "@legendapp/list/react-native";
 import { Button } from "../../components/ui/Button";
 import type {
   ProviderApprovalDecision,
@@ -7,6 +8,8 @@ import type {
 import {
   type ApprovalTextPart,
   approvalTextParts,
+  approvalTextRangeParts,
+  approvalTextRanges,
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
   PUSH_HOOKS_APPROVAL_QUESTION,
@@ -17,7 +20,16 @@ import { type ComponentRef, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { Sheet } from "../../components/ui/Sheet";
 import type { PendingApproval } from "../../lib/threadActivity";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+
+const APPROVAL_PREVIEW_LIMIT = {
+  length: 4_000,
+  namedRuns: 200,
+  tailLength: 1_000,
+  tailNamedRuns: 50,
+};
 
 export interface PendingApprovalCardProps {
   readonly canOperateThread: boolean;
@@ -44,10 +56,33 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
   const canRespond = props.approval.responseCapability === "live";
   const disabled = !canRespond || props.respondingApprovalId === props.approval.requestId;
   const [explanationOpen, setExplanationOpen] = useState(false);
+  const [reviewedDetail, setReviewedDetail] = useState<string | null>(null);
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = props.approval;
-  const detail =
-    !pushHooks && props.approval.detail ? approvalTextParts(props.approval.detail) : null;
+  const detailText = pushHooks ? undefined : props.approval.detail;
+  const detail = detailText ? approvalTextParts(detailText, APPROVAL_PREVIEW_LIMIT) : null;
+  const needsFullReview = (detail?.hiddenLength ?? 0) > 0;
+  const reviewOpen = needsFullReview && detailText !== undefined && detailText === reviewedDetail;
+  const renderOptions = (available: ReadonlyArray<ProviderApprovalOption>) => (
+    <View className="gap-2">
+      {available.map((option) => (
+        <Button
+          key={option.decision}
+          label={option.label}
+          tone={
+            option.decision === "accept"
+              ? "primary"
+              : option.decision === "decline"
+                ? "danger"
+                : "secondary"
+          }
+          disabled={disabled || !props.canOperateThread}
+          onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
+          fullWidth
+        />
+      ))}
+    </View>
+  );
   return (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       <Text className="font-t3-bold text-2xs uppercase tracking-[1.1px] text-foreground-secondary">
@@ -83,6 +118,12 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
                 )}
               </Text>
               <ApprovalTextScroll parts={detail.tail} fromEnd />
+              <Button
+                label={gt("Review full details")}
+                tone="secondary"
+                onPress={() => setReviewedDetail(detailText ?? null)}
+                fullWidth
+              />
             </>
           ) : (
             <ApprovalTextParts parts={detail.parts} />
@@ -121,28 +162,47 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
       {warning ? (
         <Text className="font-sans text-xs leading-normal text-warning-foreground">{warning}</Text>
       ) : null}
-      <View className="gap-2">
-        {options.map((option) => (
-          <Button
-            key={option.decision}
-            label={option.label}
-            tone={
-              option.decision === "accept"
-                ? "primary"
-                : option.decision === "decline"
-                  ? "danger"
-                  : "secondary"
-            }
-            disabled={disabled || !props.canOperateThread}
-            onPress={() => void props.onRespond(props.approval.requestId, option.decision)}
-            fullWidth
-          />
-        ))}
-      </View>
+      {renderOptions(
+        needsFullReview
+          ? options.filter(
+              (option) => option.decision === "decline" || option.decision === "cancel",
+            )
+          : options,
+      )}
       {!props.canOperateThread ? (
         <Text className="font-sans text-xs text-foreground-muted">
           <T>This connection cannot respond to approvals.</T>
         </Text>
+      ) : null}
+      {reviewOpen ? (
+        <Sheet title={gt("Approval details")} onClose={() => setReviewedDetail(null)}>
+          <LegendList
+            data={approvalTextRanges(detailText)}
+            keyExtractor={(range) => String(range.start)}
+            renderScrollComponent={NativeScrollView}
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={{ padding: 20 }}
+            estimatedItemSize={600}
+            renderItem={({ item }) => (
+              <ApprovalTextParts parts={approvalTextRangeParts(detailText, item)} />
+            )}
+            ListFooterComponent={
+              <View className="gap-3 pt-4">
+                {props.approval.reason ? (
+                  <Text className="font-sans text-xs leading-normal text-warning-foreground">
+                    {props.approval.reason}
+                  </Text>
+                ) : null}
+                {warning ? (
+                  <Text className="font-sans text-xs leading-normal text-warning-foreground">
+                    {warning}
+                  </Text>
+                ) : null}
+                {renderOptions(options)}
+              </View>
+            }
+          />
+        </Sheet>
       ) : null}
     </View>
   );
@@ -173,7 +233,7 @@ function ApprovalTextScroll(props: {
 
 function ApprovalTextParts(props: { readonly parts: ReadonlyArray<ApprovalTextPart> }) {
   return (
-    <Text className="font-sans text-sm leading-normal text-foreground-secondary">
+    <Text selectable className="font-sans text-sm leading-normal text-foreground-secondary">
       {props.parts.map((part, index) =>
         part.named ? (
           // Tinted only: a second font inside wrapped lines makes Android lay the text out shorter

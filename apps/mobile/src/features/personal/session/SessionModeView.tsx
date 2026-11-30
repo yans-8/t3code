@@ -69,6 +69,7 @@ import { useNeedsYouQueue } from "../needs-you-state";
 import { listNeedsYouLaneShells } from "./needsYouLanes";
 import { SessionCoordinatorPane, SessionLanePane } from "./SessionPanes";
 import { useOpenLaneThread } from "./SessionThreadPane";
+import { SessionPlateViewport } from "./SessionPlateViewport";
 import { setSessionCoordinator } from "./sessionState";
 
 interface Lane {
@@ -755,30 +756,34 @@ function PhoneSession(props: {
         />
       ) : null}
       {!showInlineCoordinator ? (
-        <Animated.View
-          pointerEvents={plateOpen ? "auto" : "none"}
-          className="absolute left-0 right-0 top-0 overflow-hidden rounded-b-3xl border-b border-border bg-screen"
-          style={[{ height: sheetHeight }, sheetStyle]}
-          accessibilityViewIsModal={plateOpen}
-          accessibilityElementsHidden={!plateOpen}
-          importantForAccessibility={plateOpen ? "auto" : "no-hide-descendants"}
-        >
-          <View className="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
-            {props.sourceToggle}
-          </View>
-          <View className="min-h-0 flex-1">{props.coordinatorPane(() => togglePlate(false))}</View>
-          {/* Pushing the grabber up puts the plate away. */}
-          <GestureDetector gesture={pullUp}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt("Close the plate")}
-              onPress={() => togglePlate(false)}
-              className="min-h-11 items-center justify-center"
-            >
-              <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
-            </Pressable>
-          </GestureDetector>
-        </Animated.View>
+        <SessionPlateViewport>
+          <Animated.View
+            pointerEvents={plateOpen ? "auto" : "none"}
+            className="absolute left-0 right-0 top-0 overflow-hidden rounded-b-3xl border-b border-border bg-screen"
+            style={[{ height: sheetHeight }, sheetStyle]}
+            accessibilityViewIsModal={plateOpen}
+            accessibilityElementsHidden={!plateOpen}
+            importantForAccessibility={plateOpen ? "auto" : "no-hide-descendants"}
+          >
+            <View className="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+              {props.sourceToggle}
+            </View>
+            <View className="min-h-0 flex-1">
+              {props.coordinatorPane(() => togglePlate(false))}
+            </View>
+            {/* Pushing the grabber up puts the plate away. */}
+            <GestureDetector gesture={pullUp}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Close the plate")}
+                onPress={() => togglePlate(false)}
+                className="min-h-11 items-center justify-center"
+              >
+                <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
+              </Pressable>
+            </GestureDetector>
+          </Animated.View>
+        </SessionPlateViewport>
       ) : null}
       {switcherOpen ? (
         <Sheet

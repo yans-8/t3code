@@ -24,6 +24,8 @@ import {
   derivePendingThreadRequests,
   APPROVAL_TEXT_LIMIT,
   approvalTextParts,
+  approvalTextRangeParts,
+  approvalTextRanges,
   declinePendingApprovals,
   sendApprovalFeedback,
   pushHooksApprovalRows,
@@ -882,6 +884,24 @@ it("names a character a screen would not draw wherever it stands, the very end i
     expect(long.hiddenLength).toBe(end.length);
     expect(read(long.tail).endsWith(name)).toBe(true);
   }
+});
+
+it("covers the entire approval in bounded ranges while preserving text across boundaries", () => {
+  const text = "a".repeat(3_998) + "👩‍💻" + "b".repeat(4_000) + "\u202e\nend";
+  const ranges = approvalTextRanges(text);
+  expect(ranges.length).toBeGreaterThan(2);
+  expect(ranges.map(({ start, end }) => text.slice(start, end)).join("")).toBe(text);
+  for (const { start, end } of ranges) {
+    expect(end - start).toBeLessThanOrEqual(4_000);
+    expect(text.slice(start, end).isWellFormed()).toBe(true);
+  }
+  const parts = ranges.flatMap((range) => approvalTextRangeParts(text, range));
+  expect(parts.filter((part) => part.named).map((part) => part.text)).toEqual(["U+202E"]);
+  expect(parts.map((part) => part.text).join("")).toBe(text.replace("\u202e", "U+202E"));
+  expect(approvalTextRanges("a".repeat(3_999) + "🌙")).toEqual([
+    { start: 0, end: 3_999 },
+    { start: 3_999, end: 4_001 },
+  ]);
 });
 
 it("bounds the parts of a megabyte of approval text and still shows what it ends with", () => {

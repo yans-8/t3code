@@ -587,6 +587,22 @@ function chatTableLabel(node: PhrasingContent): string {
   return "children" in node ? node.children.map(chatTableLabel).join("") : "";
 }
 
+function chatTableCellMarkdown(source: string): string {
+  // A stacked cell becomes its own paragraph. Escape block markers that were inline
+  // text in the table, while keeping the rest of its inline Markdown and definitions.
+  const inline = source.replace(INLINE_CODE_SPAN, (span) => span.replaceAll("\\|", "|"));
+  const opening = /^(?:>|#{1,6}(?=[ \t]|$)|[-+*](?=[ \t]|$)|~{3,}|`{3,}(?=[^`]*$))/.exec(
+    inline,
+  )?.[0];
+  if (opening) return opening.replace(/./g, "\\$&") + inline.slice(opening.length);
+  if (/^(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(inline)) {
+    return "\\" + inline;
+  }
+  return inline
+    .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, "$1\\$2")
+    .replace(/^(\[(?:\\.|[^\]\\])+\]):/, "$1\\:");
+}
+
 export function splitChatTables(markdown: string): readonly ChatTableBlock[] | null {
   if (!markdown.includes("|")) return null;
   const [, source] = splitLeadingBom(markdown);
@@ -605,10 +621,9 @@ export function splitChatTables(markdown: string): readonly ChatTableBlock[] | n
         const start = cell.children[0]?.position?.start.offset;
         const end = cell.children.at(-1)?.position?.end.offset;
         if (start === undefined || end === undefined) return "";
-        const value = source.slice(start, end);
         // GFM consumes escapes for pipes inside table code spans. Outside a table,
         // the code span would display that backslash literally.
-        return value.replace(INLINE_CODE_SPAN, (span) => span.replaceAll("\\|", "|"));
+        return chatTableCellMarkdown(source.slice(start, end));
       });
 
     if (source.slice(offset, start).trim()) {

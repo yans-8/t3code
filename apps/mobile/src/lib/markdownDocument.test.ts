@@ -5,7 +5,9 @@ import {
   markdownForNativeRendering,
   markdownWithFileEmbeds,
   markdownWithTextDirection,
+  parseMarkdownDocument,
   splitChatTables,
+  withReferenceDefinitions,
 } from "./markdownDocument";
 
 const BOM = "\uFEFF";
@@ -72,5 +74,36 @@ describe("iPhone chat tables", () => {
     const header = "| App | Size |\n| --- | --- |";
     expect(splitChatTables(header)).toBeNull();
     expect(splitChatTables(`~~~md\n${header}\n| VLC | 141 MB |\n~~~`)).toBeNull();
+  });
+
+  it.each([
+    "> 5",
+    "---",
+    "_ _ _",
+    "1. First",
+    "4) Next",
+    "- Item",
+    "# Phase",
+    "```sh",
+    "~~~example~~",
+    "[reference]: https://example.com",
+    "> **strong** and [details][reference] and `a\\|b`",
+  ])("preserves %s as table cell content when stacked", (value) => {
+    const definitions = ["[reference]: https://example.com"];
+    const grid = `| Before | Value |\n| --- | --- |\n| Count | ${value} |`;
+    const source = withReferenceDefinitions(grid, definitions);
+    const table = parseMarkdownDocument(source).children.find((node) => node.type === "table")!;
+    const expected = table.children[1]!.children[1]!.children;
+    const block = splitChatTables(source)?.find((node) => node.kind === "table");
+    expect(block?.markdown).toBe(grid);
+    const stacked = parseMarkdownDocument(
+      withReferenceDefinitions(block!.rows[0]![1]!, definitions),
+    ).children.filter((node) => node.type !== "definition");
+    expect(stacked.map((node) => node.type)).toEqual(["paragraph"]);
+    const inlineContent = (nodes: unknown) =>
+      JSON.parse(JSON.stringify(nodes, (key, value) => (key === "position" ? undefined : value)));
+    expect(inlineContent(stacked[0]?.type === "paragraph" && stacked[0].children)).toEqual(
+      inlineContent(expected),
+    );
   });
 });
