@@ -24,6 +24,8 @@ import {
   exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
+  remainingPercent,
+  usagePaceWindow,
   usesChatGptSharing,
   resolveNewThreadModelSelection,
 } from "./usageLimits.ts";
@@ -210,6 +212,55 @@ describe("new thread model fallback", () => {
 });
 
 describe("pace", () => {
+  it("uses the first usable Codex reset before the regular weekly refill without changing quota", () => {
+    const checkedAt = "2026-11-30T07:25:00.000Z";
+    const time = Date.parse(checkedAt);
+    const weekly = {
+      id: "primary",
+      label: "Weekly",
+      kind: "weekly" as const,
+      usedPercent: 60,
+      resetsAt: "2026-12-07T01:04:59.000Z",
+      windowDurationMins: 10_080,
+    };
+    const expiry = "2026-11-30T20:25:42.000Z";
+    const limits = {
+      checkedAt,
+      windows: [weekly],
+      resetCredits: {
+        availableCount: 4,
+        expiresAt: ["2026-12-12T22:52:08.000Z", checkedAt, "2026-12-01T22:55:22.000Z", expiry],
+      },
+    };
+    const paceWindow = usagePaceWindow(ProviderDriverKind.make("codex"), limits, weekly, time);
+    expect(paceWindow.resetsAt).toBe(expiry);
+    expect(paceRemainingPercent(paceWindow, time)).toBe(8);
+    expect(remainingPercent(paceWindow)).toBe(40);
+    expect(weekly.resetsAt).toBe("2026-12-07T01:04:59.000Z");
+    expect(
+      usagePaceWindow(ProviderDriverKind.make("codex"), limits, weekly, Date.parse(expiry))
+        .resetsAt,
+    ).toBe("2026-12-01T22:55:22.000Z");
+    const laterCredit = {
+      ...limits,
+      resetCredits: { availableCount: 1, nextExpiresAt: "2026-12-12T22:52:08.000Z" },
+    };
+    expect(usagePaceWindow(ProviderDriverKind.make("codex"), laterCredit, weekly, time)).toBe(
+      weekly,
+    );
+    const earlierRefill = { ...weekly, resetsAt: "2026-11-30T19:00:00.000Z" };
+    expect(usagePaceWindow(ProviderDriverKind.make("codex"), limits, earlierRefill, time)).toBe(
+      earlierRefill,
+    );
+    const refreshed = { ...weekly, usedPercent: 0 };
+    expect(usagePaceWindow(ProviderDriverKind.make("codex"), limits, refreshed, time)).toBe(
+      refreshed,
+    );
+    expect(usagePaceWindow(ProviderDriverKind.make("claudeAgent"), limits, weekly, time)).toBe(
+      weekly,
+    );
+  });
+
   it("places the clock three fifths through a five-hour window with two hours left", () => {
     expect(elapsedShare(window, now)).toBeCloseTo(0.6);
     expect(paceRemainingPercent(window, now)).toBe(40);

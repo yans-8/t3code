@@ -23,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
+const WEEK_MINUTES = 7 * 24 * 60;
 
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
@@ -709,7 +710,10 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       ) / totalWeight;
     // Judge pace only for windows with reset clocks; others add spend without elapsed time.
     const timed = members.flatMap((m) => {
-      const share = elapsedShare(m.window, now);
+      const share = elapsedShare(
+        usagePaceWindow(m.account.driver, m.account.limits, m.window, now),
+        now,
+      );
       return share === null
         ? []
         : [{ used: m.window.usedPercent, elapsed: share, weight: weightOf.get(m)! }];
@@ -780,6 +784,41 @@ export function elapsedShare(window: ServerProviderUsageWindow, now: number): nu
   const length = window.windowDurationMins * MINUTE;
   if (length <= 0) return null;
   return Math.max(0, Math.min(1, (length - (resetsAt - now)) / length));
+}
+
+/** An earlier redemption deadline can guide pace without changing the reported refill. */
+export function usagePaceWindow(
+  driver: ServerProvider["driver"],
+  limits: ServerProviderUsageLimits,
+  window: ServerProviderUsageWindow,
+  now: number,
+): ServerProviderUsageWindow {
+  const credits = limits.resetCredits;
+  if (
+    driver !== "codex" ||
+    window.kind !== "weekly" ||
+    window.modelIds ||
+    window.providerIds ||
+    !credits?.availableCount ||
+    limits.unavailable ||
+    window.usedPercent <= 20
+  )
+    return window;
+
+  const refill = resetMillis(window);
+  if (refill !== null && refill <= now) return window;
+  const cutoff = Math.min(refill ?? Infinity, now + WEEK_MINUTES * MINUTE);
+  const expiry = (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
+    .map((at) => Date.parse(at))
+    .filter((at) => at > now && at <= cutoff && at !== refill)
+    .reduce((earliest, at) => Math.min(earliest, at), Infinity);
+  return Number.isFinite(expiry)
+    ? {
+        ...window,
+        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(expiry)),
+        windowDurationMins: WEEK_MINUTES,
+      }
+    : window;
 }
 
 // Bars show quota remaining, so even pace tracks time remaining.

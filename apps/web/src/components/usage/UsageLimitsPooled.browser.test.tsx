@@ -70,6 +70,45 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
 });
 
 describe("UsageLimitsPooled next refill", () => {
+  it("shows spare weekly capacity through the first banked reset expiry", async () => {
+    const now = Date.parse("2026-11-30T07:25:00Z");
+    const sonam = {
+      ...managedChatGpt("sonam", "Sonam"),
+      usageLimits: {
+        checkedAt: "2026-11-30T07:25:00Z",
+        windows: [
+          {
+            id: "weekly",
+            label: "Weekly",
+            kind: "weekly" as const,
+            usedPercent: 60,
+            resetsAt: "2026-12-07T01:04:59Z",
+            windowDurationMins: 10_080,
+          },
+        ],
+        resetCredits: { availableCount: 2, nextExpiresAt: "2026-11-30T20:25:42Z" },
+      },
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: { providers: [sonam] },
+        },
+      ],
+    ]);
+    await using screen = await render(
+      <UsageLimitsPooled presentations={presentations} now={now} />,
+    );
+    await expect.element(screen.getByText("32% spare", { exact: true })).toBeVisible();
+    await expect
+      .element(
+        screen.getByRole("button", { name: /Sonam: 40% left.*8% pace to banked reset expiry/ }),
+      )
+      .toBeVisible();
+  });
+
   it("skips elapsed resets while waiting for refreshed account data", async () => {
     function account(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {
       return {

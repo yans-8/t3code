@@ -12,7 +12,7 @@ import {
   modelSelectionsEqual,
   pickModelSelection,
 } from "@t3tools/shared/model";
-import { remainingPercent } from "@t3tools/shared/usageLimits";
+import { remainingPercent, usagePaceWindow } from "@t3tools/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
 
@@ -170,7 +170,10 @@ function DefaultModelControls({
               return [];
             const spare = Math.min(
               ...windows.map((window) => {
-                const pace = windowPace(window, now);
+                const pace = windowPace(
+                  usagePaceWindow(entry.snapshot.driver, limits, window, now),
+                  now,
+                );
                 return pace === null
                   ? remainingPercent(window) === 100
                     ? 0

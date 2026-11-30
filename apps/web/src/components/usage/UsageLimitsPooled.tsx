@@ -10,6 +10,7 @@ import {
   type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
+  usagePaceWindow,
   providersWithLimits,
   remainingPercent,
   type ResetCreditChoice,
@@ -183,7 +184,8 @@ function SegmentPopover({
   const gt = useGT();
   const m = useMessages();
   const remaining = remainingPercent(window);
-  const timeLeft = paceRemainingPercent(window, now);
+  const pacingWindow = usagePaceWindow(account.driver, account.limits, window, now);
+  const timeLeft = paceRemainingPercent(pacingWindow, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
     account.environments.length > 0
@@ -237,7 +239,11 @@ function SegmentPopover({
           </Row>
         ) : null}
         {timeLeft !== null ? (
-          <Row label={gt("Even pace")}>{gt("{timeLeft}% left by now", { timeLeft })}</Row>
+          <Row
+            label={pacingWindow === window ? gt("Even pace") : gt("Pace to banked reset expiry")}
+          >
+            {gt("{timeLeft}% left by now", { timeLeft })}
+          </Row>
         ) : null}
         {reset && reset.restoresPercent > 0 ? (
           <Row label={gt("Restores", { $context: "a reset credit restores part of the pool" })}>
@@ -405,7 +411,8 @@ function SegmentTriggers({
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
   const remaining = remainingPercent(window);
-  const timeLeft = paceRemainingPercent(window, now);
+  const pacingWindow = usagePaceWindow(account.driver, account.limits, window, now);
+  const timeLeft = paceRemainingPercent(pacingWindow, now);
   const [segmentRef, paceMark] = usePaceMark(timeLeft);
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
@@ -419,7 +426,11 @@ function SegmentTriggers({
       remaining,
     }),
     resetsIn,
-    timeLeft === null ? null : gt("{timeLeft}% of the window left", { timeLeft }),
+    timeLeft === null
+      ? null
+      : pacingWindow === window
+        ? gt("{timeLeft}% of the window left", { timeLeft })
+        : gt("{timeLeft}% pace to banked reset expiry", { timeLeft }),
     credits
       ? gt(
           "{count, plural, one {{count} reset credit banked} other {{count} reset credits banked}}",
@@ -956,7 +967,7 @@ export function UsageLimitsPooled({
             pool.driver === "codex"
               ? `${provider} ${accountCodes.get(account.key) ?? ""}`.trim()
               : `${provider} · ${window.label}`,
-          window: allowance,
+          window: usagePaceWindow(account.driver, account.limits, allowance, now),
         });
       }
     }

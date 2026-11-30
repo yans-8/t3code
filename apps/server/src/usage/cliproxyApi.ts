@@ -278,6 +278,9 @@ const CODEX_HUB: HubProvider = {
                 availableCount: available.length,
                 ...(next
                   ? {
+                      expiresAt: available.map((credit) =>
+                        DateTime.formatIso(DateTime.makeUnsafe(credit.expires_at)),
+                      ),
                       nextCreditId: next.id,
                       nextExpiresAt: DateTime.formatIso(DateTime.makeUnsafe(next.expires_at)),
                     }

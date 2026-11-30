@@ -5166,6 +5166,15 @@
     },
     "%"
   ],
+  "f6d22a807f966fad": [
+    "Banked reset expiry pace: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% left by now"
+  ],
   "a6ae2f414eb6349a": [
     "プールの ",
     {
