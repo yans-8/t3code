@@ -111,11 +111,16 @@ const decodeServerConfig = Schema.decodeUnknownSync(ServerConfig);
 const makeServerConfig = (
   providers: ReadonlyArray<unknown>,
   supportsIssues = false,
+  supportsContinuation = false,
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
       ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
+      capabilities: {
+        ...descriptor.capabilities,
+        issues: supportsIssues,
+        threadFreshSessionFork: supportsContinuation,
+      },
     },
     auth,
     cwd: "/workspace/render",
@@ -345,6 +350,13 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     createdBy: thread.providerSubagentOf ? "agent" : "user",
     creationSource: thread.providerSubagentOf ? "provider" : "web",
     latestRunId: latest?.id ?? null,
+    ...(baseServerConfig.environment.capabilities.threadFreshSessionFork && latest
+      ? {
+          latestRunRequestedAt: latest.requestedAt,
+          latestRunStartedAt: latest.startedAt,
+          latestRunCompletedAt: latest.completedAt,
+        }
+      : {}),
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
     status: latest ? "completed" : "idle",
@@ -614,6 +626,7 @@ export function installFakeEnvironment(
     /** Commands left unanswered even when accepting, until `rejectPendingCommand`. */
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
+    readonly supportsContinuation?: boolean;
   },
 ): Disposable {
   threads = fixtures;
@@ -621,6 +634,7 @@ export function installFakeEnvironment(
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+      options?.supportsContinuation,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
@@ -731,5 +745,20 @@ export async function emitThreadEvent(
       sequence,
       event: { ...event, id: EventId.make(`event-${sequence}`), threadId, occurredAt: AT },
     } as OrchestrationV2ThreadStreamItem),
+  );
+}
+
+/** Publishes a newly created thread on the shell and serves it to detail subscribers. */
+export async function publishThread(thread: FakeThread): Promise<void> {
+  if (!shellSubscriber) throw new Error("No live shell subscription");
+  threads = [...threads, thread];
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(shellSubscriber, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: shellOf(thread),
+    }),
   );
 }

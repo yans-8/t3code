@@ -3184,7 +3184,7 @@
   "16cad9e0c52c40d2": "스레드 1개 고정함",
   "6c7cf4790065f7ed": "고정 해제를 실행 취소하지 못했습니다",
   "43073cef5cd7321c": "정리를 실행 취소하지 못했습니다",
-  "f8c6829a4178a3f6": "프로젝트 컨텍스트 저장 중",
+  "8823f89838db6007": "프로젝트 컨텍스트 저장 중…",
   "a92710378b23f808": "The new thread did not reach this client",
   "7f81607fad85c3b1": "Reconnect and open it from the sidebar.",
   "f2846e920fe00dc4": "Could not retry the context save",

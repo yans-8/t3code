@@ -79,6 +79,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { ContinuationSaveStatus } from "../ContinuationSaveStatus";
 import { ThreadTitleRegeneratingSpinner } from "../ThreadTitleRegeneratingSpinner";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 
@@ -1866,6 +1867,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
               {props.sweepAction !== null ? dragDestination : null}
             </div>
+            <ContinuationSaveStatus threadKey={threadKey} className="ps-5 pb-1" />
             {needsYou ? needsYouLine : multiline ? metaLine : null}
           </ThreadHoverCardTrigger>,
         )}
@@ -2096,6 +2098,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 ? titleAction
                 : null}
             </div>
+            <ContinuationSaveStatus threadKey={threadKey} className="mt-0.5 ps-5" />
             {metaLine}
           </div>
         </ThreadHoverCardTrigger>,

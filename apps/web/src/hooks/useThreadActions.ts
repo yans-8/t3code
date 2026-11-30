@@ -36,6 +36,7 @@ import {
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
+import { requestContinuationComposerFocus, setContinuationSaving } from "../continuationUiState";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { projectContextPathForRoot } from "../lib/projectContextPath";
@@ -963,6 +964,7 @@ export function useThreadActions() {
       );
     }
     const target = scopeThreadRef(source.environmentId, newThreadId());
+    const targetKey = scopedThreadKey(target);
     const openCoordinator = readSessionCoordinatorRef(router);
     const continueSession =
       (openCoordinator !== null && scopedThreadKey(openCoordinator) === scopedThreadKey(source)) ||
@@ -971,6 +973,7 @@ export function useThreadActions() {
     let navigation: Promise<unknown> | undefined;
     const openTarget = () => {
       if (navigation || router.state.location.href !== requestingRouteHref) return;
+      requestContinuationComposerFocus(targetKey);
       navigation = settlePromise(() =>
         continueSession
           ? openSessionMode(router, target, target)
@@ -986,11 +989,7 @@ export function useThreadActions() {
         if (shell !== null) openTarget();
       },
     );
-    const progressToast = toastManager.add({
-      type: "loading",
-      title: m(msg("Saving project context")),
-      timeout: 0,
-    });
+    setContinuationSaving(targetKey, true);
     const result = await continueInNewThreadMutation({
       environmentId: source.environmentId,
       input: {
@@ -1001,7 +1000,7 @@ export function useThreadActions() {
       },
     }).finally(() => {
       unsubscribe();
-      toastManager.close(progressToast);
+      setContinuationSaving(targetKey, false);
     });
     if (result._tag === "Failure") return result;
     if (!navigation && router.state.location.href === requestingRouteHref) {
@@ -1054,6 +1053,7 @@ export function useThreadActions() {
             );
         }
       }
+      setContinuationSaving(targetKey, true);
       const retry = await continueInNewThreadMutation({
         environmentId: source.environmentId,
         input: {
@@ -1063,7 +1063,7 @@ export function useThreadActions() {
           retryContextOnly: true,
           reviewProjectDestinations: true,
         },
-      });
+      }).finally(() => setContinuationSaving(targetKey, false));
       if (retry._tag === "Success") {
         closeNotice();
         showContextResult(retry.value);
@@ -1123,9 +1123,13 @@ export function useThreadActions() {
       const canConfigureDefault =
         contextUpdate.status === "not_configured" &&
         readEnvironmentScope(source.environmentId, AuthSettingsWriteScope);
+      if (sourceArchived) {
+        refreshArchivedThreadsForEnvironment(source.environmentId);
+        if (!failed) return;
+      }
       const contextToast = toastManager.add(
         stackedThreadToast({
-          type: failed || !sourceArchived ? "warning" : "success",
+          type: "warning",
           title: sourceArchived
             ? m(msg("New thread ready · original archived"))
             : m(msg("New thread ready · original still active")),
@@ -1156,7 +1160,6 @@ export function useThreadActions() {
             : {}),
         }),
       );
-      if (sourceArchived) refreshArchivedThreadsForEnvironment(source.environmentId);
     };
     showContextResult(result.value);
     return result;

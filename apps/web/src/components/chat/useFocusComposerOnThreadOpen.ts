@@ -1,6 +1,8 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
+import { consumeContinuationComposerFocus } from "../../continuationUiState";
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
 
 /** Restores thread focus, landing the caret a frame after composer entry. */
@@ -19,6 +21,10 @@ export function useFocusComposerOnThreadOpen(
       root,
       focusComposer: () => {
         frame = window.requestAnimationFrame(() => {
+          if (consumeContinuationComposerFocus(scopedThreadKey(threadRef))) {
+            focusComposer();
+            return;
+          }
           // Preserve focus placed by keyboard navigation or by an inline rename.
           if (
             document.activeElement?.matches(

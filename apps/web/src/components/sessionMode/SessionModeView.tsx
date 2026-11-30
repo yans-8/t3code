@@ -37,6 +37,11 @@ import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { NextNeedsYouButton } from "../chat/NextNeedsYouButton";
 import { ThreadCycle } from "../chat/useThreadCycle";
+import {
+  consumeContinuationComposerFocus,
+  hasContinuationComposerFocus,
+} from "../../continuationUiState";
+import { ContinuationSaveStatus } from "../ContinuationSaveStatus";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
@@ -197,12 +202,18 @@ export function SessionModeView(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores focus after an explicitly selected lane and its lazy composer have mounted
   useLayoutEffect(() => {
     const panel = panelRef.current;
-    if (!panel || restoreEditorIn.current !== activePane) return;
+    if (
+      !panel ||
+      (restoreEditorIn.current !== activePane &&
+        (touch || !hasContinuationComposerFocus(activePane)))
+    )
+      return;
     const restore = () => {
       const editor = panel.querySelector<HTMLElement>(
         '[data-chat-composer-form] [contenteditable="true"][role="textbox"]',
       );
       if (!editor) return false;
+      consumeContinuationComposerFocus(activePane);
       editor.focus({ preventScroll: true });
       restoreEditorIn.current = null;
       return true;
@@ -213,7 +224,7 @@ export function SessionModeView(props: {
     });
     observer.observe(panel, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [activePane, panelRef, restoreEditorIn]);
+  }, [activePane, panelRef, restoreEditorIn, touch]);
 
   const { unsettleThread, unarchiveThread } = useThreadActions();
   const archiveThread = useOrchestrationCommand(threadEnvironment.archive, {
@@ -520,9 +531,10 @@ export function SessionModeView(props: {
           <T>Session</T>
         </h1>
         {coordinator ? (
-          <span className="min-w-0 truncate text-xs text-muted-foreground">
-            {coordinator.title}
-          </span>
+          <div className="min-w-0 text-xs text-muted-foreground">
+            <div className="truncate">{coordinator.title}</div>
+            {!sidebarOpen && <ContinuationSaveStatus threadKey={coordinatorKey} />}
+          </div>
         ) : null}
         {sourceToggle}
         {(showNext || touch) && <NextNeedsYouButton threadKey={activePane} />}
