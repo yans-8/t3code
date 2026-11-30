@@ -2099,6 +2099,9 @@ export const ServerSettingsPatch = Schema.Struct({
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
   modelPresets: Schema.optionalKey(ModelPresets),
+  renameModelPreset: Schema.optionalKey(
+    Schema.Struct({ id: ModelPreset.fields.id, name: ModelPreset.fields.name }),
+  ),
   playbooks: Schema.optionalKey(Playbooks),
   // Applied under the settings service's write lock, only while still unset.
   migrateModelPreferences: Schema.optionalKey(

@@ -148,6 +148,7 @@ export function sortHomeProjectScopes(input: {
     );
   }
   for (const pendingTask of input.pendingTasks) {
+    if (pendingTask.projectId === undefined) continue;
     recordActivity(
       scopeKeyByProjectRef.get(scopedProjectKey(pendingTask.environmentId, pendingTask.projectId)),
       Date.parse(pendingTask.createdAt),

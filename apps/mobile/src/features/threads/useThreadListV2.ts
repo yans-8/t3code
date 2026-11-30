@@ -206,7 +206,8 @@ export function useThreadListV2(input: {
     return input.pendingTasks.filter(
       (pendingTask) =>
         (input.environmentId === null || pendingTask.environmentId === input.environmentId) &&
-        (scopedProjectKeys === null ||
+        (pendingTask.projectId === undefined ||
+          scopedProjectKeys === null ||
           scopedProjectKeys.has(
             scopedProjectKey(pendingTask.environmentId, pendingTask.projectId),
           )) &&

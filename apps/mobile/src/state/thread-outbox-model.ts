@@ -202,7 +202,7 @@ export function threadOutboxRetryDelayMs(attempt: number): number {
   return Math.min(1_000 * 2 ** Math.max(0, attempt - 1), THREAD_OUTBOX_MAX_RETRY_DELAY_MS);
 }
 
-export type ThreadOutboxDeliveryAction = "wait" | "remove" | "send";
+export type ThreadOutboxDeliveryAction = "wait" | "remove" | "recover-missing-thread" | "send";
 
 export function resolveThreadOutboxDeliveryAction(input: {
   readonly isCreation: boolean;
@@ -225,7 +225,7 @@ export function resolveThreadOutboxDeliveryAction(input: {
   if (!input.threadExists) {
     return input.shellStatus === "live" &&
       (input.familyRead === undefined || input.familyRead === "settled")
-      ? "remove"
+      ? "recover-missing-thread"
       : "wait";
   }
   return input.environmentConnected ? "send" : "wait";
@@ -234,6 +234,7 @@ export function resolveThreadOutboxDeliveryAction(input: {
 export type ThreadOutboxDispatchStep =
   | { readonly step: "wait" }
   | { readonly step: "remove" }
+  | { readonly step: "recover-missing-thread" }
   | { readonly step: "retry" }
   | { readonly step: "restore"; readonly reason: string }
   | { readonly step: "send" };

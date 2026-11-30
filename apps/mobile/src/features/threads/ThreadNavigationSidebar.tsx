@@ -380,10 +380,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
     switch (item.type) {
       case "v2-pending": {
-        const pendingScopeKey = scopedProjectKey(
-          item.pendingTask.environmentId,
-          item.pendingTask.projectId,
-        );
+        const pendingProject = item.pendingTask.projectId;
         return (
           <ThreadListV2PendingRow
             pendingTask={item.pendingTask}
@@ -395,7 +392,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                   item.pendingTask.message.threadId,
                 ) === selectedThreadKey)
             }
-            project={projectByKey.get(pendingScopeKey) ?? null}
+            project={
+              pendingProject === undefined
+                ? null
+                : (projectByKey.get(
+                    scopedProjectKey(item.pendingTask.environmentId, pendingProject),
+                  ) ?? null)
+            }
             environmentLabel={
               Object.keys(savedConnectionsById).length > 1
                 ? (savedConnectionsById[item.pendingTask.environmentId]?.environmentLabel ?? null)

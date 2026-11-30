@@ -33,7 +33,7 @@ export function usePendingTaskListActions(
           : {
               draft: {
                 environmentId: String(pendingTask.environmentId),
-                projectId: String(pendingTask.projectId),
+                projectId: pendingTask.projectId,
                 draftId: pendingTask.draftKey,
               },
             },

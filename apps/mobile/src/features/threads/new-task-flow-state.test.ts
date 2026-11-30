@@ -120,6 +120,17 @@ describe("resolveRouteDraft", () => {
       resolveRouteDraft({ ...base, projects: [{ environmentId, id: ProjectId.make("other") }] }),
     ).toEqual({ kind: "pickProject" });
   });
+
+  it("opens project selection for a recovered reply without assuming a destination", () => {
+    expect(
+      resolveRouteDraft({
+        ...base,
+        routeDraftId: "new-task:recovered-reply-test",
+        stamp: { environmentId },
+        stampedEnvironmentLoading: true,
+      }),
+    ).toEqual({ kind: "pickProject" });
+  });
 });
 
 describe("stampedEnvironmentProjectsLoading", () => {

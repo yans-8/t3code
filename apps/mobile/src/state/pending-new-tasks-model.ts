@@ -33,7 +33,7 @@ export interface PendingDraftTask {
   readonly kind: "draft";
   readonly key: string;
   readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
+  readonly projectId: ProjectId | undefined;
   readonly projectTitle: undefined;
   readonly projectCwd: undefined;
   readonly title: string;

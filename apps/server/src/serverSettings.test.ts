@@ -150,6 +150,48 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect(
+    "renames a model preset on the latest list without replacing another client's edit",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const instanceId = ProviderInstanceId.make("codex_work");
+        const original = {
+          id: "quick",
+          name: "Quick",
+          modelSelection: { instanceId, model: "quick-model" },
+        };
+        const addedFromMac = {
+          id: "deep",
+          name: "Deep",
+          modelSelection: { instanceId, model: "deep-model" },
+        };
+        yield* service.updateSettings({ modelPresets: [original] });
+        const rename = yield* decodeServerSettingsPatch({
+          renameModelPreset: { id: original.id, name: "Quick review" },
+        });
+
+        // Another client adds a preset, reorders the list and changes the model while
+        // the phone's rename dialog is still open.
+        const changedFromMac = { ...original, modelSelection: addedFromMac.modelSelection };
+        yield* service.updateSettings({ modelPresets: [addedFromMac, changedFromMac] });
+        const saved = yield* service.updateSettings(rename);
+        const expected = [addedFromMac, { ...changedFromMac, name: "Quick review" }];
+        assert.deepEqual(saved.modelPresets, expected);
+        assert.deepEqual(
+          (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath)))
+            .modelPresets,
+          expected,
+        );
+
+        yield* service.updateSettings({ modelPresets: [addedFromMac] });
+        const afterDelete = yield* service.updateSettings(rename);
+        assert.deepEqual(afterDelete.modelPresets, [addedFromMac]);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("serializes concurrent model preference edits without cancelling duplicate adds", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

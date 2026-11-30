@@ -394,6 +394,7 @@ export function applyServerSettingsPatch(
     setModelFavorites,
     setModelsHidden,
     setProviderModelOrder,
+    renameModelPreset,
     providerModelPreferences,
     automaticGitFetchInterval,
     providerHealthRefreshInterval,
@@ -504,6 +505,14 @@ export function applyServerSettingsPatch(
   const next = deepMerge(current, patchForMerge);
   const nextWithReplacementsBase = {
     ...next,
+    modelPresets:
+      renameModelPreset === undefined
+        ? next.modelPresets
+        : next.modelPresets.map((preset) =>
+            preset.id === renameModelPreset.id
+              ? { ...preset, name: renameModelPreset.name }
+              : preset,
+          ),
     favorites,
     providerModelPreferences: nextModelPreferences,
     ...(worktreeCleanupPatch === undefined

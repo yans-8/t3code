@@ -24,6 +24,7 @@ import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/server";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
+import { renameModelPreset } from "./renameModelPreset";
 
 function normalizeOptions(options: ModelSelection["options"]) {
   return [...(options ?? [])].sort((left, right) => left.id.localeCompare(right.id));
@@ -141,12 +142,7 @@ export function ModelPresetChips(props: {
         title: gt("Rename preset"),
         initialValue: preset.name,
         confirmText: gt("Rename", { $context: "verb, rename a model preset" }),
-        onName: (name) =>
-          writePresets(environmentId, (current) =>
-            current.map((candidate) =>
-              candidate.id === preset.id ? { ...candidate, name } : candidate,
-            ),
-          ),
+        onName: (name) => void renameModelPreset(environmentId, preset.id, name),
       });
     }
     if (event === "update" && currentSelection !== null) {

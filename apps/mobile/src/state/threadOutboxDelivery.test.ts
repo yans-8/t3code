@@ -42,6 +42,9 @@ const harness = vi.hoisted(() => ({
       setWriteError(error: Error | null) {
         writeError = error;
       },
+      readDocument() {
+        return JSON.parse(document) as unknown;
+      },
       Directory: class {
         create() {}
       },
@@ -155,6 +158,8 @@ vi.mock("./thread-outbox", async () => {
 import * as Option from "effect/Option";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
+import { recoveredReplyDraftKey } from "./new-task-draft-key";
+import { buildPendingNewTasks } from "./pending-new-tasks-model";
 import { pendingThreadCreationOutcomesAtom } from "./pending-thread-creation";
 import { clearThreadComposerError, threadComposerErrorsAtom } from "./thread-composer-error";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
@@ -976,6 +981,55 @@ describe("thread outbox recovery rollback", () => {
           `${message.environmentId}:${message.threadId}`
         ],
       ).toEqual({ message: "rejected", messageId: message.messageId });
+    }),
+  );
+
+  it.effect("recovers a deleted-thread reply as its own reloadable Unsent draft", () =>
+    Effect.gen(function* () {
+      const message = queuedMessage({
+        messageId: "deleted-thread-reply",
+        text: "queued reply",
+        fileUri: "file:///documents/report.pdf",
+      });
+      const fromKey = scopedThreadKey(message.environmentId, message.threadId);
+      const draftKey = recoveredReplyDraftKey(message.messageId);
+      const existing = {
+        text: "newer draft",
+        attachments: [],
+        runtimeMode: "full-access",
+      } as const;
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, { [fromKey]: existing });
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+
+      harness.draftFile.setWriteError(new Error("disk full"));
+      expect(yield* restoreRejectedQueuedMessage(message, "deleted", true)).toBe("retry");
+      expect(remainingMessages()).toEqual([message]);
+      expect(composerDrafts.getComposerDraftSnapshot(fromKey)).toEqual(existing);
+
+      harness.draftFile.setWriteError(null);
+      expect(yield* restoreRejectedQueuedMessage(message, "deleted", true)).toBe("restored");
+      expect(remainingMessages()).toEqual([]);
+      expect(composerDrafts.getComposerDraftSnapshot(fromKey)).toEqual(existing);
+      const persisted = composerDrafts.decodePersistedComposerState(
+        harness.draftFile.readDocument(),
+      ).drafts;
+      expect(persisted[draftKey]).toMatchObject({
+        text: "queued reply [report.pdf](t3-context://v1/file/file-deleted-thread-reply) ",
+        attachments: message.attachments,
+        project: { environmentId: message.environmentId, createdAt: message.createdAt },
+      });
+      expect(
+        buildPendingNewTasks({
+          queuedMessages: [],
+          drafts: persisted,
+          sendGate: {
+            connectedEnvironmentIds: new Set(),
+            operableEnvironmentIds: new Set(),
+            retryingMessageIds: {},
+            shellStatuses: new Map(),
+          },
+        }),
+      ).toMatchObject([{ kind: "draft", draftKey, projectId: undefined }]);
     }),
   );
 

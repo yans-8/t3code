@@ -62,6 +62,7 @@ import { copyThreadReference } from "../../lib/copyThreadReference";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
+import { isRecoveredReplyDraftKey } from "../../state/new-task-draft-key";
 import {
   pendingDraftBranchNeedsRefs,
   resolvePendingDraftBranch,
@@ -497,6 +498,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   const gt = useGT();
   const m = useMessages();
   const isDraft = pendingTask.kind === "draft";
+  const isRecoveredReply = isDraft && isRecoveredReplyDraftKey(pendingTask.draftKey);
   const deleteLabel = isDraft
     ? gt("Discard", { $context: "verb, thread action" })
     : gt("Delete", { $context: "verb, thread action" });
@@ -610,7 +612,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
           </View>
         ) : null}
       </View>
-      {!isDraft ? (
+      {!isDraft || isRecoveredReply ? (
         <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
           <Text
             className={cn(
@@ -620,7 +622,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
                 : rowAppearance.tertiaryForegroundClassName,
             )}
           >
-            <T>Sends on reconnect</T>
+            {isRecoveredReply ? <T>The original thread was deleted.</T> : <T>Sends on reconnect</T>}
           </Text>
         </View>
       ) : null}

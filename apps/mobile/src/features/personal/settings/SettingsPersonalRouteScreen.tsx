@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/personal/thread-menu-layout";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
+  MODEL_PRESET_NAME_MAX_LENGTH,
   PLAYBOOK_NAME_MAX_LENGTH,
   type EnvironmentId,
   type ModelPreset,
@@ -60,6 +61,7 @@ import {
 import { mergePhoneThreadMenuOrder } from "../host-client-settings.logic";
 import { PERSONAL_SHELL } from "../personal-shell";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
+import { renameModelPreset } from "../presets/renameModelPreset";
 import {
   copyDesktopClientSettings,
   savePersonalClientSettings,
@@ -750,15 +752,12 @@ function PresetsSection(props: { readonly targets: ReturnType<typeof useConnecte
                     initialValue: preset.name,
                     confirmText: gt("Rename", { $context: "verb, rename a model preset" }),
                     onText: (raw) => {
-                      const name = raw.replace(/\s+/gu, " ").trim().slice(0, 80);
+                      const name = raw
+                        .replace(/\s+/gu, " ")
+                        .trim()
+                        .slice(0, MODEL_PRESET_NAME_MAX_LENGTH);
                       if (name.length === 0) return;
-                      write(
-                        target.environmentId,
-                        presets,
-                        presets.map((candidate) =>
-                          candidate.id === preset.id ? { ...candidate, name } : candidate,
-                        ),
-                      );
+                      void renameModelPreset(target.environmentId, preset.id, name);
                     },
                   });
                 }

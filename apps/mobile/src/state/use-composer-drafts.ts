@@ -456,7 +456,7 @@ export interface ComposerDraft {
 
 export interface ComposerDraftProject {
   readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
+  readonly projectId?: ProjectId;
   readonly createdAt: string;
 }
 
@@ -508,7 +508,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
 
 const ComposerDraftProjectSchema = Schema.Struct({
   environmentId: EnvironmentIdSchema,
-  projectId: ProjectIdSchema,
+  projectId: Schema.optional(ProjectIdSchema),
   createdAt: Schema.String,
 });
 

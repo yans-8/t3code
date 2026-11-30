@@ -708,10 +708,7 @@ export function HomeScreen(props: HomeScreenProps) {
       );
     }
     if (item.type === "v2-pending") {
-      const pendingScopeKey = scopedProjectKey(
-        item.pendingTask.environmentId,
-        item.pendingTask.projectId,
-      );
+      const pendingProject = item.pendingTask.projectId;
       return (
         <ThreadListV2PendingRow
           pane={sidebarSurface ? "sidebar" : "screen"}
@@ -722,7 +719,13 @@ export function HomeScreen(props: HomeScreenProps) {
               scopedThreadKey(item.pendingTask.environmentId, item.pendingTask.message.threadId) ===
                 selectedThreadKey)
           }
-          project={projectByKey.get(pendingScopeKey) ?? null}
+          project={
+            pendingProject === undefined
+              ? null
+              : (projectByKey.get(
+                  scopedProjectKey(item.pendingTask.environmentId, pendingProject),
+                ) ?? null)
+          }
           environmentLabel={
             Object.keys(props.savedConnectionsById).length > 1
               ? (props.savedConnectionsById[item.pendingTask.environmentId]?.environmentLabel ??

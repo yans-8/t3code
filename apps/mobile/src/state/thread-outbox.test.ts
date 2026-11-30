@@ -1184,7 +1184,7 @@ describe("thread outbox", () => {
         shellStatus: "live",
         environmentConnected: true,
       }),
-    ).toBe("remove");
+    ).toBe("recover-missing-thread");
     expect(
       resolveThreadOutboxDeliveryAction({
         isCreation: false,
@@ -1195,7 +1195,7 @@ describe("thread outbox", () => {
     ).toBe("send");
   });
 
-  it("removes a missing-thread message only after a settled family read when idle children can be omitted", () => {
+  it("recovers a missing-thread reply only after a settled family read when idle children can be omitted", () => {
     const missing = {
       isCreation: false,
       threadExists: false,
@@ -1204,7 +1204,9 @@ describe("thread outbox", () => {
     } as const;
     expect(resolveThreadOutboxDeliveryAction({ ...missing, familyRead: "pending" })).toBe("wait");
     expect(resolveThreadOutboxDeliveryAction({ ...missing, familyRead: "failed" })).toBe("wait");
-    expect(resolveThreadOutboxDeliveryAction({ ...missing, familyRead: "settled" })).toBe("remove");
+    expect(resolveThreadOutboxDeliveryAction({ ...missing, familyRead: "settled" })).toBe(
+      "recover-missing-thread",
+    );
   });
 
   it("sends existing-thread messages whenever connected so queued messages can steer", () => {

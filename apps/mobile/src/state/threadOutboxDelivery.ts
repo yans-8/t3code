@@ -51,7 +51,7 @@ import {
   forgetAcknowledgedThreadMessage,
 } from "./acknowledged-thread-messages";
 import { appAtomRegistry } from "./atom-registry";
-import { restoredNewTaskDraftKey } from "./new-task-draft-key";
+import { recoveredReplyDraftKey, restoredNewTaskDraftKey } from "./new-task-draft-key";
 import {
   clearPendingThreadCreationOutcome,
   pendingThreadCreationOutcomesAtom,
@@ -462,8 +462,8 @@ export const recoverEditedCreationAfterDelivery = Effect.fn("ThreadOutbox.recove
  * cannot take it yet (attachment cap); "deferred" means an editor or newer write owns it.
  */
 export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejectedMessage")(
-  function* (queuedMessage: QueuedThreadMessage, message: string) {
-    const draftKey = recoveryDraftKey(queuedMessage);
+  function* (queuedMessage: QueuedThreadMessage, message: string, missingThread = false) {
+    const draftKey = recoveryDraftKey(queuedMessage, missingThread);
     const threadKey = scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId);
     const editing = () => isEditingQueuedMessage(queuedMessage.messageId);
     // Until the queue drops the message, a failure undoes the merge, keeping concurrent edits.
@@ -514,10 +514,18 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
           Effect.andThen(undo(originalDraft, merged)),
           Effect.as("deferred" as const),
         );
-      if (!queuedMessage.creation) {
+      if (!queuedMessage.creation && !missingThread) {
         setThreadComposerError(threadKey, message, queuedMessage.messageId);
       }
-      stampRecoveryDraftProject(queuedMessage, draftKey);
+      if (queuedMessage.creation || missingThread) {
+        updateComposerDraftSettings(draftKey, {
+          project: {
+            environmentId: queuedMessage.environmentId,
+            ...(queuedMessage.creation ? { projectId: queuedMessage.creation.projectId } : {}),
+            createdAt: queuedMessage.createdAt,
+          },
+        });
+      }
       // The merge publishes even when persisting it fails, so the rollback is captured either way.
       yield* storage("restore-to-draft", queuedMessage.messageId, () =>
         mergeComposerDraftContent(draftKey, {
@@ -610,23 +618,11 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
 );
 
 /** Derive keys from message ids so failed recovery retries reuse the same draft. */
-function recoveryDraftKey(queuedMessage: QueuedThreadMessage): string {
+function recoveryDraftKey(queuedMessage: QueuedThreadMessage, missingThread: boolean): string {
+  if (missingThread) return recoveredReplyDraftKey(queuedMessage.messageId);
   return queuedMessage.creation
     ? restoredNewTaskDraftKey(queuedMessage.messageId)
     : scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId);
-}
-
-function stampRecoveryDraftProject(queuedMessage: QueuedThreadMessage, draftKey: string): void {
-  if (!queuedMessage.creation) {
-    return;
-  }
-  updateComposerDraftSettings(draftKey, {
-    project: {
-      environmentId: queuedMessage.environmentId,
-      projectId: queuedMessage.creation.projectId,
-      createdAt: queuedMessage.createdAt,
-    },
-  });
 }
 
 const preserveUploadedAttachmentsForEditor = Effect.fn(
@@ -831,13 +827,14 @@ export function createThreadOutboxDelivery(): {
   const restoreQueuedMessage = Effect.fn("ThreadOutbox.restoreQueuedMessage")(function* (
     queuedMessage: QueuedThreadMessage,
     message: string,
+    missingThread = false,
   ) {
-    const result = yield* restoreRejectedQueuedMessage(queuedMessage, message);
+    const result = yield* restoreRejectedQueuedMessage(queuedMessage, message, missingThread);
     if (result === "retry") return yield* retryDelivery;
     if (result !== "blocked" || disposed || blockedRecoveries.has(queuedMessage.messageId)) {
       return;
     }
-    const draftKey = recoveryDraftKey(queuedMessage);
+    const draftKey = recoveryDraftKey(queuedMessage, missingThread);
     const editorDraftKey = queuedMessage.creation
       ? `pending-task:${queuedMessage.messageId}`
       : null;
@@ -1434,11 +1431,16 @@ export function createThreadOutboxDelivery(): {
         });
         if (liveDeliveryAction !== "send") return;
       }
+      if (deliveryAction === "recover-missing-thread") {
+        return yield* restoreQueuedMessage(
+          nextQueuedMessage,
+          m(msg("The original thread was deleted.")),
+          true,
+        );
+      }
       if (deliveryAction === "remove") {
         // Edited since launch, or launched before a restart that lost the revision: hand it back.
-        return yield* creation !== undefined
-          ? recoverEditedCreationAfterDelivery(nextQueuedMessage)
-          : removeQueuedMessage("[thread-outbox] failed to remove message for a missing thread");
+        return yield* recoverEditedCreationAfterDelivery(nextQueuedMessage);
       }
       if (creation !== undefined) {
         return yield* creationProjectCwd !== null

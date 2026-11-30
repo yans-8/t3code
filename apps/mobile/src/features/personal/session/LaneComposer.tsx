@@ -155,14 +155,19 @@ export function LaneComposer({
   const baseVoicePrimary =
     PERSONAL_SHELL && voiceInput.isAvailable && trimmed.length === 0 && !showStop && !sending;
   const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
+  const destinationLabel = working
+    ? gt("Queue for {destination}", { destination })
+    : gt("Reply to {destination}", { destination });
 
   return (
     <View className="border-t border-border bg-screen">
       {(text.length > 0 || voiceInput.isBusy) && (
-        <Text className="px-3 pt-1 text-xs text-foreground-muted">
-          {working
-            ? gt("Queue for {destination}", { destination })
-            : gt("Reply to {destination}", { destination })}
+        <Text
+          className="px-3 pt-1 text-xs text-foreground-muted"
+          numberOfLines={1}
+          accessibilityLabel={destinationLabel}
+        >
+          {destinationLabel}
         </Text>
       )}
       {!voiceInput.isBusy && (

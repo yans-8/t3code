@@ -1,4 +1,5 @@
 const NEW_TASK_DRAFT_PREFIX = "new-task:";
+const RECOVERED_REPLY_PREFIX = `${NEW_TASK_DRAFT_PREFIX}recovered-reply-`;
 
 export function newTaskDraftKey(draftId: string): string {
   return `${NEW_TASK_DRAFT_PREFIX}${draftId}`;
@@ -10,6 +11,14 @@ export function isNewTaskDraftKey(draftKey: string): boolean {
 
 export function restoredNewTaskDraftKey(messageId: string): string {
   return newTaskDraftKey(`restored-${messageId}`);
+}
+
+export function recoveredReplyDraftKey(messageId: string): string {
+  return `${RECOVERED_REPLY_PREFIX}${messageId}`;
+}
+
+export function isRecoveredReplyDraftKey(draftKey: string): boolean {
+  return draftKey.startsWith(RECOVERED_REPLY_PREFIX);
 }
 
 export function parseLegacyNewTaskDraftKey(
