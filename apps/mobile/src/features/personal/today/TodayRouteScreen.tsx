@@ -124,6 +124,13 @@ export function TodayRouteScreen() {
             <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
           }
         >
+          <TodayEndOfDaySection
+            threads={threads}
+            projects={projects}
+            nowMs={nowMs}
+            dayStartHour={dayStartHour}
+            onOpenThread={openThread}
+          />
           <TodayRecordingsSection
             threads={threads}
             nowMs={nowMs}
@@ -133,13 +140,6 @@ export function TodayRouteScreen() {
             onRegisterRefresh={(fn) => {
               recordingsRefreshRef.current = fn;
             }}
-          />
-          <TodayEndOfDaySection
-            threads={threads}
-            projects={projects}
-            nowMs={nowMs}
-            dayStartHour={dayStartHour}
-            onOpenThread={openThread}
           />
           <TodayTidySection
             threads={threads}

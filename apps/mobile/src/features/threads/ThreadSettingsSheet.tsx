@@ -1,3 +1,4 @@
+import { useNowMinuteMs } from "../../lib/clock";
 import {
   getPromptControlledTraits,
   getTraitSelectChange,
@@ -1110,6 +1111,24 @@ function ThreadSettingsMainContent(props: {
   const m = useMessages();
   const locale = useLocale();
   const session = useThreadSettingsSession();
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const selection = session.displayedModelSelection;
+  const provider =
+    session.environmentId && selection
+      ? configs
+          .get(session.environmentId)
+          ?.providers.find((item) => item.instanceId === selection.instanceId)
+      : undefined;
+  const now = useNowMinuteMs();
+  const tightest = provider?.usageLimits?.windows
+    .filter(
+      (window) =>
+        (!window.modelIds || window.modelIds.includes(selection?.model ?? "")) &&
+        (!window.providerIds ||
+          window.providerIds.includes(selection?.model.split("/")[0] ?? "")) &&
+        (!window.resetsAt || Date.parse(window.resetsAt) > now),
+    )
+    .sort((a, b) => b.usedPercent - a.usedPercent)[0];
   const refreshProvidersCommand = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -1244,16 +1263,41 @@ function ThreadSettingsMainContent(props: {
       }
       onLoad={() => setListLoaded(true)}
       ListHeaderComponent={
-        session.applyPreset === null ? undefined : (
-          <ModelPresetChips
-            environmentId={session.environmentId}
-            projectId={session.projectId}
-            currentSelection={session.displayedModelSelection}
-            onApply={(selection) => {
-              if (session.applyPreset?.(selection) !== false) props.onClose();
-            }}
-          />
-        )
+        <View>
+          <View className="px-5 py-2 gap-1">
+            <Text className="font-t3-semibold">{gt("Model for this thread")}</Text>
+            {provider ? (
+              <Text>
+                {provider.displayName ?? provider.instanceId}
+                {provider.auth.email ? " · " + provider.auth.email : ""}
+              </Text>
+            ) : null}
+            {tightest ? (
+              <Text className="text-foreground-muted">
+                {gt("{limit} · {percent}% remaining", {
+                  limit: tightest.label,
+                  percent: Math.round(100 - tightest.usedPercent),
+                })}
+                {tightest.resetsAt
+                  ? " · " +
+                    gt("Resets {time}", {
+                      time: new Date(tightest.resetsAt).toLocaleString(locale),
+                    })
+                  : ""}
+              </Text>
+            ) : null}
+          </View>
+          {session.applyPreset !== null && (
+            <ModelPresetChips
+              environmentId={session.environmentId}
+              projectId={session.projectId}
+              currentSelection={session.displayedModelSelection}
+              onApply={(selection) => {
+                if (session.applyPreset?.(selection) !== false) props.onClose();
+              }}
+            />
+          )}
+        </View>
       }
       renderItem={renderCatalogItem}
       showsVerticalScrollIndicator={false}

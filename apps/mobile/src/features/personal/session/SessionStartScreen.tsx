@@ -22,6 +22,7 @@ import { useProjects, useThreadShells } from "../../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { enqueueThreadOutboxMessage } from "../../../state/thread-outbox";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { useAdaptiveWorkspaceLayout } from "../../layout/AdaptiveWorkspaceLayout";
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 import { usePersonalClientSetting } from "../host-client-settings";
 import { buildSessionStartMessage, listSessionStartProjects } from "./sessionStart";
@@ -39,6 +40,7 @@ export function SessionStartScreen() {
   const m = useMessages();
   const insets = useSafeAreaInsets();
   const workspace = useWorkspaceTabs();
+  const { startNewTask } = useAdaptiveWorkspaceLayout();
   const shells = useThreadShells();
   const projects = useProjects();
   const preferences = useAtomValue(mobilePreferencesAtom);
@@ -236,9 +238,7 @@ export function SessionStartScreen() {
           {showOverrideFields ? (
             <>
               {starts.length === 0 ? (
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {gt("Start a thread in a project first; the coordinator uses its model.")}
-                </Text>
+                <Button label={gt("Start a project thread")} onPress={startNewTask} />
               ) : (
                 <View>
                   {starts.map((entry) => {

@@ -298,6 +298,8 @@ export function TodayTidySection(props: {
   const allArchiveSelected =
     suggestions.length > 0 && archiveSelected.length === suggestions.length;
 
+  if (!open && retitleBatch.length === 0 && suggestions.length === 0) return null;
+
   const summary = gt("{renames} to rename · {archives} to archive", {
     renames: retitleBatch.length,
     archives: suggestions.length,

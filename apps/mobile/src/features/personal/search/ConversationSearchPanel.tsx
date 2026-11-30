@@ -13,10 +13,11 @@ import {
   AuthOrchestrationOperateScope,
   type ConversationSearchResult,
   type EnvironmentId,
+  type ProjectId,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -41,8 +42,6 @@ import {
   waitForComposerDraftsLoaded,
 } from "../../../state/use-composer-drafts";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
-import { runWhenHomeCovered } from "../../home/home-route-visibility";
-import { useAdaptiveWorkspaceLayout } from "../../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 
@@ -58,6 +57,7 @@ interface SearchRun {
   readonly query: string;
   readonly pending: boolean;
   readonly entries: ReadonlyArray<SearchEntry>;
+  readonly index?: string;
   readonly failures: ReadonlyArray<string>;
 }
 
@@ -96,10 +96,32 @@ function formatPreviewDate(isoDate: string | null): string | null {
 function ConversationPreviewSheet(props: {
   readonly entry: SearchEntry;
   readonly onClose: () => void;
-  readonly onContinueInT3: (entry: SearchEntry) => Promise<void>;
+  readonly onContinueInT3: (
+    entry: SearchEntry,
+    environmentId: EnvironmentId,
+    projectId: ProjectId,
+  ) => Promise<void>;
 }) {
   const gt = useGT();
   const { entry } = props;
+  const projects = useAtomValue(environmentProjects.projectsAtom).filter(
+    (project) => project.archivedAt == null,
+  );
+  const hosts = useWorkspaceEnvironments();
+  const [choosing, setChoosing] = useState(false);
+  const [destination, setDestination] = useState<{
+    environmentId: EnvironmentId;
+    projectId: ProjectId;
+  } | null>(null);
+  const project = destination
+    ? projects.find(
+        (p) => p.id === destination.projectId && p.environmentId === destination.environmentId,
+      )
+    : projects.find((p) => p.environmentId === entry.environmentId);
+  const label = (p: (typeof projects)[number]) =>
+    p.title +
+    " · " +
+    (hosts.find((h) => h.environmentId === p.environmentId)?.environmentLabel ?? p.environmentId);
   const { result } = entry;
   const action = conversationSearchResultAction(result, entry.environmentId);
   const formattedDate = formatPreviewDate(result.date);
@@ -144,7 +166,11 @@ function ConversationPreviewSheet(props: {
         <View className="gap-2.5 pt-1">
           <Pressable
             accessibilityRole="button"
-            onPress={() => void props.onContinueInT3(entry)}
+            onPress={() =>
+              project
+                ? void props.onContinueInT3(entry, project.environmentId, project.id)
+                : setChoosing(true)
+            }
             className="min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-primary px-4"
             style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
           >
@@ -155,10 +181,38 @@ function ConversationPreviewSheet(props: {
               type="monochrome"
             />
             <Text className="text-sm font-t3-semibold text-primary-foreground">
-              {gt("Continue in new T3 thread")}
+              {project
+                ? gt("Continue in {destination}", { destination: label(project) })
+                : gt("Choose destination")}
             </Text>
           </Pressable>
 
+          {project && projects.length > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-[44px] justify-center"
+              onPress={() => setChoosing(!choosing)}
+            >
+              <Text>{gt("Change project")}</Text>
+            </Pressable>
+          ) : null}
+          {choosing && projects.length === 0 ? (
+            <Text>{gt("Add a project to start a new thread.")}</Text>
+          ) : null}
+          {choosing &&
+            projects.map((p) => (
+              <Pressable
+                accessibilityRole="button"
+                className="min-h-[44px] justify-center"
+                key={p.environmentId + ":" + p.id}
+                onPress={() => {
+                  setDestination({ environmentId: p.environmentId, projectId: p.id });
+                  setChoosing(false);
+                }}
+              >
+                <Text>{label(p)}</Text>
+              </Pressable>
+            ))}
           {copyValue !== null ? (
             <Pressable
               accessibilityRole="button"
@@ -219,7 +273,6 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
   });
   const selectDetail = useSelectWorkspaceDetail();
   const workspace = useWorkspaceTabs();
-  const { layout } = useAdaptiveWorkspaceLayout();
   const [run, setRun] = useState<SearchRun | null>(null);
   const [previewEntry, setPreviewEntry] = useState<SearchEntry | null>(null);
   const nowMs = useNowMinuteMs();
@@ -233,7 +286,6 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
       ),
     [allEnvironments],
   );
-  const clearsSearchOnOpen = Platform.OS !== "android" && !layout.usesSplitView;
 
   const search = useStableCallback(async () => {
     if (searchable.length === 0 || !canSearchConversations(query)) return;
@@ -241,6 +293,7 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
     setRun({ token, query, pending: true, entries: [], failures: [] });
     const entries: SearchEntry[] = [];
     const failures: string[] = [];
+    let index: string | undefined;
     const seen = new Set<string>();
     // Query only the primary searchable host so multi-Mac setups don't double embedding/search calls.
     for (const environment of searchable) {
@@ -250,6 +303,7 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
       });
       if (isAtomCommandInterrupted(response)) continue;
       if (response._tag === "Success") {
+        index = environment.label;
         failures.length = 0;
         for (const result of response.value.results) {
           const dedupeKey = result.url ?? result.id ?? `${result.title}\u0000${result.date ?? ""}`;
@@ -273,7 +327,9 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
       );
     }
     setRun((previous) =>
-      previous?.token === token ? { token, query, pending: false, entries, failures } : previous,
+      previous?.token === token
+        ? { token, query, pending: false, entries, failures, ...(index ? { index } : {}) }
+        : previous,
     );
   });
 
@@ -295,19 +351,19 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
 
   if (searchable.length === 0 || !canSearchConversations(query)) return null;
 
-  const dismissSearchForDetail = () => {
-    if (clearsSearchOnOpen && workspace) {
-      runWhenHomeCovered(() => workspace.cancelSearch("threads"));
-    }
-  };
-
-  const continueInNewThread = async (entry: SearchEntry) => {
-    const projects = appAtomRegistry.get(environmentProjects.projectsAtom);
-    const project =
-      projects.find(
+  const continueInNewThread = async (
+    entry: SearchEntry,
+    environmentId: EnvironmentId,
+    projectId: ProjectId,
+  ) => {
+    const project = appAtomRegistry
+      .get(environmentProjects.projectsAtom)
+      .find(
         (candidate) =>
-          candidate.environmentId === entry.environmentId && candidate.archivedAt == null,
-      ) ?? projects.find((candidate) => candidate.archivedAt == null);
+          candidate.environmentId === environmentId &&
+          candidate.id === projectId &&
+          candidate.archivedAt == null,
+      );
     if (project === undefined) {
       Dialog.alert(gt("Add a project first"), gt("Add a project to start a new thread."));
       return;
@@ -331,7 +387,6 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
     ];
     setComposerDraftText(draftId, lines.join("\n"));
     setPreviewEntry(null);
-    dismissSearchForDetail();
     selectDetail({
       name: "Thread",
       params: { draft: { draftId, title: project.title } },
@@ -348,7 +403,6 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
         );
         return;
       }
-      dismissSearchForDetail();
       selectDetail({
         name: "Thread",
         params: { environmentId: String(action.environmentId), threadId: String(action.threadId) },
@@ -389,6 +443,11 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
               : gt("Search all conversations for “{query}”", { query })}
         </Text>
       </Pressable>
+      {shown?.index ? (
+        <Text className="px-1 pt-2 text-sm text-foreground-muted">
+          {gt("Conversation index · {host}", { host: shown.index })}
+        </Text>
+      ) : null}
       {shown?.failures.map((failure) => (
         <Text key={failure} className="px-1 pt-2 text-sm text-danger">
           {failure}
