@@ -15,7 +15,7 @@ describe("ThreadTitleIcon", () => {
     await using screen = await render(
       <>
         {topics.map(([title]) => (
-          <ThreadTitleIcon key={title} title={title} preserveEmoji={false} />
+          <ThreadTitleIcon key={title} title={title} />
         ))}
       </>,
     );
@@ -32,9 +32,29 @@ describe("ThreadTitleIcon", () => {
     }
   });
 
-  it("renders the original glyph for a preserved title emoji", async () => {
-    await using screen = await render(<ThreadTitleIcon title="🌱 Research" preserveEmoji />);
-    expect(screen.container.textContent).toBe("🌱");
-    expect(screen.container.querySelector("img")).toBeNull();
+  it("renders the saved emoji as Twemoji, including variation selectors and flags", async () => {
+    await using screen = await render(
+      <>
+        <ThreadTitleIcon title="🎬 Video Cleanup Review" />
+        <ThreadTitleIcon title="☀️ Weekly Deals" />
+        <ThreadTitleIcon title="🇺🇸 US Shipping" />
+      </>,
+    );
+
+    for (const key of ["1f3ac", "2600", "1f1fa-1f1f8"]) {
+      const artwork = screen.container.querySelector<SVGUseElement>(
+        `svg[data-thread-title-icon="${key}"] use`,
+      );
+      expect(artwork).not.toBeNull();
+      await expect.poll(() => artwork!.getBBox().width).toBeGreaterThan(0);
+    }
+  });
+
+  it("uses a native glyph for a prefix absent from the Twemoji catalog", async () => {
+    await using screen = await render(<ThreadTitleIcon title="◆ Research" />);
+    expect(screen.container.querySelector('[data-thread-title-icon="search"]')).not.toBeNull();
+
+    await using unknown = await render(<ThreadTitleIcon title="🚀‍🚀 Research" />);
+    expect(unknown.container.textContent).toBe("🚀‍🚀");
   });
 });

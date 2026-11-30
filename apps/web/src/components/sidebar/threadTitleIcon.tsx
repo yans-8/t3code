@@ -21,8 +21,18 @@ import storage from "./thread-title-illustrations/storage.svg?url";
 import stroller from "./thread-title-illustrations/stroller.svg?url";
 import voice from "./thread-title-illustrations/voice.svg?url";
 
+import twemojiKeys from "./twemoji/keys.txt?raw";
+
+// Local Twemoji artwork uses the pin and license recorded in third-party-licenses.config.json.
+const twemojiSprites = import.meta.glob<string>("./twemoji/*.svg", {
+  eager: true,
+  import: "default",
+  query: "?url&no-inline",
+});
+const availableTwemoji = new Set(twemojiKeys.trim().split(" "));
+
 const leadingEmoji =
-  /^((?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*))\s+/u;
+  /^((?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*(?:[\u{E0020}-\u{E007E}]+\u{E007F})?))(?:\s+|$)/u;
 
 const illustrations = {
   account,
@@ -81,15 +91,30 @@ export function titleWithoutEmoji(title: string): string {
   return title.replace(leadingEmoji, "");
 }
 
-export function ThreadTitleIcon({
-  title,
-  preserveEmoji,
-}: {
-  readonly title: string;
-  readonly preserveEmoji: boolean;
-}) {
-  const emoji = preserveEmoji ? leadingEmoji.exec(title)?.[1] : undefined;
+export function ThreadTitleIcon({ title }: { readonly title: string }) {
+  const emoji = leadingEmoji.exec(title)?.[1];
   if (emoji) {
+    const codepoints = [...emoji].map((character) => character.codePointAt(0)!.toString(16));
+    const exact = codepoints.join("-");
+    const key = availableTwemoji.has(exact)
+      ? exact
+      : codepoints.filter((codepoint) => codepoint !== "fe0f").join("-");
+    if (availableTwemoji.has(key)) {
+      const group = codepoints[0]!.slice(0, -1) || "0";
+      const spriteGroup = key.includes("-") ? `${group}-sequence` : group;
+      const sprite = twemojiSprites[`./twemoji/twemoji-${spriteGroup}.svg`];
+      return (
+        <svg
+          aria-hidden
+          data-thread-title-icon={key}
+          className="size-4 shrink-0"
+          width={16}
+          height={16}
+        >
+          <use href={`${sprite}#e${key}`} width={16} height={16} />
+        </svg>
+      );
+    }
     return (
       <span aria-hidden className="inline-flex size-4 shrink-0 items-center justify-center text-xs">
         {emoji}
