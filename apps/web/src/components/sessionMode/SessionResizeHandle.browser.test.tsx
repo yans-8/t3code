@@ -83,6 +83,51 @@ describe("session panel resizing", () => {
     expect(before.offsetHeight).toBe(270);
     expect(handle.getAttribute("aria-orientation")).toBe("horizontal");
   });
+  it("restores automatic pinned item sizing on double-click and after reopening", async () => {
+    const storageKey = "test-session-height-reset";
+    const lane = (
+      <div style={{ display: "flex", flexDirection: "column", height: 600 }}>
+        <style>{`
+          [data-test-pinned-item] { flex-shrink: 0; max-height: 50%; }
+          [data-test-pinned-item] + [role="separator"] { flex: 0 0 4px; }
+          [data-test-pinned-item] + [role="separator"] + div { flex: 1 1 0; }
+        `}</style>
+        <div data-test-pinned-item="">
+          <div style={{ height: 120 }} />
+        </div>
+        <SessionResizeHandle
+          horizontal
+          label="Resize pinned item"
+          minBefore={80}
+          minAfter={160}
+          storageKey={storageKey}
+        />
+        <div />
+      </div>
+    );
+    window.localStorage.setItem(storageKey, "320");
+    try {
+      {
+        await using screen = await render(lane, { router: false });
+        const handle = screen.container.querySelector<HTMLElement>('[role="separator"]')!;
+        const before = handle.previousElementSibling as HTMLElement;
+        const content = before.firstElementChild as HTMLElement;
+        expect(before.offsetHeight).toBe(320);
+
+        await screen.getByRole("separator").dblClick();
+
+        expect(window.localStorage.getItem(storageKey)).toBeNull();
+        expect(before.offsetHeight).toBe(120);
+        content.style.height = "400px";
+        expect(before.offsetHeight).toBe(300);
+      }
+      await using reopened = await render(lane, { router: false });
+      const handle = reopened.container.querySelector<HTMLElement>('[role="separator"]')!;
+      expect((handle.previousElementSibling as HTMLElement).offsetHeight).toBe(120);
+    } finally {
+      window.localStorage.removeItem(storageKey);
+    }
+  });
   it("keeps the coordinator chat visible when a long plate is dragged", async () => {
     await using screen = await render(
       <div style={{ display: "flex", flexDirection: "column", height: 600 }}>

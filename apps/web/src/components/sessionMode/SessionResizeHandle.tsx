@@ -99,6 +99,24 @@ export function SessionResizeHandle(props: {
       onLostPointerCapture={() => {
         drag.current = null;
       }}
+      onDoubleClick={
+        props.horizontal
+          ? (event) => {
+              const before = event.currentTarget.previousElementSibling as HTMLElement | null;
+              const after = event.currentTarget.nextElementSibling as HTMLElement | null;
+              if (!before || !after) return;
+              before.style.flex = "";
+              before.style.maxHeight = "";
+              after.style.flex = "";
+              if (props.storageKey === undefined) return;
+              try {
+                window.localStorage.removeItem(props.storageKey);
+              } catch {
+                // The current layout still resets when storage is unavailable.
+              }
+            }
+          : undefined
+      }
       onKeyDown={(event) => {
         const negative = props.horizontal ? "ArrowUp" : "ArrowLeft";
         const positive = props.horizontal ? "ArrowDown" : "ArrowRight";
