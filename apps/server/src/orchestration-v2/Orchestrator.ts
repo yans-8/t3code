@@ -17237,25 +17237,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const completed = runs.filter((candidate) => candidate.status === "completed");
     if (completed.at(-1)?.id !== run.id || completed.length < 2) return;
 
-    const messageIds = [...new Set(completed.map((candidate) => candidate.userMessageId))];
     const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
-      messageIds,
+      messageRunIds: completed.map((candidate) => candidate.id),
       messageRoles: ["user"],
     });
-    const byId = new Map(messages.map((message) => [message.id, message]));
-    const latest = titleDriftPrompt(byId.get(run.userMessageId));
-    if (!latest) return;
-    const previous = completed
-      .slice(0, -1)
-      .reverse()
-      .map((candidate) => titleDriftPrompt(byId.get(candidate.userMessageId)))
-      .find((prompt) => prompt !== undefined);
-    if (!previous || previous.toLowerCase() === latest.toLowerCase()) return;
+    // A completed run can contain multiple user prompts, including steers sent mid-reply.
+    const prompts = messages.flatMap((message) => {
+      const text = titleDriftPrompt(message);
+      return text === undefined ? [] : [{ runId: message.runId, text }];
+    });
+    const latest = prompts.at(-1);
+    const previous = prompts.at(-2);
+    if (
+      !latest ||
+      latest.runId !== run.id ||
+      !previous ||
+      previous.text.toLowerCase() === latest.text.toLowerCase()
+    )
+      return;
     const drift = yield* checkThreadTitleDrift({
       apiKey: jevTitleDriftKey,
       title: thread.title,
-      previous,
-      latest,
+      previous: previous.text,
+      latest: latest.text,
     });
 
     yield* threadDispatch.withLock(
