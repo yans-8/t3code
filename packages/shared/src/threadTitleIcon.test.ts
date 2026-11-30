@@ -9,44 +9,36 @@ describe("resolveThreadTitlePresentation", () => {
       displayTitle: title,
       mark: { kind: "svg", subject: "deals", detailPath: "m15 19 2 2 4-4" },
     };
-    expect(resolveThreadTitlePresentation(title, {})).toMatchObject(expected);
-    expect(resolveThreadTitlePresentation(title, {})).toEqual(
-      resolveThreadTitlePresentation(title, { lastTitleRegeneration: { status: "renamed" } }),
-    );
+    expect(resolveThreadTitlePresentation(title)).toMatchObject(expected);
   });
 
-  it("replaces a generated emoji with an SVG once regeneration renamed the title", () => {
-    expect(
-      resolveThreadTitlePresentation("🧰 Fix storage performance", {
-        lastTitleRegeneration: { status: "renamed" },
-      }),
-    ).toMatchObject({
+  it("uses the saved emoji even when the title matches a topic illustration", () => {
+    expect(resolveThreadTitlePresentation("🧰 Fix storage performance")).toMatchObject({
       displayTitle: "Fix storage performance",
-      mark: { kind: "svg", subject: "speed", detailPath: "M15 19h6m-3-3v6" },
+      mark: { kind: "emoji", emoji: "🧰" },
     });
   });
 
-  it("preserves an explicitly chosen emoji and a legacy emoji with unclear provenance", () => {
-    expect(
-      resolveThreadTitlePresentation("👩🏽‍💻 Research", {
-        titleRenamed: true,
-        lastTitleRegeneration: { status: "renamed" },
-      }),
-    ).toEqual({ displayTitle: "Research", mark: { kind: "emoji", emoji: "👩🏽‍💻" } });
-    expect(resolveThreadTitlePresentation("🇯🇵 Session", {})).toEqual({
+  it("recognizes multicodepoint emoji and keeps the full symbol", () => {
+    expect(resolveThreadTitlePresentation("👩🏽‍💻 Research")).toEqual({
+      displayTitle: "Research",
+      mark: { kind: "emoji", emoji: "👩🏽‍💻" },
+    });
+    expect(resolveThreadTitlePresentation("🇯🇵 Session")).toEqual({
       displayTitle: "Session",
       mark: { kind: "emoji", emoji: "🇯🇵" },
+    });
+    const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    expect(resolveThreadTitlePresentation(`${england} Session`)).toEqual({
+      displayTitle: "Session",
+      mark: { kind: "emoji", emoji: england },
     });
     expect(resolveThreadTitleText("🇯🇵 Session", {})).toBe("🇯🇵 Session");
   });
 
-  it("matches the Mac for titles with an unchanged or failed regeneration", () => {
+  it("keeps the existing emoji policy for plain-text headers", () => {
     for (const status of ["unchanged", "failed"] as const) {
       const provenance = { lastTitleRegeneration: { status } };
-      expect(resolveThreadTitlePresentation("📱 iPhone compatibility", provenance)).toMatchObject({
-        displayTitle: "iPhone compatibility",
-        mark: { kind: "svg", subject: "mobile" },
-      });
       expect(resolveThreadTitleText("📱 iPhone compatibility", provenance)).toBe(
         "iPhone compatibility",
       );
@@ -63,7 +55,7 @@ describe("resolveThreadTitlePresentation", () => {
       ["iPhone compatibility", "mobile"],
       ["Start Atlas", "plate"],
     ] as const) {
-      expect(resolveThreadTitlePresentation(title, {})).toMatchObject({
+      expect(resolveThreadTitlePresentation(title)).toMatchObject({
         displayTitle: title,
         mark: { kind: "svg", subject },
       });
@@ -72,7 +64,7 @@ describe("resolveThreadTitlePresentation", () => {
 
   it("leaves unrecognized symbols and emoji-only titles intact", () => {
     for (const title of ["※ Archive", "🧠", "2️⃣ "]) {
-      expect(resolveThreadTitlePresentation(title, {})).toMatchObject({
+      expect(resolveThreadTitlePresentation(title)).toMatchObject({
         displayTitle: title,
         mark: { kind: "svg", subject: "notes", detailPath: null },
       });

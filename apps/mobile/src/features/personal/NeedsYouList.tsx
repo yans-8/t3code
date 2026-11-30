@@ -395,7 +395,7 @@ function NeedsYouRow(props: {
   const surfaceColor =
     props.surface === "drawer" ? colors["--color-drawer"] : colors["--color-screen"];
 
-  const { displayTitle, mark } = resolveThreadTitlePresentation(thread.title, thread.source);
+  const { displayTitle, mark } = resolveThreadTitlePresentation(thread.title);
   const statusIndicator = isStuck ? (
     <SymbolView
       name="exclamationmark.circle"

@@ -1,7 +1,7 @@
 import type { ThreadTitleRegenerationStatus } from "@t3tools/contracts";
 
 const leadingEmoji =
-  /^((?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*))\s+/u;
+  /^((?:\p{Regional_Indicator}{2}|\u{1F3F4}[\u{E0020}-\u{E007E}]+\u{E007F}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*))\s+/u;
 
 // Keep the Mac sidebar strokes and subject order for titles both apps recognize.
 const symbols = {
@@ -83,13 +83,13 @@ export function resolveThreadTitleText(title: string, provenance: ThreadTitlePro
   return preservesEmoji(provenance) ? title : title.replace(leadingEmoji, "") || title;
 }
 
-export function resolveThreadTitlePresentation(
-  title: string,
-  provenance: ThreadTitleProvenance,
-): { readonly displayTitle: string; readonly mark: ThreadTitleMark } {
+export function resolveThreadTitlePresentation(title: string): {
+  readonly displayTitle: string;
+  readonly mark: ThreadTitleMark;
+} {
   const prefix = leadingEmoji.exec(title);
   const displayTitle = prefix ? title.slice(prefix[0].length) || title : title;
-  if (prefix?.[1] && displayTitle !== title && preservesEmoji(provenance)) {
+  if (prefix?.[1] && displayTitle !== title) {
     return { displayTitle, mark: { kind: "emoji", emoji: prefix[1] } };
   }
 

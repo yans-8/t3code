@@ -1,6 +1,9 @@
 import { Image } from "expo-image";
 import type { ThreadTitleMark as Mark } from "@t3tools/shared/threadTitleIcon";
 import { Text, View } from "react-native";
+import { SvgXml } from "react-native-svg";
+
+import { twemojiArtwork } from "../lib/twemojiArtwork";
 
 export const THREAD_TITLE_MARK_SIZE = 22;
 
@@ -32,6 +35,7 @@ const illustrations = {
 } satisfies Record<Subject, number>;
 
 export function ThreadTitleMark(props: { readonly mark: Mark }) {
+  const artwork = props.mark.kind === "emoji" ? twemojiArtwork(props.mark.emoji) : undefined;
   return (
     <View
       accessibilityElementsHidden
@@ -40,7 +44,9 @@ export function ThreadTitleMark(props: { readonly mark: Mark }) {
       className="shrink-0 items-center justify-center"
       style={{ width: THREAD_TITLE_MARK_SIZE, height: THREAD_TITLE_MARK_SIZE }}
     >
-      {props.mark.kind === "emoji" ? (
+      {artwork !== undefined ? (
+        <SvgXml xml={artwork} width={THREAD_TITLE_MARK_SIZE} height={THREAD_TITLE_MARK_SIZE} />
+      ) : props.mark.kind === "emoji" ? (
         <Text allowFontScaling={false} style={{ fontSize: 14 }}>
           {props.mark.emoji}
         </Text>

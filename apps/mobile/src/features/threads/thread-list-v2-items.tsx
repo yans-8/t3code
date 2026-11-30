@@ -1561,9 +1561,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           : primaryAction.swipeSnoozeHint;
 
   const iconProject = PERSONAL_SHELL ? null : props.project;
-  const titlePresentation = PERSONAL_SHELL
-    ? resolveThreadTitlePresentation(thread.title, thread.source)
-    : null;
+  const titlePresentation = PERSONAL_SHELL ? resolveThreadTitlePresentation(thread.title) : null;
   const titleMark = titlePresentation ? <ThreadTitleMark mark={titlePresentation.mark} /> : null;
   const displayTitle = titlePresentation?.displayTitle ?? thread.title;
   const titleTextInset = titleMark
