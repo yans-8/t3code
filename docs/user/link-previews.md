@@ -13,12 +13,12 @@ Choosing the program and reading a preview both need a connection that can run t
 
 - Paste a link whose host is `superhuman.com`, `slack.com`, or `linkedin.com` (or a subdomain such as `mail.superhuman.com` or `acme.slack.com`). A card appears above the message while the program runs, then shows the preview, or **Preview unavailable** with the reason on hover.
 - The program runs once per pasted link while that link stays in the draft, never while you type. One paste reads at most 5 links.
-- When you send, each ready preview whose link is still in the message is added after your text in a `<link-preview url="…" source="…">` block. The link itself stays in your message. Remove a card with its **×**, or delete the link, and nothing is added; previews that are still loading or failed add nothing either.
+- When you send, each ready preview whose link is still in the message is added after your text in a `<link-preview url="…" source="…">` block. The link itself stays in your message. Remove a card with its **×**, or delete the link, and nothing is added; previews that are still loading, failed, or marked display-only also add nothing.
 - Previews live in memory: reloading the app drops the cards but keeps your text. Paste the link again to read it again.
 
 ## Output contract
 
-T3 Code runs the program with the link as its only argument, without a shell, from your home folder. It is stopped after 20 seconds or 256 KB of output. It should exit with code 0 and print one JSON object:
+T3 Code runs the program with the link as its only argument, without a shell, from your home folder. It is stopped after 20 seconds or 256 KB of output. It receives `T3_LINK_PREVIEW_LOCAL_DESKTOP=1` for a local desktop session and `0` otherwise. It should exit with code 0 and print one JSON object:
 
 ```json
 {
@@ -35,6 +35,6 @@ T3 Code runs the program with the link as its only argument, without a shell, fr
 }
 ```
 
-- Only `title` is needed; without it, the summary is used. Other fields are optional.
+- Only `title` is needed; without it, the summary is used. Other fields are optional. Set `displayOnly` to `true` to show the preview in the composer without adding its contents to the message.
 - `source` is `superhuman`, `slack`, `linkedin`, or any other name. `when` and `at` are ISO 8601 dates.
 - `messages` are oldest first; the last 20 are kept and the card shows the last 3. Long fields are shortened.

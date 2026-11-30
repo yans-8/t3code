@@ -2926,7 +2926,12 @@ export const layerWsRpc = (
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverSearchConversations]: (input) => conversationSearch.search(input),
-        [WS_METHODS.linkPreviewFetch]: (input) => linkPreview.fetch(input),
+        [WS_METHODS.linkPreviewFetch]: (input) =>
+          linkPreview.fetch(
+            input,
+            currentSession.subject === PairingGrantStore.DESKTOP_BOOTSTRAP_SUBJECT &&
+              currentSession.method === "bearer-access-token",
+          ),
         [WS_METHODS.voiceReadingSynthesize]: (input) => voiceReading.synthesize(input),
         [WS_METHODS.webPushGetPublicKey]: (_input) => webPush.getPublicKey(),
         [WS_METHODS.webPushSubscribe]: (input) => webPush.subscribe(input),

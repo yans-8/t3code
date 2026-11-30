@@ -26,7 +26,10 @@ export class LinkPreview extends Context.Service<
   LinkPreview,
   {
     /** Runs the configured command with the link as its only argument and reads its JSON. */
-    readonly fetch: (input: LinkPreviewInput) => Effect.Effect<LinkPreviewResult, LinkPreviewError>;
+    readonly fetch: (
+      input: LinkPreviewInput,
+      localDesktop?: boolean,
+    ) => Effect.Effect<LinkPreviewResult, LinkPreviewError>;
   }
 >()("t3/linkPreview/LinkPreview") {}
 
@@ -69,6 +72,7 @@ const decodeLinkPreviewOutput = (url: string, parsed: unknown): LinkPreviewResul
     url,
     source: boundedText(output.source, 40)?.toLowerCase() ?? "other",
     title,
+    ...(output.displayOnly === true ? { displayOnly: true as const } : {}),
     people,
     when: boundedText(output.when, 64),
     messages,
@@ -82,7 +86,10 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const processRunner = yield* ProcessRunner.ProcessRunner;
 
-  const fetch = Effect.fn("LinkPreview.fetch")(function* (input: LinkPreviewInput) {
+  const fetch = Effect.fn("LinkPreview.fetch")(function* (
+    input: LinkPreviewInput,
+    localDesktop = false,
+  ) {
     const configured = (yield* settings.getSettings.pipe(
       Effect.mapError((cause) => new LinkPreviewError({ reason: "failed", cause })),
     )).linkPreviewCommand;
@@ -100,6 +107,7 @@ const make = Effect.gen(function* () {
         command,
         args: [input.url],
         cwd: home,
+        env: { T3_LINK_PREVIEW_LOCAL_DESKTOP: localDesktop ? "1" : "0" },
         timeout: TIMEOUT,
         maxOutputBytes: MAX_OUTPUT_BYTES,
       })

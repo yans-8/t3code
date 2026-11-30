@@ -87,6 +87,7 @@ export function appendLinkPreviews(prompt: string, previews: ReadonlyArray<LinkP
   const blocks = previews
     .filter(
       (preview, index) =>
+        !preview.displayOnly &&
         prompt.includes(preview.url) &&
         !prompt.includes(blockOpening(preview.url)) &&
         previews.findIndex((other) => other.url === preview.url) === index,

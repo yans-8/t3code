@@ -32,6 +32,8 @@ export const LinkPreview = Schema.Struct({
   /** `superhuman`, `slack`, `linkedin`, or another name the command chose. */
   source: Schema.String,
   title: Schema.String,
+  /** Render in the composer without appending its contents to the message. */
+  displayOnly: Schema.optionalKey(Schema.Literal(true)),
   people: Schema.Array(Schema.String),
   when: Schema.NullOr(Schema.String),
   /** Oldest first, as the command listed them. */

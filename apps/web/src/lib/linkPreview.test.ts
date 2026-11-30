@@ -92,6 +92,11 @@ describe("appendLinkPreviews", () => {
     );
   });
 
+  it("keeps display-only preview contents out of the sent message", () => {
+    const prompt = `See ${slackPreview.url}`;
+    expect(appendLinkPreviews(prompt, [{ ...slackPreview, displayOnly: true }])).toBe(prompt);
+  });
+
   it("leaves the message alone without previews or when the block is already there", () => {
     expect(appendLinkPreviews("hello", [])).toBe("hello");
     const once = appendLinkPreviews(`see ${slackPreview.url}`, [slackPreview]);
