@@ -202,7 +202,7 @@ function DefaultModelControls({
   };
 
   return (
-    <section className="space-y-3 border-b border-border/60 pb-3">
+    <section className="space-y-3 border-t border-border/60 pt-3">
       <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
         <T>New-thread default</T>
         {environmentLabel ? (

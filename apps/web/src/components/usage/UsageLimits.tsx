@@ -425,6 +425,12 @@ export function UsageLimitsSection({
         );
   return (
     <div className="flex flex-col gap-4">
+      <UsageLimitsPooled
+        presentations={scoped}
+        now={now}
+        hiddenLimits={hiddenLimits}
+        onHiddenLimitsChange={onHiddenLimitsChange}
+      />
       {defaultEnvironmentId && defaultEnvironment?.serverConfig ? (
         <UsageDefaultModel
           environmentId={defaultEnvironmentId}
@@ -440,12 +446,6 @@ export function UsageLimitsSection({
           environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
         />
       ) : null}
-      <UsageLimitsPooled
-        presentations={scoped}
-        now={now}
-        hiddenLimits={hiddenLimits}
-        onHiddenLimitsChange={onHiddenLimitsChange}
-      />
     </div>
   );
 }
