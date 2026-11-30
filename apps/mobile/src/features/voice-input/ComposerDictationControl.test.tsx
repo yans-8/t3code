@@ -1,0 +1,163 @@
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
+
+type GestureCallbacks = {
+  onBegin?: () => void;
+  onTouchesUp?: () => void;
+  onUpdate?: (event: { translationX: number; translationY: number }) => void;
+  onFinalize?: (event: { canceled: boolean }) => void;
+};
+
+const gesture = vi.hoisted(() => ({ callbacks: null as GestureCallbacks | null }));
+
+vi.mock("react-native", () => ({
+  Linking: {},
+  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+  Pressable: ({
+    children,
+    accessibilityLabel,
+    disabled,
+    onPress,
+  }: {
+    children?: ReactNode;
+    accessibilityLabel?: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>
+      {children}
+    </button>
+  ),
+}));
+vi.mock("react-native-gesture-handler", () => ({
+  GestureDetector: ({ children }: { children?: ReactNode }) => children,
+  usePanGesture: (callbacks: GestureCallbacks) => {
+    gesture.callbacks = callbacks;
+    return callbacks;
+  },
+}));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: ({ children }: { children?: ReactNode }) => <div>{children}</div> },
+  Easing: { out: () => null, inOut: () => null, cubic: null },
+  ReduceMotion: { System: "system" },
+  runOnJS: (callback: () => void) => callback,
+  useAnimatedStyle: () => null,
+  withTiming: (value: unknown) => value,
+  withSpring: (value: unknown) => value,
+}));
+vi.mock("expo-haptics", () => ({
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Rigid: "rigid" },
+  NotificationFeedbackType: { Warning: "warning" },
+  impactAsync: vi.fn(),
+  notificationAsync: vi.fn(),
+}));
+vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
+vi.mock("../../components/ui/AppText", () => ({ AppText: () => null }));
+vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../components/ui/useAndroidControlSizing", () => ({
+  useAndroidControlSizing: () => ({ scale: 1 }),
+}));
+
+import {
+  ComposerDictationPrimaryAction,
+  ComposerDictationStartAction,
+} from "./ComposerDictationControl";
+import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
+
+const idle: VoiceInputState = { phase: "idle", error: null, errorAction: null };
+
+it("finishes a tap before pan activation and accepts a second tap while the recorder prepares", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const start = vi.fn();
+  const tapRelease = vi.fn();
+  const cancel = vi.fn();
+  const stop = vi.fn();
+
+  try {
+    act(() =>
+      root.render(
+        <ComposerDictationStartAction
+          isAvailable
+          state={idle}
+          onStart={start}
+          onTouchRecordingStart={start}
+          onTapRelease={tapRelease}
+          onCancel={cancel}
+        />,
+      ),
+    );
+    act(() => {
+      gesture.callbacks?.onBegin?.();
+      gesture.callbacks?.onTouchesUp?.();
+      // A pan that never activates only gets onFinalize.
+      gesture.callbacks?.onFinalize?.({ canceled: true });
+    });
+    expect(start).toHaveBeenCalledOnce();
+    expect(tapRelease).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
+
+    const preparing: VoiceInputState = { ...idle, phase: "preparing" };
+    act(() =>
+      root.render(
+        <ComposerDictationPrimaryAction
+          isAvailable
+          keepAsDraft
+          state={preparing}
+          presentation={resolveVoiceComposerPresentation(preparing, 0)}
+          onStart={start}
+          onCancel={cancel}
+          onConfirm={stop}
+        />,
+      ),
+    );
+    act(() =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Keep as draft"]')?.click(),
+    );
+    expect(stop).toHaveBeenCalledOnce();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it.each([
+  { name: "held release", translationX: 0, sends: true },
+  { name: "swipe left", translationX: -80, sends: false },
+])("handles $name exactly once", ({ translationX, sends }) => {
+  const root = createRoot(document.createElement("div"));
+  const onHoldRelease = vi.fn();
+  const onHoldCancel = vi.fn();
+  vi.useFakeTimers();
+  try {
+    act(() =>
+      root.render(
+        <ComposerDictationStartAction
+          isAvailable
+          state={idle}
+          onStart={() => {}}
+          onTouchRecordingStart={() => {}}
+          onHoldRelease={onHoldRelease}
+          onHoldCancel={onHoldCancel}
+          onCancel={onHoldCancel}
+        />,
+      ),
+    );
+    act(() => {
+      gesture.callbacks?.onBegin?.();
+      vi.runOnlyPendingTimers();
+      gesture.callbacks?.onUpdate?.({ translationX, translationY: 0 });
+      gesture.callbacks?.onTouchesUp?.();
+      gesture.callbacks?.onFinalize?.({ canceled: false });
+    });
+
+    expect(onHoldRelease).toHaveBeenCalledTimes(sends ? 1 : 0);
+    expect(onHoldCancel).toHaveBeenCalledTimes(sends ? 0 : 1);
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+  }
+});

@@ -472,19 +472,22 @@ export function ComposerDictationPrimaryAction(props: {
 }) {
   const gt = useGT();
   if (props.presentation.trailingAction === "confirm") {
+    const canConfirm =
+      props.presentation.confirmationEnabled ||
+      (props.keepAsDraft === true && props.state.phase === "preparing");
     return (
       <VoiceActionButton
         size={props.size}
         accessibilityLabel={
-          props.presentation.confirmationEnabled
+          canConfirm
             ? props.keepAsDraft
               ? gt("Keep as draft")
               : gt("Finish dictation")
             : (props.presentation.statusLabel ?? gt("Preparing voice input"))
         }
-        disabled={!props.presentation.confirmationEnabled}
+        disabled={!canConfirm}
         icon={props.keepAsDraft ? "text.bubble" : "checkmark"}
-        loading={!props.presentation.confirmationEnabled}
+        loading={!canConfirm}
         onPress={props.onConfirm}
         variant={props.keepAsDraft ? "plain" : "primary"}
       />
@@ -664,7 +667,7 @@ export function ComposerDictationStartAction(props: {
       "worklet";
       runOnJS(handleTouchesUp)();
     },
-    onDeactivate: (event) => {
+    onFinalize: (event) => {
       "worklet";
       if (holdTranslationX) {
         holdTranslationX.set(withTiming(0, { duration: 140 }));
