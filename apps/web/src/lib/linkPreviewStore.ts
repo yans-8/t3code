@@ -2,6 +2,8 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type LinkPreview,
+  type PublicLinkCard,
+  PUBLIC_LINK_CARDS_PER_MESSAGE,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -17,7 +19,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironment } from "../state/environments";
 import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
-import { previewableLinksInText } from "./linkPreview";
+import {
+  compactPublicLinkThumbnail,
+  previewableLinksInText,
+  previewableLinkSource,
+} from "./linkPreview";
 
 export type LinkPreviewEntry = {
   readonly url: string;
@@ -65,7 +71,13 @@ export function linkPreviewsInPrompt(
   entries: ReadonlyArray<LinkPreviewEntry> | undefined,
   prompt: string,
 ): ReadonlyArray<LinkPreviewEntry> {
-  return (entries ?? EMPTY).filter((entry) => !entry.dismissed && prompt.includes(entry.url));
+  let publicCount = 0;
+  return (entries ?? EMPTY).filter((entry) => {
+    if (entry.dismissed || !prompt.includes(entry.url)) return false;
+    return (
+      previewableLinkSource(entry.url) !== "web" || ++publicCount <= PUBLIC_LINK_CARDS_PER_MESSAGE
+    );
+  });
 }
 
 /** The host has a preview command and this client may run it. */
@@ -104,13 +116,18 @@ export function requestLinkPreviews(input: {
       serverEnvironment.fetchLinkPreview,
       { environmentId: input.environmentId, input: { url: entry.url } },
       { reportFailure: false },
-    ).then((result) =>
+    ).then(async (result) => {
+      const settled = settledEntry(entry, result);
+      const next =
+        settled.status === "ready" && settled.preview.source === "web"
+          ? { ...settled, preview: await compactPublicLinkThumbnail(settled.preview) }
+          : settled;
       updateDraft(input.draftKey, (entries) =>
         entries.map((current) =>
-          current.token === entry.token ? settledEntry(current, result) : current,
+          current.token === entry.token ? { ...next, dismissed: current.dismissed } : current,
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
@@ -120,7 +137,19 @@ export function dismissLinkPreview(draftKey: string, url: string): void {
   );
 }
 
-/** Ready previews the agent receives with the message; loading, failed or removed ones add nothing. */
+export function seedPublicLinkCards(draftKey: string, cards: ReadonlyArray<PublicLinkCard>): void {
+  updateDraft(draftKey, () =>
+    cards.map((card) => ({
+      url: card.url,
+      status: "ready",
+      dismissed: false,
+      token: {},
+      preview: { ...card, source: "web", displayOnly: true, people: [], when: null, messages: [] },
+    })),
+  );
+}
+
+/** Ready previews still present in the draft when sending. */
 export function readSendableLinkPreviews(draftKey: string, prompt: string): LinkPreview[] {
   return linkPreviewsInPrompt(useLinkPreviewStore.getState().byDraft[draftKey], prompt).flatMap(
     (entry) => (entry.status === "ready" ? [entry.preview] : []),

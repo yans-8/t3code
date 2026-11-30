@@ -1,4 +1,10 @@
-import { type LinkPreview, previewableLinkSource } from "@t3tools/contracts";
+import {
+  type LinkPreview,
+  type PublicLinkCard,
+  PUBLIC_LINK_CARD_THUMBNAIL_MAX_CHARS,
+  PUBLIC_LINK_CARDS_PER_MESSAGE,
+  previewableLinkSource,
+} from "@t3tools/contracts";
 
 export { previewableLinkSource };
 
@@ -19,6 +25,57 @@ export function previewableLinksInText(text: string): string[] {
     if (links.length === LINK_PREVIEWS_PER_PASTE) break;
   }
   return links;
+}
+
+export async function compactPublicLinkThumbnail(preview: LinkPreview): Promise<LinkPreview> {
+  const { thumbnail, ...metadata } = preview;
+  if (thumbnail === undefined || thumbnail.length <= PUBLIC_LINK_CARD_THUMBNAIL_MAX_CHARS)
+    return preview;
+  const image = new Image();
+  image.src = thumbnail;
+  try {
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 96;
+    const context = canvas.getContext("2d");
+    if (context === null) return metadata;
+    const crop = Math.min(image.naturalWidth, image.naturalHeight);
+    context.drawImage(
+      image,
+      (image.naturalWidth - crop) / 2,
+      (image.naturalHeight - crop) / 2,
+      crop,
+      crop,
+      0,
+      0,
+      96,
+      96,
+    );
+    const resized = canvas.toDataURL("image/jpeg", 0.75);
+    return resized.length <= PUBLIC_LINK_CARD_THUMBNAIL_MAX_CHARS
+      ? { ...metadata, thumbnail: resized }
+      : metadata;
+  } catch {
+    return metadata;
+  }
+}
+
+export function publicLinkCardsForSend(previews: ReadonlyArray<LinkPreview>): PublicLinkCard[] {
+  return previews
+    .filter(
+      (preview) =>
+        preview.displayOnly &&
+        preview.source === "web" &&
+        previewableLinkSource(preview.url) === "web",
+    )
+    .slice(0, PUBLIC_LINK_CARDS_PER_MESSAGE)
+    .map(({ url, title, siteName, summary, thumbnail }) => ({
+      url,
+      title,
+      ...(siteName !== undefined ? { siteName } : {}),
+      summary,
+      ...(thumbnail !== undefined ? { thumbnail } : {}),
+    }));
 }
 
 function escapeAttribute(value: string): string {

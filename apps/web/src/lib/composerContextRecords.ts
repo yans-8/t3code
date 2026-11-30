@@ -552,6 +552,7 @@ export function buildMessageContext(input: {
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   replyTo?: ResponseContextRecord | null;
+  publicLinkCards?: OrchestrationMessageContext["publicLinkCards"];
   attachments?: ReadonlyArray<BoundComposerAttachment>;
 }): OrchestrationMessageContext | undefined {
   const screenshotAttachmentIds = new Set(
@@ -572,7 +573,10 @@ export function buildMessageContext(input: {
     ),
     ...(input.attachments ?? []).map(attachmentContextRecord),
   ];
-  return records.length === 0 ? undefined : { version: 1, records };
+  const publicLinkCards = input.publicLinkCards;
+  return records.length === 0 && !publicLinkCards?.length
+    ? undefined
+    : { version: 1, records, ...(publicLinkCards?.length ? { publicLinkCards } : {}) };
 }
 
 export function asKnownContextRecord(

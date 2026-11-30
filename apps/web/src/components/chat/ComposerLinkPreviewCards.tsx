@@ -1,4 +1,4 @@
-import type { LinkPreview } from "@t3tools/contracts";
+import type { LinkPreview, PublicLinkCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   BriefcaseBusinessIcon,
@@ -80,10 +80,12 @@ function PreviewBody({ preview }: { readonly preview: LinkPreview }) {
 
 function LinkPreviewCard({
   entry,
-  draftKey,
+  onDismiss,
 }: {
-  readonly entry: LinkPreviewEntry;
-  readonly draftKey: string;
+  readonly entry:
+    | LinkPreviewEntry
+    | { readonly url: string; readonly status: "ready"; readonly preview: LinkPreview };
+  readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
   const source = entry.status === "ready" ? entry.preview.source : previewableLinkSource(entry.url);
@@ -164,15 +166,17 @@ function LinkPreviewCard({
           </Button>
         }
       />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        onClick={() => dismissLinkPreview(draftKey, entry.url)}
-        aria-label={gt("Remove link preview")}
-      >
-        <XIcon />
-      </Button>
+      {onDismiss ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onDismiss}
+          aria-label={gt("Remove link preview")}
+        >
+          <XIcon />
+        </Button>
+      ) : null}
     </div>
   );
 }
@@ -191,7 +195,34 @@ export function ComposerLinkPreviewCards({
   return (
     <div className="mb-3 flex flex-col gap-1.5" data-testid="composer-link-previews">
       {visible.map((entry) => (
-        <LinkPreviewCard key={entry.url} entry={entry} draftKey={draftKey} />
+        <LinkPreviewCard
+          key={entry.url}
+          entry={entry}
+          onDismiss={() => dismissLinkPreview(draftKey, entry.url)}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function SentPublicLinkCards({ cards }: { readonly cards: ReadonlyArray<PublicLinkCard> }) {
+  return (
+    <div className="mt-2 flex min-w-0 flex-col gap-1.5" data-testid="sent-link-previews">
+      {cards.map((card) => (
+        <LinkPreviewCard
+          key={card.url}
+          entry={{
+            url: card.url,
+            status: "ready",
+            preview: {
+              ...card,
+              source: "web",
+              people: [],
+              when: null,
+              messages: [],
+            },
+          }}
+        />
       ))}
     </div>
   );

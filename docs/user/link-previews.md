@@ -14,8 +14,8 @@ Choosing the program and reading a preview both need a connection that can run t
 - Paste an HTTP or HTTPS link. Public pages show a title, site name, short description, and a small thumbnail when available. A blocked page or one without metadata gets a domain card. T3 uses public requests that carry no browser session.
 - Superhuman, Slack, and LinkedIn keep their source-specific cards. If the configured program cannot read those links, the composer shows **Preview unavailable** with the reason on hover.
 - The composer looks up new links on paste, once per link while it stays in the draft. One paste reads at most 5 links.
-- Public-page cards are display-only. When you send, each eligible source-specific preview whose link is still in the message is added after your text in a `<link-preview url="…" source="…">` block. The link itself stays in your message. Remove a card with its **×**, or delete the link, and nothing is added; previews that are still loading, failed, or marked display-only also add nothing.
-- Previews live in memory: reloading the app drops the cards but keeps your text. Paste the link again to read it again.
+- Public-page cards stay with your sent message, including when you reopen the thread. When you send, each eligible source-specific preview whose link is still in the message is added after your text in a `<link-preview url="…" source="…">` block. The link itself stays in your message. Remove a card with its **×**, or delete the link, and nothing is added; previews that are still loading or failed add nothing.
+- Draft previews live in memory. If you reload before sending, paste the link again to restore its preview.
 
 ## Output contract
 

@@ -66,7 +66,7 @@ export const LinkPreview = Schema.Struct({
       Schema.isPattern(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/u),
     ),
   ),
-  /** Render in the composer without appending its contents to the message. */
+  /** Display without appending the preview contents to the provider prompt. */
   displayOnly: Schema.optionalKey(Schema.Literal(true)),
   people: Schema.Array(Schema.String),
   when: Schema.NullOr(Schema.String),
@@ -75,6 +75,24 @@ export const LinkPreview = Schema.Struct({
   summary: Schema.NullOr(Schema.String),
 });
 export type LinkPreview = typeof LinkPreview.Type;
+
+export const PUBLIC_LINK_CARDS_PER_MESSAGE = 10;
+export const PUBLIC_LINK_CARD_THUMBNAIL_MAX_CHARS = 12_000;
+
+export const PublicLinkCard = Schema.Struct({
+  url: LinkPreviewInput.fields.url.check(
+    Schema.makeFilter((url) => previewableLinkSource(url) === "web"),
+  ),
+  title: Schema.String.check(Schema.isMaxLength(200)),
+  siteName: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(255))),
+  summary: Schema.NullOr(Schema.String.check(Schema.isMaxLength(300))),
+  thumbnail: Schema.optionalKey(
+    LinkPreview.fields.thumbnail.schema.check(
+      Schema.isMaxLength(PUBLIC_LINK_CARD_THUMBNAIL_MAX_CHARS),
+    ),
+  ),
+});
+export type PublicLinkCard = typeof PublicLinkCard.Type;
 
 export const LinkPreviewFailure = Schema.Literals([
   "not-configured",

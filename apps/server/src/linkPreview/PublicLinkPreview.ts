@@ -13,11 +13,17 @@ import { isLocalAddress, resolveHostAddresses } from "../publicAddresses.ts";
 
 const HTML_LIMIT = 160 * 1024;
 const AMAZON_PRODUCT_HTML_LIMIT = 768 * 1024;
+const OEMBED_LIMIT = 16 * 1024;
 const isAmazonProduct = (url: URL) =>
   /^(?:www\.)?amazon\.com$/i.test(url.hostname) &&
   /\/(?:dp|gp\/product)\/[a-z0-9]{10}(?:\/|$)/i.test(url.pathname);
 const IMAGE_LIMIT = 384 * 1024;
-const RASTER_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+type DownloadKind = "html" | "image" | "json";
+const CONTENT_TYPES: Record<DownloadKind, readonly string[]> = {
+  html: ["text/html", "application/xhtml+xml"],
+  image: ["image/jpeg", "image/png", "image/webp"],
+  json: ["application/json"],
+};
 const IPV6_GLOBAL = new NodeNet.BlockList();
 IPV6_GLOBAL.addSubnet("2000::", 3, "ipv6");
 const SPECIAL_ADDRESSES = new NodeNet.BlockList();
@@ -38,7 +44,7 @@ type PublicDownload = { url: URL; contentType: string; bytes: NodeBuffer.Buffer 
 
 async function download(
   url: URL,
-  kind: "html" | "image",
+  kind: DownloadKind,
   signal: AbortSignal,
 ): Promise<PublicDownload | null> {
   for (let redirects = 0; redirects <= 3; redirects++) {
@@ -58,7 +64,7 @@ async function download(
           signal,
           agent: false,
           headers: {
-            Accept: kind === "html" ? "text/html,application/xhtml+xml" : RASTER_TYPES.join(","),
+            Accept: CONTENT_TYPES[kind].join(","),
             "User-Agent": "T3 Code Link Preview",
             "Accept-Encoding": "gzip, br, deflate",
           },
@@ -79,11 +85,7 @@ async function download(
       continue;
     }
     const contentType = (response.headers["content-type"] ?? "").split(";", 1)[0]!.toLowerCase();
-    const acceptedType =
-      kind === "html"
-        ? contentType === "text/html" || contentType === "application/xhtml+xml"
-        : RASTER_TYPES.some((type) => type === contentType);
-    if (status < 200 || status >= 300 || !acceptedType) {
+    if (status < 200 || status >= 300 || !CONTENT_TYPES[kind].includes(contentType)) {
       response.destroy();
       return null;
     }
@@ -101,17 +103,17 @@ async function download(
       return null;
     }
     const body = decoder ? response.compose(decoder) : response;
-    const limit =
-      kind === "image"
-        ? IMAGE_LIMIT
-        : isAmazonProduct(url)
-          ? AMAZON_PRODUCT_HTML_LIMIT
-          : HTML_LIMIT;
+    const limits = {
+      html: isAmazonProduct(url) ? AMAZON_PRODUCT_HTML_LIMIT : HTML_LIMIT,
+      image: IMAGE_LIMIT,
+      json: OEMBED_LIMIT,
+    };
+    const limit = limits[kind];
     const chunks: NodeBuffer.Buffer[] = [];
     let length = 0;
     for await (const chunk of body as AsyncIterable<NodeBuffer.Buffer>) {
       const available = limit - length;
-      if (chunk.length > available && kind === "image") return null;
+      if (chunk.length > available && kind !== "html") return null;
       chunks.push(chunk.subarray(0, available));
       length += Math.min(chunk.length, available);
       if (kind === "html" && length >= limit) break;
@@ -212,6 +214,69 @@ function clip(value: string | undefined, limit: number) {
   return text && text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text;
 }
 
+function youtubeOEmbedEndpoint(url: URL) {
+  if (url.port || previewableLinkSource(url.href) !== "web") return null;
+
+  const host = url.hostname.replace(/\.$/u, "");
+  let videoId: string | null | undefined;
+  if (host === "youtu.be") {
+    videoId = /^\/([\w-]{11})\/?$/u.exec(url.pathname)?.[1];
+  } else if (/^(?:(?:www|m|music)\.)?youtube\.com$/u.test(host)) {
+    videoId =
+      url.pathname === "/watch"
+        ? url.searchParams.get("v")
+        : /^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/u.exec(url.pathname)?.[1];
+  } else if (/^(?:www\.)?youtube-nocookie\.com$/u.test(host)) {
+    videoId = /^\/embed\/([\w-]{11})\/?$/u.exec(url.pathname)?.[1];
+  }
+  if (!videoId || !/^[\w-]{11}$/u.test(videoId)) return null;
+
+  const endpoint = new URL("https://www.youtube.com/oembed");
+  endpoint.searchParams.set("url", `https://www.youtube.com/watch?v=${videoId}`);
+  endpoint.searchParams.set("format", "json");
+  return endpoint;
+}
+
+async function readYouTubeMetadata(endpoint: URL, signal: AbortSignal) {
+  const response = await download(endpoint, "json", signal);
+  if (!response) return null;
+  const data: unknown = JSON.parse(response.bytes.toString("utf8"));
+  if (
+    typeof data !== "object" ||
+    data === null ||
+    !("title" in data) ||
+    typeof data.title !== "string" ||
+    !data.title.trim()
+  ) {
+    return null;
+  }
+  return {
+    url: response.url,
+    title: data.title,
+    siteName: "YouTube",
+    summary:
+      "author_name" in data && typeof data.author_name === "string" ? data.author_name : undefined,
+    image:
+      "thumbnail_url" in data && typeof data.thumbnail_url === "string"
+        ? data.thumbnail_url
+        : undefined,
+    imageAlt: undefined,
+  };
+}
+
+async function readHtmlMetadata(url: URL, siteName: string, signal: AbortSignal) {
+  const page = await download(url, "html", signal);
+  if (!page || (siteName === "Instagram" && page.url.pathname.startsWith("/accounts/login"))) {
+    return null;
+  }
+  const amazonProduct = isAmazonProduct(page.url);
+  const fields = metadata(page.bytes.toString("utf8"), amazonProduct);
+  if (amazonProduct && /^(?:amazon\.com|robot check)$/i.test(fields.title?.trim() ?? "")) {
+    return null;
+  }
+  return { url: page.url, ...fields };
+}
+
 export function publicLinkFallback(rawUrl: string): LinkPreview {
   const host = new URL(rawUrl).hostname
     .toLowerCase()
@@ -222,8 +287,8 @@ export function publicLinkFallback(rawUrl: string): LinkPreview {
   return {
     url: rawUrl,
     source: "web",
-    title: siteName,
-    siteName,
+    title: clip(siteName, 200) ?? host,
+    siteName: clip(siteName, 80) ?? host,
     displayOnly: true,
     people: [],
     when: null,
@@ -237,23 +302,20 @@ export async function readPublicLinkPreview(
   signal: AbortSignal,
 ): Promise<LinkPreview> {
   const fallback = publicLinkFallback(rawUrl);
-  const page = await download(
-    new URL(rawUrl),
-    "html",
-    AbortSignal.any([signal, AbortSignal.timeout(4000)]),
-  ).catch(() => null);
-  if (
-    !page ||
-    (fallback.siteName === "Instagram" && page.url.pathname.startsWith("/accounts/login"))
-  )
-    return fallback;
-  const amazonProduct = isAmazonProduct(page.url);
-  const fields = metadata(page.bytes.toString("utf8"), amazonProduct);
-  if (amazonProduct && /^(?:amazon\.com|robot check)$/i.test(fields.title?.trim() ?? "")) {
-    return fallback;
-  }
+  const url = new URL(rawUrl);
+  const metadataSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+  const endpoint = youtubeOEmbedEndpoint(url);
+  const youtube = endpoint
+    ? await readYouTubeMetadata(
+        endpoint,
+        AbortSignal.any([metadataSignal, AbortSignal.timeout(2000)]),
+      ).catch(() => null)
+    : null;
+  const fields =
+    youtube ?? (await readHtmlMetadata(url, fallback.title, metadataSignal).catch(() => null));
+  if (!fields) return fallback;
   const image = fields.image
-    ? await thumbnail(page.url, fields.image, fields.imageAlt, signal).catch(() => undefined)
+    ? await thumbnail(fields.url, fields.image, fields.imageAlt, signal).catch(() => undefined)
     : undefined;
   const title = clip(fields.title, 200) || fallback.title;
   const summary = clip(fields.summary, 300);

@@ -91,6 +91,7 @@ import {
   MessageAuthorHeading,
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
+import { SentPublicLinkCards } from "./ComposerLinkPreviewCards";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
   resolvePreviewAnnotationImage,
@@ -1116,6 +1117,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 />
               </div>
             )}
+            {row.message.context?.publicLinkCards?.length ? (
+              <SentPublicLinkCards cards={row.message.context.publicLinkCards} />
+            ) : null}
           </div>
         ) : null}
         {floatActions ? (

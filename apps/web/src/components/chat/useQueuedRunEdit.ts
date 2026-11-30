@@ -20,6 +20,7 @@ import {
   type ModelSelection,
   type OrchestrationMessageContext,
   type PreviewAnnotationPayload,
+  type PublicLinkCard,
   type RunId,
   type ScopedThreadRef,
   type ThreadContextRecord,
@@ -34,6 +35,7 @@ import { Atom } from "effect/reactivity";
 import type { RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
 import {
+  composerTargetKey,
   queuedRunEditDraftId,
   useComposerDraftStore,
   type ComposerFileAttachment,
@@ -54,6 +56,7 @@ import {
   removeInlineContextReference,
 } from "../../lib/composerContextReferences";
 import { readFileAsDataUrl } from "../../lib/imageCompression";
+import { seedPublicLinkCards } from "../../lib/linkPreviewStore";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ComposerSubmissionIntent } from "../../composer-logic";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
@@ -98,6 +101,7 @@ const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
 interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;
   readonly prompt: string;
+  readonly publicLinkCards?: ReadonlyArray<PublicLinkCard>;
   readonly images: ReadonlyArray<ComposerImageAttachment>;
   readonly files: ReadonlyArray<ComposerFileAttachment>;
   readonly terminalContexts: ReadonlyArray<TerminalContextDraft>;
@@ -188,6 +192,9 @@ async function submitQueuedRunEdit(input: {
           attachments: uploads,
           context: {
             version: 1,
+            ...(content.publicLinkCards?.length
+              ? { publicLinkCards: content.publicLinkCards }
+              : {}),
             records: [
               ...new Map(
                 [...keptRecords, ...newRecords].map(
@@ -282,6 +289,7 @@ export function useQueuedRunEdit(input: {
   };
   const clearEditDraft = (runId: RunId) => {
     const target = queuedRunEditDraftId(routeThreadRef, runId);
+    seedPublicLinkCards(composerTargetKey(target), []);
     // A save in flight still sends these uploads.
     if (isSaving) {
       const store = useComposerDraftStore.getState();
@@ -307,6 +315,7 @@ export function useQueuedRunEdit(input: {
     store.clearComposerContent(target);
     store.clearDraftThread(target);
     store.setPrompt(target, text);
+    seedPublicLinkCards(composerTargetKey(target), context?.publicLinkCards ?? []);
     const run = serverProjection?.runs.find((run) => run.id === request.runId);
     const followsThreadSelection = message?.followsThreadSelection === true;
     const originalModelSelection = followsThreadSelection

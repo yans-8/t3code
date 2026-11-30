@@ -165,7 +165,7 @@ import type { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
-import { appendLinkPreviews } from "../../lib/linkPreview";
+import { appendLinkPreviews, publicLinkCardsForSend } from "../../lib/linkPreview";
 import { readSendableLinkPreviews } from "../../lib/linkPreviewStore";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
@@ -636,6 +636,10 @@ export function useComposerSend(input: ComposerSendInput) {
     if (onSideChat && sendCtx && sideChatCommand && sideChatDisabledReason === null) {
       const replyTo =
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
+      const previews = readSendableLinkPreviews(
+        composerTargetKey(composerDraftTarget),
+        sideChatCommand.prompt,
+      );
       const prompt = withReplyReference(sideChatCommand.prompt, replyTo);
       const { sendableTerminalContexts, hasSendableContent } = deriveComposerSendState({
         prompt,
@@ -709,6 +713,7 @@ export function useComposerSend(input: ComposerSendInput) {
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
             context: buildMessageContext({
               ...snapshot,
+              publicLinkCards: publicLinkCardsForSend(previews),
               attachments: snapshot.attachments.map((attachment, index) => ({
                 attachment,
                 attachmentId: attachmentIds[index]!,
@@ -835,10 +840,9 @@ export function useComposerSend(input: ComposerSendInput) {
       : promptAtSend;
     const replyTo =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
-    const promptForSend = appendLinkPreviews(
-      withReplyReference(draftPrompt, replyTo),
-      readSendableLinkPreviews(composerTargetKey(composerDraftTarget), draftPrompt),
-    );
+    const previews = readSendableLinkPreviews(composerTargetKey(composerDraftTarget), draftPrompt);
+    const publicLinkCards = publicLinkCardsForSend(previews);
+    const promptForSend = appendLinkPreviews(withReplyReference(draftPrompt, replyTo), previews);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
@@ -860,6 +864,7 @@ export function useComposerSend(input: ComposerSendInput) {
         {
           modelSelection: ctxSelectedModelSelection,
           prompt: promptForSend,
+          publicLinkCards,
           images: composerImages,
           files: composerFiles,
           terminalContexts: composerTerminalContexts,
@@ -1120,6 +1125,7 @@ export function useComposerSend(input: ComposerSendInput) {
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
+        publicLinkCards,
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
