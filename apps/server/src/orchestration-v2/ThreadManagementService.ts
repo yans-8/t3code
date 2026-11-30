@@ -1294,6 +1294,14 @@ const make = Effect.gen(function* () {
   });
 
   const pendingSessionRefills = new Map<string, Map<ThreadId, readonly string[]>>();
+  const sessionRefillCoordinator = (
+    thread: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "tags">,
+  ) => {
+    const coordinators = (thread.tags ?? [])
+      .map(sessionCoordinatorIdFromTag)
+      .filter((id) => id !== null && id !== "" && id !== thread.id);
+    return coordinators.length === 1 ? ThreadId.make(coordinators[0]!) : null;
+  };
   const enqueueSessionRefill = Effect.fn("orchestrationV2.threadManagement.enqueueSessionRefill")(
     function* (
       lane: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "projectId" | "tags">,
@@ -1304,12 +1312,10 @@ const make = Effect.gen(function* () {
         /^atlas:(?:[0-9a-f-]{36}|needs_call:[0-9]+|deal-plan-batch|plate-item)$/i.test(tag),
       );
       if (atlasRefs.length === 0) return;
-      const coordinators = tags
-        .map(sessionCoordinatorIdFromTag)
-        .filter((id) => id !== null && id !== "" && id !== lane.id);
-      if (coordinators.length !== 1) return;
-      const coordinatorId = ThreadId.make(coordinators[0]!);
-      const batchKey = `${lane.projectId.length}:${lane.projectId}${coordinatorId}`;
+      const coordinatorId = sessionRefillCoordinator(lane);
+      if (coordinatorId === null) return;
+      const refillKey = (id: ThreadId) => `${lane.projectId.length}:${lane.projectId}${id}`;
+      const batchKey = refillKey(coordinatorId);
       const pending = pendingSessionRefills.get(batchKey);
       if (pending) {
         pending.set(lane.id, atlasRefs);
@@ -1321,41 +1327,65 @@ const make = Effect.gen(function* () {
       yield* Effect.gen(function* () {
         yield* Effect.sleep(SESSION_REFILL_BATCH_WINDOW);
         pendingSessionRefills.delete(batchKey);
-        const coordinator = yield* orchestrator.getThreadShell(coordinatorId);
-        if (
-          !coordinator ||
-          coordinator.projectId !== lane.projectId ||
-          coordinator.archivedAt !== null ||
-          coordinator.deletedAt !== null ||
-          coordinator.settledOverride === "settled"
-        )
-          return;
-        const batchId = `session-refill:${coordinatorId}:${sequence}`;
-        yield* dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make(`server:${batchId}`),
-          threadId: coordinatorId,
-          messageId: MessageId.make(`message:${batchId}`),
-          text:
-            "Atlas Session automatic refill. These Atlas lanes settled after their agents finished. " +
-            "Follow the atlas-session coordinator refresh workflow once for this entire batch. " +
-            "Verify completion from Atlas before reporting it. For a deal-plan batch or an item opened directly from Plate, use the lane's final result to identify the Atlas items before checking them. " +
-            "Report what was confirmed in one short line and post the full current desk table, keeping other open lanes available. " +
-            "Keep still-open items eligible for picking. Do not change any Atlas records or open lanes as part of this refill. " +
-            "Do not show identifiers in your reply. Settled lanes and Atlas references: " +
-            [...lanes]
-              .map(([threadId, atlasRefs]) => `${threadId} (${atlasRefs.join(", ")})`)
-              .join("; "),
-          notification: {
-            source: { kind: "command" },
-            outcome: "updated",
-            summary: "Refreshing the Atlas Plate",
-          },
-          attachments: [],
-          dispatchMode: { type: "queue_after_active" },
-          createdBy: "system",
-          creationSource: "server",
-        });
+        // A continuation can move the lanes while the batch is waiting.
+        const currentBatches = new Map<ThreadId, Map<ThreadId, readonly string[]>>();
+        for (const [laneId, refs] of lanes) {
+          const current = yield* orchestrator.getThreadShell(laneId);
+          if (
+            !current ||
+            current.archivedAt !== null ||
+            current.deletedAt !== null ||
+            current.projectId !== lane.projectId
+          )
+            continue;
+          const currentId = sessionRefillCoordinator(current);
+          if (currentId === null) continue;
+          const pending = pendingSessionRefills.get(refillKey(currentId));
+          if (pending) {
+            pending.set(laneId, refs);
+            continue;
+          }
+          const batch = currentBatches.get(currentId) ?? new Map();
+          batch.set(laneId, refs);
+          currentBatches.set(currentId, batch);
+        }
+        for (const [currentId, completedLanes] of currentBatches) {
+          const coordinator = yield* orchestrator.getThreadShell(currentId);
+          if (
+            !coordinator ||
+            coordinator.projectId !== lane.projectId ||
+            coordinator.archivedAt !== null ||
+            coordinator.deletedAt !== null ||
+            coordinator.settledOverride === "settled"
+          )
+            continue;
+          const batchId = `session-refill:${currentId}:${sequence}`;
+          yield* dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`server:${batchId}`),
+            threadId: currentId,
+            messageId: MessageId.make(`message:${batchId}`),
+            text:
+              "Atlas Session automatic refill. These Atlas lanes settled after their agents finished. " +
+              "Follow the atlas-session coordinator refresh workflow once for this entire batch. " +
+              "Verify completion from Atlas before reporting it. For a deal-plan batch or an item opened directly from Plate, use the lane's final result to identify the Atlas items before checking them. " +
+              "Report what was confirmed in one short line and post the full current desk table, keeping other open lanes available. " +
+              "Keep still-open items eligible for picking. Do not change any Atlas records or open lanes as part of this refill. " +
+              "Do not show identifiers in your reply. Settled lanes and Atlas references: " +
+              [...completedLanes]
+                .map(([threadId, atlasRefs]) => `${threadId} (${atlasRefs.join(", ")})`)
+                .join("; "),
+            notification: {
+              source: { kind: "command" },
+              outcome: "updated",
+              summary: "Refreshing the Atlas Plate",
+            },
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "system",
+            creationSource: "server",
+          });
+        }
       }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
     },
   );
@@ -1973,6 +2003,7 @@ const make = Effect.gen(function* () {
             type: "thread.archive",
             threadId: input.threadId,
             commandId: CommandId.make(`${input.commandId}:archive`),
+            continuationTargetThreadId: input.targetThreadId,
             ...(sourceRun ? { expectedLatestRunId: sourceRun.id } : {}),
           }).pipe(
             Effect.as(true),

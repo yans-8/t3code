@@ -83,6 +83,8 @@ import {
   TurnItemId,
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
+  SESSION_COORDINATOR_TAG,
+  sessionThreadTag,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -16262,9 +16264,54 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }),
     );
 
+  const readContinuationSession = Effect.fn("Orchestrator.readContinuationSession")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { type: "thread.archive" }>,
+    targetId: ThreadId,
+  ) {
+    const source = yield* findThread(command.threadId);
+    const target = yield* findThread(targetId);
+    if (
+      !source ||
+      !target ||
+      target.projectId !== source.projectId ||
+      !target.lineage.continuation ||
+      target.forkedFrom?.type !== "run" ||
+      target.forkedFrom.threadId !== source.id
+    )
+      return undefined;
+    // Recover lanes left on archived coordinators by older versions. A normal fork
+    // or a still-active ancestor continues to own its own Session mode lanes.
+    const coordinatorIds = new Set<ThreadId>([source.id]);
+    let coordinator = source;
+    let wasCoordinator = source.tags?.includes(SESSION_COORDINATOR_TAG) ?? false;
+    while (coordinator.lineage.continuation && coordinator.forkedFrom?.type === "run") {
+      const parentId = coordinator.forkedFrom.threadId;
+      if (coordinatorIds.has(parentId)) break;
+      const parent = yield* findThread(parentId);
+      if (!parent || parent.archivedAt === null || parent.projectId !== source.projectId) {
+        break;
+      }
+      coordinatorIds.add(parentId);
+      wasCoordinator ||= parent.tags?.includes(SESSION_COORDINATOR_TAG) ?? false;
+      coordinator = parent;
+    }
+    const oldTags = new Set([...coordinatorIds].map(sessionThreadTag));
+    const threads = yield* projectionStore.listActiveThreads().pipe(mapDispatchError(command));
+    const laneIds = threads
+      .filter(
+        (thread) =>
+          thread.id !== targetId &&
+          !coordinatorIds.has(thread.id) &&
+          thread.tags?.some((tag) => oldTags.has(tag)),
+      )
+      .map((thread) => thread.id);
+    return { oldTags, wasCoordinator, laneIds };
+  });
+
   const dispatchOnce = Effect.fn("orchestrationV2.dispatch.once")(function* (
     command: OrchestrationV2ServerCommand,
     sideChatIds: ReadonlyArray<ThreadId>,
+    continuationSession?: Effect.Success<ReturnType<typeof readContinuationSession>>,
   ): Effect.fn.Return<
     {
       readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
@@ -16424,8 +16471,64 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.unarchive": {
         const parentArchivedAt = (yield* findThread(command.threadId))?.archivedAt ?? null;
         yield* dispatchThreadMutation(command, events, effects);
+        const movedLanes = new Set<ThreadId>();
+        if (command.type === "thread.archive" && command.continuationTargetThreadId) {
+          const targetId = command.continuationTargetThreadId;
+          const source = yield* findThread(command.threadId);
+          const target = yield* findThread(targetId);
+          if (
+            !source ||
+            !continuationSession ||
+            !target ||
+            target.archivedAt !== null ||
+            target.deletedAt !== null ||
+            target.projectId !== source.projectId ||
+            !target.lineage.continuation ||
+            target.forkedFrom?.type !== "run" ||
+            target.forkedFrom.threadId !== source.id
+          ) {
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "The target is not this thread’s active continuation.",
+            });
+          }
+          const { oldTags, wasCoordinator, laneIds } = continuationSession;
+          if (wasCoordinator || laneIds.length > 0) {
+            const now = yield* DateTime.now;
+            const updateTags = (thread: OrchestrationV2AppThread, tags: ReadonlyArray<string>) =>
+              emit(
+                events,
+                command,
+              )({
+                type: "thread.tags-updated",
+                threadId: thread.id,
+                providerInstanceId: thread.providerInstanceId,
+                occurredAt: now,
+                payload: { ...thread, tags },
+              });
+            if (!target.tags?.includes(SESSION_COORDINATOR_TAG)) {
+              yield* updateTags(target, [...(target.tags ?? []), SESSION_COORDINATOR_TAG]);
+            }
+            const newTag = sessionThreadTag(targetId);
+            for (const laneId of laneIds) {
+              const thread = yield* findThread(laneId);
+              if (
+                !thread ||
+                thread.archivedAt !== null ||
+                thread.deletedAt !== null ||
+                !thread.tags?.some((tag) => oldTags.has(tag))
+              )
+                continue;
+              const tags = (thread.tags ?? []).filter((tag) => !oldTags.has(tag) && tag !== newTag);
+              yield* updateTags(thread, [...tags, newTag]);
+              movedLanes.add(laneId);
+            }
+          }
+        }
         // Unarchive restores the side chats this parent's archive took, not ones archived before it.
         for (const threadId of sideChatIds) {
+          if (movedLanes.has(threadId)) continue;
           const sideChatArchivedAt = (yield* findThread(threadId))?.archivedAt ?? null;
           const follows =
             command.type === "thread.archive"
@@ -16809,6 +16912,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: OrchestrationV2ServerCommand,
     sideChatIds: ReadonlyArray<ThreadId> = [],
     cancelledTask?: OrchestrationV2Subagent,
+    continuationSession?: Effect.Success<ReturnType<typeof readContinuationSession>>,
   ): Effect.fn.Return<OrchestratorV2DispatchResult, OrchestratorV2Error> {
     yield* Effect.annotateCurrentSpan({
       "orchestration_v2.command_id": command.commandId,
@@ -16861,7 +16965,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
-    const plan = yield* dispatchOnce(command, sideChatIds).pipe(
+    const plan = yield* dispatchOnce(command, sideChatIds, continuationSession).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
         (planned) =>
@@ -17138,14 +17242,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       const cascade = threadDispatch.withLock(
         command.threadId,
-        liveSideChatIds(command.threadId).pipe(
-          Effect.flatMap((sideChatIds) =>
-            sideChatIds.reduce(
-              (locked, sideChatId) => threadDispatch.withLock(sideChatId, locked),
-              dispatchWithReceiptEffect(command, sideChatIds),
-            ),
-          ),
-        ),
+        Effect.gen(function* () {
+          const sideChatIds = yield* liveSideChatIds(command.threadId);
+          const targetId =
+            command.type === "thread.archive" ? command.continuationTargetThreadId : undefined;
+          const continuationSession =
+            command.type === "thread.archive" && targetId !== undefined
+              ? yield* readContinuationSession(command, targetId)
+              : undefined;
+          // Hold the affected lanes until the archive and their tag updates commit together.
+          const affected = new Set<ThreadId>(sideChatIds);
+          if (continuationSession && targetId !== undefined) affected.add(targetId);
+          for (const laneId of continuationSession?.laneIds ?? []) affected.add(laneId);
+          affected.delete(command.threadId);
+          return yield* [...affected].reduce(
+            (locked, threadId) => threadDispatch.withLock(threadId, locked),
+            dispatchWithReceiptEffect(command, sideChatIds, undefined, continuationSession),
+          );
+        }),
       );
       return yield* command.type === "thread.delete"
         ? threadDispatch.withDeletionLock(cascade)

@@ -20,6 +20,8 @@ import {
   MessageId,
   NodeId,
   RuntimeRequestId,
+  SESSION_COORDINATOR_TAG,
+  sessionThreadTag,
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
@@ -8421,6 +8423,39 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           branch: null,
           worktreePath: dir,
         });
+        const laneId = ThreadId.make(`continue-save-lane-${mode}`);
+        const unrelatedLaneId = ThreadId.make(`unrelated-session-lane-${mode}`);
+        const laneTags = [sessionThreadTag(threadId), "atlas:sample-task", "folder:work"];
+        const unrelatedTags = [sessionThreadTag("unrelated-coordinator"), "atlas:other-task"];
+        for (const [id, tags] of [
+          [laneId, laneTags],
+          [unrelatedLaneId, unrelatedTags],
+        ] as const) {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`create:${id}`),
+            threadId: id,
+            projectId: mode === "multiple projects" && id === laneId ? otherProjectId : projectId,
+            title: "Existing lane",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: dir,
+          });
+          for (const tag of tags) {
+            yield* orchestrator.dispatch({
+              type: "thread.tag.set",
+              commandId: CommandId.make(`tag:${id}:${tag}`),
+              threadId: id,
+              tag,
+              tagged: true,
+            });
+          }
+        }
+        const laneBefore = (yield* orchestrator.getThreadProjection(laneId)).thread;
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "user",
@@ -8460,6 +8495,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             creationSource: "web",
           })
           .pipe(Effect.provide(managedFolders));
+        if (mode !== "single project") {
+          // Context failures and review steps leave the source session intact.
+          assert.deepEqual((yield* orchestrator.getThreadProjection(laneId)).thread.tags, laneTags);
+        }
         if (mode === "new project") {
           assert.deepEqual(result.contextReview?.recommendedDestinations, [proposedProject]);
           assert.deepEqual(result.contextReview?.updates, [
@@ -8528,6 +8567,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           assert.equal(result.contextUpdate.status, "updated");
           assert.isTrue(result.sourceArchived);
         }
+        const movedLane = yield* orchestrator.getThreadProjection(laneId);
+        assert.deepEqual(movedLane.thread, {
+          ...laneBefore,
+          tags: ["atlas:sample-task", "folder:work", sessionThreadTag(targetThreadId)],
+        });
+        assert.include(
+          (yield* orchestrator.getThreadProjection(targetThreadId)).thread.tags ?? [],
+          SESSION_COORDINATOR_TAG,
+        );
+        assert.deepEqual(
+          (yield* orchestrator.getThreadProjection(unrelatedLaneId)).thread.tags,
+          unrelatedTags,
+        );
         assert.include(yield* fs.readFileString(contextPath), "Remember the project decision.");
         assert.isNotNull((yield* orchestrator.getThreadProjection(threadId)).thread.archivedAt);
         assert.isTrue(

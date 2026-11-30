@@ -33,7 +33,7 @@ export function sessionCoordinatorRefFromParams(params: {
 }
 
 /** The coordinator of the open session, or null outside session mode. */
-function readSessionCoordinatorRef(router: AnyRouter): ScopedThreadRef | null {
+export function readSessionCoordinatorRef(router: AnyRouter): ScopedThreadRef | null {
   return sessionCoordinatorRefFromParams(routeParams(router));
 }
 

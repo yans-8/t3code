@@ -19,6 +19,7 @@ import {
   type RunId,
   type ScopedThreadRef,
   ThreadId,
+  SESSION_COORDINATOR_TAG,
   sessionGrantsScope,
 } from "@t3tools/contracts";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
@@ -28,6 +29,10 @@ import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
+import {
+  openSessionMode,
+  readSessionCoordinatorRef,
+} from "../components/sessionMode/sessionModeNavigation";
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
@@ -958,6 +963,11 @@ export function useThreadActions() {
       );
     }
     const target = scopeThreadRef(source.environmentId, newThreadId());
+    const openCoordinator = readSessionCoordinatorRef(router);
+    const continueSession =
+      (openCoordinator !== null && scopedThreadKey(openCoordinator) === scopedThreadKey(source)) ||
+      readThreadShell(source)?.source.tags?.includes(SESSION_COORDINATOR_TAG) === true;
+    const openContinuedSession = () => settlePromise(() => openSessionMode(router, target));
     const progressToast = toastManager.add({
       type: "loading",
       title: m(msg("Saving context and preparing a new thread")),
@@ -974,14 +984,15 @@ export function useThreadActions() {
     });
     toastManager.close(progressToast);
     if (result._tag === "Failure") return result;
-    if (await waitForThreadShell(target)) {
+    if (continueSession && result.value.sourceArchived) await openContinuedSession();
+    else if (!continueSession && (await waitForThreadShell(target))) {
       await settlePromise(() =>
         router.navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(target),
         }),
       );
-    } else {
+    } else if (!continueSession) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
@@ -1038,8 +1049,10 @@ export function useThreadActions() {
           reviewProjectDestinations: true,
         },
       });
-      if (retry._tag === "Success") showContextResult(retry.value);
-      else
+      if (retry._tag === "Success") {
+        if (retry.value.sourceArchived && continueSession) await openContinuedSession();
+        showContextResult(retry.value);
+      } else
         reportContextRetryError(
           thrownErrorMessage(squashAtomCommandFailure(retry), m) ?? undefined,
         );
@@ -1074,6 +1087,7 @@ export function useThreadActions() {
                 return saved.value.contextUpdate.error ?? m(msg("Could not save project context."));
               }
               toastManager.close(reviewToast);
+              if (saved.value.sourceArchived && continueSession) await openContinuedSession();
               showContextResult(saved.value, true);
               return null;
             },

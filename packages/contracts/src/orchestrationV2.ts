@@ -3408,6 +3408,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     expectedLatestRunId: Schema.optional(RunId),
+    /** Move Session mode lanes in the same commit as a successful continuation archive. */
+    continuationTargetThreadId: Schema.optional(ThreadId),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.close"),

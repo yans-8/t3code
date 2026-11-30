@@ -1011,11 +1011,13 @@ it.effect.each([
   }),
 );
 
-it.effect(
-  "batches completed Atlas lanes into one General refresh and ignores manual closes",
-  () => {
+it.effect.each(["without continuing", "across a continuation"] as const)(
+  "batches completed Atlas lanes into one General refresh %s and ignores manual closes",
+  (scenario) => {
     const projectId = ProjectId.make("project:atlas");
     const coordinatorId = ThreadId.make("atlas-general");
+    const continuedId = ThreadId.make("atlas-general-continued");
+    let continued = false;
     const first = ThreadId.make("atlas-task-lane");
     const second = ThreadId.make("atlas-plan-lane");
     const direct = ThreadId.make("atlas-direct-lane");
@@ -1032,10 +1034,16 @@ it.effect(
       Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
       Layer.provide(
         Layer.mock(Orchestrator.OrchestratorV2)({
-          getThreadShell: () =>
+          getThreadShell: (id) =>
             Effect.succeed({
+              id,
               projectId,
-              archivedAt: null,
+              tags: tags
+                .get(id)
+                ?.map((tag) =>
+                  continued && tag === `session:${coordinatorId}` ? `session:${continuedId}` : tag,
+                ),
+              archivedAt: continued && id === coordinatorId ? DateTime.makeUnsafe(0) : null,
               deletedAt: null,
               settledOverride: null,
             } as OrchestrationV2ThreadShell),
@@ -1086,11 +1094,12 @@ it.effect(
         "thread.settle",
         "thread.settle",
       ]);
+      continued = scenario === "across a continuation";
       yield* TestClock.adjust("3 seconds");
       const messages = dispatched.filter((command) => command.type === "message.dispatch");
       expect(messages).toHaveLength(1);
       expect(messages[0]).toMatchObject({
-        threadId: coordinatorId,
+        threadId: continued ? continuedId : coordinatorId,
         dispatchMode: { type: "queue_after_active" },
         createdBy: "system",
       });
