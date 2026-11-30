@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { codeFenceRenderer, fencedCodeMarkdown } from "./codeBlockMarkdown";
+import { codeFenceRenderer, fencedCodeMarkdown, oversizedCodePreview } from "./codeBlockMarkdown";
 
 describe("fencedCodeMarkdown", () => {
   it.each([
@@ -26,5 +26,19 @@ describe("codeFenceRenderer", () => {
     ["text", true, { kind: "native" }],
   ])("draws %j with math rendering %s as %j", (fence, mathRenderingEnabled, expected) => {
     expect(codeFenceRenderer(fence, mathRenderingEnabled)).toEqual(expected);
+  });
+});
+
+describe("oversizedCodePreview", () => {
+  const lines = Array.from({ length: 19 }, (_, index) => `  const line${index} = ${index};`);
+
+  it("keeps 18 lines expanded, including when terminated by a newline", () => {
+    const shortCode = lines.slice(0, 18).join("\n");
+    expect(oversizedCodePreview(shortCode)).toBeUndefined();
+    expect(oversizedCodePreview(shortCode + "\n")).toBeUndefined();
+  });
+
+  it("previews only the first six lines of an oversized fence, preserving indentation", () => {
+    expect(oversizedCodePreview(lines.join("\n"))).toBe(lines.slice(0, 6).join("\n"));
   });
 });

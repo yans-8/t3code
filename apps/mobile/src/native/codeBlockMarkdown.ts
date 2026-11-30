@@ -29,6 +29,20 @@ const NATIVE_HIGHLIGHT_FENCES = new Set([
   "zsh",
 ]);
 
+export const CODE_PREVIEW_LINES = 6;
+
+/** Six preview lines for code that would otherwise take up much of the conversation. */
+export function oversizedCodePreview(code: string): string | undefined {
+  let end = -1;
+  let previewEnd = 0;
+  for (let line = 1; line <= 18; line++) {
+    end = code.indexOf("\n", end + 1);
+    if (end === -1) return undefined;
+    if (line === CODE_PREVIEW_LINES) previewEnd = end;
+  }
+  return end === code.length - 1 ? undefined : code.slice(0, previewEnd);
+}
+
 /** A fenced code block for `code`, with a backtick fence longer than any backtick run inside it. */
 export function fencedCodeMarkdown(code: string, language: string): string {
   let longestRun = 0;

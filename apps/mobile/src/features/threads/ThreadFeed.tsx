@@ -1382,6 +1382,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
     <>
       <AssistantMarkdownBlocks
         markdown={liveMarkdown}
+        collapseLongCodeBlocks={!props.streaming}
         renderCodeBlock={emailCodeBlockRenderer(liveMarkdown, props.streaming ?? false)}
         onReplyText={
           personalActions?.canOperate
@@ -1466,6 +1467,7 @@ function AssistantMarkdownBlocks(props: {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
   readonly models: ReturnType<typeof useModelMentions>;
   readonly renderCodeBlock?: SelectableMarkdownTextProps["renderCodeBlock"];
+  readonly collapseLongCodeBlocks?: boolean;
   readonly onReplyText?: ((text: string) => void) | undefined;
 }) {
   const m = useMessages();
@@ -1521,6 +1523,7 @@ function AssistantMarkdownBlocks(props: {
           skills={props.skills}
           models={props.models}
           renderCodeBlock={props.renderCodeBlock}
+          {...(props.collapseLongCodeBlocks ? { collapseLongCodeBlocks: true } : {})}
           onReplyText={props.onReplyText}
           textStyle={props.markdownStyles.nativeTextStyle}
           onCiteText={

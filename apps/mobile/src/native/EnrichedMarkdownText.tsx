@@ -14,7 +14,15 @@ import {
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
 import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import {
   EnrichedMarkdownText,
   type AccessibilityLabels,
@@ -24,7 +32,8 @@ import {
   type MarkdownStyle,
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
-import { codeFenceRenderer } from "./codeBlockMarkdown";
+import { CODE_PREVIEW_LINES, codeFenceRenderer, oversizedCodePreview } from "./codeBlockMarkdown";
+import { CodeBlockFrame, CodeBlockHeaderButton } from "./CodeBlockFrame";
 import { HighlightedCodeBlock } from "./HighlightedCodeBlock";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
@@ -180,6 +189,51 @@ function enrichedStyle(
   };
 }
 
+function CollapsedCodeBlock(props: {
+  readonly block: MarkdownCodeBlock;
+  readonly preview: string;
+  readonly textStyle: SelectableMarkdownTextProps["textStyle"];
+  readonly codeStyle: NonNullable<MarkdownStyle["codeBlock"]>;
+  readonly onExpand: () => void;
+}) {
+  const gt = useGT();
+  const { block, preview, textStyle, codeStyle, onExpand } = props;
+  return (
+    <CodeBlockFrame
+      label={block.language || gt("Code")}
+      textStyle={textStyle}
+      actions={
+        <CodeBlockHeaderButton
+          icon="doc.on.doc"
+          label={gt("Copy code")}
+          textStyle={textStyle}
+          onPress={() => copyTextWithHaptic(block.code)}
+        />
+      }
+    >
+      <Text
+        numberOfLines={CODE_PREVIEW_LINES}
+        style={{
+          color: codeStyle.color,
+          fontFamily: codeStyle.fontFamily,
+          fontSize: codeStyle.fontSize,
+          lineHeight: codeStyle.lineHeight,
+          padding: codeStyle.padding,
+        }}
+      >
+        {preview}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onExpand}
+        style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 12 }}
+      >
+        <Text style={{ color: textStyle.linkColor, fontWeight: "500" }}>{gt("Show code")}</Text>
+      </Pressable>
+    </CodeBlockFrame>
+  );
+}
+
 /**
  * Diagram and math fences, as web draws them, and code enriched-markdown cannot colour.
  * Diagrams and math stay native until the library reports them complete; fallback code keeps one block throughout.
@@ -192,6 +246,7 @@ function codeBlockElement(
   scheme: HighlightScheme,
   accessibilityLabels: AccessibilityLabels,
   selectionMenuConfig: TextSelectionMenuConfig,
+  expand: (() => void) | undefined,
 ): ReactElement | undefined {
   const renderer = codeFenceRenderer(block.language, mathRenderingEnabled);
   if (renderer.kind === "mermaid") {
@@ -215,6 +270,20 @@ function codeBlockElement(
         selectionMenuConfig={selectionMenuConfig}
       />
     ) : undefined;
+  }
+  if (expand && block.isComplete && markdownStyle.codeBlock) {
+    const preview = oversizedCodePreview(block.code);
+    if (preview !== undefined) {
+      return (
+        <CollapsedCodeBlock
+          block={block}
+          preview={preview}
+          textStyle={textStyle}
+          codeStyle={markdownStyle.codeBlock}
+          onExpand={expand}
+        />
+      );
+    }
   }
   if (renderer.kind === "highlight" && markdownStyle.codeBlock) {
     return (
@@ -411,7 +480,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     () => ({ ...baseMarkdownStyle, linkVariants }),
     [baseMarkdownStyle, linkVariants],
   );
-  const { renderCodeBlock, onCiteText, onReplyText } = props;
+  const { renderCodeBlock, onCiteText, onReplyText, collapseLongCodeBlocks } = props;
+  const [expandedBlocks, setExpandedBlocks] = useState<ReadonlySet<string>>(() => new Set());
   const renderers = useMemo(
     () => ({
       image: renderImage
@@ -434,11 +504,16 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
           themeAppearance,
           accessibilityLabels,
           selectionMenuConfig,
+          Platform.OS === "ios" && collapseLongCodeBlocks && !expandedBlocks.has(block.id)
+            ? () => setExpandedBlocks((previous) => new Set(previous).add(block.id))
+            : undefined,
         ),
     }),
     [
       renderImage,
       renderCodeBlock,
+      collapseLongCodeBlocks,
+      expandedBlocks,
       props.textStyle,
       baseMarkdownStyle,
       mathRenderingEnabled,
