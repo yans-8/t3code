@@ -457,7 +457,8 @@ private struct T3DraftPhotoImage: View {
   @State private var unavailable = false
 
   var body: some View {
-    Group {
+    ZStack {
+      Color.clear
       if let image {
         Image(uiImage: image).resizable().aspectRatio(contentMode: preview ? .fit : .fill)
       } else if unavailable {
@@ -470,17 +471,23 @@ private struct T3DraftPhotoImage: View {
     .accessibilityHidden(true)
     .onAppear {
       let options = PHImageRequestOptions()
-      options.deliveryMode = preview ? .highQualityFormat : .fastFormat
-      options.isNetworkAccessAllowed = preview
+      options.deliveryMode = preview ? .highQualityFormat : .opportunistic
+      options.isNetworkAccessAllowed = true
+      options.resizeMode = .fast
       let side: CGFloat = preview ? 1800 : 360
       request = PHImageManager.default().requestImage(
         for: asset, targetSize: CGSize(width: side, height: side),
         contentMode: preview ? .aspectFit : .aspectFill, options: options
       ) { result, info in
         guard info?[PHImageCancelledKey] as? Bool != true else { return }
+        let degraded = info?[PHImageResultIsDegradedKey] as? Bool == true
         DispatchQueue.main.async {
-          image = result
-          unavailable = result == nil
+          if let result {
+            image = result
+            unavailable = false
+          } else if !degraded && image == nil {
+            unavailable = true
+          }
         }
       }
     }
