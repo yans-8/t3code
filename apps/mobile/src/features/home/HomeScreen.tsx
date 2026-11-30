@@ -777,7 +777,9 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     const thread = item.item.thread;
     const directDrag =
-      dragEnabled && readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+      dragEnabled &&
+      !(item.folderId !== undefined && item.item.pinned) &&
+      readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
     const row = (
       <ThreadListV2Row
         directDrag={directDrag}

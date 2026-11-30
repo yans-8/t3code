@@ -2,7 +2,7 @@ import { threadFolderTag } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadJumpTarget } from "../../keyboard/threadKeyboardShortcuts";
-import type { ThreadListV2ListItem } from "../../threads/threadListV2";
+import type { ThreadListV2ListItem, ThreadListV2ThreadListItem } from "../../threads/threadListV2";
 import { withThreadListFolders } from "./threadListFolders";
 
 const clients = { id: "clients", name: "Clients" };
@@ -11,7 +11,7 @@ const ops = { id: "ops", name: "Ops" };
 function row(
   id: string,
   options: { tags?: string[]; pinned?: boolean; snoozed?: boolean } = {},
-): ThreadListV2ListItem {
+): ThreadListV2ThreadListItem {
   return {
     type: "v2-thread",
     key: `v2-thread:env:${id}`,
@@ -23,7 +23,7 @@ function row(
       wokeAt: null,
       isLast: false,
     },
-  } as unknown as ThreadListV2ListItem;
+  } as unknown as ThreadListV2ThreadListItem;
 }
 
 const shelf = {
@@ -42,7 +42,7 @@ const base = {
 describe("withThreadListFolders", () => {
   it("lists folders after pinned threads and takes their inbox threads out of the list", () => {
     const items = [
-      row("pinned", { pinned: true, tags: [threadFolderTag("clients")] }),
+      row("pinned", { pinned: true }),
       row("a", { tags: [threadFolderTag("clients")] }),
       row("b"),
       shelf,
@@ -67,6 +67,27 @@ describe("withThreadListFolders", () => {
     expect(threadJumpTarget(result, "thread.jump.3")).toMatchObject({
       item: { thread: { id: "snoozed" } },
     });
+  });
+
+  it("keeps a pinned shortcut and a folder row for the same thread", () => {
+    const tags = [threadFolderTag("clients")];
+    const pinned = row("venchi", { pinned: true, tags });
+    const result = withThreadListFolders([pinned], base);
+    expect(keys(result)).toEqual([
+      "v2-thread:env:venchi",
+      "personal-folder:clients",
+      "folder:v2-thread:env:venchi",
+      "personal-folder:ops",
+    ]);
+    expect(result[2]).toMatchObject({
+      folderId: "clients",
+      item: { thread: pinned.item.thread, pinned: true },
+    });
+    expect(keys(withThreadListFolders([row("venchi", { tags })], base))).toEqual([
+      "personal-folder:clients",
+      "v2-thread:env:venchi",
+      "personal-folder:ops",
+    ]);
   });
 
   it("shows folders expanded by default", () => {

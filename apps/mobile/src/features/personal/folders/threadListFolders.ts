@@ -46,8 +46,8 @@ export function canFileThreadListRow(item: ThreadListV2ThreadListItem): boolean 
 
 /**
  * Files the list's eligible threads into the user's folders, listed above the rest of the inbox
- * and below pinned threads. Only inbox rows that `canFile` accepts move: pinned,
- * snoozed and settled rows, and threads that need the user, stay where the list put them.
+ * and below pinned threads. Pinned threads keep a shortcut above their folder.
+ * Snoozed and settled rows, and unpinned inbox rows rejected by `canFile`, stay in place.
  * Every folder shows, empty ones too, unless `onlyNonEmpty` (a project filter is on).
  */
 export function withThreadListFolders(
@@ -76,13 +76,20 @@ export function withThreadListFolders(
     const inboxRow =
       inInbox && item.type === "v2-thread" && !item.item.pinned && !item.item.snoozed;
     if (insertAt === null && (inboxRow || isShelfHeader(item))) insertAt = rest.length;
-    if (inboxRow && item.type === "v2-thread") {
+    if (inInbox && item.type === "v2-thread" && !item.item.snoozed) {
       const folderId = threadFolderIdOf(item.item.thread.source.tags, folderIds);
       const selected =
         `${item.item.thread.environmentId}:${item.item.thread.id}` === input.selectedThreadKey;
-      if (folderId !== null && (!selected || input.keepSelectionInFolder) && input.canFile(item)) {
-        filed.set(folderId, [...(filed.get(folderId) ?? []), { ...item, folderId }]);
-        continue;
+      if (
+        folderId !== null &&
+        (!selected || input.keepSelectionInFolder) &&
+        (item.item.pinned || input.canFile(item))
+      ) {
+        const row = item.item.pinned
+          ? { ...item, key: `folder:${item.key}`, canMoveUp: false, canMoveDown: false }
+          : item;
+        filed.set(folderId, [...(filed.get(folderId) ?? []), { ...row, folderId }]);
+        if (!item.item.pinned) continue;
       }
     }
     rest.push(item);
