@@ -4685,6 +4685,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "The thread received another run before archival.",
         });
       }
+      if (
+        command.sessionReplacementRunId !== undefined &&
+        records.runs.some((run) => isActiveRun(run) || run.status === "queued")
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Wait for the original coordinator to finish its current work.",
+        });
+      }
       if (hasRunningDelegatedTasks(records.subagents)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -16264,21 +16274,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }),
     );
 
+  function isSessionReplacement(
+    command: Extract<OrchestrationV2ServerCommand, { type: "thread.archive" }>,
+    source: OrchestrationV2AppThread,
+    target: OrchestrationV2AppThread,
+  ) {
+    if (
+      target.id === source.id ||
+      target.projectId !== source.projectId ||
+      target.archivedAt !== null ||
+      target.deletedAt !== null
+    )
+      return false;
+    return command.sessionReplacementRunId === undefined
+      ? target.lineage.continuation === true &&
+          target.forkedFrom?.type === "run" &&
+          target.forkedFrom.threadId === source.id
+      : source.tags?.includes(SESSION_COORDINATOR_TAG) === true &&
+          target.lineage.rootThreadId === target.id &&
+          target.lineage.parentThreadId === null &&
+          target.forkedFrom === null;
+  }
+
   const readContinuationSession = Effect.fn("Orchestrator.readContinuationSession")(function* (
     command: Extract<OrchestrationV2ServerCommand, { type: "thread.archive" }>,
     targetId: ThreadId,
   ) {
     const source = yield* findThread(command.threadId);
     const target = yield* findThread(targetId);
-    if (
-      !source ||
-      !target ||
-      target.projectId !== source.projectId ||
-      !target.lineage.continuation ||
-      target.forkedFrom?.type !== "run" ||
-      target.forkedFrom.threadId !== source.id
-    )
-      return undefined;
+    if (!source || !target || !isSessionReplacement(command, source, target)) return undefined;
     // Recover lanes left on archived coordinators by older versions. A normal fork
     // or a still-active ancestor continues to own its own Session mode lanes.
     const coordinatorIds = new Set<ThreadId>([source.id]);
@@ -16451,7 +16475,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           yield* planDeletion(command),
           ...(yield* Effect.forEach(sideChatIds, (threadId) =>
             planDeletion({
-              ...command,
+              type: command.type,
               commandId: CommandId.make(`${command.commandId}:side-chat:${threadId}`),
               threadId,
             }),
@@ -16480,18 +16504,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             !source ||
             !continuationSession ||
             !target ||
-            target.archivedAt !== null ||
-            target.deletedAt !== null ||
-            target.projectId !== source.projectId ||
-            !target.lineage.continuation ||
-            target.forkedFrom?.type !== "run" ||
-            target.forkedFrom.threadId !== source.id
+            !isSessionReplacement(command, source, target)
           ) {
             return yield* new OrchestratorDispatchError({
               commandId: command.commandId,
               commandType: command.type,
-              cause: "The target is not this thread’s active continuation.",
+              cause: "The target is not this thread’s active Session replacement.",
             });
+          }
+          if (command.sessionReplacementRunId !== undefined) {
+            const { runs } = yield* projectionStore
+              .getThreadRecords(targetId, ["runs"])
+              .pipe(mapDispatchError(command));
+            if (
+              runs.length !== 1 ||
+              runs[0]?.id !== command.sessionReplacementRunId ||
+              runs[0].status !== "completed"
+            ) {
+              return yield* new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: "The fresh Atlas session has not finished preparing its Plate.",
+              });
+            }
           }
           const { oldTags, wasCoordinator, laneIds } = continuationSession;
           if (wasCoordinator || laneIds.length > 0) {

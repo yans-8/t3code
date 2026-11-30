@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, InfoIcon, LogOutIcon } from "lucide-react";
+import { ChevronDownIcon, InfoIcon, LogOutIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -48,6 +48,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SessionCoordinator, SessionLane } from "./SessionLane";
 import { SessionLanePager, SessionPlateSheet, useVerticalPull } from "./SessionLanePager";
 import { closedLaneUndo, lanesThatLeft, listSessionLaneThreads } from "./sessionMode.logic";
+import { startFreshAtlasSession } from "./freshAtlasSession";
 import { exitSessionMode } from "./sessionModeNavigation";
 
 interface Lane {
@@ -338,6 +339,19 @@ export function SessionModeView(props: {
   );
   const exitSession = () => void exitSessionMode(router, coordinatorRef);
 
+  const freshSessionButton = canTagCoordinator && coordinator?.archivedAt === null && (
+    <Button
+      className="ms-auto shrink-0"
+      variant="ghost"
+      size={phone ? "icon-xl" : touch ? "sm-touch" : "xs"}
+      aria-label={gt("Start fresh Atlas session")}
+      onClick={() => void startFreshAtlasSession(router, coordinatorRef)}
+    >
+      <RotateCcwIcon />
+      {!phone && <T>Start fresh Atlas session</T>}
+    </Button>
+  );
+
   if (phone) {
     return (
       <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -360,6 +374,7 @@ export function SessionModeView(props: {
             <T>Plate</T>
             <ChevronDownIcon />
           </Button>
+          {freshSessionButton}
           <Button
             className="shrink-0"
             variant="ghost"
@@ -520,8 +535,9 @@ export function SessionModeView(props: {
           label={laneCostLabel}
           side="bottom"
         />
+        {freshSessionButton}
         <Button
-          className={cn("ms-auto shrink-0", touch && "sm:h-11")}
+          className={cn("shrink-0", !freshSessionButton && "ms-auto", touch && "sm:h-11")}
           variant="outline"
           size={touch ? "sm-touch" : "xs"}
           onClick={exitSession}

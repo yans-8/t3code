@@ -265,7 +265,8 @@ export function pickLaneArtifact(
     }
     if (kind === "plate") {
       const plate = readSessionPlate(item.text);
-      if (plate?.published) return item;
+      if (plate?.published || item.text.trimStart().startsWith("<!-- t3:plate-empty -->"))
+        return item;
       if (plate && !legacyPlate) legacyPlate = item;
     } else if (hasEmailFence(item.text)) return item;
     if (newestReply === null) newestReply = item;

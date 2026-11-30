@@ -8249,6 +8249,100 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
+  it.effect("moves Atlas lanes only after the fresh coordinator finishes opening", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const source = ThreadId.make("fresh-atlas-original");
+      const target = ThreadId.make("fresh-atlas-coordinator");
+      const lane = ThreadId.make("fresh-atlas-open-lane");
+      const projectId = ProjectId.make("fresh-atlas-project");
+      for (const threadId of [source, target, lane]) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`fresh-atlas-create:${threadId}`),
+          threadId,
+          projectId,
+          title: threadId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: "/tmp/fresh-atlas",
+        });
+      }
+      for (const [threadId, tag] of [
+        [source, SESSION_COORDINATOR_TAG],
+        [lane, sessionThreadTag(source)],
+        [lane, "atlas:plate-item"],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.tag.set",
+          commandId: CommandId.make(`fresh-atlas-tag:${threadId}:${tag}`),
+          threadId,
+          tag,
+          tagged: true,
+        });
+      }
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("fresh-atlas-open"),
+        threadId: target,
+        messageId: MessageId.make("fresh-atlas-open"),
+        text: "Read the current Atlas Plate.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const run = (yield* orchestrator.getThreadProjection(target)).runs[0];
+      if (!run) return yield* Effect.die(new Error("Missing opening run"));
+      const swap = {
+        type: "thread.archive",
+        threadId: source,
+        continuationTargetThreadId: target,
+        sessionReplacementRunId: run.id,
+      } as const;
+      yield* orchestrator
+        .dispatch({ ...swap, commandId: CommandId.make("fresh-atlas-too-early") })
+        .pipe(Effect.flip);
+      assert.isNull((yield* orchestrator.getThreadProjection(source)).thread.archivedAt);
+      assert.deepEqual((yield* orchestrator.getThreadProjection(lane)).thread.tags, [
+        sessionThreadTag(source),
+        "atlas:plate-item",
+      ]);
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        commandId: CommandId.make("fresh-atlas-plate-ready"),
+        events: [
+          {
+            id: EventId.make("fresh-atlas-plate-ready"),
+            type: "run.updated",
+            threadId: target,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+      const command = { ...swap, commandId: CommandId.make("fresh-atlas-replace") };
+      const committed = yield* orchestrator.dispatch(command);
+      assert.equal((yield* orchestrator.dispatch(command)).sequence, committed.sequence);
+      assert.isNotNull((yield* orchestrator.getThreadProjection(source)).thread.archivedAt);
+      const fresh = yield* orchestrator.getThreadProjection(target);
+      assert.isNull(fresh.thread.lineage.parentThreadId);
+      assert.isNull(fresh.thread.forkedFrom);
+      assert.deepEqual(fresh.contextTransfers, []);
+      assert.deepEqual(fresh.thread.tags, [SESSION_COORDINATOR_TAG]);
+      const carried = yield* orchestrator.getThreadProjection(lane);
+      assert.isNull(carried.thread.archivedAt);
+      assert.deepEqual(carried.thread.tags, ["atlas:plate-item", sessionThreadTag(target)]);
+    }),
+  );
+
   it.effect("forks a fresh session and keeps the unconfigured source open", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

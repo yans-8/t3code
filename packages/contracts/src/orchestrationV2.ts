@@ -3408,8 +3408,10 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     expectedLatestRunId: Schema.optional(RunId),
-    /** Move Session mode lanes in the same commit as a successful continuation archive. */
+    /** Move Session mode lanes in the same commit as the coordinator archive. */
     continuationTargetThreadId: Schema.optional(ThreadId),
+    /** The completed opening run when the replacement is a fresh root instead of a fork. */
+    sessionReplacementRunId: Schema.optional(RunId),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.close"),

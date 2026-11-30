@@ -109,6 +109,7 @@ import {
   sessionCoordinatorRefFromParams,
   startSessionMode,
 } from "./sessionMode/sessionModeNavigation";
+import { startFreshAtlasSession } from "./sessionMode/freshAtlasSession";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
 import {
@@ -2041,6 +2042,17 @@ function OpenCommandPaletteDialog(props: {
           run: () => exitSessionMode(router, sessionCoordinatorRef),
         },
   );
+
+  if (sessionCoordinatorRef !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:start-fresh-atlas-session",
+      searchTerms: ["fresh", "atlas", "lanes", "plate"],
+      title: gt("Start fresh Atlas session"),
+      icon: <Columns3Icon className={ITEM_ICON_CLASS} />,
+      run: () => startFreshAtlasSession(router, sessionCoordinatorRef),
+    });
+  }
 
   actionItems.push({
     kind: "action",
