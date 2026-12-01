@@ -37,11 +37,7 @@ import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
-import {
-  modelAccountSpare,
-  SONAM_CODEX_ACCOUNT,
-  SONAM_OVERFLOW_POINTS,
-} from "./usageLimitVisibility";
+import { modelAccountRecommendationCapacity } from "./usageLimitVisibility";
 
 interface UsageDefaultModelProps {
   readonly environmentId: EnvironmentId;
@@ -160,13 +156,15 @@ function DefaultModelControls({
               models.find(({ slug }) => slug === selection?.model) ??
               models.find(({ isLegacy, isCustom }) => !isLegacy && !isCustom);
             if (!model) return [];
-            const spare = modelAccountSpare(entry.snapshot, model.slug, now);
-            const minimumSpare =
-              entry.instanceId === SONAM_CODEX_ACCOUNT ? SONAM_OVERFLOW_POINTS : 0;
-            if (spare === null || spare < minimumSpare) return [];
-            return [{ entry, model, spare }];
+            const spendable = modelAccountRecommendationCapacity(
+              entry.snapshot,
+              model.slug,
+              now,
+            )?.spendable;
+            if (spendable === undefined || spendable === null || spendable < 0) return [];
+            return [{ entry, model, spendable }];
           })
-          .toSorted((a, b) => b.spare - a.spare)
+          .toSorted((a, b) => b.spendable - a.spendable)
           .slice(0, 3);
 
   const save = (value: ModelSelection | null) => {
@@ -197,7 +195,7 @@ function DefaultModelControls({
             <T>Recommended by capacity</T>
           </div>
           <div className="flex flex-wrap gap-2">
-            {recommendations.map(({ entry, model, spare }) => (
+            {recommendations.map(({ entry, model, spendable }) => (
               <Button
                 key={entry.instanceId}
                 variant="outline"
@@ -210,7 +208,7 @@ function DefaultModelControls({
               >
                 {entry.displayName} · {model.name}
                 <span className="text-xs text-muted-foreground">
-                  {spare > 0 ? gt("{percent}% spare", { percent: spare }) : gt("On pace")}
+                  {spendable > 0 ? gt("{percent}% spare", { percent: spendable }) : gt("On pace")}
                 </span>
               </Button>
             ))}

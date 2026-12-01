@@ -447,13 +447,15 @@ it("remembers accounts by provider and applies the same named slot to the chosen
 });
 
 it.each([
-  [false, false, 10, "Yan", "Yan’s Claude"],
-  [true, false, 10, "Yan’s Claude", "Yan’s Claude"],
-  [true, true, 51, "Yan", "Yan’s Claude"],
-  [true, true, 50, "Sonam", "Sonam"],
+  [10, 10, 10, "Yan", "Yan’s Claude"],
+  [90, 10, 10, "Yan’s Claude", "Yan’s Claude"],
+  [30, 55, 20, "Yan", "Yan"],
+  [70, 60, 10, "Sonam", "Sonam"],
+  [90, 90, 51, "Yan", "Yan’s Claude"],
+  [90, 90, 50, "Sonam", "Sonam"],
 ] as const)(
-  "shows the account the mode shortcut applies (Yan tight: %s, Claude tight: %s, shared use: %i)",
-  async (yanTight, claudeTight, sharedUsed, buildAccount, deepAccount) => {
+  "shows the account the mode shortcut applies (Yan use: %i, Claude use: %i, shared use: %i)",
+  async (yanUsed, claudeUsed, sharedUsed, buildAccount, deepAccount) => {
     const environmentId = EnvironmentId.make("recommended-presets-test");
     const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
     removeLocalStorageItem(preferenceKey);
@@ -484,7 +486,7 @@ it.each([
         ...original,
         instanceId: yan,
         displayName: "Yan",
-        usageLimits: usage(yanTight ? 90 : 10),
+        usageLimits: usage(yanUsed),
       },
       { ...original, instanceId: sonam, displayName: "Sonam", usageLimits: usage(sharedUsed) },
       {
@@ -492,7 +494,7 @@ it.each([
         instanceId: claude,
         displayName: "Yan’s Claude",
         driver: ProviderDriverKind.make("claudeAgent"),
-        usageLimits: usage(claudeTight ? 90 : 10),
+        usageLimits: usage(claudeUsed),
       },
     ]);
     const presets: ModelPreset[] = [
@@ -559,7 +561,7 @@ it.each([
     expect(apply).toHaveBeenLastCalledWith(
       expect.objectContaining({
         modelSelection: expect.objectContaining({
-          instanceId: deepAccount === "Yan’s Claude" ? claude : sonam,
+          instanceId: deepAccount === "Yan" ? yan : deepAccount === "Sonam" ? sonam : claude,
         }),
       }),
     );

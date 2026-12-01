@@ -96,9 +96,9 @@ function windowPace(window: ServerProviderUsageWindow, now: number): number | nu
 }
 
 export const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
-export const SONAM_OVERFLOW_POINTS = 30;
+const SONAM_OVERFLOW_POINTS = 30;
 
-export function modelAccountSpare(provider: ServerProvider, model: string, now: number) {
+function modelAccountSpare(provider: ServerProvider, model: string, now: number) {
   const limits = provider.usageLimits;
   if (!limits || limits.unavailable) return null;
   const windows = limits.windows.filter(
@@ -117,6 +117,20 @@ export function modelAccountSpare(provider: ServerProvider, model: string, now: 
     return remaining === 100 ? [] : [-Infinity];
   });
   return measured.length === 0 ? 0 : Math.min(...measured);
+}
+
+export function modelAccountRecommendationCapacity(
+  provider: ServerProvider,
+  model: string,
+  now: number,
+) {
+  const spare = modelAccountSpare(provider, model, now);
+  if (provider.instanceId !== SONAM_CODEX_ACCOUNT) return { spare, spendable: spare };
+
+  const checkedAt = Date.parse(provider.usageLimits?.checkedAt ?? "");
+  const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
+  if (!fresh || spare === null || spare < SONAM_OVERFLOW_POINTS) return null;
+  return { spare, spendable: spare - SONAM_OVERFLOW_POINTS };
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.
