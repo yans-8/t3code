@@ -12,7 +12,7 @@ import { View, useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
+import { CompactBrandTitle, PersonalSettingsLogo } from "../../../components/CompactBrandTitle";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { HeaderItemsWidthContext } from "../../../native/header-items-width";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -52,6 +52,7 @@ import {
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
+import { PERSONAL_SHELL } from "../../personal/personal-shell";
 import { NeedsYouScreen } from "../../personal/NeedsYouScreen";
 import { SessionRouteScreen } from "../../personal/session/SessionRouteScreen";
 import { TodayRouteScreen } from "../../personal/today/TodayRouteScreen";
@@ -72,6 +73,22 @@ function WorkspaceRootTitle(props: {
     : enabled.length
       ? m(TAB_TITLES[state.selectedTab])
       : gt("Navigation", { $context: "screen title when every navigation tab is hidden" });
+  if (PERSONAL_SHELL && !settingsOpen) {
+    return (
+      <View className="flex-row items-center gap-1" style={{ width: maxWidth }}>
+        <PersonalSettingsLogo />
+        <WorkspaceConnectionTitle
+          brand={
+            <Text numberOfLines={1} className="font-t3-semibold text-base text-foreground">
+              {tabTitle}
+            </Text>
+          }
+          maxWidth={Math.max(0, maxWidth - 48)}
+          onPress={props.onOpenEnvironments}
+        />
+      </View>
+    );
+  }
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
@@ -211,7 +228,8 @@ function WorkspaceRootContent() {
             // Beside a detail column the tab bar names the tab and the detail header the page,
             // so the sidebar keeps the brand. Single-page personal tabs surface connection issues.
             headerTitle:
-              sidebarNavigation || (!settingsOpen && workspaceUsesColumns(state.selectedTab))
+              sidebarNavigation ||
+              (!settingsOpen && (PERSONAL_SHELL || workspaceUsesColumns(state.selectedTab)))
                 ? renderHeaderTitle
                 : showSectionConnectionTitle
                   ? renderSectionConnectionTitle

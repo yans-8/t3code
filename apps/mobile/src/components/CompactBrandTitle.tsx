@@ -1,8 +1,9 @@
 import { NATIVE_WORKSPACE_COLUMNS_SUPPORTED } from "../native/NativeWorkspaceColumns";
 import Constants from "expo-constants";
+import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 
 import { AppText as Text } from "./ui/AppText";
 import { T3Wordmark } from "./T3Wordmark";
@@ -10,6 +11,10 @@ import { IPAD_HOME_TITLE_OFFSET } from "../lib/layoutMetrics";
 import { resolveMobileStageLabel } from "../lib/mobileBranding";
 import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
 
+import { PERSONAL_SHELL } from "../features/personal/personal-shell";
+import { useSelectWorkspaceTab } from "../features/layout/workspace/useSelectWorkspaceTab";
+
+const PERSONAL_LOGO = require("../../assets/t3-yan-ios-icon.png");
 const BRAND_MAX_FONT_SCALE = 1.4;
 const WORDMARK_SUFFIX = "Code";
 
@@ -18,14 +23,38 @@ export function brandTitleOffset(): number {
   return Platform.isPad && !NATIVE_WORKSPACE_COLUMNS_SUPPORTED ? IPAD_HOME_TITLE_OFFSET : 0;
 }
 
-export function CompactBrandTitle(
-  props: {
-    readonly allowFontScaling?: boolean;
-    readonly accessibilityLabel?: string;
-    /** Fills the row and hides the stage badge when the full title does not fit. */
-    readonly fit?: boolean;
-  } = {},
-) {
+export function PersonalSettingsLogo() {
+  const gt = useGT();
+  const selectTab = useSelectWorkspaceTab();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt("Settings")}
+      onPress={() => selectTab("settings")}
+      className="size-11 items-center justify-center active:opacity-70"
+    >
+      <Image
+        source={PERSONAL_LOGO}
+        accessible={false}
+        accessibilityIgnoresInvertColors
+        style={{ width: 28, height: 28, borderRadius: 8 }}
+      />
+    </Pressable>
+  );
+}
+
+export function CompactBrandTitle(props: CompactBrandTitleProps = {}) {
+  return PERSONAL_SHELL ? <PersonalSettingsLogo /> : <StandardBrandTitle {...props} />;
+}
+
+type CompactBrandTitleProps = {
+  readonly allowFontScaling?: boolean;
+  readonly accessibilityLabel?: string;
+  /** Fills the row and hides the stage badge when the full title does not fit. */
+  readonly fit?: boolean;
+};
+
+function StandardBrandTitle(props: CompactBrandTitleProps) {
   const gt = useGT();
   const stageLabel = resolveMobileStageLabel(Constants.expoConfig?.extra?.appVariant);
   const titleOffset = brandTitleOffset();

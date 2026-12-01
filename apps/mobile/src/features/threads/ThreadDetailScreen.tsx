@@ -1,4 +1,5 @@
 import { AppText } from "../../components/ui/AppText";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { FocusedApprovalEntry } from "../personal/FocusedApprovalEntry";
 import { EmailSendEvidence } from "./personal/EmailSendEvidence";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
@@ -459,6 +460,7 @@ function ThreadDetailBody(
   const devicePreviewCount = useThreadDevicePreviewCount(
     props.environmentId,
     props.selectedThread.id,
+    !PERSONAL_SHELL,
   );
   const openDevicePreview = () => {
     Keyboard.dismiss();

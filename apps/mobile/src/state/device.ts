@@ -24,9 +24,18 @@ const threadDevicePreviewCountAtom = Atom.family((key: string) => {
   });
 });
 
+const noThreadDevicePreviewsAtom = Atom.make(0);
+
 /** How many device previews belong to the thread. */
-export function useThreadDevicePreviewCount(environmentId: EnvironmentId, threadId: ThreadId) {
-  return useAtomValue(threadDevicePreviewCountAtom(JSON.stringify([environmentId, threadId])));
+export function useThreadDevicePreviewCount(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  enabled = true,
+) {
+  const count = enabled
+    ? threadDevicePreviewCountAtom(JSON.stringify([environmentId, threadId]))
+    : noThreadDevicePreviewsAtom;
+  return useAtomValue(count);
 }
 
 // Hub tickets are single use, so each viewer resolves its own access: a new

@@ -125,77 +125,81 @@ function PersonalPhoneDock(props: {
   const m = useMessages();
   const { bottom } = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const composeSize = 44;
-  const composeGap = 8;
-  const dockWidth = Math.min(320, width - 2 * (composeSize + composeGap + 10));
+  const composeWidth = 52;
+  const fullWidth = Math.min(352, width - 24);
+  const tabWidth = fullWidth - composeWidth;
   return (
     <View
       pointerEvents="box-none"
       className="absolute inset-x-0 items-center"
       style={{ bottom: bottom + 6 }}
     >
-      <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
-        <View
-          accessibilityRole="tablist"
-          className="h-14 flex-row items-stretch px-1 py-0.5"
-          style={{ width: dockWidth }}
+      <View style={{ width: fullWidth }}>
+        <GlassSurface
+          tintColor={null}
+          chrome="none"
+          fallbackClassName="bg-card"
+          className="flex-row items-center self-start"
         >
-          {props.tabs.map((tab) => {
-            const selected = tab === props.selected;
-            const badge = props.badges[tab];
-            return (
-              <Pressable
-                key={tab}
-                accessibilityRole="tab"
-                accessibilityLabel={m(WORKSPACE_TAB_LABELS[tab])}
-                accessibilityState={{ selected }}
-                accessibilityValue={badge ? { text: badge } : undefined}
-                className="min-w-0 flex-1 items-center justify-center"
-                onPress={() => props.onSelect(tab)}
-              >
-                <View
-                  pointerEvents="none"
-                  className={
-                    "absolute inset-y-0 inset-x-0.5 rounded-full " +
-                    (selected ? "bg-subtle-strong" : "")
-                  }
-                />
-                <SymbolView
-                  name={NAVIGATION_TAB_ICONS[tab]}
-                  size={22}
-                  tintColorClassName={selected ? "accent-primary" : "accent-foreground"}
-                />
-                {badge ? (
-                  <View className="absolute right-1 top-0 min-w-5 rounded-full bg-danger-foreground px-1">
-                    <AppText className="text-center text-xs font-t3-semibold text-screen">
-                      {badge}
-                    </AppText>
-                  </View>
-                ) : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      </GlassSurface>
-      {props.onCompose ? (
-        <View className="absolute top-1.5" style={{ left: (width + dockWidth) / 2 + composeGap }}>
-          <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
+          <View
+            accessibilityRole="tablist"
+            className="h-14 flex-row items-stretch px-1 py-0.5"
+            style={{ width: tabWidth }}
+          >
+            {props.tabs.map((tab) => {
+              const selected = tab === props.selected;
+              const badge = props.badges[tab];
+              return (
+                <Pressable
+                  key={tab}
+                  accessibilityRole="tab"
+                  accessibilityLabel={m(WORKSPACE_TAB_LABELS[tab])}
+                  accessibilityState={{ selected }}
+                  accessibilityValue={badge ? { text: badge } : undefined}
+                  className="min-w-0 flex-1 items-center justify-center"
+                  onPress={() => props.onSelect(tab)}
+                >
+                  <View
+                    pointerEvents="none"
+                    className={
+                      "absolute inset-y-0 inset-x-0.5 rounded-full " +
+                      (selected ? "bg-subtle-strong" : "")
+                    }
+                  />
+                  <SymbolView
+                    name={NAVIGATION_TAB_ICONS[tab]}
+                    size={22}
+                    tintColorClassName={selected ? "accent-primary" : "accent-foreground"}
+                  />
+                  {badge ? (
+                    <View className="absolute right-1 top-0 min-w-5 rounded-full bg-danger-foreground px-1">
+                      <AppText className="text-center text-xs font-t3-semibold text-screen">
+                        {badge}
+                      </AppText>
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+          {props.onCompose ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("New chat")}
-              className="items-center justify-center"
-              style={{ width: composeSize, height: composeSize }}
+              className="h-14 items-center justify-center active:opacity-70"
+              style={{ width: composeWidth }}
               onPress={props.onCompose}
             >
+              <View pointerEvents="none" className="absolute left-0 h-5 w-px bg-border" />
               <SymbolView
                 name="square.and.pencil"
-                size={21}
+                size={22}
                 tintColorClassName="accent-foreground"
               />
             </Pressable>
-          </GlassSurface>
-        </View>
-      ) : null}
+          ) : null}
+        </GlassSurface>
+      </View>
     </View>
   );
 }

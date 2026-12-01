@@ -14,7 +14,7 @@ import { StackActions } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
@@ -36,6 +36,9 @@ import { PERSONAL_SHELL } from "./personal-shell";
 /** Compact row of horizontally scrollable thread pills under the thread title bar. */
 const STRIP_HEIGHT = 44;
 const TAB_HEIGHT = 36;
+const TAB_GAP = 6;
+const STRIP_PADDING = 12;
+const MIN_TAB_WIDTH = 88;
 const CLOSE_LONG_PRESS_MS = 500;
 /** Leave the left screen edge free for UIKit's interactive swipe-back gesture. */
 const BACK_EDGE_GUARD_PX = 24;
@@ -156,6 +159,11 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const tabOffsets = useRef(new Map<string, number>());
   const keys = tabs.map((tab) => tab.key);
+  const [stripWidth, setStripWidth] = useState(0);
+  const tabWidth = Math.max(
+    MIN_TAB_WIDTH,
+    (stripWidth - 2 * STRIP_PADDING - (tabs.length - 1) * TAB_GAP) / tabs.length,
+  );
 
   const open = (key: string | null) => {
     const ref = key === null ? null : parseScopedThreadKey(key);
@@ -223,7 +231,12 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
           ref={scrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerClassName="items-center gap-1.5 px-3"
+          onLayout={(event) => setStripWidth(event.nativeEvent.layout.width)}
+          contentContainerStyle={{
+            alignItems: "center",
+            gap: TAB_GAP,
+            paddingHorizontal: STRIP_PADDING,
+          }}
         >
           {tabs.map((tab) => {
             const active = tab.key === props.activeKey;
@@ -238,7 +251,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                     scrollRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: false });
                 }}
                 className="flex-row items-center"
-                style={{ height: STRIP_HEIGHT, minWidth: 76, maxWidth: 176 }}
+                style={{ height: STRIP_HEIGHT, width: tabWidth }}
               >
                 <View
                   pointerEvents="none"
