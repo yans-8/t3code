@@ -1,3 +1,5 @@
+import { SessionContinuation } from "./SessionContinuation";
+import { ContinuationStatus } from "../../threads/personal/ContinuationStatus";
 import { OpenPlateLaneContext } from "./SessionPlateCard";
 import { ReadingStopButton } from "../../threads/personal/ReadingStopButton";
 import { useStableCallback } from "../../../lib/useStableCallback";
@@ -317,6 +319,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
           style={{ paddingTop: insets.top, paddingBottom: bottomInset }}
         >
           <ReadingStopButton />
+          <ContinuationStatus environmentId={coordinator.environmentId} target={coordinator.threadId} />
           {width === null ? null : sideBySide ? (
             <WideSession
               title={coordinatorShell?.title ?? null}
@@ -325,6 +328,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
               setPosition={setPosition}
               lanes={lanes}
               closingKeys={closingKeys}
+              sessionMenu={coordinatorShell ? <SessionContinuation key={JSON.stringify([source, position.key])} shell={coordinatorShell} /> : null}
               sourceToggle={sourceToggle}
               coordinatorPane={coordinatorPane}
               emptyLanes={emptyLanes}
@@ -340,6 +344,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
               source={source}
               lanes={lanes}
               closingKeys={closingKeys}
+              sessionMenu={coordinatorShell ? <SessionContinuation key={JSON.stringify([source, position.key])} shell={coordinatorShell} /> : null}
               sourceToggle={sourceToggle}
               coordinatorPane={coordinatorPane}
               emptyLanes={emptyLanes}
@@ -424,6 +429,7 @@ function WideSession(props: {
   readonly lanes: ReadonlyArray<Lane>;
   readonly closingKeys: ReadonlySet<string>;
   readonly sourceToggle: ReactNode;
+  readonly sessionMenu: ReactNode;
   readonly coordinatorPane: (close?: () => void) => ReactNode;
   readonly emptyLanes: ReactNode;
   readonly onDone: (lane: Lane) => void;
@@ -477,6 +483,7 @@ function WideSession(props: {
         )}
         <View className="min-w-0 flex-1" />
         {props.sourceToggle}
+        {props.sessionMenu}
         <IconButton
           icon="xmark"
           accessibilityLabel={gt("Exit session mode")}
@@ -520,6 +527,7 @@ function PhoneSession(props: {
   readonly lanes: ReadonlyArray<Lane>;
   readonly closingKeys: ReadonlySet<string>;
   readonly sourceToggle: ReactNode;
+  readonly sessionMenu: ReactNode;
   readonly coordinatorPane: (close?: () => void) => ReactNode;
   readonly emptyLanes: ReactNode;
   readonly onDone: (lane: Lane) => void;
@@ -614,6 +622,7 @@ function PhoneSession(props: {
                 <View className="min-w-0 flex-1 flex-row items-center gap-2 pl-2">
                   {props.sourceToggle}
                 </View>
+                {props.sessionMenu}
                 <IconButton
                   icon="xmark"
                   accessibilityLabel={gt("Exit session mode")}
@@ -694,6 +703,7 @@ function PhoneSession(props: {
                     />
                   </>
                 ) : null}
+                {props.sessionMenu}
                 <IconButton
                   icon="xmark"
                   accessibilityLabel={gt("Exit session mode")}
