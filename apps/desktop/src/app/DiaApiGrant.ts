@@ -47,6 +47,23 @@ on run argv
 end run
 `;
 
+const chromeTab = `
+on run argv
+  tell application "Google Chrome"
+    repeat with w in windows
+      repeat with t in tabs of w
+        set address to URL of t
+        if address contains (item 1 of argv) then
+          if (item 2 of argv) is "close" then close t
+          return address
+        end if
+      end repeat
+    end repeat
+    return ""
+  end tell
+end run
+`;
+
 export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Result> {
   let entry;
   try {
@@ -103,6 +120,7 @@ export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Resu
     );
   });
 
+  const chrome = account === "sonam";
   let tab: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -117,18 +135,24 @@ export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Resu
       email: entry.email,
       amount: String(entry.amount),
     });
-    ({ stdout: tab } = await run(
-      "/usr/bin/osascript",
-      [
-        "-e",
-        openTab,
-        entry.profile,
-        `https://platform.openai.com/settings/profile/user#${request}`,
-      ],
-      { timeout: 8000 },
-    ));
-    tab = tab.trim();
-    if (!tab) return { status: "sign-in" };
+    if (entry.initialGrant?.amount && entry.initialGrant?.expiresOn) {
+      request.set("initialAmount", String(entry.initialGrant.amount));
+      request.set("initialExpires", entry.initialGrant.expiresOn);
+    }
+    const url = `https://platform.openai.com/settings/profile/user#${request}`;
+    if (chrome) {
+      await run(
+        "/usr/bin/open",
+        ["-g", "-na", "Google Chrome", "--args", "--profile-directory=Sonam", url],
+        { timeout: 8000 },
+      );
+    } else {
+      ({ stdout: tab } = await run("/usr/bin/osascript", ["-e", openTab, entry.profile, url], {
+        timeout: 8000,
+      }));
+      tab = tab.trim();
+      if (!tab) return { status: "sign-in" };
+    }
     const received = await Promise.race([
       result,
       new Promise<null>((resolve) => {
@@ -136,7 +160,12 @@ export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Resu
       }),
     ]);
     if (received) return received;
-    const { stdout } = await run("/usr/bin/osascript", ["-e", closeTab, tab], { timeout: 8000 });
+    const { stdout } = await run(
+      "/usr/bin/osascript",
+      ["-e", chrome ? chromeTab : closeTab, chrome ? nonce : (tab ?? ""), "close"],
+      { timeout: 8000 },
+    );
+    if (!stdout.trim()) return { status: "unavailable" };
     tab = undefined;
     const previous = new URL(stdout.trim());
     return {
@@ -152,6 +181,11 @@ export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Resu
     if (timer) clearTimeout(timer);
     server.closeAllConnections();
     server.close();
+    if (chrome) {
+      await run("/usr/bin/osascript", ["-e", chromeTab, nonce, "close"], { timeout: 8000 }).catch(
+        () => {},
+      );
+    }
     if (tab)
       await run("/usr/bin/osascript", ["-e", closeTab, tab], { timeout: 8000 }).catch(() => {});
   }

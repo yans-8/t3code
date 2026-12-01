@@ -136,12 +136,20 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
                 )}
                 {status[id] === "sign-in" && (
                   <span role="status" className="text-xs">
-                    <T>Sign in to OpenAI in Dia</T>
+                    {id === "sonam" ? (
+                      <T>Sign in to OpenAI in Chrome</T>
+                    ) : (
+                      <T>Sign in to OpenAI in Dia</T>
+                    )}
                   </span>
                 )}
                 {status[id] === "unavailable" && (
                   <span role="status" className="text-xs">
-                    <T>Could not verify the balance in Dia</T>
+                    {id === "sonam" ? (
+                      <T>Could not verify the balance in Chrome</T>
+                    ) : (
+                      <T>Could not verify the balance in Dia</T>
+                    )}
                   </span>
                 )}
                 {canRefresh && (

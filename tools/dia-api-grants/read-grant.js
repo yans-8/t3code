@@ -53,14 +53,18 @@
       );
       const match = /^\$([\d,]+\.\d\d)\s*\/\s*\$([\d,]+\.\d\d)$/.exec(dollar ?? "");
       const period = (Date.parse(expires) - Date.parse(received)) / 86_400_000;
+      const end = Date.parse(`${expires} UTC`);
+      const total = match && Number(match[2].replaceAll(",", ""));
+      const isFull = total === amount && period >= 27 && period <= 32;
+      const isInitial =
+        total === Number(request.get("initialAmount")) &&
+        end === Date.parse(request.get("initialExpires") ?? "");
       if (
         !match ||
         !["Available", "Inactive"].includes(state) ||
         !Number.isFinite(period) ||
-        period < 27 ||
-        period > 32 ||
-        !(Date.parse(expires) + 86_400_000 > Date.now()) ||
-        Number(match[2].replaceAll(",", "")) !== amount
+        !(end + 86_400_000 > Date.now()) ||
+        (!isFull && !isInitial)
       )
         return [];
       return [Number(match[1].replaceAll(",", ""))];
