@@ -168,10 +168,15 @@ const make = Effect.fn("desktop.environment.make")(function* (
     input.isPackaged && input.platform === "win32"
       ? path.join(input.resourcesPath, "server.asar")
       : appRoot;
-  const branding = resolveDesktopAppBranding({
+  const defaultBranding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
   });
+  const bundleName = path.basename(path.resolve(input.resourcesPath, "../.."), ".app");
+  const branding =
+    input.isPackaged && input.platform === "darwin" && bundleName === "T3 Yan"
+      ? { ...defaultBranding, baseName: bundleName, displayName: bundleName }
+      : defaultBranding;
   const displayName = branding.displayName;
   const stateDir = resolveDesktopStateDir({
     baseDir,
