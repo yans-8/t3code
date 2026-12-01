@@ -31,6 +31,31 @@ export function environmentStatusText(
     : connectionStatusText(connection, resolve);
 }
 
+interface NamedHost {
+  readonly environmentId: string;
+  readonly environmentLabel: string;
+  readonly isRelayManaged: boolean;
+  readonly displayUrl: string;
+}
+
+/** Preserve familiar names, adding a saved endpoint only when names collide. */
+export function distinguishHost(host: NamedHost, environments: ReadonlyArray<NamedHost>): string {
+  const matches = environments.filter((other) => other.environmentLabel === host.environmentLabel);
+  if (matches.length < 2) return host.environmentLabel;
+  const endpoint = host.isRelayManaged ? "" : host.displayUrl.trim();
+  if (
+    endpoint &&
+    matches.every(
+      (other) =>
+        other.environmentId === host.environmentId ||
+        other.isRelayManaged ||
+        other.displayUrl.trim() !== endpoint,
+    )
+  )
+    return `${host.environmentLabel} · ${endpoint}`;
+  return `${host.environmentLabel} (${matches.findIndex((other) => other.environmentId === host.environmentId) + 1}/${matches.length})`;
+}
+
 /** Combines the row action with connection state and actionable reasons for screen readers. */
 export function formatEnvironmentRowAccessibilityLabel(input: {
   readonly toggleLabel: string;

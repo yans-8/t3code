@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { diffWordsWithSpace } from "diff";
 import { formatEmailReceiptTime } from "@t3tools/client-runtime/personal/email-send-outcome";
 import {
@@ -28,6 +30,7 @@ import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { updateEmailCardStates, useEmailCardStates } from "./deviceMarks";
 import { recordEmailHold } from "../../personal/email-review-holds";
+import { environmentConnectedAtom } from "../../../state/use-remote-environment-registry";
 import { useEmailSendEvidence } from "./EmailSendEvidence";
 import { usePersonalThreadActions } from "./PersonalThreadContext";
 
@@ -110,6 +113,16 @@ function CardButton(props: {
         {props.label}
       </Text>
     </Pressable>
+  );
+}
+
+function EmailReconnectHint({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const connected = useAtomValue(environmentConnectedAtom(environmentId));
+  const gt = useGT();
+  return connected ? null : (
+    <Text accessibilityLiveRegion="polite" className="w-full text-xs text-foreground-secondary">
+      {gt("Reconnect to review this email.")}
+    </Text>
   );
 }
 
@@ -551,6 +564,9 @@ export function EmailCard(props: {
             className="flex-row flex-wrap items-center gap-2 border-t border-border-subtle px-3 py-2"
             onTouchStart={() => setNow(Date.now())}
           >
+            {!actions.canOperate && (stateLabel === null || outcome?.state === "held") ? (
+              <EmailReconnectHint environmentId={actions.environmentId} />
+            ) : null}
             <CardButton
               label={
                 atlas
@@ -637,6 +653,9 @@ export function EmailCard(props: {
                 onChangeText={(body) => setEditing({ ...editing, body })}
               />
             </View>
+            {actions && !actions.canOperate ? (
+              <EmailReconnectHint environmentId={actions.environmentId} />
+            ) : null}
             <View className="flex-row items-center gap-2 pt-2">
               <CardButton
                 label={gt("Save revision")}

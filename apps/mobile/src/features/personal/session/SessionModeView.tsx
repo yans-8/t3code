@@ -57,6 +57,7 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { Toast } from "../../../components/ui/Toast";
 import { cn } from "../../../lib/cn";
 import { MOBILE_MOTION } from "../../../lib/designTokens";
+import { NativeScrollViewMarker } from "../../../native/NativeScrollViewMarker";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useQuietThreadShell, useThreadShells } from "../../../state/entities";
@@ -589,155 +590,183 @@ function PhoneSession(props: {
   });
   const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: sheetTop.value }] }));
   const showInlineCoordinator = props.source === "session" && props.lanes.length === 0;
+  const plateCoversLane = plateOpen && !showInlineCoordinator;
 
   return (
     <View
       className="min-h-0 flex-1"
-      onLayout={(event) => setSheetHeight(Math.round(event.nativeEvent.layout.height * 0.88))}
+      onLayout={(event) => {
+        // Leave one touch target below the plate for tapping outside, including with the keyboard up.
+        setSheetHeight(Math.max(0, Math.round(event.nativeEvent.layout.height) - 44));
+      }}
     >
-      {/* Pulling the merged 52pt top bar down brings the plate down when lanes are active. */}
-      <GestureDetector gesture={pullDown}>
-        <View className="min-h-[52px] flex-row items-center gap-1 border-b border-border px-2">
-          {showInlineCoordinator ? (
-            <>
-              <View className="min-w-0 flex-1 flex-row items-center gap-2 pl-2">
-                {props.sourceToggle}
-              </View>
-              <IconButton
-                icon="xmark"
-                accessibilityLabel={gt("Exit session mode")}
-                onPress={props.onExit}
-              />
-            </>
-          ) : (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: plateOpen }}
-                onPress={() => togglePlate(true)}
-                className="min-h-11 flex-row items-center gap-1 rounded-full border border-border px-3 active:opacity-70"
-              >
-                <Text textRole="caption" className="font-t3-semibold text-foreground">
-                  {props.source === "needs-you" ? gt("Needs me") : gt("Plate")}
-                </Text>
-                <SymbolView name="chevron.down" size={12} tintColorClassName="accent-icon-subtle" />
-              </Pressable>
-              {activeLane !== null ? (
+      <View
+        className={cn("min-h-0 flex-1", plateCoversLane && "opacity-0")}
+        pointerEvents={plateCoversLane ? "none" : "auto"}
+        accessibilityElementsHidden={plateCoversLane}
+        importantForAccessibility={plateCoversLane ? "no-hide-descendants" : "auto"}
+      >
+        {/* Pulling the merged 52pt top bar down brings the plate down when lanes are active. */}
+        <GestureDetector gesture={pullDown}>
+          <View className="min-h-[52px] flex-row items-center gap-1 border-b border-border px-2">
+            {showInlineCoordinator ? (
+              <>
+                <View className="min-w-0 flex-1 flex-row items-center gap-2 pl-2">
+                  {props.sourceToggle}
+                </View>
+                <IconButton
+                  icon="xmark"
+                  accessibilityLabel={gt("Exit session mode")}
+                  onPress={props.onExit}
+                />
+              </>
+            ) : (
+              <>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Switch lane ({current} of {count})", {
-                    current: index + 1,
-                    count: props.lanes.length,
-                  })}
-                  accessibilityValue={{ text: activeLane.title }}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setSwitcherOpen(true);
-                  }}
-                  className="min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 px-1 active:opacity-70"
+                  accessibilityState={{ expanded: plateOpen }}
+                  onPress={() => togglePlate(true)}
+                  className="min-h-11 flex-row items-center gap-1 rounded-full border border-border px-3 active:opacity-70"
                 >
-                  {activeLane.status === "working" ? (
-                    <View className="size-1.5 shrink-0 rounded-full bg-primary" />
-                  ) : activeLane.status === "waiting" ? (
-                    <View className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
-                  ) : null}
-                  <Text
-                    numberOfLines={1}
-                    textRole="footnote"
-                    className="min-w-0 shrink font-t3-bold text-foreground"
-                  >
-                    {activeLane.title}
-                  </Text>
-                  <Text textRole="caption" className="shrink-0 text-foreground-muted">
-                    {`${index + 1}/${props.lanes.length}`}
+                  <Text textRole="caption" className="font-t3-semibold text-foreground">
+                    {props.source === "needs-you" ? gt("Needs me") : gt("Plate")}
                   </Text>
                   <SymbolView
                     name="chevron.down"
-                    size={11}
+                    size={12}
                     tintColorClassName="accent-icon-subtle"
                   />
                 </Pressable>
-              ) : (
-                <View className="min-w-0 flex-1 px-2">
-                  <Text textRole="headline" className="font-t3-bold">
-                    {gt("Session")}
-                  </Text>
-                </View>
-              )}
-              {activeLane !== null ? (
-                <>
-                  <IconButton
-                    icon="checkmark"
-                    accessibilityLabel={gt("Mark lane done")}
-                    disabled={props.closingKeys.has(activeLane.key)}
-                    onPress={() => props.onDone(activeLane)}
-                  />
-                  <IconButton
-                    icon="arrow.up.right"
-                    accessibilityLabel={gt("Open thread")}
-                    onPress={() => openLaneThread(activeLane.ref)}
-                  />
-                </>
-              ) : null}
-              <IconButton
-                icon="xmark"
-                accessibilityLabel={gt("Exit session mode")}
-                onPress={props.onExit}
-              />
-            </>
-          )}
-        </View>
-      </GestureDetector>
-      {showInlineCoordinator ? (
-        <View className="min-h-0 flex-1">{props.coordinatorPane()}</View>
-      ) : props.lanes.length === 0 ? (
-        props.emptyLanes
-      ) : (
-        <ScrollView
-          ref={pagerRef}
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          className="min-h-0 flex-1"
-          onScrollBeginDrag={() => Keyboard.dismiss()}
-          contentOffset={{ x: index * props.width, y: 0 }}
-          onMomentumScrollEnd={(event) => {
-            const next = pageIndexFromScroll(
-              event.nativeEvent.contentOffset.x,
-              props.width,
-              keys.length,
-            );
-            if (next !== index) setPosition({ key: keys[next] ?? null, index: next });
-          }}
-        >
-          {props.lanes.map((lane, laneIndex) => (
-            <View
-              key={lane.key}
-              style={{ width: props.width }}
-              accessibilityElementsHidden={laneIndex !== index}
-              importantForAccessibility={laneIndex === index ? "auto" : "no-hide-descendants"}
-            >
-              {isPageMounted(laneIndex, index) ? (
-                <SessionLanePane
-                  threadRef={lane.ref}
-                  compact
-                  hideHeader
-                  closing={props.closingKeys.has(lane.key)}
-                  onDone={() => props.onDone(lane)}
+                {activeLane !== null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={gt("Switch lane ({current} of {count})", {
+                      current: index + 1,
+                      count: props.lanes.length,
+                    })}
+                    accessibilityValue={{ text: activeLane.title }}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setSwitcherOpen(true);
+                    }}
+                    className="min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 px-1 active:opacity-70"
+                  >
+                    {activeLane.status === "working" ? (
+                      <View className="size-1.5 shrink-0 rounded-full bg-primary" />
+                    ) : activeLane.status === "waiting" ? (
+                      <View className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
+                    ) : null}
+                    <Text
+                      numberOfLines={1}
+                      textRole="footnote"
+                      className="min-w-0 shrink font-t3-bold text-foreground"
+                    >
+                      {activeLane.title}
+                    </Text>
+                    <Text textRole="caption" className="shrink-0 text-foreground-muted">
+                      {`${index + 1}/${props.lanes.length}`}
+                    </Text>
+                    <SymbolView
+                      name="chevron.down"
+                      size={11}
+                      tintColorClassName="accent-icon-subtle"
+                    />
+                  </Pressable>
+                ) : (
+                  <View className="min-w-0 flex-1 px-2">
+                    <Text textRole="headline" className="font-t3-bold">
+                      {gt("Session")}
+                    </Text>
+                  </View>
+                )}
+                {activeLane !== null ? (
+                  <>
+                    <IconButton
+                      icon="checkmark"
+                      accessibilityLabel={gt("Mark lane done")}
+                      disabled={props.closingKeys.has(activeLane.key)}
+                      onPress={() => props.onDone(activeLane)}
+                    />
+                    <IconButton
+                      icon="arrow.up.right"
+                      accessibilityLabel={gt("Open thread")}
+                      onPress={() => openLaneThread(activeLane.ref)}
+                    />
+                  </>
+                ) : null}
+                <IconButton
+                  icon="xmark"
+                  accessibilityLabel={gt("Exit session mode")}
+                  onPress={props.onExit}
                 />
-              ) : null}
+              </>
+            )}
+          </View>
+        </GestureDetector>
+        {showInlineCoordinator ? (
+          <View className="min-h-0 flex-1">{props.coordinatorPane()}</View>
+        ) : props.lanes.length === 0 ? (
+          props.emptyLanes
+        ) : (
+          // Register the pager so UIKit doesn't attach its scroll-edge blur to a lane's text input.
+          <NativeScrollViewMarker
+            style={{ flex: 1 }}
+            scrollEdgeEffects={{ top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" }}
+          >
+            <ScrollView
+              ref={pagerRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              className="min-h-0 flex-1"
+              onScrollBeginDrag={() => Keyboard.dismiss()}
+              contentOffset={{ x: index * props.width, y: 0 }}
+              onMomentumScrollEnd={(event) => {
+                const next = pageIndexFromScroll(
+                  event.nativeEvent.contentOffset.x,
+                  props.width,
+                  keys.length,
+                );
+                if (next !== index) setPosition({ key: keys[next] ?? null, index: next });
+              }}
+            >
+              {props.lanes.map((lane, laneIndex) => (
+                <View
+                  key={lane.key}
+                  style={{ width: props.width }}
+                  accessibilityElementsHidden={laneIndex !== index}
+                  importantForAccessibility={laneIndex === index ? "auto" : "no-hide-descendants"}
+                >
+                  {isPageMounted(laneIndex, index) ? (
+                    <SessionLanePane
+                      threadRef={lane.ref}
+                      compact
+                      hideHeader
+                      closing={props.closingKeys.has(lane.key)}
+                      onDone={() => props.onDone(lane)}
+                    />
+                  ) : null}
+                </View>
+              ))}
+            </ScrollView>
+          </NativeScrollViewMarker>
+        )}
+      </View>
+      {plateCoversLane ? (
+        <GestureDetector gesture={pullUp}>
+          <Pressable
+            accessible={false}
+            importantForAccessibility="no"
+            accessibilityElementsHidden
+            onPress={() => togglePlate(false)}
+            className="absolute inset-0 justify-end bg-subtle"
+          >
+            <View className="h-11 items-center justify-center">
+              <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
             </View>
-          ))}
-        </ScrollView>
-      )}
-      {!showInlineCoordinator && plateOpen ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Close the plate")}
-          onPress={() => togglePlate(false)}
-          className="absolute inset-0 bg-black/30"
-        />
+          </Pressable>
+        </GestureDetector>
       ) : null}
       {!showInlineCoordinator ? (
         <SessionPlateViewport>
@@ -749,23 +778,17 @@ function PhoneSession(props: {
             accessibilityElementsHidden={!plateOpen}
             importantForAccessibility={plateOpen ? "auto" : "no-hide-descendants"}
           >
-            <View className="flex-row items-center gap-2 border-b border-border px-3 py-1.5">
+            <View className="min-h-12 flex-row items-center justify-between border-b border-border px-2">
               {props.sourceToggle}
+              <IconButton
+                icon="xmark"
+                accessibilityLabel={gt("Close the plate")}
+                onPress={() => togglePlate(false)}
+              />
             </View>
             <View className="min-h-0 flex-1">
               {props.coordinatorPane(() => togglePlate(false))}
             </View>
-            {/* Pushing the grabber up puts the plate away. */}
-            <GestureDetector gesture={pullUp}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt("Close the plate")}
-                onPress={() => togglePlate(false)}
-                className="min-h-11 items-center justify-center"
-              >
-                <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
-              </Pressable>
-            </GestureDetector>
           </Animated.View>
         </SessionPlateViewport>
       ) : null}

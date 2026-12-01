@@ -61,15 +61,22 @@ export function connectionFloatingStatus(
   input: {
     readonly connectionError: string | null;
     readonly connectionState: EnvironmentConnectionPhase;
+    readonly lastStop?: "stopping" | "unresponsive" | undefined;
     readonly environmentLabel: string | null;
     readonly onReconnect: () => void;
   },
   resolve: MessageResolver = m,
 ): FloatingWorkingStatus | null {
   const environmentLabel = input.environmentLabel ?? resolve(msg("Environment"));
+  // The thread projection retains the last host event through disconnects.
+  // Show what was known without claiming that the remote process has stopped.
+  const stopLabel = (connection: string) =>
+    input.lastStop === "unresponsive"
+      ? resolve(msg("Stop unanswered · {connection}", { connection }))
+      : resolve(msg("Stop requested · {connection}", { connection }));
   const unavailable = (label: string): FloatingWorkingStatus => ({
     kind: "connection",
-    label,
+    label: input.lastStop ? stopLabel(label) : label,
     onPress: input.onReconnect,
   });
 
@@ -93,6 +100,14 @@ export function connectionFloatingStatus(
       return unavailable(resolve(msg("{environmentLabel} is not connected", { environmentLabel })));
     case "connecting":
     case "reconnecting":
+      return input.lastStop
+        ? {
+            kind: "stop",
+            unresponsive: input.lastStop === "unresponsive",
+            label: stopLabel(resolve(msg("Reconnecting…"))),
+            action: null,
+          }
+        : null;
     case "connected":
       return null;
   }

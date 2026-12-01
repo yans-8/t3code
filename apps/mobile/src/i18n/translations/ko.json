@@ -2713,7 +2713,6 @@
   "7ff0294b8921b3b7": "Last snapshot {time}",
   "8842c41bfc6a806b": "Retry {environment}",
   "67f951d4c43cf9b9": "Open saved draft · {thread}",
-  "477c6615298b96e7": "Loading environments…",
   "65c2f49badfb6581": "Open saved threads and drafts",
   "e1bf8ffec9bb1ca9": "Add an environment to see threads waiting on you.",
   "5a502c04ea8a5177": "Reconnect to see threads waiting on you.",
@@ -6312,5 +6311,12 @@
   "48cbd77fffac4713": "작업",
   "e100c021efa923d3": "심층",
   "eb7bd777ac8c6787": "{name} · {account}",
-  "769bce57b86d04ef": "햅틱 피드백"
+  "769bce57b86d04ef": "햅틱 피드백",
+  "7e01d1964345811e": "재시도를 요청했습니다.",
+  "e58003385fdeae25": "재시도할 수 없습니다. 다시 시도하세요.",
+  "1546504a7745716c": "환경 {count}개의 연결이 끊어졌습니다",
+  "543e3e20d4f57215": "다시 연결되면 보낼 수 있도록 메시지를 대기열에 추가하세요.",
+  "0782850b929cb176": "중지 요청에 응답 없음 · {connection}",
+  "4473810c17e76cc4": "중지 요청됨 · {connection}",
+  "5cfd987bb2498f9a": "이 이메일을 검토하려면 다시 연결하세요."
 }

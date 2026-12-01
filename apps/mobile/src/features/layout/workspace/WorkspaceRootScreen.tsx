@@ -74,18 +74,23 @@ function WorkspaceRootTitle(props: {
       ? m(TAB_TITLES[state.selectedTab])
       : gt("Navigation", { $context: "screen title when every navigation tab is hidden" });
   if (PERSONAL_SHELL && !settingsOpen) {
+    const title = (
+      <Text numberOfLines={1} className="font-t3-semibold text-base text-foreground">
+        {tabTitle}
+      </Text>
+    );
     return (
       <View className="flex-row items-center gap-1" style={{ width: maxWidth }}>
         <PersonalSettingsLogo />
-        <WorkspaceConnectionTitle
-          brand={
-            <Text numberOfLines={1} className="font-t3-semibold text-base text-foreground">
-              {tabTitle}
-            </Text>
-          }
-          maxWidth={Math.max(0, maxWidth - 48)}
-          onPress={props.onOpenEnvironments}
-        />
+        {state.selectedTab === "needsYou" ? (
+          title
+        ) : (
+          <WorkspaceConnectionTitle
+            brand={title}
+            maxWidth={Math.max(0, maxWidth - 48)}
+            onPress={props.onOpenEnvironments}
+          />
+        )}
       </View>
     );
   }
@@ -167,9 +172,7 @@ function WorkspaceRootContent() {
   );
   const showSectionConnectionTitle =
     !settingsOpen &&
-    (state.selectedTab === "needsYou" ||
-      state.selectedTab === "session" ||
-      state.selectedTab === "today") &&
+    (state.selectedTab === "session" || state.selectedTab === "today") &&
     workspaceConnectionStatusPresentation(workspaceState, m) !== null;
   const renderSectionConnectionTitle = () => (
     <WorkspaceSectionConnectionTitle

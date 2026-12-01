@@ -1464,6 +1464,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           </Animated.View>
         </ComposerSurface>
 
+        {canSend &&
+        !draftRunsLocally &&
+        queuedEdit === null &&
+        props.connectionState !== "connected" ? (
+          <Text className="pt-2 text-xs text-foreground-secondary">
+            {gt("Queue this message to send when reconnected.")}
+          </Text>
+        ) : null}
         {props.connectionState === "connected" && operateDenied ? (
           <Text className="pt-2 text-xs text-foreground-muted">
             <T>This connection cannot control this task. You can still edit your draft.</T>

@@ -161,9 +161,9 @@ export function SessionThreadBody(props: {
   /** The share of the pane the pinned reply may take before it scrolls. */
   readonly pinMaxHeight: `${number}%`;
   readonly prioritizePin?: boolean;
+  readonly pinnedFooter?: ReactNode;
   readonly emptyPin: string | null;
   readonly composerPlaceholder: string;
-  readonly onComposerFocusChange?: (focused: boolean) => void;
 }) {
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -299,6 +299,7 @@ export function SessionThreadBody(props: {
           onOpenMessageActions={setActionTarget}
         />
         {focusPin && waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
+        {focusPin ? props.pinnedFooter : null}
       </ScrollView>
     );
   } else if (props.artifact === null && props.emptyPin !== null) {
@@ -454,7 +455,6 @@ export function SessionThreadBody(props: {
             destination={shell?.title || props.composerPlaceholder}
             working={working}
             onStop={handleStop}
-            onFocusChange={props.onComposerFocusChange}
             inputRef={inputRef}
           />
           {actionTarget !== null ? (

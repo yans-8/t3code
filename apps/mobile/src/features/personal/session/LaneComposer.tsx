@@ -46,7 +46,6 @@ export function LaneComposer({
   destination,
   working,
   onStop,
-  onFocusChange,
   inputRef,
 }: {
   readonly threadRef: ScopedThreadRef;
@@ -55,7 +54,6 @@ export function LaneComposer({
   readonly placeholder: string;
   readonly working?: boolean;
   readonly onStop?: () => void;
-  readonly onFocusChange?: (focused: boolean) => void;
   readonly inputRef?: RefObject<TextInputInstance | null>;
 }) {
   const gt = useGT();
@@ -251,6 +249,10 @@ export function LaneComposer({
             </View>
           </ComposerDictationToolbar>
         </View>
+      ) : send === null && text.length === 0 && !voiceInput.isBusy ? (
+        <Text textRole="footnote" className="px-4 py-2 text-foreground-muted">
+          {gt("This connection cannot send")}
+        </Text>
       ) : (
         <View className="flex-row items-end gap-1.5 px-3 py-2">
           <AppTextInput
@@ -259,14 +261,8 @@ export function LaneComposer({
             value={text}
             onChangeText={(next) => setComposerDraftText(draftKey, next)}
             onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
-            onFocus={() => {
-              setEditorFocused(true);
-              onFocusChange?.(true);
-            }}
-            onBlur={() => {
-              setEditorFocused(false);
-              onFocusChange?.(false);
-            }}
+            onFocus={() => setEditorFocused(true)}
+            onBlur={() => setEditorFocused(false)}
             placeholder={send === null ? gt("This connection cannot send") : placeholder}
             editable={send !== null && !voiceInput.freezesEditor}
             multiline

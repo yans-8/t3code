@@ -22,6 +22,7 @@ import { useEnvironmentScope } from "../../../state/session";
 import { threadEnvironment, environmentThreadShells } from "../../../state/threads";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SessionPinnedCard, type SessionPinnedCardProps } from "./SessionPinnedCard";
 
@@ -156,29 +157,36 @@ function PlateActions({
           key={row.identity}
           disabled={!canOperate || busy !== null}
           accessibilityRole="button"
+          accessibilityHint={
+            lanes.some((lane) => lane.title === row.title)
+              ? gt("Open lane")
+              : gt("Start or resume lane")
+          }
           accessibilityState={{
             disabled: !canOperate || busy !== null,
             busy: busy === row.identity,
           }}
           onPress={() => void open(row)}
-          className="min-h-11 gap-1 justify-center rounded-xl bg-subtle px-3 py-2"
+          className="min-h-11 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2"
         >
-          <Text textRole="headline">{row.title}</Text>
-          {plate.headers.flatMap((header, index) => {
-            const value = row.cells[index];
-            return value && value !== row.title && header !== "#"
-              ? [
-                  <Text key={header} textRole="caption" className="text-foreground-muted">
+          <View className="min-w-0 flex-1 gap-1">
+            <Text textRole="headline">{row.title}</Text>
+            <View className="flex-row flex-wrap gap-x-3 gap-y-0.5">
+              {plate.headers.map((header, index) => {
+                const value = row.cells[index];
+                return value && value !== row.title && header !== "#" ? (
+                  <Text
+                    key={header}
+                    textRole="caption"
+                    className="max-w-full text-foreground-muted"
+                  >
                     {header} · {value}
-                  </Text>,
-                ]
-              : [];
-          })}
-          <Text textRole="footnote" className="font-t3-semibold">
-            {lanes.some((lane) => lane.title === row.title)
-              ? gt("Open lane")
-              : gt("Start or resume lane")}
-          </Text>
+                  </Text>
+                ) : null;
+              })}
+            </View>
+          </View>
+          <SymbolView name="chevron.right" size={13} tintColorClassName="accent-icon-subtle" />
         </Pressable>
       ))}
       {error ? (

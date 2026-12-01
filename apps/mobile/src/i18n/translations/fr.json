@@ -2712,7 +2712,6 @@
   "7ff0294b8921b3b7": "Last snapshot {time}",
   "8842c41bfc6a806b": "Retry {environment}",
   "67f951d4c43cf9b9": "Open saved draft · {thread}",
-  "477c6615298b96e7": "Loading environments…",
   "65c2f49badfb6581": "Open saved threads and drafts",
   "e1bf8ffec9bb1ca9": "Add an environment to see threads waiting on you.",
   "5a502c04ea8a5177": "Reconnect to see threads waiting on you.",
@@ -6328,5 +6327,12 @@
   "48cbd77fffac4713": "Travail",
   "e100c021efa923d3": "Approfondi",
   "eb7bd777ac8c6787": "{name} · {account}",
-  "769bce57b86d04ef": "Retour haptique"
+  "769bce57b86d04ef": "Retour haptique",
+  "7e01d1964345811e": "Nouvelle tentative demandée.",
+  "e58003385fdeae25": "Échec de la tentative. Réessayez.",
+  "1546504a7745716c": "{count, plural, one {{count} environnement déconnecté} other {{count} environnements déconnectés}}",
+  "543e3e20d4f57215": "Ajoutez ce message à la file pour l’envoyer à la reconnexion.",
+  "0782850b929cb176": "Arrêt sans réponse · {connection}",
+  "4473810c17e76cc4": "Arrêt demandé · {connection}",
+  "5cfd987bb2498f9a": "Reconnectez-vous pour vérifier cet e-mail."
 }

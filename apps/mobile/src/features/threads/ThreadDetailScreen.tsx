@@ -932,6 +932,7 @@ function ThreadDetailBody(
       {
         connectionError: props.connectionError,
         connectionState: props.connectionStateLabel,
+        lastStop: runStop?.state,
         environmentLabel: props.environmentLabel,
         onReconnect: props.onReconnectEnvironment,
       },

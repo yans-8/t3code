@@ -2716,7 +2716,6 @@
   "7ff0294b8921b3b7": "Last snapshot {time}",
   "8842c41bfc6a806b": "Retry {environment}",
   "67f951d4c43cf9b9": "Open saved draft · {thread}",
-  "477c6615298b96e7": "Loading environments…",
   "65c2f49badfb6581": "Open saved threads and drafts",
   "e1bf8ffec9bb1ca9": "Add an environment to see threads waiting on you.",
   "5a502c04ea8a5177": "Reconnect to see threads waiting on you.",
@@ -6334,5 +6333,12 @@
   "48cbd77fffac4713": "Arbeit",
   "e100c021efa923d3": "Vertieft",
   "eb7bd777ac8c6787": "{name} · {account}",
-  "769bce57b86d04ef": "Haptisches Feedback"
+  "769bce57b86d04ef": "Haptisches Feedback",
+  "7e01d1964345811e": "Erneuter Versuch angefordert.",
+  "e58003385fdeae25": "Erneuter Versuch fehlgeschlagen. Versuche es noch einmal.",
+  "1546504a7745716c": "{count, plural, one {{count} Umgebung getrennt} other {{count} Umgebungen getrennt}}",
+  "543e3e20d4f57215": "Stelle die Nachricht in die Warteschlange, um sie nach dem Wiederverbinden zu senden.",
+  "0782850b929cb176": "Keine Antwort auf Stopp · {connection}",
+  "4473810c17e76cc4": "Stopp angefordert · {connection}",
+  "5cfd987bb2498f9a": "Stelle die Verbindung wieder her, um diese E-Mail zu prüfen."
 }

@@ -70,48 +70,100 @@ function CoordinatorContent(props: {
 }) {
   const gt = useGT();
   const { items, artifact } = useLaneArtifact(props.threadRef, "plate");
-  const [pinCollapsed, setPinCollapsed] = useState(false);
-  const [composerFocused, setComposerFocused] = useState(false);
-  const collapsed = (props.compact && composerFocused) || pinCollapsed;
+  const [collapsed, setCollapsed] = useState(false);
   const canToggle = artifact !== null;
+  const latestResponse =
+    props.compact && canToggle
+      ? items.findLast(
+          ({ item }) =>
+            item.type === "assistant_message" && item.phase !== "commentary" && !item.delivery,
+        )?.item
+      : null;
+
+  const latestConversationReply =
+    latestResponse?.type === "assistant_message" && latestResponse.id !== artifact?.id
+      ? latestResponse
+      : null;
 
   return (
     <>
-      <Pressable
-        accessibilityRole={canToggle ? "button" : undefined}
-        accessibilityState={canToggle ? { expanded: !collapsed } : undefined}
-        disabled={!canToggle}
-        onPress={() => setPinCollapsed((value) => !value)}
-        className="h-11 flex-row items-center gap-2 border-b border-border px-4"
-      >
-        {canToggle ? (
-          <SymbolView
-            name={collapsed ? "chevron.right" : "chevron.down"}
-            size={13}
-            tintColorClassName="accent-icon-subtle"
-          />
-        ) : null}
-        <Text textRole="footnote" className="font-t3-bold text-foreground">
-          {gt("Plate")}
-        </Text>
-        {artifact === null ? null : (
-          <Text textRole="caption" className="text-foreground-muted">
-            <RelativeTime
-              timestamp={DateTime.formatIso(artifact.completedAt ?? artifact.updatedAt)}
+      {props.compact && artifact ? (
+        <View accessibilityRole="tablist" className="flex-row border-b border-border px-2">
+          {[
+            {
+              title: gt("Plate"),
+              open: !collapsed,
+              timestamp: latestConversationReply
+                ? null
+                : (artifact.completedAt ?? artifact.updatedAt),
+            },
+            {
+              title: gt("Conversation"),
+              open: collapsed,
+              timestamp: latestConversationReply?.completedAt ?? latestConversationReply?.updatedAt,
+            },
+          ].map((tab, index) => (
+            <Pressable
+              key={tab.title}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab.open }}
+              onPress={() => setCollapsed(index === 1)}
+              className={cn(
+                "min-h-11 flex-row items-center gap-1.5 border-b-2 px-3",
+                tab.open ? "border-primary" : "border-transparent",
+              )}
+            >
+              <Text
+                textRole="footnote"
+                className={tab.open ? "font-t3-bold" : "text-foreground-muted"}
+              >
+                {tab.title}
+              </Text>
+              {tab.timestamp ? (
+                <Text textRole="caption" className="text-foreground-muted">
+                  <RelativeTime timestamp={DateTime.formatIso(tab.timestamp)} />
+                </Text>
+              ) : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole={canToggle ? "button" : undefined}
+          accessibilityState={canToggle ? { expanded: !collapsed } : undefined}
+          disabled={!canToggle}
+          onPress={() => setCollapsed((value) => !value)}
+          className="h-11 flex-row items-center gap-2 border-b border-border px-4"
+        >
+          {canToggle ? (
+            <SymbolView
+              name={collapsed ? "chevron.right" : "chevron.down"}
+              size={13}
+              tintColorClassName="accent-icon-subtle"
             />
+          ) : null}
+          <Text textRole="footnote" className="font-t3-bold text-foreground">
+            {gt("Plate")}
           </Text>
-        )}
-      </Pressable>
+          {artifact === null ? null : (
+            <Text textRole="caption" className="text-foreground-muted">
+              <RelativeTime
+                timestamp={DateTime.formatIso(artifact.completedAt ?? artifact.updatedAt)}
+              />
+            </Text>
+          )}
+        </Pressable>
+      )}
       <SessionThreadBody
         threadRef={props.threadRef}
         items={items}
         artifact={artifact}
         PinnedCard={SessionPlateCard}
         pinCollapsed={collapsed}
-        pinMaxHeight={props.compact ? "48%" : "55%"}
+        pinMaxHeight="55%"
+        prioritizePin={props.compact}
         emptyPin={gt("The plate shows here when the coordinator posts a table.")}
         composerPlaceholder={gt("Ask the coordinator")}
-        onComposerFocusChange={setComposerFocused}
       />
     </>
   );
@@ -178,29 +230,28 @@ function LaneContent(props: {
       </Text>
     </View>
   );
+  const toggleConversation = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Conversation")}
+      onPress={() => setConversationOpen((value) => !value)}
+      className="min-h-11 flex-row items-center gap-1.5 px-4 active:opacity-70"
+    >
+      <SymbolView
+        name={collapsed ? "doc.text" : "bubble.left.and.bubble.right"}
+        size={12}
+        tintColorClassName="accent-icon-subtle"
+      />
+      <Text numberOfLines={1} textRole="caption" className="min-w-0 flex-1 text-foreground-muted">
+        {collapsed ? gt("Show pinned card") : gt("Conversation")}
+      </Text>
+    </Pressable>
+  );
   return (
     <>
       {props.hideHeader === true ? (
-        collapsible ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Conversation")}
-            onPress={() => setConversationOpen((value) => !value)}
-            className="min-h-11 flex-row items-center gap-1.5 border-b border-border-subtle px-4 active:opacity-70"
-          >
-            <SymbolView
-              name={collapsed ? "doc.text" : "bubble.left.and.bubble.right"}
-              size={12}
-              tintColorClassName="accent-icon-subtle"
-            />
-            <Text
-              numberOfLines={1}
-              textRole="caption"
-              className="min-w-0 flex-1 text-foreground-muted"
-            >
-              {collapsed ? gt("Show pinned card") : gt("Conversation")}
-            </Text>
-          </Pressable>
+        collapsed ? (
+          toggleConversation
         ) : null
       ) : (
         <View className="min-h-12 flex-row items-center gap-1 border-b border-border pe-1">
@@ -246,6 +297,7 @@ function LaneContent(props: {
         pinCollapsed={collapsed}
         pinMaxHeight="50%"
         prioritizePin={props.compact}
+        pinnedFooter={props.hideHeader && collapsible ? toggleConversation : null}
         emptyPin={null}
         composerPlaceholder={gt("Reply in this lane")}
       />

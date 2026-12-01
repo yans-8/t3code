@@ -1,12 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "../../lib/appHaptics";
-import { useGT } from "gt-react-native";
+import { AsyncResult } from "effect/reactivity";
+import { useGT, useMessages } from "gt-react-native";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type ScrollViewInstance, View } from "react-native";
+import { Pressable, type ScrollViewInstance, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
@@ -30,6 +32,8 @@ import {
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
+import { distinguishHost } from "../connection/environmentStatusText";
+import { workspaceConnectionStatusPresentation } from "../home/workspace-connection-status";
 import { NeedsYouList } from "./NeedsYouList";
 import {
   bumpNeedsYouSnoozeClock,
@@ -38,16 +42,24 @@ import {
   useNeedsYouQueue,
 } from "./needs-you-state";
 
-function HostAvailability({ host }: { readonly host: WorkspaceEnvironment }) {
+function HostAvailability({
+  host,
+  label,
+}: {
+  readonly host: WorkspaceEnvironment;
+  readonly label: string;
+}) {
   const gt = useGT();
   const snapshot = useAtomValue(shellSnapshotTimeAtom(host.environmentId));
-  const drafts = useAtomValue(composerDraftsAtom);
-  const saved = useThreadShells().filter((shell) => {
-    if (shell.environmentId !== host.environmentId) return false;
-    const draft = drafts[scopedThreadKey(scopeThreadRef(host.environmentId, shell.id))];
-    return draft && (draft.text.trim() || draft.attachments.length);
-  });
   const retry = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
+  const [retryState, setRetryState] = useState<"idle" | "requesting" | "requested" | "failed">(
+    "idle",
+  );
+  async function handleRetry() {
+    setRetryState("requesting");
+    const result = await retry(host.environmentId);
+    setRetryState(AsyncResult.isFailure(result) ? "failed" : "requested");
+  }
   const state =
     host.connectionState === "connected"
       ? gt("Syncing…")
@@ -57,7 +69,7 @@ function HostAvailability({ host }: { readonly host: WorkspaceEnvironment }) {
   return (
     <View className="gap-1">
       <Text textRole="footnote" className="text-foreground">
-        {host.environmentLabel} · {state}
+        {label} · {state}
       </Text>
       {snapshot !== null ? (
         <Text textRole="footnote">
@@ -66,17 +78,43 @@ function HostAvailability({ host }: { readonly host: WorkspaceEnvironment }) {
       ) : null}
       {host.connectionState !== "connected" ? (
         <Button
-          label={gt("Retry {environment}", { environment: host.environmentLabel })}
-          onPress={() => void retry(host.environmentId)}
+          label={gt("Retry")}
+          accessibilityLabel={gt("Retry {environment}", { environment: label })}
+          loading={retryState === "requesting"}
+          onPress={() => void handleRetry()}
         />
       ) : null}
-      {saved.map((shell) => (
-        <Button
-          key={shell.id}
-          label={gt("Open saved draft · {thread}", { thread: shell.title })}
-          onPress={() => openThreadDetail(scopeThreadRef(host.environmentId, shell.id))}
-        />
-      ))}
+      {retryState === "requested" || retryState === "failed" ? (
+        <Text accessibilityRole="alert" textRole="footnote">
+          {retryState === "requested" ? gt("Retry requested.") : gt("Could not retry. Try again.")}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function OfflineDrafts({ hosts }: { readonly hosts: ReadonlyArray<WorkspaceEnvironment> }) {
+  const gt = useGT();
+  const drafts = useAtomValue(composerDraftsAtom);
+  const hostIds = new Set(hosts.map((host) => host.environmentId));
+  const saved = useThreadShells().filter((shell) => {
+    if (!hostIds.has(shell.environmentId)) return false;
+    const draft = drafts[scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id))];
+    return draft && (draft.text.trim() || draft.attachments.length);
+  });
+  if (!saved.length) return null;
+  return (
+    <View className="gap-1 px-5 py-2">
+      {saved.map((shell) => {
+        const ref = scopeThreadRef(shell.environmentId, shell.id);
+        return (
+          <Button
+            key={scopedThreadKey(ref)}
+            label={gt("Open saved draft · {thread}", { thread: shell.title })}
+            onPress={() => openThreadDetail(ref)}
+          />
+        );
+      })}
     </View>
   );
 }
@@ -89,6 +127,8 @@ export function NeedsYouScreen() {
   const gt = useGT();
   const navigation = useNavigation();
   const queue = useNeedsYouQueue();
+  const m = useMessages();
+  const [showHosts, setShowHosts] = useState(false);
   const contentTopInset = useContentTopInset();
   const workspace = useWorkspaceTabs();
   const bottomClearance = workspace?.bottomClearance ?? 0;
@@ -146,23 +186,50 @@ export function NeedsYouScreen() {
   );
   const showStatus =
     isSyncingOrConnecting || pendingHosts.length > 0 || workspaceState.networkStatus === "offline";
-  const availability = showStatus ? (
-    <View className="gap-2 px-5 py-3">
-      {(pendingHosts.length ? pendingHosts : environments.filter((host) => host.isEnabled)).map(
-        (host) => (
-          <HostAvailability key={host.environmentId} host={host} />
-        ),
-      )}
-      {environments.length === 0 && isSyncingOrConnecting ? (
-        <Text textRole="footnote">{gt("Loading environments…")}</Text>
-      ) : null}
-      <Button
-        label={gt("Open saved threads and drafts")}
-        tone="secondary"
-        onPress={() => workspace?.dispatch({ type: "select", tab: "threads" })}
-      />
-    </View>
-  ) : null;
+  const statusHosts = pendingHosts.length
+    ? pendingHosts
+    : environments.filter((host) => host.isEnabled);
+  const availability =
+    showStatus && statusHosts.length > 0 ? (
+      <View className="px-5">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showHosts }}
+          className="min-h-11 flex-row items-center justify-between gap-2"
+          onPress={() => setShowHosts((open) => !open)}
+        >
+          <Text className="min-w-0 shrink text-sm font-t3-semibold text-foreground-muted">
+            {workspaceConnectionStatusPresentation(workspaceState, m)?.label ??
+              (pendingHosts.length
+                ? gt(
+                    "{count, plural, one {{count} environment disconnected} other {{count} environments disconnected}}",
+                    { count: pendingHosts.length },
+                  )
+                : gt("Syncing…"))}
+          </Text>
+          <SymbolView
+            name={showHosts ? "chevron.up" : "chevron.down"}
+            size={14}
+            tintColorClassName="accent-icon-muted"
+          />
+        </Pressable>
+        {showHosts ? (
+          <View className="gap-3 pb-3">
+            {statusHosts.map((host) => (
+              <HostAvailability
+                key={host.environmentId}
+                host={host}
+                label={distinguishHost(host, environments)}
+              />
+            ))}
+            <Button
+              label={gt("Environments")}
+              onPress={() => openSettings(navigation, "SettingsEnvironments")}
+            />
+          </View>
+        ) : null}
+      </View>
+    ) : null;
   const emptyContent =
     isOfflineOrDisconnected && !workspaceState.isLoadingConnections ? (
       !workspaceState.hasConnections ? (
@@ -217,8 +284,19 @@ export function NeedsYouScreen() {
           }}
         >
           {availability}
-          {queue.length === 0 ? emptyContent : null}
           <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} />
+          {showStatus && statusHosts.length > 0 ? (
+            <>
+              <OfflineDrafts hosts={statusHosts} />
+              <View className="px-5 py-2">
+                <Button
+                  label={gt("Open saved threads and drafts")}
+                  onPress={() => workspace?.dispatch({ type: "select", tab: "threads" })}
+                />
+              </View>
+            </>
+          ) : null}
+          {queue.length === 0 ? emptyContent : null}
         </View>
       </ScreenScrollView>
       <ThreadUndoNotice visible />

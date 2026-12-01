@@ -2764,7 +2764,6 @@
   "7ff0294b8921b3b7": "Last snapshot {time}",
   "8842c41bfc6a806b": "Retry {environment}",
   "67f951d4c43cf9b9": "Open saved draft · {thread}",
-  "477c6615298b96e7": "Loading environments…",
   "65c2f49badfb6581": "Open saved threads and drafts",
   "e1bf8ffec9bb1ca9": "Add an environment to see threads waiting on you.",
   "5a502c04ea8a5177": "Reconnect to see threads waiting on you.",
@@ -6408,5 +6407,12 @@
   "48cbd77fffac4713": "Рабочий",
   "e100c021efa923d3": "Углублённый",
   "eb7bd777ac8c6787": "{name} · {account}",
-  "769bce57b86d04ef": "Тактильный отклик"
+  "769bce57b86d04ef": "Тактильный отклик",
+  "7e01d1964345811e": "Запрошена повторная попытка.",
+  "e58003385fdeae25": "Повторная попытка не удалась. Попробуйте ещё раз.",
+  "1546504a7745716c": "{count, plural, one {Отключена {count} среда} few {Отключены {count} среды} many {Отключено {count} сред} other {Отключено сред: {count}}}",
+  "543e3e20d4f57215": "Добавьте сообщение в очередь для отправки после восстановления соединения.",
+  "0782850b929cb176": "Нет ответа на запрос остановки · {connection}",
+  "4473810c17e76cc4": "Запрошена остановка · {connection}",
+  "5cfd987bb2498f9a": "Восстановите соединение, чтобы проверить письмо."
 }

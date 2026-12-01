@@ -7,6 +7,8 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ConnectionEnvironmentRow } from "./ConnectionEnvironmentRow";
 
+import { distinguishHost } from "./environmentStatusText";
+
 type EnvironmentRowProps = ComponentProps<typeof ConnectionEnvironmentRow>;
 
 export function LocalEnvironmentList({
@@ -53,6 +55,7 @@ export function LocalEnvironmentList({
         <View key={environment.environmentId} collapsable={false}>
           <ConnectionEnvironmentRow
             environment={environment}
+            actionHostLabel={distinguishHost(environment, environments)}
             expanded={expandedId === environment.environmentId}
             onToggle={() => onToggle(environment.environmentId)}
             {...rowActions}

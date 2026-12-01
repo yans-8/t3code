@@ -2709,7 +2709,6 @@
   "7ff0294b8921b3b7": "Last snapshot {time}",
   "8842c41bfc6a806b": "Retry {environment}",
   "67f951d4c43cf9b9": "Open saved draft · {thread}",
-  "477c6615298b96e7": "Loading environments…",
   "65c2f49badfb6581": "Open saved threads and drafts",
   "e1bf8ffec9bb1ca9": "Add an environment to see threads waiting on you.",
   "5a502c04ea8a5177": "Reconnect to see threads waiting on you.",
@@ -6305,5 +6304,12 @@
   "48cbd77fffac4713": "作業",
   "e100c021efa923d3": "深掘り",
   "eb7bd777ac8c6787": "{name} · {account}",
-  "769bce57b86d04ef": "触覚フィードバック"
+  "769bce57b86d04ef": "触覚フィードバック",
+  "7e01d1964345811e": "再試行をリクエストしました。",
+  "e58003385fdeae25": "再試行できませんでした。もう一度お試しください。",
+  "1546504a7745716c": "{count} 件の環境が切断されています",
+  "543e3e20d4f57215": "メッセージをキューに入れ、再接続時に送信します。",
+  "0782850b929cb176": "停止要求に応答なし · {connection}",
+  "4473810c17e76cc4": "停止を要求しました · {connection}",
+  "5cfd987bb2498f9a": "このメールを確認するには再接続してください。"
 }

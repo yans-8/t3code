@@ -55,6 +55,7 @@ function connectionStatusLabel(
 export function ConnectionEnvironmentRow(props: {
   readonly environment: ConnectedEnvironmentSummary;
   readonly expanded: boolean;
+  readonly actionHostLabel?: string;
   readonly opensDetails?: boolean;
   readonly onToggle: () => void;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
@@ -110,14 +111,15 @@ export function ConnectionEnvironmentRow(props: {
     );
   };
 
+  const actionHostLabel = props.actionHostLabel ?? props.environment.environmentLabel;
   const toggleLabel = props.opensDetails
-    ? gt("Manage {environment}", { environment: props.environment.environmentLabel })
+    ? gt("Manage {environment}", { environment: actionHostLabel })
     : props.expanded
       ? gt("Collapse details for {environment}", {
-          environment: props.environment.environmentLabel,
+          environment: actionHostLabel,
         })
       : gt("Expand details for {environment}", {
-          environment: props.environment.environmentLabel,
+          environment: actionHostLabel,
         });
   const retryLabel =
     diagnosis && connectionState.attempt > 0
@@ -203,7 +205,7 @@ export function ConnectionEnvironmentRow(props: {
 
         <ThemedSwitch
           accessibilityLabel={gt("Enable {environment}", {
-            environment: props.environment.environmentLabel,
+            environment: actionHostLabel,
           })}
           style={{ alignSelf: "center" }}
           disabled={unsupported && !canRetry}
