@@ -160,6 +160,7 @@ export function SessionThreadBody(props: {
   readonly pinCollapsed: boolean;
   /** The share of the pane the pinned reply may take before it scrolls. */
   readonly pinMaxHeight: `${number}%`;
+  readonly prioritizePin?: boolean;
   readonly emptyPin: string | null;
   readonly composerPlaceholder: string;
   readonly onComposerFocusChange?: (focused: boolean) => void;
@@ -276,12 +277,15 @@ export function SessionThreadBody(props: {
     openMessageActions: setActionTarget,
   };
 
+  const focusPin = props.prioritizePin === true && props.artifact !== null && !props.pinCollapsed;
   let pin: ReactNode = null;
   if (props.artifact !== null && !props.pinCollapsed) {
     pin = (
       <ScrollView
-        style={{ maxHeight: props.pinMaxHeight }}
-        className="shrink-0 border-b border-border"
+        key={focusPin ? props.artifact.id : undefined}
+        style={focusPin ? undefined : { maxHeight: props.pinMaxHeight }}
+        className={focusPin ? "min-h-0 flex-1" : "shrink-0 border-b border-border"}
+        keyboardDismissMode="interactive"
         contentContainerClassName="px-4 py-3"
         keyboardShouldPersistTaps="handled"
       >
@@ -294,6 +298,7 @@ export function SessionThreadBody(props: {
           onQuoteIntoComposer={focusComposer}
           onOpenMessageActions={setActionTarget}
         />
+        {focusPin && waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
       </ScrollView>
     );
   } else if (props.artifact === null && props.emptyPin !== null) {
@@ -311,7 +316,9 @@ export function SessionThreadBody(props: {
           {pin}
           <ScrollView
             ref={scrollRef}
-            className="min-h-0 flex-1"
+            className={focusPin ? "hidden" : "min-h-0 flex-1"}
+            accessibilityElementsHidden={focusPin}
+            importantForAccessibility={focusPin ? "no-hide-descendants" : "auto"}
             contentContainerClassName="gap-3 px-4 py-3"
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
@@ -334,7 +341,7 @@ export function SessionThreadBody(props: {
             }}
             onScroll={handleScroll}
             onContentSizeChange={() => {
-              if (!expanded && nearBottomRef.current) {
+              if (!focusPin && !expanded && nearBottomRef.current) {
                 scrollRef.current?.scrollToEnd({ animated: false });
               }
             }}
@@ -417,7 +424,7 @@ export function SessionThreadBody(props: {
                 </Text>
               </View>
             ) : null}
-            {waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
+            {!focusPin && waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
           </ScrollView>
           {PERSONAL_SHELL && shell ? (
             <FocusedApprovalEntry

@@ -684,26 +684,6 @@ function PhoneSession(props: {
           )}
         </View>
       </GestureDetector>
-      {props.lanes.length >= 2 ? (
-        <View
-          accessibilityElementsHidden
-          className="flex-row items-center justify-center gap-1.5 border-b border-border-subtle py-1.5"
-        >
-          {props.lanes.map((lane, laneIndex) => (
-            <View
-              key={lane.key}
-              className={cn(
-                "h-1.5 rounded-full",
-                laneIndex === index
-                  ? "w-4 bg-foreground"
-                  : lane.status === "waiting"
-                    ? "w-1.5 bg-warning-foreground/70"
-                    : "w-1.5 bg-border",
-              )}
-            />
-          ))}
-        </View>
-      ) : null}
       {showInlineCoordinator ? (
         <View className="min-h-0 flex-1">{props.coordinatorPane()}</View>
       ) : props.lanes.length === 0 ? (

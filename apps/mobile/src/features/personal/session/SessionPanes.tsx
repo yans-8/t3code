@@ -161,11 +161,10 @@ function LaneContent(props: {
   const gt = useGT();
   const openLaneThread = useOpenLaneThread();
   const { items, artifact } = useLaneArtifact(props.threadRef, "item");
-  const [pinCollapsed, setPinCollapsed] = useState(false);
-  const [composerFocused, setComposerFocused] = useState(false);
+  const [conversationOpen, setConversationOpen] = useState(false);
   const collapsible = props.compact && artifact !== null;
-  const collapsed = collapsible && (pinCollapsed || composerFocused);
-  const summary = collapsed && artifact !== null ? laneArtifactSummary(artifact) : null;
+  const collapsed = collapsible && conversationOpen;
+  const summary = collapsed ? laneArtifactSummary(artifact) : null;
   const heading = (
     <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
       {props.working ? <View className="size-2 shrink-0 rounded-full bg-primary" /> : null}
@@ -185,13 +184,12 @@ function LaneContent(props: {
         collapsible ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ expanded: !collapsed }}
-            accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")}
-            onPress={() => setPinCollapsed((value) => !value)}
+            accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Conversation")}
+            onPress={() => setConversationOpen((value) => !value)}
             className="min-h-11 flex-row items-center gap-1.5 border-b border-border-subtle px-4 active:opacity-70"
           >
             <SymbolView
-              name={collapsed ? "chevron.right" : "chevron.down"}
+              name={collapsed ? "doc.text" : "bubble.left.and.bubble.right"}
               size={12}
               tintColorClassName="accent-icon-subtle"
             />
@@ -200,7 +198,7 @@ function LaneContent(props: {
               textRole="caption"
               className="min-w-0 flex-1 text-foreground-muted"
             >
-              {collapsed ? (summary ?? gt("Show pinned card")) : gt("Pinned card")}
+              {collapsed ? gt("Show pinned card") : gt("Conversation")}
             </Text>
           </Pressable>
         ) : null
@@ -213,7 +211,7 @@ function LaneContent(props: {
               accessibilityLabel={
                 collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")
               }
-              onPress={() => setPinCollapsed((value) => !value)}
+              onPress={() => setConversationOpen((value) => !value)}
               className="min-h-12 min-w-0 flex-1 flex-row items-center gap-1.5 ps-3"
             >
               <SymbolView
@@ -246,10 +244,10 @@ function LaneContent(props: {
         artifact={artifact}
         PinnedCard={props.PinnedCard ?? SessionPinnedCard}
         pinCollapsed={collapsed}
-        pinMaxHeight={props.compact ? "42%" : "50%"}
+        pinMaxHeight="50%"
+        prioritizePin={props.compact}
         emptyPin={null}
         composerPlaceholder={gt("Reply in this lane")}
-        onComposerFocusChange={setComposerFocused}
       />
     </>
   );
