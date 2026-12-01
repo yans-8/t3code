@@ -374,6 +374,22 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
   }),
 });
 
+import { refreshDiaApiGrant as readDiaApiGrant } from "../../app/DiaApiGrant.ts";
+
+export const refreshDiaApiGrant = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REFRESH_DIA_API_GRANT_CHANNEL,
+  payload: Schema.Literals(["yan", "sonam"]),
+  result: Schema.Union([
+    Schema.Struct({
+      status: Schema.Literal("ok"),
+      remainingUsd: Schema.Number,
+      checkedAt: Schema.String,
+    }),
+    Schema.Struct({ status: Schema.Literals(["sign-in", "unavailable"]) }),
+  ]),
+  handler: (account) => Effect.promise(() => readDiaApiGrant(account)),
+});
+
 export const openExternal = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.OPEN_EXTERNAL_CHANNEL,
   payload: Schema.String,

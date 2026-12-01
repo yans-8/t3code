@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "T3 OpenAI Credit Grant Reader",
+  "version": "1.0.0",
+  "description": "Read an OpenAI API grant for a user-initiated local T3 refresh.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://platform.openai.com/settings/profile/user*",
+        "https://platform.openai.com/settings/organization/billing/credit-grants*"
+      ],
+      "js": ["read-grant.js"]
+    }
+  ]
+}

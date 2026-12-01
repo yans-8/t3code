@@ -21,6 +21,35 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
   const snapshots = useClientSettings((settings) => settings.apiGrantSnapshots);
   const [editing, setEditing] = useState<(typeof accounts)[number][0] | null>(null);
   const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [status, setStatus] = useState<Partial<Record<"yan" | "sonam", "sign-in" | "unavailable">>>(
+    {},
+  );
+  const canRefresh =
+    typeof window !== "undefined" && Boolean(window.desktopBridge?.refreshDiaApiGrant);
+
+  async function refresh(account: "yan" | "sonam") {
+    if (!window.desktopBridge?.refreshDiaApiGrant || refreshing) return;
+    setRefreshing(true);
+    try {
+      const result = await window.desktopBridge.refreshDiaApiGrant(account);
+      if (result.status !== "ok") {
+        setStatus((old) => ({ ...old, [account]: result.status }));
+        return;
+      }
+      await persistClientSettingsPatch({
+        apiGrantSnapshots: {
+          ...snapshots,
+          [account]: { remainingUsd: result.remainingUsd, checkedAt: result.checkedAt },
+        },
+      });
+      setStatus((old) => ({ ...old, [account]: undefined }));
+    } catch {
+      setStatus((old) => ({ ...old, [account]: "unavailable" }));
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function save(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,31 +105,60 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
           const snapshot = snapshots[id];
           const expires = Date.parse(snapshot?.expiresOn ?? "");
           const checked = Date.parse(snapshot?.checkedAt ?? "");
-          const recorded = snapshot && Number.isFinite(expires) && Number.isFinite(checked);
+          const recorded = snapshot && Number.isFinite(checked);
           return (
             <div key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div>
                 <div className="text-sm">{label}</div>
                 <div className="text-xs text-muted-foreground">
                   {recorded
-                    ? expires + 86_400_000 <= now
-                      ? gt("Grant expired · Recorded {checked}", { checked: date.format(checked) })
-                      : gt("Expires {expires} · Recorded {checked}", {
-                          expires: date.format(expires),
-                          checked: date.format(checked),
-                        })
+                    ? !Number.isFinite(expires)
+                      ? gt("Verified {checked}", { checked: date.format(checked) })
+                      : expires + 86_400_000 <= now
+                        ? gt("Grant expired · Recorded {checked}", {
+                            checked: date.format(checked),
+                          })
+                        : gt("Expires {expires} · Recorded {checked}", {
+                            expires: date.format(expires),
+                            checked: date.format(checked),
+                          })
                     : gt("Balance unverified")}
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 {recorded && (
                   <span className="text-sm tabular-nums">
-                    {dollars.format(snapshot.remainingUsd)} / {dollars.format(snapshot.totalUsd)}
+                    {dollars.format(snapshot.remainingUsd)}
+                    {snapshot.totalUsd !== undefined
+                      ? ` / ${dollars.format(snapshot.totalUsd)}`
+                      : null}
                   </span>
+                )}
+                {status[id] === "sign-in" && (
+                  <span role="status" className="text-xs">
+                    <T>Sign in to OpenAI in Dia</T>
+                  </span>
+                )}
+                {status[id] === "unavailable" && (
+                  <span role="status" className="text-xs">
+                    <T>Could not verify the balance in Dia</T>
+                  </span>
+                )}
+                {canRefresh && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={refreshing || editing !== null}
+                    aria-label={gt("Refresh {label}’s balance", { label })}
+                    onClick={() => void refresh(id)}
+                  >
+                    <T>Refresh</T>
+                  </Button>
                 )}
                 <Button
                   variant="ghost"
                   size="sm"
+                  disabled={refreshing}
                   onClick={() => {
                     setEditing(id);
                     setError("");

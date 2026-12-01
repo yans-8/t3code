@@ -556,9 +556,9 @@ export type ThreadMenuLayout = typeof ThreadMenuLayout.Type;
 
 const ApiGrantSnapshot = Schema.Struct({
   remainingUsd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
-  totalUsd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0)),
+  totalUsd: Schema.optionalKey(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
   checkedAt: Schema.String,
-  expiresOn: Schema.String,
+  expiresOn: Schema.optionalKey(Schema.String),
 });
 const ApiGrantSnapshots = Schema.Struct({
   yan: Schema.optionalKey(ApiGrantSnapshot),
