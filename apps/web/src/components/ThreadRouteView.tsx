@@ -2,10 +2,10 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
@@ -13,6 +13,8 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundT
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
+import { toastManager } from "./ui/toast";
+import { useThreadActions } from "../hooks/useThreadActions";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import {
@@ -22,6 +24,7 @@ import {
 } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useEnvironmentScope } from "../state/session";
 import { useEnvironmentShellStatus } from "../state/shell";
 import { environmentThreadShells, threadFamilies, useEnvironmentThread } from "../state/threads";
 import {
@@ -220,10 +223,14 @@ export function ThreadRouteView({
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {
     redirect = <Navigate to="/" replace />;
-  } else if (offShellBlocked) {
+  } else if (offShellBlocked && renderState !== "archived") {
     // Before the shell bootstraps, a listed visible thread can still look off-shell.
     if (bootstrapComplete && unlistedThread !== null) redirect = <Navigate to="/" replace />;
-  } else if (renderState === "ready" || (renderState === "loading" && serverThreadShell !== null)) {
+  } else if (
+    renderState === "archived" ||
+    renderState === "ready" ||
+    (renderState === "loading" && serverThreadShell !== null)
+  ) {
     view = (
       <ChatView
         key={nextHandoffKey?.key}
@@ -240,10 +247,48 @@ export function ThreadRouteView({
       inert={background}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          {renderState === "archived" && serverThreadRef !== null && !hiddenByTagFilter ? (
+            <ArchivedThreadBanner
+              key={scopedThreadKey(serverThreadRef)}
+              threadRef={serverThreadRef}
+            />
+          ) : null}
+          {view}
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>
+  );
+}
+
+function ArchivedThreadBanner({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+  const { unarchiveThread } = useThreadActions();
+  const [pending, setPending] = useState(false);
+
+  const restore = async () => {
+    setPending(true);
+    try {
+      const result = await unarchiveThread(threadRef);
+      if (result._tag === "Failure") {
+        toastManager.add({ type: "error", title: gt("Failed to unarchive thread") });
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-sm">
+      <T>Archived thread</T>
+      {canOperate ? (
+        <Button size="sm" variant="outline" disabled={pending} onClick={restore}>
+          <T>Unarchive</T>
+        </Button>
+      ) : null}
+    </div>
   );
 }
 

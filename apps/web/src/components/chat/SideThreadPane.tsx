@@ -205,7 +205,7 @@ export default function SideThreadPane(props: {
       ) : comparesWithParent ? (
         <ComparePaneHeader paneRef={threadRef} hostRef={parentRef} />
       ) : null}
-      {renderState === "missing" ? (
+      {renderState === "missing" || renderState === "archived" ? (
         <p className="p-3 text-xs text-muted-foreground">
           {isSideChat ? (
             <T>This side chat was deleted.</T>
