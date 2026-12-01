@@ -425,7 +425,7 @@ export function UsageLimitsSection({
           (driver) => !hiddenDrivers.has(driver),
           (_, __, kind) => kind !== "agy" || !hiddenProviders.has("antigravity"),
         );
-  return (
+  const limits = (
     <div className="flex flex-col gap-4">
       <UsageLimitsPooled
         presentations={scoped}
@@ -447,21 +447,24 @@ export function UsageLimitsSection({
           />,
         ];
       })}
-      {defaultEnvironmentId && defaultEnvironment?.serverConfig ? (
-        <UsageDefaultModel
-          environmentId={defaultEnvironmentId}
-          providers={defaultEnvironment.serverConfig.providers}
-          now={now}
-          recommendationAccounts={
-            new Set(
-              (scoped.get(defaultEnvironmentId)?.serverConfig?.providers ?? []).map(
-                (provider) => provider.instanceId,
-              ),
-            )
-          }
-          environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
-        />
-      ) : null}
     </div>
+  );
+  if (!defaultEnvironmentId || !defaultEnvironment?.serverConfig) return limits;
+  return (
+    <UsageDefaultModel
+      environmentId={defaultEnvironmentId}
+      providers={defaultEnvironment.serverConfig.providers}
+      now={now}
+      recommendationAccounts={
+        new Set(
+          (scoped.get(defaultEnvironmentId)?.serverConfig?.providers ?? []).map(
+            (provider) => provider.instanceId,
+          ),
+        )
+      }
+      environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
+    >
+      {limits}
+    </UsageDefaultModel>
   );
 }

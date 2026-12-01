@@ -998,7 +998,7 @@ export function UsageLimitsPooled({
           key,
           label:
             pool.driver === "codex"
-              ? `${provider} ${accountCodes.get(account.key) ?? ""}`.trim()
+              ? `${provider} ${account.displayName ?? accountCodes.get(account.key) ?? ""}`.trim()
               : `${provider} · ${window.label}`,
           window: usagePaceWindow(account.driver, account.limits, allowance, now),
         });
@@ -1026,7 +1026,7 @@ export function UsageLimitsPooled({
           (account, window) => !hidden.has(limitWindowKey(account.driver, window)),
         )}
       />
-      <CapacitySummary verdict={verdict} />
+      <CapacitySummary verdict={verdict} now={now} />
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -1224,7 +1224,14 @@ function LimitVisibilityMenu({
   );
 }
 
-function CapacitySummary({ verdict }: { readonly verdict: ReturnType<typeof capacityVerdict> }) {
+function CapacitySummary({
+  verdict,
+  now,
+}: {
+  readonly verdict: ReturnType<typeof capacityVerdict>;
+  readonly now: number;
+}) {
+  const m = useMessages();
   const gt = useGT();
   if (!verdict.spare.length && !verdict.watch.length) return null;
   return (
@@ -1243,7 +1250,14 @@ function CapacitySummary({ verdict }: { readonly verdict: ReturnType<typeof capa
             <h2 className={cn("text-sm font-medium", tone)}>{label}</h2>
             {limits.map((limit) => (
               <div key={limit.key} className="flex justify-between gap-2 text-xs">
-                <span>{limit.label}</span>
+                <span>
+                  {limit.label}
+                  {limit.window.resetsAt ? (
+                    <span className="ml-1.5 text-muted-foreground" title={limit.window.resetsAt}>
+                      {formatResetsIn(limit.window, now, m, "in")}
+                    </span>
+                  ) : null}
+                </span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
                   {limit.spare !== null && limit.spare > 0
                     ? gt("{percent}% spare", { percent: limit.spare })

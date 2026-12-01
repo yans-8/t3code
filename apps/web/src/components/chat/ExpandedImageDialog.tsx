@@ -202,18 +202,6 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         >
           <XIcon aria-hidden="true" />
         </Button>
-        {preview.images.length > 1 && (
-          <Button
-            type="button"
-            size="icon"
-            variant="media-navigation"
-            className="left-0 top-auto bottom-0 translate-y-0 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2"
-            aria-label={gt("Previous media")}
-            onClick={() => navigateImage(-1)}
-          >
-            <ChevronLeftIcon className="size-5" />
-          </Button>
-        )}
         <MediaActions source={actionsSource} showTooltip={false}>
           <div className="relative isolate z-10 flex max-h-full max-w-[var(--media-width)] flex-col items-center">
             {item.type === "video" ? (
@@ -244,11 +232,44 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 onError={() => setFailedImageSrc(item.src)}
               />
             )}
-            <div className="mt-2 flex max-w-[var(--media-width)] items-center justify-center gap-1.5 text-xs text-white/80 max-sm:px-10">
-              <span className="truncate" aria-live="polite" aria-atomic="true">
+            <div className="mt-1.5 flex max-w-[var(--media-width)] items-center justify-center gap-1 rounded-lg bg-neutral-950 px-2 py-1 text-xs text-white shadow-md">
+              <span
+                title={item.name}
+                className="min-w-0 truncate"
+                aria-live="polite"
+                aria-atomic="true"
+              >
                 {item.name}
-                {preview.images.length > 1 ? ` (${index + 1}/${preview.images.length})` : ""}
               </span>
+              {preview.images.length > 1 && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="overlay"
+                  className="shrink-0 pointer-coarse:size-11"
+                  aria-label={gt("Previous media")}
+                  onClick={() => navigateImage(-1)}
+                >
+                  <ChevronLeftIcon className="size-5" />
+                </Button>
+              )}
+              {imageCount > 1 && (
+                <span aria-live="polite" className="shrink-0 tabular-nums">
+                  {index + 1}/{imageCount}
+                </span>
+              )}
+              {preview.images.length > 1 && (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="overlay"
+                  className="shrink-0 pointer-coarse:size-11"
+                  aria-label={gt("Next media")}
+                  onClick={() => navigateImage(1)}
+                >
+                  <ChevronRightIcon className="size-5" />
+                </Button>
+              )}
               {accessibilityDetails && item.source ? (
                 <SharedTooltipTrigger
                   render={
@@ -281,18 +302,6 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
             </div>
           </div>
         </MediaActions>
-        {preview.images.length > 1 && (
-          <Button
-            type="button"
-            size="icon"
-            variant="media-navigation"
-            className="right-0 top-auto bottom-0 translate-y-0 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2"
-            aria-label={gt("Next media")}
-            onClick={() => navigateImage(1)}
-          >
-            <ChevronRightIcon className="size-5" />
-          </Button>
-        )}
       </DialogPopup>
     </Dialog>
   );
