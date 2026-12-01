@@ -122,9 +122,8 @@ export function QuickPresetPicker(props: {
       resolve: messages,
     });
   const rows = ordered.map((slot) => {
-    const name = slot.name.trim().toLowerCase();
-    const original = slot.variants.get(provider) ?? slot.variants.get(undefined);
-    if (recommended && MODES.includes(name)) {
+    const isMode = MODES.includes(slot.name.trim().toLowerCase());
+    if (recommended && isMode) {
       const recommendation = recommendModelPreset(
         slot,
         props.entries,
@@ -139,8 +138,12 @@ export function QuickPresetPicker(props: {
         recommended: true,
       };
     }
+    const original =
+      !isMode && slot.variants.size === 1
+        ? slot.variants.values().next().value
+        : (slot.variants.get(provider) ?? slot.variants.get(undefined));
     const preset =
-      original && account && slot.variants.get(provider) === original
+      isMode && original && account && slot.variants.get(provider) === original
         ? {
             ...original,
             modelSelection: { ...original.modelSelection, instanceId: account.instanceId },

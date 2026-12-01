@@ -454,6 +454,10 @@ it.each([
   "shows the account the mode shortcut applies (personal limits: %s, shared use: %i)",
   async (personalTight, sharedUsed, buildAccount, deepAccount) => {
     const environmentId = EnvironmentId.make("recommended-presets-test");
+    const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
+    removeLocalStorageItem(preferenceKey);
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => removeLocalStorageItem(preferenceKey));
     const original = entries[0]!.snapshot;
     const yan = ProviderInstanceId.make("codex");
     const sonam = ProviderInstanceId.make("codex_codex_sonam");
@@ -504,6 +508,12 @@ it.each([
         modelSelection: { instanceId: yan, model: "sol" },
       },
     ];
+    const pinned: ModelPreset = {
+      id: "sonam-build",
+      name: "Sonam GPT - Build",
+      modelSelection: { instanceId: sonam, model: "sol" },
+    };
+    presets.push(pinned);
     presetStore.set(presets);
     const apply = vi.fn();
     await using screen = await render(
@@ -518,6 +528,7 @@ it.each([
         triggerAriaLabel="Choose model"
         keybindings={compileResolvedKeybindingsConfig([
           { key: "alt+2", command: "modelPicker.jump.2", when: "modelPickerOpen" },
+          { key: "alt+4", command: "modelPicker.jump.4", when: "modelPickerOpen" },
         ])}
         onInstanceModelChange={() => {}}
         modelPresets={{ current: presets[1]!.modelSelection, onApply: apply }}
@@ -545,5 +556,21 @@ it.each([
         modelSelection: { instanceId: buildAccount === "Yan" ? yan : sonam, model: "sol" },
       }),
     );
+
+    await trigger.click();
+    const pinnedRow = page.getByRole("button", { name: /^Sonam GPT - Build/ });
+    await expect
+      .element(pinnedRow.getByText("Sonam · Sol · Medium", { exact: true }))
+      .toBeVisible();
+    apply.mockClear();
+    await userEvent.keyboard("{Alt>}4{/Alt}");
+    expect(apply).toHaveBeenCalledExactlyOnceWith(pinned);
+
+    await trigger.click();
+    await page.getByRole("combobox", { name: "Preset provider" }).click();
+    await page.getByRole("option", { name: "Claude", exact: true }).click();
+    apply.mockClear();
+    await pinnedRow.click();
+    expect(apply).toHaveBeenCalledExactlyOnceWith(pinned);
   },
 );
