@@ -12,7 +12,7 @@ if (!installRequested) {
   const projectRoot = process.env.T3CODE_PROJECT_ROOT;
   if (!projectRoot) throw new Error("T3CODE_PROJECT_ROOT is not set.");
   linkEnvironment(projectRoot);
-  console.log("Worktree ready. Dependencies will install when needed.");
+  NodeFS.writeSync(1, "Worktree ready. Dependencies will install when needed.\n");
   process.exit(0);
 }
 
