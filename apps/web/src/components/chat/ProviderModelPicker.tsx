@@ -26,6 +26,7 @@ import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useEnvironmentModelPresets } from "../../hooks/useSettings";
+import { withoutComposerSpeed } from "../../modelPresets";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { QuickPresetPicker } from "./QuickPresetPicker";
@@ -166,12 +167,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const currentDriver = props.instanceEntries.find(
     (entry) => entry.instanceId === currentPresetSelection?.instanceId,
   )?.driverKind;
-  const withoutSpeed = (selection: ModelSelection): ModelSelection => ({
-    ...selection,
-    options: (selection.options ?? []).filter(
-      ({ id }) => id !== "serviceTier" && id !== "fastMode",
-    ),
-  });
   const sameProviderPreset = (modelSelection: ModelSelection, ignoreSpeed = false) =>
     currentPresetSelection !== null &&
     currentPresetSelection !== undefined &&
@@ -181,13 +176,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         instanceId === modelSelection.instanceId && driverKind === currentDriver,
     ) &&
     modelSelectionsEqual(
-      ignoreSpeed ? withoutSpeed(currentPresetSelection) : currentPresetSelection,
+      ignoreSpeed ? withoutComposerSpeed(currentPresetSelection) : currentPresetSelection,
       {
-        ...(ignoreSpeed ? withoutSpeed(modelSelection) : modelSelection),
+        ...(ignoreSpeed ? withoutComposerSpeed(modelSelection) : modelSelection),
         instanceId: currentPresetSelection.instanceId,
       },
     );
-  const presetIdentity = currentPresetSelection && withoutSpeed(currentPresetSelection);
+  const presetIdentity = currentPresetSelection && withoutComposerSpeed(currentPresetSelection);
   const matchesPreviousIdentity =
     previousPreset !== null &&
     Boolean(presetIdentity && modelSelectionsEqual(previousPreset.selection, presetIdentity));
@@ -203,7 +198,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           sameProviderPreset(modelSelection, true),
       ) ??
       matchingPresets[0] ??
-      presets.find(({ modelSelection }) => sameProviderPreset(modelSelection)))
+      presets.find(({ modelSelection }) => sameProviderPreset(modelSelection)) ??
+      presets.find(({ modelSelection }) => sameProviderPreset(modelSelection, true)))
     : undefined;
   // Speed has its own control. Keep the displayed preset across a speed-only edit.
   if (currentPreset && presetIdentity) {

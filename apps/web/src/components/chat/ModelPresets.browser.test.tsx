@@ -45,6 +45,7 @@ vi.mock(import("~/hooks/useSettings"), async (original) => {
 });
 
 import { render } from "../../../test/render";
+import { withoutComposerSpeed } from "../../modelPresets";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ComposerModelPicker } from "./ComposerFooterControls";
@@ -419,6 +420,7 @@ it("remembers accounts by provider and applies the same named slot to the chosen
   };
   await trigger.click();
   await choose(account, "AMS");
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).not.toMatchTextContent(/Fast/);
   await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
   await choose(provider, "Claude");
   await choose(account, "Claude Other");
@@ -430,7 +432,7 @@ it("remembers accounts by provider and applies the same named slot to the chosen
   await userEvent.keyboard("{Alt>}1{/Alt}");
   expect(apply).toHaveBeenCalledExactlyOnceWith({
     ...fast,
-    modelSelection: { ...fast.modelSelection, instanceId: ams },
+    modelSelection: { ...withoutComposerSpeed(fast.modelSelection), instanceId: ams },
   });
 
   await trigger.click();

@@ -24,6 +24,7 @@ import {
   modelPresetSlots,
   moveModelPreset,
   resolveModelPresetState,
+  withoutComposerSpeed,
 } from "../../modelPresets";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -128,10 +129,19 @@ export function QuickPresetPicker(props: {
       resolve: messages,
     });
   const rows = ordered.map((slot) => {
+    const speedFree = (preset: ModelPreset) => ({
+      ...preset,
+      modelSelection: withoutComposerSpeed(preset.modelSelection),
+    });
     const isMode = modelPresetMode(slot.name) !== null;
     if (recommended && isMode) {
       const recommendation = recommendModelPreset(
-        slot,
+        {
+          ...slot,
+          variants: new Map(
+            [...slot.variants].map(([driver, preset]) => [driver, speedFree(preset)]),
+          ),
+        },
         props.entries,
         now,
         props.getModelDisabledReason,
@@ -155,7 +165,13 @@ export function QuickPresetPicker(props: {
             modelSelection: { ...original.modelSelection, instanceId: account.instanceId },
           }
         : original;
-    return { slot, preset, state: preset ? resolve(preset) : null, recommended: false };
+    const selection = preset && speedFree(preset);
+    return {
+      slot,
+      preset: selection,
+      state: selection ? resolve(selection) : null,
+      recommended: false,
+    };
   });
   const showRow = (row: (typeof rows)[number]) => !recommended || edit !== null || row.recommended;
   const labels = modelJumpLabelsByKey(

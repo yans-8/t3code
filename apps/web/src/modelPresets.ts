@@ -5,12 +5,62 @@ import type {
   ProviderInstanceId,
   ProviderOptionDescriptor,
 } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import { getProviderOptionCurrentValue, getProviderOptionStatedValue } from "@t3tools/shared/model";
 import { msg } from "gt-react";
 
 import { getTriggerDisplayModelName } from "./components/chat/providerIconUtils";
 import { m, type MessageResolver } from "./i18n/messages";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "./providerInstances";
+
+function isComposerSpeedOption(id: string) {
+  return id === "serviceTier" || id === "fastMode";
+}
+
+export function withoutComposerSpeed(selection: ModelSelection): ModelSelection {
+  if (!selection.options?.some(({ id }) => isComposerSpeedOption(id))) return selection;
+  return {
+    ...selection,
+    options: selection.options.filter(({ id }) => !isComposerSpeedOption(id)),
+  };
+}
+
+export function applyComposerPreset(
+  preset: ModelSelection,
+  current: ModelSelection,
+  entries: readonly ProviderInstanceEntry[],
+): ModelSelection {
+  const speedDescriptor = (selection: ModelSelection) =>
+    entries
+      .find(({ instanceId }) => instanceId === selection.instanceId)
+      ?.models.find(({ slug }) => slug === selection.model)
+      ?.capabilities?.optionDescriptors?.find(({ id }) => isComposerSpeedOption(id));
+  const target = speedDescriptor(preset);
+  const source = speedDescriptor(current);
+  const selection = withoutComposerSpeed(preset);
+  if (!source || !target) return selection;
+  const currentValue =
+    getProviderOptionStatedValue(source.id, current) ?? getProviderOptionCurrentValue(source);
+  const tier =
+    source.type === "boolean"
+      ? currentValue === true
+        ? "Fast"
+        : "Standard"
+      : source.options.find(({ id }) => id === currentValue)?.label;
+  const nextValue =
+    target.type === "boolean"
+      ? tier === "Standard"
+        ? false
+        : tier === "Fast"
+          ? true
+          : undefined
+      : target.options.find(({ label }) => label === tier)?.id;
+  return nextValue === undefined
+    ? selection
+    : {
+        ...selection,
+        options: [...(selection.options ?? []), { id: target.id, value: nextValue }],
+      };
+}
 
 export type ModelPresetState =
   | { readonly kind: "ready"; readonly entry: ProviderInstanceEntry; readonly summary: string }

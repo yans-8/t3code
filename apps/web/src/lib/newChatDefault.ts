@@ -2,7 +2,12 @@ import type { ProjectId, ServerProvider } from "@t3tools/contracts";
 import type { ResolvedProjectSettings } from "@t3tools/shared/projectSettings";
 
 import { recommendModelPreset } from "../components/usage/recommendModelPreset";
-import { modelPresetMode, modelPresetSlots } from "../modelPresets";
+import {
+  applyComposerPreset,
+  modelPresetMode,
+  modelPresetSlots,
+  withoutComposerSpeed,
+} from "../modelPresets";
 import { providerInstanceEntriesFor } from "../providerInstances";
 
 export function resolveNewChatDefault(
@@ -30,5 +35,9 @@ export function resolveNewChatDefault(
         ? "Hidden model"
         : null,
     );
-  return recommendation?.preset.modelSelection ?? settings.defaultModelSelection;
+  if (!recommendation) return settings.defaultModelSelection;
+  const selection = recommendation.preset.modelSelection;
+  return settings.defaultModelSelection
+    ? applyComposerPreset(selection, settings.defaultModelSelection, entries)
+    : withoutComposerSpeed(selection);
 }

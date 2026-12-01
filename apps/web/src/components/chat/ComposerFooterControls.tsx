@@ -8,6 +8,7 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
+import { applyComposerPreset } from "../../modelPresets";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -376,7 +377,9 @@ export function ComposerModelPicker({
           onMultipleModelSelectionsChange(null);
           onProviderModelSelect(modelSelection.instanceId, modelSelection.model, {
             focusComposer: !pickerProps.isComposerOwned,
-            modelOptions: modelSelection.options ?? [],
+            modelOptions:
+              applyComposerPreset(modelSelection, selectedModelSelection, instanceEntries)
+                .options ?? [],
           });
         },
       }}
