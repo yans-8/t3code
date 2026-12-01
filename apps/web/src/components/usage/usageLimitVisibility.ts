@@ -96,11 +96,10 @@ function windowPace(window: ServerProviderUsageWindow, now: number): number | nu
 }
 
 export const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
-const SONAM_OVERFLOW_POINTS = 30;
-
-function modelAccountSpare(provider: ServerProvider, model: string, now: number) {
+function modelAccountCapacity(provider: ServerProvider, model: string, now: number) {
   const limits = provider.usageLimits;
   if (!limits || limits.unavailable) return null;
+  const isSonam = provider.instanceId === SONAM_CODEX_ACCOUNT;
   const windows = limits.windows.filter(
     (window) =>
       (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
@@ -110,13 +109,20 @@ function modelAccountSpare(provider: ServerProvider, model: string, now: number)
   if (windows.length === 0) return null;
   const measured = windows.flatMap((window) => {
     const remaining = remainingPercent(window);
-    if (remaining <= 15) return [-Infinity];
+    if (!isSonam && remaining <= 15) return [{ spare: -Infinity, spendable: -Infinity }];
     const pace = windowPace(usagePaceWindow(provider.driver, limits, window, now), now);
-    if (pace !== null) return [remaining - pace];
-    // An untouched window without a clock constrains absolute capacity but has no measurable pace.
-    return remaining === 100 ? [] : [-Infinity];
+    if (pace === null) {
+      // An untouched window without a clock has no measurable pace.
+      return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity }];
+    }
+    const spare = remaining - pace;
+    const buffer = isSonam ? Math.ceil(Math.max(pace * 0.3, 5)) : 0;
+    return [{ spare, spendable: spare - buffer }];
   });
-  return measured.length === 0 ? 0 : Math.min(...measured);
+  return {
+    spare: measured.length ? Math.min(...measured.map(({ spare }) => spare)) : 0,
+    spendable: measured.length ? Math.min(...measured.map(({ spendable }) => spendable)) : 0,
+  };
 }
 
 export function modelAccountRecommendationCapacity(
@@ -124,13 +130,14 @@ export function modelAccountRecommendationCapacity(
   model: string,
   now: number,
 ) {
-  const spare = modelAccountSpare(provider, model, now);
-  if (provider.instanceId !== SONAM_CODEX_ACCOUNT) return { spare, spendable: spare };
+  const capacity = modelAccountCapacity(provider, model, now);
+  if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
+    return capacity ?? { spare: null, spendable: null };
+  }
 
   const checkedAt = Date.parse(provider.usageLimits?.checkedAt ?? "");
   const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
-  if (!fresh || spare === null || spare < SONAM_OVERFLOW_POINTS) return null;
-  return { spare, spendable: spare - SONAM_OVERFLOW_POINTS };
+  return fresh && capacity && capacity.spendable > 0 ? capacity : null;
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.

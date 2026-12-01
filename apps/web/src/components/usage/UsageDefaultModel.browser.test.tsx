@@ -256,10 +256,10 @@ it("saves the selected account's preset and its options on the requested environ
 });
 
 it.each([
-  [51, false],
-  [50, true],
+  [74, false],
+  [73, true],
 ])(
-  "honors the shared Codex reserve with %i percent session use",
+  "honors the relative shared Codex buffer with %i percent session use",
   async (usedPercent, recommended) => {
     const sharedWithLimits = {
       ...shared,
@@ -292,6 +292,50 @@ it.each([
     await expect
       .element(screen.getByRole("button", { name: /Personal Codex · Terra/ }))
       .toBeVisible();
+  },
+);
+
+it.each([
+  [13, 308, 0, true],
+  [8, 308, 0, false],
+  [13, 308, 31, false],
+])(
+  "applies Sonam's reset-aware buffer with remaining percentage %i, reset in %i min and snapshot age %i min",
+  async (remaining, resetMinutes, checkedMinutesAgo, recommended) => {
+    const minute = 60_000;
+    const sharedWithLimits = {
+      ...shared,
+      usageLimits: {
+        checkedAt: new Date(now - checkedMinutesAgo * minute).toISOString(),
+        windows: [
+          {
+            id: "weekly",
+            label: "Weekly",
+            kind: "weekly" as const,
+            usedPercent: 100 - remaining,
+            resetsAt: new Date(now + (6 * 24 + 2) * 60 * minute).toISOString(),
+            windowDurationMins: 10_080,
+          },
+        ],
+        resetCredits: {
+          availableCount: 1,
+          nextExpiresAt: new Date(now + resetMinutes * minute).toISOString(),
+        },
+      },
+    };
+    await using screen = await render(
+      <UsageDefaultModel
+        environmentId={remoteId}
+        providers={[...providers, sharedWithLimits]}
+        now={now}
+      />,
+    );
+    const recommendation = screen.getByRole("button", { name: /Sonam · Terra/ });
+    if (recommended) {
+      await expect.element(recommendation.getByText("5% spare", { exact: true })).toBeVisible();
+    } else {
+      await expect.element(recommendation).not.toBeInTheDocument();
+    }
   },
 );
 

@@ -113,7 +113,18 @@ describe("UsageLimitsPooled next refill", () => {
         EnvironmentId.make("desk"),
         {
           entry: { target: { label: "Desk" } },
-          serverConfig: { providers: [sonam] },
+          serverConfig: {
+            providers: [
+              sonam,
+              {
+                ...managedChatGpt("yan", "Yan"),
+                usageLimits: {
+                  checkedAt,
+                  windows: [{ ...sonam.usageLimits.windows[0]!, usedPercent: 50 }],
+                },
+              },
+            ],
+          },
         },
       ],
     ]);
@@ -121,10 +132,13 @@ describe("UsageLimitsPooled next refill", () => {
       <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
     );
     await expect.element(screen.getByText("85% spare", { exact: true })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: /Yan: 50% left/ })).toBeVisible();
+    await expect.element(screen.getByText("74% left", { exact: true })).not.toBeInTheDocument();
     await screen
       .getByRole("button", { name: /Sonam: 98% left.*13% pace to banked reset expiry/ })
       .click();
     await expect.element(page.getByText("Auto refill", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/of pool/)).not.toBeInTheDocument();
     await expect.element(page.getByText("Banked resets", { exact: true })).toBeVisible();
     await expect.element(page.getByText(/3 banked · expires in 21h 5m/)).toBeVisible();
   });
@@ -226,13 +240,19 @@ describe("UsageLimitsPooled next refill", () => {
     } finally {
       await page.viewport(viewport.width, viewport.height);
     }
-    await expect.element(screen.getByText("↻ +30%", { exact: true })).toBeVisible();
-    await expect.element(screen.getByText("↻ +30% in 30m")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /^Personal Account: 40% left.*30m/ }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /^Work Account: 80% left.*30m/ }))
+      .not.toBeInTheDocument();
 
     await screen.rerender(
       <UsageLimitsPooled presentations={presentations} now={Date.parse("2026-10-25T18:00:00Z")} />,
     );
-    await expect.element(screen.getByText(/^↻ \+\d+%$/)).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: /^Personal Account: 40% left.*30m/ }))
+      .not.toBeInTheDocument();
   });
 });
 

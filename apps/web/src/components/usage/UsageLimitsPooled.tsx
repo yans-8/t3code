@@ -248,7 +248,7 @@ function SegmentPopover({
             {gt("{timeLeft}% left by now", { timeLeft })}
           </Row>
         ) : null}
-        {reset && reset.restoresPercent > 0 ? (
+        {account.driver !== "codex" && reset && reset.restoresPercent > 0 ? (
           <Row label={gt("Restores", { $context: "a reset credit restores part of the pool" })}>
             {gt("+{percent}% of pool", { percent: reset.restoresPercent })}
           </Row>
@@ -700,6 +700,7 @@ function PoolWindowCard({
   label,
   description,
   accountCodes,
+  separateAccounts,
 }: {
   readonly pool: LimitPoolWindow;
   readonly color: string;
@@ -707,6 +708,7 @@ function PoolWindowCard({
   readonly description?: string | undefined;
   readonly label?: string | null | undefined;
   readonly accountCodes?: ReadonlyMap<string, string> | undefined;
+  readonly separateAccounts: boolean;
 }) {
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
@@ -714,10 +716,10 @@ function PoolWindowCard({
     <LimitWindowRow
       label={label === null ? null : (label ?? pool.label)}
       description={description}
-      remaining={pool.remainingPercent}
-      pace={pool.pace}
+      remaining={separateAccounts ? null : pool.remainingPercent}
+      pace={separateAccounts ? null : pool.pace}
       detail={
-        nextRefill && pool.columns.length > 1 ? (
+        !separateAccounts && nextRefill && pool.columns.length > 1 ? (
           <T context="usage limit refill">
             <span className="font-medium text-foreground">
               ↻ +<Var>{nextRefill.restoresPercent}</Var>%
@@ -742,7 +744,7 @@ function LimitWindowRow({
 }: {
   readonly label: string | null;
   readonly description?: string | undefined;
-  readonly remaining: number;
+  readonly remaining: number | null;
   readonly pace?: Parameters<typeof PaceIcon>[0]["pace"] | null;
   readonly detail?: ReactNode;
   readonly children: ReactNode;
@@ -761,7 +763,11 @@ function LimitWindowRow({
         ) : label ? (
           <span className="font-medium">{label}</span>
         ) : null}
-        <span className="font-semibold tabular-nums">{gt("{remaining}% left", { remaining })}</span>
+        {remaining !== null ? (
+          <span className="font-semibold tabular-nums">
+            {gt("{remaining}% left", { remaining })}
+          </span>
+        ) : null}
         {pace ? <PaceIcon pace={pace} /> : null}
         {detail ? <span className="text-muted-foreground tabular-nums">{detail}</span> : null}
       </div>
@@ -849,6 +855,7 @@ function PoolSection({
             now={now}
             label={details?.label}
             description={details?.description}
+            separateAccounts={pool.driver === "codex"}
             accountCodes={
               pool.driver === "codex" && accountCodes.size > 1 ? accountCodes : undefined
             }
