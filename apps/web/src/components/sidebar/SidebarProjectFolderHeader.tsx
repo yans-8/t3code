@@ -3,7 +3,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { ContextMenuSource, ThreadFolder } from "@t3tools/contracts";
 import { ChevronDownIcon, FolderIcon, SquarePenIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, type ReactNode } from "react";
+import { memo, type DragEvent, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -44,6 +44,22 @@ type FolderContextMenuHandler = (
   source: ContextMenuSource,
 ) => void;
 
+export type SidebarFolderPlacement = "before" | "after";
+type FolderReorder = (fromId: string, toId: string, placement: SidebarFolderPlacement) => void;
+
+const FOLDER_ORDER_TARGET = "data-sidebar-folder-order-target";
+let folderOrderTarget: HTMLElement | null = null;
+
+function clearFolderOrderTarget() {
+  folderOrderTarget?.removeAttribute(FOLDER_ORDER_TARGET);
+  folderOrderTarget = null;
+}
+
+function folderPlacement(event: DragEvent<HTMLElement>): SidebarFolderPlacement {
+  const bounds = event.currentTarget.getBoundingClientRect();
+  return event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+}
+
 /**
  * A folder in the boring sidebar. It reads like a shelf header: a trailing count and
  * chevron, with the count only while closed and a status dot whenever hidden threads
@@ -61,6 +77,7 @@ function SidebarFolder(props: {
   onToggle: () => void;
   onContextMenu: FolderContextMenuHandler;
   action?: ReactNode;
+  reorder?: { kind: "personal" | "project"; id: string; move: FolderReorder } | undefined;
 }) {
   const m = useMessages();
   const { rowId, collapsed, hiddenThreads } = props;
@@ -81,6 +98,8 @@ function SidebarFolder(props: {
     : null;
   const hasCount = collapsed && hiddenThreads.length > 0;
   const hasAction = props.action !== undefined;
+  const { reorder } = props;
+  const dragType = reorder ? `application/x-t3-sidebar-${reorder.kind}-folder` : null;
   return (
     <li
       {...folderDropTargetProps(props.dropFolderId)}
@@ -91,12 +110,47 @@ function SidebarFolder(props: {
           type="button"
           data-sidebar-row={rowId}
           aria-expanded={!collapsed}
+          draggable={reorder !== undefined}
           onClick={props.onToggle}
+          onDragStart={(event) => {
+            if (!dragType || !reorder) return;
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData(dragType, reorder.id);
+          }}
+          onDragOver={(event) => {
+            if (!dragType || !event.dataTransfer.types.includes(dragType)) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+            const target = event.currentTarget;
+            if (target !== folderOrderTarget) clearFolderOrderTarget();
+            folderOrderTarget = target;
+            target.setAttribute(FOLDER_ORDER_TARGET, folderPlacement(event));
+          }}
+          onDragLeave={(event) => {
+            if (
+              event.currentTarget === folderOrderTarget &&
+              !(
+                event.relatedTarget instanceof Node &&
+                event.currentTarget.contains(event.relatedTarget)
+              )
+            ) {
+              clearFolderOrderTarget();
+            }
+          }}
+          onDragEnd={clearFolderOrderTarget}
+          onDrop={(event) => {
+            if (!dragType || !reorder) return;
+            const fromId = event.dataTransfer.getData(dragType);
+            if (!fromId) return;
+            event.preventDefault();
+            clearFolderOrderTarget();
+            if (fromId !== reorder.id) reorder.move(fromId, reorder.id, folderPlacement(event));
+          }}
           onContextMenu={(event) => {
             event.preventDefault();
             props.onContextMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
           }}
-          className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[sidebar-folder-order-target]:after:pointer-events-none data-[sidebar-folder-order-target]:after:absolute data-[sidebar-folder-order-target]:after:inset-x-1 data-[sidebar-folder-order-target]:after:z-20 data-[sidebar-folder-order-target]:after:h-0.5 data-[sidebar-folder-order-target]:after:rounded-full data-[sidebar-folder-order-target]:after:bg-primary data-[sidebar-folder-order-target=before]:after:top-0 data-[sidebar-folder-order-target=after]:after:bottom-0"
         >
           {props.icon}
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
@@ -163,6 +217,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   children: readonly ReactNode[];
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
+  onReorder?: FolderReorder | undefined;
   onContextMenu: (
     group: SidebarProjectSnapshot,
     position: { x: number; y: number },
@@ -184,6 +239,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       rows={props.children}
       onToggle={() => props.onToggle(group)}
       onContextMenu={(position, source) => props.onContextMenu(group, position, source)}
+      reorder={props.onReorder && { kind: "project", id: group.projectKey, move: props.onReorder }}
       action={
         <SharedTooltipTrigger
           render={
@@ -217,6 +273,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
   hiddenThreads: readonly EnvironmentThreadShell[];
   children: readonly ReactNode[];
   onToggle: (folderId: string) => void;
+  onReorder?: FolderReorder | undefined;
   onContextMenu: (
     folder: ThreadFolder,
     position: { x: number; y: number },
@@ -236,6 +293,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
       rows={props.children}
       onToggle={() => props.onToggle(folder.id)}
       onContextMenu={(position, source) => props.onContextMenu(folder, position, source)}
+      reorder={props.onReorder && { kind: "personal", id: folder.id, move: props.onReorder }}
     />
   );
 });

@@ -87,6 +87,7 @@ async function renderSidebar(
     createFolder: vi.fn().mockResolvedValue(null),
     createFolderWithThreads: vi.fn().mockResolvedValue(undefined),
     renameFolder: vi.fn().mockResolvedValue(undefined),
+    reorderFolders: vi.fn(),
     deleteFolder: vi.fn(),
   });
   vi.mocked(useProjects).mockReturnValue([workspace]);

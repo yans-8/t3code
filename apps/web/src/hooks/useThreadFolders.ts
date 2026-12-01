@@ -162,6 +162,17 @@ export function useThreadFolders() {
     );
   };
 
+  const reorderFolders = (fromId: string, toId: string, placement: "before" | "after") => {
+    if (fromId === toId) return;
+    const before = currentFolders();
+    const folder = before.find((candidate) => candidate.id === fromId);
+    const next = before.filter((candidate) => candidate.id !== fromId);
+    const targetIndex = next.findIndex((candidate) => candidate.id === toId);
+    if (folder === undefined || targetIndex === -1) return;
+    next.splice(targetIndex + (placement === "after" ? 1 : 0), 0, folder);
+    if (next.some((candidate, index) => candidate !== before[index])) writeFolders(next);
+  };
+
   // Threads keep the deleted folder's tag, which matches nothing, so Undo brings every
   // member back, archived and unloaded ones included.
   const deleteFolder = (folderId: string) => {
@@ -193,6 +204,7 @@ export function useThreadFolders() {
     createFolder,
     createFolderWithThreads,
     renameFolder,
+    reorderFolders,
     deleteFolder,
   };
 }

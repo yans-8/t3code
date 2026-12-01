@@ -149,7 +149,7 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { getClientSettings, updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -317,6 +317,7 @@ import {
 import {
   SidebarPersonalFolderHeader,
   SidebarProjectFolderHeader,
+  type SidebarFolderPlacement,
   sidebarFolderRowId,
   sidebarPersonalFolderKey,
 } from "./sidebar/SidebarProjectFolderHeader";
@@ -1220,6 +1221,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const threadFolders = useThreadFolders();
   const { touch } = useTouchLayout();
+  const reorderProjectFolder = useStableCallback(
+    (fromId: string, toId: string, placement: SidebarFolderPlacement) => {
+      const from = projectGroups.find((group) => group.projectKey === fromId);
+      const to = projectGroups.find((group) => group.projectKey === toId);
+      if (!from || from.archived || !to || to.archived) return;
+      const memberKeys = (group: SidebarProjectSnapshot) =>
+        group.memberProjects.map((member) => member.physicalProjectKey);
+      const state = useUiStateStore.getState();
+      state.reorderProjects(
+        projectGroups.flatMap(memberKeys),
+        memberKeys(from),
+        memberKeys(to),
+        placement,
+      );
+      if (
+        useUiStateStore.getState().projectOrder !== state.projectOrder &&
+        getClientSettings().sidebarProjectSortOrder !== "manual"
+      ) {
+        void updateClientSettings({ sidebarProjectSortOrder: "manual" });
+      }
+    },
+  );
+  const reorderPersonalFolder = useStableCallback(threadFolders.reorderFolders);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const newThreadContext = useHandleNewThread();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
@@ -4465,6 +4489,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               hiddenThreads={folder.hiddenThreads}
                               onToggle={togglePersonalFolder}
                               onContextMenu={handlePersonalFolderContextMenu}
+                              onReorder={
+                                !touch && threadFolders.available
+                                  ? reorderPersonalFolder
+                                  : undefined
+                              }
                             >
                               {renderFolderThreads(folderKey, folder)}
                             </SidebarPersonalFolderHeader>,
@@ -4480,6 +4509,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
+                              onReorder={
+                                !touch && !folder.group.archived ? reorderProjectFolder : undefined
+                              }
                             >
                               {renderFolderThreads(folder.group.projectKey, folder)}
                             </SidebarProjectFolderHeader>,

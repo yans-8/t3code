@@ -41,6 +41,7 @@ import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/en
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
+import { useUiStateStore } from "../uiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
@@ -276,6 +277,61 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
     title: `Thread ${index}`,
   });
 }
+
+it("drags a project folder above another and persists the visible order as Manual", async () => {
+  using cleanup = new DisposableStack();
+  const previousSettings = getClientSettings();
+  const previousProjectOrder = useUiStateStore.getState().projectOrder;
+  cleanup.defer(() => __setClientSettingsForTests(previousSettings));
+  cleanup.defer(() => useUiStateStore.setState({ projectOrder: previousProjectOrder }));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: true,
+    sidebarProjectSortOrder: "updated_at",
+  });
+  const first = project("Alpha");
+  const eastRiver = project("East River in Miniature");
+  vi.mocked(useProjects).mockReturnValue([first, eastRiver]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    threadShell(first.id, 0),
+    threadShell(eastRiver.id, 1),
+  ]);
+
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const source = screen.getByRole("button", { name: "East River in Miniature", exact: true });
+  const target = screen.getByRole("button", { name: "Alpha", exact: true });
+  await expect.element(source).toHaveAttribute("draggable", "true");
+  expect(
+    target.element().compareDocumentPosition(source.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const dataTransfer = new DataTransfer();
+  const clientY = target.element().getBoundingClientRect().top;
+  await act(() => {
+    source.element().dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer }));
+    target
+      .element()
+      .dispatchEvent(
+        new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer, clientY }),
+      );
+  });
+  await expect.element(target).toHaveAttribute("data-sidebar-folder-order-target", "before");
+  await act(() => {
+    target
+      .element()
+      .dispatchEvent(
+        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer, clientY }),
+      );
+  });
+  await expect.element(target).not.toHaveAttribute("data-sidebar-folder-order-target");
+  expect(
+    source.element().compareDocumentPosition(target.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(getClientSettings().sidebarProjectSortOrder).toBe("manual");
+});
 
 it("keeps pinned cards to one line without the project label", async () => {
   const style = document.createElement("style");
