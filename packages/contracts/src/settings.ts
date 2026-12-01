@@ -554,7 +554,19 @@ export const ThreadMenuLayout = Schema.Struct({
 });
 export type ThreadMenuLayout = typeof ThreadMenuLayout.Type;
 
+const ApiGrantSnapshot = Schema.Struct({
+  remainingUsd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  totalUsd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0)),
+  checkedAt: Schema.String,
+  expiresOn: Schema.String,
+});
+const ApiGrantSnapshots = Schema.Struct({
+  yan: Schema.optionalKey(ApiGrantSnapshot),
+  sonam: Schema.optionalKey(ApiGrantSnapshot),
+});
+
 export const ClientSettingsSchema = Schema.Struct({
+  apiGrantSnapshots: ApiGrantSnapshots.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -2400,6 +2412,7 @@ export function requiredScopesForProjectMutation(
 }
 
 export const ClientSettingsPatch = Schema.Struct({
+  apiGrantSnapshots: Schema.optionalKey(ApiGrantSnapshots),
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   notificationAttentionSound: Schema.optionalKey(NotificationSound),

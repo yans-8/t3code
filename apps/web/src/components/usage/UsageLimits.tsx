@@ -40,6 +40,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { UsageApiGrants } from "./UsageApiGrants";
 import { UsageAccountMovePreview } from "./UsageAccountMovePreview";
 import { UsageDefaultModel } from "./UsageDefaultModel";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
@@ -432,6 +433,7 @@ export function UsageLimitsSection({
         hiddenLimits={hiddenLimits}
         onHiddenLimitsChange={onHiddenLimitsChange}
       />
+      {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
       {[...scoped].flatMap(([environmentId, presentation]) => {
         const providers = presentation.serverConfig?.providers;
         if (!providers?.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)) return [];
