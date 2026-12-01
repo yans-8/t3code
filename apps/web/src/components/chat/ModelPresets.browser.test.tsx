@@ -447,12 +447,13 @@ it("remembers accounts by provider and applies the same named slot to the chosen
 });
 
 it.each([
-  [false, 10, "Yan", "Claude"],
-  [true, 51, "Yan", "Claude"],
-  [true, 50, "Sonam", "Sonam"],
+  [false, false, 10, "Yan", "Yan’s Claude"],
+  [true, false, 10, "Yan’s Claude", "Yan’s Claude"],
+  [true, true, 51, "Yan", "Yan’s Claude"],
+  [true, true, 50, "Sonam", "Sonam"],
 ] as const)(
-  "shows the account the mode shortcut applies (personal limits: %s, shared use: %i)",
-  async (personalTight, sharedUsed, buildAccount, deepAccount) => {
+  "shows the account the mode shortcut applies (Yan tight: %s, Claude tight: %s, shared use: %i)",
+  async (yanTight, claudeTight, sharedUsed, buildAccount, deepAccount) => {
     const environmentId = EnvironmentId.make("recommended-presets-test");
     const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
     removeLocalStorageItem(preferenceKey);
@@ -483,20 +484,30 @@ it.each([
         ...original,
         instanceId: yan,
         displayName: "Yan",
-        usageLimits: usage(personalTight ? 90 : 10),
+        usageLimits: usage(yanTight ? 90 : 10),
       },
       { ...original, instanceId: sonam, displayName: "Sonam", usageLimits: usage(sharedUsed) },
       {
         ...original,
         instanceId: claude,
-        displayName: "Claude",
+        displayName: "Yan’s Claude",
         driver: ProviderDriverKind.make("claudeAgent"),
-        usageLimits: usage(personalTight ? 90 : 10),
+        usageLimits: usage(claudeTight ? 90 : 10),
       },
     ]);
     const presets: ModelPreset[] = [
       { id: "mode-quick", name: "Quick", modelSelection: { instanceId: yan, model: "terra" } },
       { id: "mode-build", name: "Build", modelSelection: { instanceId: yan, model: "sol" } },
+      {
+        id: "mode-quick-claude",
+        name: "Quick",
+        modelSelection: { instanceId: claude, model: "terra" },
+      },
+      {
+        id: "mode-build-claude",
+        name: "Build",
+        modelSelection: { instanceId: claude, model: "sol" },
+      },
       {
         id: "mode-deep",
         name: "Deep Build",
@@ -545,7 +556,7 @@ it.each([
     expect(apply).toHaveBeenLastCalledWith(
       expect.objectContaining({
         modelSelection: expect.objectContaining({
-          instanceId: deepAccount === "Claude" ? claude : sonam,
+          instanceId: deepAccount === "Yan’s Claude" ? claude : sonam,
         }),
       }),
     );
@@ -553,24 +564,31 @@ it.each([
     await userEvent.keyboard("{Alt>}2{/Alt}");
     expect(apply).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        modelSelection: { instanceId: buildAccount === "Yan" ? yan : sonam, model: "sol" },
+        modelSelection: {
+          instanceId: buildAccount === "Yan" ? yan : buildAccount === "Sonam" ? sonam : claude,
+          model: "sol",
+        },
       }),
     );
 
     await trigger.click();
     const pinnedRow = page.getByRole("button", { name: /^Sonam GPT - Build/ });
+    await expect.element(pinnedRow).not.toBeInTheDocument();
+    apply.mockClear();
+    await userEvent.keyboard("{Alt>}4{/Alt}");
+    expect(apply).not.toHaveBeenCalled();
+
+    await page.getByRole("combobox", { name: "Preset provider" }).click();
+    await page.getByRole("option", { name: "Claude", exact: true }).click();
     await expect
       .element(pinnedRow.getByText("Sonam · Sol · Medium", { exact: true }))
       .toBeVisible();
-    apply.mockClear();
-    await userEvent.keyboard("{Alt>}4{/Alt}");
+    await pinnedRow.click();
     expect(apply).toHaveBeenCalledExactlyOnceWith(pinned);
 
     await trigger.click();
-    await page.getByRole("combobox", { name: "Preset provider" }).click();
-    await page.getByRole("option", { name: "Claude", exact: true }).click();
-    apply.mockClear();
-    await pinnedRow.click();
-    expect(apply).toHaveBeenCalledExactlyOnceWith(pinned);
+    await userEvent.keyboard("{Alt>}4{/Alt}");
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenLastCalledWith(pinned);
   },
 );

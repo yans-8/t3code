@@ -151,6 +151,7 @@ export function QuickPresetPicker(props: {
         : original;
     return { slot, preset, state: preset ? resolve(preset) : null, recommended: false };
   });
+  const showRow = (row: (typeof rows)[number]) => !recommended || edit !== null || row.recommended;
   const labels = modelJumpLabelsByKey(
     ordered.map((slot) => slot.id),
     keybindings,
@@ -160,7 +161,7 @@ export function QuickPresetPicker(props: {
   useLayoutEffect(() => registerModelPickerContent(), []);
 
   const apply = (row: (typeof rows)[number] | undefined) => {
-    if (edit || !row?.preset || row.state?.kind !== "ready") return;
+    if (edit || !row?.preset || !showRow(row) || row.state?.kind !== "ready") return;
     props.onApply(row.preset);
     announce(gt("Preset: {name}", { name: row.preset.name }), "model-picker");
   };
@@ -327,6 +328,7 @@ export function QuickPresetPicker(props: {
       ) : null}
       <div className="flex min-h-0 min-w-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1 pb-1">
         {rows.map((row, index) => {
+          if (!showRow(row)) return null;
           const { slot, preset, state } = row;
           const selected =
             preset !== undefined &&
