@@ -546,32 +546,34 @@ it.each([
     vi.setSystemTime(now);
     using clock = new DisposableStack();
     clock.defer(() => vi.useRealTimers());
-    const usage = (usedPercent: number) => ({
-      checkedAt: new Date(now).toISOString(),
-      windows: [
-        {
-          id: "session",
-          label: "5-hour",
-          kind: "session" as const,
-          usedPercent,
-          resetsAt: new Date(now + 60 * 60_000).toISOString(),
-        },
-      ],
-    });
+    const usage = (usedPercent: number, kind: "session" | "weekly") => {
+      const windowDurationMins = kind === "weekly" ? 10_080 : 300;
+      // With 37% of the window left, Sonam must retain 49% after the pace buffer.
+      const resetsAt = new Date(now + windowDurationMins * 0.37 * 60_000).toISOString();
+      return {
+        checkedAt: new Date(now).toISOString(),
+        windows: [{ id: kind, label: kind, kind, usedPercent, resetsAt, windowDurationMins }],
+      };
+    };
     const accounts = deriveProviderInstanceEntries([
       {
         ...original,
         instanceId: yan,
         displayName: "Yan",
-        usageLimits: usage(yanUsed),
+        usageLimits: usage(yanUsed, "weekly"),
       },
-      { ...original, instanceId: sonam, displayName: "Sonam", usageLimits: usage(sharedUsed) },
+      {
+        ...original,
+        instanceId: sonam,
+        displayName: "Sonam",
+        usageLimits: usage(sharedUsed, "weekly"),
+      },
       {
         ...original,
         instanceId: claude,
         displayName: "Yan’s Claude",
         driver: ProviderDriverKind.make("claudeAgent"),
-        usageLimits: usage(claudeUsed),
+        usageLimits: usage(claudeUsed, "session"),
       },
     ]);
     const presets: ModelPreset[] = [
@@ -660,8 +662,15 @@ it.each([
     await userEvent.keyboard("{Alt>}4{/Alt}");
     expect(apply).not.toHaveBeenCalled();
 
-    await page.getByRole("combobox", { name: "Preset provider" }).click();
+    const provider = page.getByRole("combobox", { name: "Preset provider" });
+    await provider.click();
     await page.getByRole("option", { name: "Claude", exact: true }).click();
+    await expect.element(pinnedRow).not.toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}4{/Alt}");
+    expect(apply).not.toHaveBeenCalled();
+
+    await provider.click();
+    await page.getByRole("option", { name: "Codex", exact: true }).click();
     await expect
       .element(pinnedRow.getByText("Sonam · Sol · Medium", { exact: true }))
       .toBeVisible();
