@@ -117,12 +117,9 @@ function SessionPinnedMessage(props: {
 }
 
 /** The thread's own chat, embedded as side chats are; tool diffs and commands open the thread. */
-export function EmbeddedSessionChat(props: {
+function EmbeddedSessionChat(props: {
   readonly threadRef: ScopedThreadRef;
   readonly timelineWindow?: TimelineWindow;
-  readonly reviewTarget?:
-    | import("../ThreadNotificationCoordinator.logic").ThreadNotificationTarget
-    | undefined;
 }) {
   const gt = useGT();
   const openThreadPage = useOpenThreadPage();
@@ -151,7 +148,6 @@ export function EmbeddedSessionChat(props: {
             routeKind="server"
             embedded={panel}
             receiveThreadNotifications
-            reviewTarget={props.reviewTarget}
             {...(props.timelineWindow ? { timelineWindow: props.timelineWindow } : {})}
           />
         </ComposerHandleContext>

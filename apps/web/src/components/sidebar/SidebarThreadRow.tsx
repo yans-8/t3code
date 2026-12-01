@@ -4,7 +4,6 @@ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { StuckForLabel, useStuckThread } from "../StuckThread";
-import { requestThreadReview } from "../threadReview";
 import type { NeedsYouEntry } from "../nextNeedsYou";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
@@ -980,10 +979,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     if (event.repeat) return;
-    if (props.needsYouEntry) {
-      requestThreadReview({ ref: threadRef });
-      return;
-    }
     onThreadActivate(threadRef);
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
@@ -1632,17 +1627,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <RelativeTimeLabel timestamp={new Date(props.needsYouEntry.sinceMs).toISOString()} />
           </span>
         ) : null}
-        <button
-          type="button"
-          data-thread-review-trigger
-          className="shrink-0 rounded px-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
-          onClick={(event) => {
-            event.stopPropagation();
-            requestThreadReview({ ref: threadRef });
-          }}
-        >
-          {gt("Review")}
-        </button>
         {stuckRun !== null ? (
           <button
             type="button"

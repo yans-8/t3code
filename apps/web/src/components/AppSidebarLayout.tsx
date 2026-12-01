@@ -39,7 +39,6 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { ThreadReviewOverlay } from "./ThreadReviewOverlay";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
@@ -511,7 +510,6 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <ThreadReviewOverlay />
         <SidebarControl showSidebar={showSidebar} />
         {touchLayout.phone && showSidebar ? <TouchTabBar /> : null}
         {isElectron ? <HistorySwipeNavigation /> : null}

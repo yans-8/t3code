@@ -491,9 +491,6 @@ type ChatViewProps =
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       receiveThreadNotifications?: boolean;
-      reviewTarget?:
-        | import("./ThreadNotificationCoordinator.logic").ThreadNotificationTarget
-        | undefined;
       /** Shows only the last exchange; session mode lanes pin their artifact above it. */
       timelineWindow?: TimelineWindow;
       routeKind: "server";
@@ -507,7 +504,6 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       embedded?: never;
       receiveThreadNotifications?: never;
-      reviewTarget?: never;
       timelineWindow?: never;
       routeKind: "draft";
       draftId: DraftId;
@@ -688,22 +684,16 @@ export default function ChatView(props: ChatViewProps) {
     select: (location) =>
       receivesThreadNotifications ? location.state.threadNotificationTarget : undefined,
   });
-  const locationNotificationActivation = useLocation({
+  const notificationActivation = useLocation({
     select: (location) =>
       receivesThreadNotifications && location.state.threadNotificationTarget
         ? location.state.__TSR_key
         : undefined,
   });
-  const notificationActivation = props.reviewTarget
-    ? props.reviewTarget.kind === "reply"
-      ? props.reviewTarget.messageId
-      : props.reviewTarget.requestId
-    : locationNotificationActivation;
   const notificationTarget =
-    props.reviewTarget ??
-    (notificationState?.environmentId === environmentId && notificationState.threadId === threadId
+    notificationState?.environmentId === environmentId && notificationState.threadId === threadId
       ? notificationState
-      : null);
+      : null;
   const citationLocation = { href: citationHref, key: citationKey };
   const locationCitation = assistantCitationFromLocation(citationLocation.href);
   const citationActivation = citationLocation.key ?? citationLocation.href;

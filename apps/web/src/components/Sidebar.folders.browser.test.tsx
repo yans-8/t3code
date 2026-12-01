@@ -1,4 +1,5 @@
 import appCss from "../index.css?inline";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -25,9 +26,11 @@ import { useConnectedEnvironmentIds } from "../state/environments";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
+import { useNeedsYouQueue } from "./nextNeedsYou";
 import Sidebar from "./Sidebar";
 import { SidebarProvider } from "./ui/sidebar";
 
+vi.mock("./nextNeedsYou", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
@@ -206,6 +209,46 @@ describe("sidebar personal folders", () => {
     await laneRow.click();
     await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/lane"));
   });
+
+  it.each(["click", "keyboard"])(
+    "opens a new reply directly from Needs You by %s",
+    async (method) => {
+      using stack = new DisposableStack();
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+      const published = {
+        ...thread("publish-rei-catalog", ProjectId.make("workspace")),
+        title: "Publish REI Catalog",
+      };
+      const ref = { environmentId: local, threadId: published.id };
+      vi.mocked(useNeedsYouQueue).mockReturnValue([
+        { key: scopedThreadKey(ref), ref, kind: "review", sinceMs: Date.now() },
+      ]);
+      stack.defer(() => vi.mocked(useNeedsYouQueue).mockReset());
+
+      const { screen } = await renderSidebar([published]);
+      await using _ownedScreen = screen;
+      const entry = screen.getByText("New reply", { exact: true });
+      await expect.element(entry).toBeVisible();
+      const row = screen.getByRole("button", {
+        name: "Publish REI Catalog, workspace",
+        exact: true,
+      });
+      await expect
+        .element(row.getByRole("button", { name: "Review", exact: true }))
+        .not.toBeInTheDocument();
+      if (method === "click") {
+        await row.click();
+      } else {
+        (row.element() as HTMLElement).focus();
+        await userEvent.keyboard("{Enter}");
+      }
+      await vi.waitFor(() =>
+        expect(screen.router?.state.location.pathname).toBe("/local/publish-rei-catalog"),
+      );
+    },
+  );
 
   it("lists a filed thread in its folder instead of its project's, and keeps empty folders", async () => {
     using stack = new DisposableStack();

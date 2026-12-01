@@ -41,7 +41,6 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
-import { requestThreadReview } from "./threadReview";
 import { isConfirmedMailTurn } from "./threadReviewSummary";
 import { ThreadNotificationDescription } from "./ThreadNotificationDescription";
 import {
@@ -219,18 +218,6 @@ export function startThreadNotifications(
         ...(target === undefined ? {} : { state: { threadNotificationTarget: target } }),
       });
     };
-    const openNotificationThread = (forceReview = false) => {
-      if (
-        (forceReview || status === "approval" || status === "input") &&
-        requestThreadReview({
-          ref: { environmentId, threadId: thread.id },
-          target,
-          openThread: navigateToThread,
-        })
-      )
-        return;
-      navigateToThread();
-    };
     if (
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -277,18 +264,11 @@ export function startThreadNotifications(
             reason={reason ? m(reason) : null}
           />
         ),
-        actionProps: {
-          children: m(msg("Review")),
-          onClick: () => {
-            toastManager.close(toastId);
-            openNotificationThread(true);
-          },
-        },
         data: {
           hideCopyButton: true,
           onActivate: () => {
             toastManager.close(toastId);
-            openNotificationThread();
+            navigateToThread();
           },
           leadingIcon:
             kind === "completion" ? (
@@ -327,7 +307,7 @@ export function startThreadNotifications(
         notification.close();
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        openNotificationThread();
+        navigateToThread();
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.

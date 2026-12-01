@@ -1,4 +1,3 @@
-import { requestThreadReview } from "../threadReview";
 import { useStableReviewQueue } from "../useStableReviewQueue";
 import {
   parseScopedThreadKey,
@@ -420,7 +419,7 @@ export function SessionModeView(props: {
   }
 
   const tabButtons = tabs.map((tab, index) => (
-    <div key={tab.key} className="group/lane flex min-w-0 items-center gap-0.5">
+    <div key={tab.key} className="flex min-w-0 items-center">
       <SharedTooltipTrigger
         key={tab.key}
         label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
@@ -434,7 +433,6 @@ export function SessionModeView(props: {
             aria-controls={`${tabId}-panel`}
             aria-label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
             tabIndex={tab.key === activePane ? 0 : -1}
-            data-thread-review-trigger={index >= 2 || undefined}
             onPointerEnter={() => {
               if (source === "needs-you") reviewQueue.hold(tab.key);
             }}
@@ -443,22 +441,6 @@ export function SessionModeView(props: {
             }}
             onClick={() => selectTab(index)}
             onKeyDown={(event) => {
-              const lane = index >= 2 ? lanes[index - 2] : undefined;
-              if (
-                lane &&
-                event.key === "Enter" &&
-                !event.altKey &&
-                !event.ctrlKey &&
-                !event.metaKey
-              ) {
-                event.preventDefault();
-                if (!event.repeat)
-                  requestThreadReview({
-                    ref: lane.ref,
-                    openThread: () => selectTab(index),
-                  });
-                return;
-              }
               const rtl =
                 !verticalTabs && getComputedStyle(event.currentTarget).direction === "rtl";
               const forward = verticalTabs ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight";
@@ -496,29 +478,6 @@ export function SessionModeView(props: {
         ) : null}
         <span className="min-w-0 max-md:truncate md:line-clamp-2">{tab.title}</span>
       </SharedTooltipTrigger>
-      {index >= 2 && tab.key !== activePane && (
-        <SharedTooltipTrigger
-          label={gt("Review without leaving this lane")}
-          render={
-            <button
-              type="button"
-              data-thread-review-trigger
-              aria-label={gt("Review {title}", { title: tab.title })}
-              className="shrink-0 rounded px-1 text-xs text-muted-foreground hover:text-foreground md:opacity-0 md:group-hover/lane:opacity-100 md:group-focus-within/lane:opacity-100"
-              onClick={() => {
-                const lane = lanes[index - 2];
-                if (lane)
-                  requestThreadReview({
-                    ref: lane.ref,
-                    openThread: () => selectTab(index),
-                  });
-              }}
-            />
-          }
-        >
-          {gt("Review")}
-        </SharedTooltipTrigger>
-      )}
     </div>
   ));
 
