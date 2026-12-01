@@ -24,14 +24,16 @@ export function readAloud(
   text: string,
   environmentId?: EnvironmentId,
   voiceName?: string,
+  threadRef?: ScopedThreadRef,
 ): void {
   let stopSpeech: ReadingPlayback | null = null;
   const release = claimReading(
     key,
     () => stopSpeech?.(),
     (paused) => stopSpeech?.setPaused?.(paused),
+    threadRef,
   );
-  stopSpeech = speakText(text, release, voiceName, environmentId);
+  stopSpeech = speakText(text, release, voiceName, environmentId, release.markPlaying);
 }
 
 /** Reads a reply aloud, or stops it when it is the one being read. */
@@ -45,5 +47,5 @@ export function toggleReadingReply(
     stopReading();
     return;
   }
-  readAloud(key, prose, threadRef.environmentId);
+  readAloud(key, prose, threadRef.environmentId, undefined, threadRef);
 }

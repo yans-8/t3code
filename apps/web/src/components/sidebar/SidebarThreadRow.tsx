@@ -1,4 +1,5 @@
 import "./SidebarThreadRow.css";
+import { ThreadActivityIndicators } from "./ThreadActivityIndicators";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -631,6 +632,7 @@ type SidebarThreadRowProps = {
   rowId?: string | undefined;
   isSessionLane?: boolean | undefined;
   sessionLanesExpanded?: boolean | undefined;
+  hiddenActivityThreads?: readonly SidebarThreadSummary[] | undefined;
   onToggleSessionLanes?: ((key: string) => void) | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -1725,6 +1727,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {lineageMarker}
               <ThreadTitleIcon title={thread.title} />
               {title}
+              <ThreadActivityIndicators
+                thread={thread}
+                hiddenThreads={props.hiddenActivityThreads}
+              />
               {sessionShortcut}
               {multiline && !needsYou ? titleLineIcons : null}
               {multiline ? null : terminalStatusIcon}
@@ -2105,6 +2111,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {lineageMarker}
               <ThreadTitleIcon title={thread.title} />
               {title}
+              <ThreadActivityIndicators
+                thread={thread}
+                hiddenThreads={props.hiddenActivityThreads}
+              />
               {sessionShortcut}
               {titleLineIcons}
               {!sortable?.isDragging &&
@@ -2316,6 +2326,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
             <ThreadTitleIcon title={thread.title} />
+            <ThreadActivityIndicators thread={thread} />
             <span
               data-sidebar-title
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}

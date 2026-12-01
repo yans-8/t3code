@@ -2781,6 +2781,14 @@ html[data-touch="phone"] [data-slot="sidebar-wrapper"] {
   --workspace-titlebar-content-left: var(--workspace-gutter-start) !important;
 }
 
+[data-slot="sidebar-wrapper"]:has([data-workspace-activity-shortcuts] > button) {
+  --workspace-activity-width: calc(var(--spacing) * 7);
+}
+
+[data-slot="sidebar-wrapper"]:has([data-workspace-activity-shortcuts] > button + button) {
+  --workspace-activity-width: calc(var(--spacing) * 14);
+}
+
 /* Phone: pages end above the bottom tab bar, which already clears the home indicator. The bar
    hides while the keyboard is up, and pages take the full height back. */
 html[data-touch="phone"][data-touch-tabbar] [data-slot="sidebar-inset"] {

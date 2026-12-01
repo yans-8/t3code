@@ -18,6 +18,7 @@ export interface SidebarThreadHeaderProps {
   projectScope: ReactNode;
   /** Sits beside New thread; renders nothing when there are no playbooks. */
   playbooks?: ReactNode;
+  activityShortcuts?: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -37,6 +38,7 @@ export function SidebarThreadHeader({
   hasProjects,
   projectScope,
   playbooks,
+  activityShortcuts,
   onNewThread,
   newThreadDisabled,
   newThreadShortcutLabel,
@@ -100,6 +102,11 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        {activityShortcuts ? (
+          <div className="contents md:group-data-[sidebar-state=collapsed]/sidebar-wrapper:hidden">
+            {activityShortcuts}
+          </div>
+        ) : null}
         {hasProjects ? projectScope : null}
         {hasProjects ? playbooks : null}
         <SidebarHeaderIconButton

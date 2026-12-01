@@ -8660,6 +8660,44 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       assert.isNull(shell?.latestRunCompletedAt);
 
+      for (const status of ["running", "completed"] as const) {
+        yield* projectionStore.apply({
+          id: EventId.make(`event:projection-shell-computer:${status}`),
+          type: "turn-item.updated",
+          threadId,
+          runId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make("item:projection-shell-computer"),
+            threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            type: "dynamic_tool",
+            status,
+            toolName: "cua_repl.js",
+            toolSurface: "computer",
+            title: "Computer Use",
+            input: {},
+            startedAt: now,
+            completedAt: status === "completed" ? now : null,
+            updatedAt: now,
+          },
+        });
+        const projection = yield* projectionStore.getThreadProjection(threadId);
+        assert.equal(
+          ProjectionStore.threadShellFromProjection(projection).computerUseActive,
+          status === "running",
+        );
+        const sqlShell = yield* projectionStore.getThreadShell(threadId);
+        assert.equal(sqlShell?.computerUseActive, status === "running");
+      }
+
       const requestId = RuntimeRequestId.make("request:projection-shell-question");
       for (const [responseCapability, blocking] of [
         [{ type: "message" }, false],

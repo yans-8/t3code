@@ -13,6 +13,7 @@ import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ThreadActivityIndicators } from "./ThreadActivityIndicators";
 import { folderDropTargetProps } from "./folderDropTarget";
 
 const FOLDER_DOT_CLASS_NAME = {
@@ -73,6 +74,7 @@ function SidebarFolder(props: {
   label: string;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  hiddenActivityThreads?: readonly EnvironmentThreadShell[] | undefined;
   rows: readonly ReactNode[];
   onToggle: () => void;
   onContextMenu: FolderContextMenuHandler;
@@ -156,6 +158,7 @@ function SidebarFolder(props: {
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
             {props.label}
           </span>
+          <ThreadActivityIndicators hiddenThreads={props.hiddenActivityThreads ?? hiddenThreads} />
           {dot ? (
             <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
               <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
@@ -214,6 +217,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  hiddenActivityThreads?: readonly EnvironmentThreadShell[] | undefined;
   children: readonly ReactNode[];
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
@@ -236,6 +240,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       label={group.displayName}
       collapsed={props.collapsed}
       hiddenThreads={props.hiddenThreads}
+      hiddenActivityThreads={props.hiddenActivityThreads}
       rows={props.children}
       onToggle={() => props.onToggle(group)}
       onContextMenu={(position, source) => props.onContextMenu(group, position, source)}
@@ -271,6 +276,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
   folder: ThreadFolder;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  hiddenActivityThreads?: readonly EnvironmentThreadShell[] | undefined;
   children: readonly ReactNode[];
   onToggle: (folderId: string) => void;
   onReorder?: FolderReorder | undefined;
@@ -290,6 +296,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
       label={folder.name}
       collapsed={props.collapsed}
       hiddenThreads={props.hiddenThreads}
+      hiddenActivityThreads={props.hiddenActivityThreads}
       rows={props.children}
       onToggle={() => props.onToggle(folder.id)}
       onContextMenu={(position, source) => props.onContextMenu(folder, position, source)}

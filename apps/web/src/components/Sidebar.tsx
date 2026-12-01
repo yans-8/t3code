@@ -292,6 +292,7 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { ThreadActivityShortcuts } from "./sidebar/ThreadActivityIndicators";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarPlaybooksMenu } from "./sidebar/SidebarPlaybooksMenu";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -3752,6 +3753,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         fixedHeader={
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
+              activityShortcuts={<ThreadActivityShortcuts />}
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <Combobox
@@ -4242,6 +4244,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               ? !collapsedSessions.has(threadKey)
                               : undefined
                           }
+                          hiddenActivityThreads={
+                            showSessionTree && collapsedSessions.has(threadKey)
+                              ? lanesByParent.get(threadKey)?.flatMap(withSessionDescendants)
+                              : undefined
+                          }
                           onToggleSessionLanes={toggleSession}
                           navigationParent={
                             lane?.parentKey ??
@@ -4368,6 +4375,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         </li>,
                       ];
                     };
+                    const withSessionDescendants = (
+                      thread: EnvironmentThreadShell,
+                    ): EnvironmentThreadShell[] => [
+                      thread,
+                      ...(lanesByParent.get(threadShellKey(thread)) ?? []).flatMap(
+                        withSessionDescendants,
+                      ),
+                    ];
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [
                       <SidebarDraftBlock
@@ -4487,6 +4502,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               folder={folder.folder}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
+                              hiddenActivityThreads={folder.hiddenThreads.flatMap(
+                                withSessionDescendants,
+                              )}
                               onToggle={togglePersonalFolder}
                               onContextMenu={handlePersonalFolderContextMenu}
                               onReorder={
@@ -4506,6 +4524,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               group={folder.group}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
+                              hiddenActivityThreads={folder.hiddenThreads.flatMap(
+                                withSessionDescendants,
+                              )}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
@@ -4565,6 +4586,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="working-shelf-header"
                               marker="working-header"
+                              hiddenActivityThreads={
+                                workingShelfExpanded
+                                  ? undefined
+                                  : workingThreads.flatMap(withSessionDescendants)
+                              }
                               className="mt-auto"
                               label={gt("Working", { $context: "sidebar section" })}
                               count={workingThreads.length}
@@ -4580,6 +4606,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
+                              hiddenActivityThreads={
+                                snoozedShelfExpanded ? undefined : snoozedThreads
+                              }
                               className={cn(workingThreads.length === 0 && "mt-auto")}
                               label={gt("Snoozed", { $context: "sidebar section" })}
                               count={snoozedThreads.length}
@@ -4595,6 +4624,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="settled-shelf-header"
                               marker="settled-header"
+                              hiddenActivityThreads={
+                                settledShelfExpanded ? undefined : settledThreads
+                              }
                               className={cn(
                                 workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
                               )}
