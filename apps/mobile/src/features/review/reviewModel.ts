@@ -32,14 +32,15 @@ export interface ReviewRepositoryGroup {
 
 export interface ReviewSectionItem {
   readonly id: string;
-  readonly kind: ReviewSectionKind;
+  readonly kind: ReviewSectionKind | "commit";
   readonly title: string;
   readonly subtitle: string | null;
   readonly diff: string | null;
   readonly isLoading: boolean;
   readonly files?: ReviewDiffPreviewSource["files"];
   readonly truncated?: boolean;
-  readonly source?: ReviewGitSource;
+  readonly source?: ReviewDiffPreviewSource;
+  readonly comparison?: { commitSha: string } | { baseRef: string };
   /** Set when a turn's patch spans more than one folder. */
   readonly repositoryGroups?: ReadonlyArray<ReviewRepositoryGroup>;
   /** Repositories the turn changed that have nothing recorded before it to compare with. */

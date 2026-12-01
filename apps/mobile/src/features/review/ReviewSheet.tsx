@@ -1,3 +1,7 @@
+import * as Dialog from "../../components/ui/Dialog";
+import { useEnvironmentQuery } from "../../state/query";
+import { reviewEnvironment } from "../../state/review";
+import { ListRow } from "../../components/ui/ListRow";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -63,6 +67,8 @@ import type { usePullRequestFileFilter } from "../pull-requests/usePullRequestFi
 
 function ReviewHeader(
   props: Parameters<typeof useReviewHeaderPresentation>[0] & {
+    readonly canCompare: boolean;
+    readonly onChooseCommit: () => void;
     readonly sectionMenu: ReturnType<typeof buildReviewSectionMenu>;
     readonly showSectionToolbar: boolean;
     readonly showChangedFilesToggle: boolean;
@@ -127,6 +133,28 @@ function ReviewHeader(
                         props.sectionMenu.workingTree,
                         gt("Uncommitted", { $context: "diff section: working tree" }),
                       ),
+                      ...(props.canCompare
+                        ? [
+                            {
+                              id: "base",
+                              title: gt("Compare with base…"),
+                              onPress: () =>
+                                Dialog.prompt({
+                                  title: gt("Base branch or ref"),
+                                  initialValue: props.selectedSection?.source?.baseRef ?? "",
+                                  confirmText: gt("Compare"),
+                                  onConfirm: (value) => {
+                                    if (value.trim()) props.onSelectSection("base:" + value.trim());
+                                  },
+                                }),
+                            },
+                            {
+                              id: "commits",
+                              title: gt("Choose commit…"),
+                              onPress: props.onChooseCommit,
+                            },
+                          ]
+                        : []),
                       sectionAction(props.sectionMenu.latestTurn, gt("Latest turn")),
                     ],
                   },
@@ -417,6 +445,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const {
     error,
     reviewSections,
+    canCompare,
     selectedSection,
     refreshSelectedSection,
     selectSection,
@@ -427,6 +456,21 @@ export function ReviewSheet(props: ReviewSheetProps) {
     threadId,
     reviewCache,
   });
+  const pickerScope = JSON.stringify([environmentId, threadId, selectedThreadCwd]);
+  const [commitPicker, setCommitPicker] = useState<string | null>(null);
+  const choosingCommit = canCompare && commitPicker === pickerScope;
+  const baseRef =
+    selectedSection?.comparison && "baseRef" in selectedSection.comparison
+      ? selectedSection.comparison.baseRef
+      : undefined;
+  const commits = useEnvironmentQuery(
+    choosingCommit && selectedThreadCwd
+      ? reviewEnvironment.branchCommits({
+          environmentId,
+          input: { cwd: selectedThreadCwd, ...(baseRef ? { baseRef } : {}) },
+        })
+      : null,
+  );
   useReviewDiffPrewarming({
     threadKey: reviewCache.threadKey,
     sections: reviewSections,
@@ -714,6 +758,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
         subtitle={headerSubtitle}
         androidSubtitle={androidHeaderSubtitle}
         selectedThreadCwd={selectedThreadCwd}
+        canCompare={canCompare}
+        onChooseCommit={() => setCommitPicker(pickerScope)}
         sectionMenu={sectionMenu}
         selectedSection={selectedSection}
         showSectionToolbar={showSectionToolbar}
@@ -722,13 +768,58 @@ export function ReviewSheet(props: ReviewSheetProps) {
         onSelectRepository={handleSelectRepository}
         fileFilter={fileFilter}
         onRefresh={handlePullToRefresh}
-        onSelectSection={selectSection}
+        onSelectSection={(id) => {
+          setCommitPicker(null);
+          selectSection(id);
+        }}
         onReturnToThread={handleReturnToThread}
       />
 
       <ScreenContent>
         <View className="flex-1 bg-sheet">
-          {showConnectionNotice ? (
+          {choosingCommit ? (
+            <ScrollView
+              contentContainerStyle={{
+                paddingTop: topContentInset,
+                paddingBottom: bottomContentInset,
+              }}
+            >
+              <ListRow label={gt("Close commit list")} onPress={() => setCommitPicker(null)} />
+              <ListRow
+                label={gt("Enter commit SHA…")}
+                onPress={() =>
+                  Dialog.prompt({
+                    title: gt("Commit SHA"),
+                    initialValue: "",
+                    confirmText: gt("Review commit"),
+                    onConfirm: (value) => {
+                      if (!value.trim()) return;
+                      selectSection("commit:" + value.trim());
+                      setCommitPicker(null);
+                    },
+                  })
+                }
+              />
+              {commits.data?.commits.map((commit) => (
+                <ListRow
+                  key={commit.sha}
+                  label={commit.subject}
+                  description={commit.sha.slice(0, 12)}
+                  onPress={() => {
+                    selectSection("commit:" + commit.sha);
+                    setCommitPicker(null);
+                  }}
+                />
+              ))}
+              {commits.data?.truncated && <Text>{gt("Showing recent commits")}</Text>}
+              {!commits.data?.commits.length && (
+                <Text>
+                  {commits.error ??
+                    (commits.isPending ? gt("Loading commits…") : gt("No commits in this range"))}
+                </Text>
+              )}
+            </ScrollView>
+          ) : showConnectionNotice ? (
             <View className="flex-1" style={{ paddingTop: topContentInset }}>
               <EnvironmentConnectionNotice
                 environmentLabel={

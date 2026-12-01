@@ -1,3 +1,4 @@
+import { FileContentSearch, useFileSearchMenu } from "./FileContentSearch";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { environmentSession } from "../../state/session";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -19,7 +20,7 @@ export function ThreadFileNavigatorPane(props: {
   readonly environmentId: EnvironmentId;
   readonly projectName: string;
   readonly selectedPath: string | null;
-  readonly onSelectFile: (path: string) => void;
+  readonly onSelectFile: (path: string, line?: number) => void;
 }) {
   const gt = useGT();
   const workspaceKey = JSON.stringify([props.environmentId, props.cwd]);
@@ -43,10 +44,11 @@ export function ThreadFileNavigatorPane(props: {
     messages,
   );
   const { canReadFiles } = fileAccess;
+  const [contents, setContents] = useState(false);
   const entriesQuery = useFileTreeEntries({
     environmentId: props.environmentId,
     cwd: canReadFiles ? props.cwd : null,
-    searchQuery,
+    searchQuery: contents ? "" : searchQuery,
   });
   const handlePreviewFile = (relativePath: string) => {
     preloadWorkspaceFileContents({
@@ -56,6 +58,7 @@ export function ThreadFileNavigatorPane(props: {
       theme: highlightTheme,
     });
   };
+  const searchMenu = useFileSearchMenu(contents, setContents);
   const fileTree = (
     <FileTreeBrowser
       key={workspaceKey}
@@ -92,14 +95,31 @@ export function ThreadFileNavigatorPane(props: {
       <AppBar
         title={gt("Files", { $context: "screen title, workspace files" })}
         subtitle={props.projectName}
+        menus={[searchMenu]}
         search={{
           value: searchQuery,
           onChangeText: setSearchQuery,
-          placeholder: gt("Search files"),
+          placeholder: contents ? gt("Search file contents") : gt("Search files"),
         }}
-        refresh={{ accessibilityLabel: gt("Refresh files"), onPress: entriesQuery.refresh }}
+        refresh={
+          contents
+            ? undefined
+            : { accessibilityLabel: gt("Refresh files"), onPress: entriesQuery.refresh }
+        }
       />
-      <ScreenContent insetHorizontal>{fileTree}</ScreenContent>
+      <ScreenContent insetHorizontal>
+        {contents && canReadFiles ? (
+          <FileContentSearch
+            key={workspaceKey}
+            cwd={props.cwd}
+            environmentId={props.environmentId}
+            query={searchQuery}
+            onSelectFile={props.onSelectFile}
+          />
+        ) : (
+          fileTree
+        )}
+      </ScreenContent>
     </SheetPane>
   );
 }

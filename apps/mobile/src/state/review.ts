@@ -23,6 +23,7 @@ export function lastReviewGitSectionsAtom(environmentId: EnvironmentId, cwd: str
 export const reviewEnvironment = createReviewEnvironmentAtoms(connectionAtomRuntime, {
   onDiffPreviewAnswer: (target, value, registry) =>
     Effect.sync(() => {
+      if (target.input.baseRef || target.input.commitSha) return;
       const atom = lastReviewGitSectionsAtom(target.environmentId, target.input.cwd);
       const kind = target.input.sourceKind;
       registry.set(

@@ -184,7 +184,8 @@ export function useReviewDiffData(input: {
   );
   const registry = useContext(RegistryContext);
   const { environmentId, cwd } = input;
-  const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef]);
+  const comparison = selectedSection?.comparison;
+  const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef, comparison]);
   const hideTestFilesPreference = useHideTestFilesPreference();
   const { hideTestFiles } = hideTestFilesPreference;
   const lazyFiles = lazySource?.files;
@@ -211,9 +212,14 @@ export function useReviewDiffData(input: {
                   input: {
                     cacheKey: scope,
                     // Newer preview revisions refresh patches read under an older one.
-                    preview: { cwd, sourceKind: lazySource.kind },
+                    preview: {
+                      cwd,
+                      ...(lazySource.kind === "commit" ? {} : { sourceKind: lazySource.kind }),
+                      ...comparison,
+                    },
                     request: {
                       cwd,
+                      ...comparison,
                       ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
                       ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
                       file: {
@@ -227,7 +233,7 @@ export function useReviewDiffData(input: {
                 })
               : null,
           ),
-    [environmentId, cwd, lazySource, indices, scope],
+    [environmentId, cwd, lazySource, indices, scope, comparison],
   );
   const parsedQuery = useMemo(
     () =>

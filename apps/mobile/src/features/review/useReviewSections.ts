@@ -114,10 +114,52 @@ export function useReviewSections(input: {
     ...(selectedThreadProject ? { rootName: selectedThreadProject.title } : {}),
     resolve: messages,
   });
-  const selectedSectionId = resolveReviewSelectedSectionId(
-    cachedSections,
-    reviewCache.selectedSectionId,
+  const requested = reviewCache.selectedSectionId ?? "";
+  const commit = requested.startsWith("commit:") ? requested.slice(7) : "";
+  const base = requested.startsWith("base:") ? requested.slice(5) : "";
+  const comparison = useMemo(
+    () => (commit ? { commitSha: commit } : base ? { baseRef: base } : undefined),
+    [commit, base],
   );
+  const canCompare =
+    enabled && canReadFiles && environmentId !== undefined && selectedThreadCwd !== null;
+  const customPreview = useEnvironmentQuery(
+    canCompare && comparison
+      ? reviewEnvironment.diffPreview({
+          environmentId,
+          input: {
+            cwd: selectedThreadCwd,
+            ...comparison,
+            ...(base ? { sourceKind: "branch-range" as const } : {}),
+          },
+        })
+      : null,
+  );
+  const customKind = commit ? "commit" : "branch-range";
+  const customSource = customPreview.data?.sources.find((source) => source.kind === customKind);
+  const sections =
+    comparison && canCompare
+      ? [
+          ...cachedSections,
+          {
+            id: requested,
+            kind: customKind,
+            comparison,
+            title: customSource?.commitSubject ?? customSource?.title ?? (commit || base),
+            subtitle: commit || base,
+            diff: customSource?.diff ?? null,
+            ...(customSource
+              ? {
+                  source: customSource,
+                  files: customSource.files,
+                  truncated: customSource.truncated,
+                }
+              : {}),
+            isLoading: customPreview.isPending,
+          } satisfies ReviewSectionItem,
+        ]
+      : cachedSections;
+  const selectedSectionId = resolveReviewSelectedSectionId(sections, reviewCache.selectedSectionId);
 
   const selectedCheckpoint =
     selectedSectionId === null ? undefined : checkpointBySectionId.get(selectedSectionId);
@@ -139,7 +181,7 @@ export function useReviewSections(input: {
     [activeTurnDiffData],
   );
 
-  const reviewSections = cachedSections.map((section): ReviewSectionItem => {
+  const reviewSections = sections.map((section): ReviewSectionItem => {
     if (section.kind === "turn") {
       return section.id === activeSectionId
         ? {
@@ -155,8 +197,9 @@ export function useReviewSections(input: {
   const selectedSection =
     reviewSections.find((section) => section.id === selectedSectionId) ?? null;
 
-  const selectedGitPreview =
-    selectedSection?.kind === "working-tree"
+  const selectedGitPreview = selectedSection?.comparison
+    ? customPreview
+    : selectedSection?.kind === "working-tree"
       ? workingTreePreview
       : selectedSection?.kind === "branch-range"
         ? branchPreview
@@ -185,6 +228,7 @@ export function useReviewSections(input: {
   };
 
   return {
+    canCompare,
     error:
       (selectedSection?.kind === "turn"
         ? activeTurnDiff.error

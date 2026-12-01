@@ -40,6 +40,8 @@ import { refreshArchivedThreadsForEnvironment } from "../../archive/useArchivedT
 import { resolveThreadListV2Status } from "../../threads/threadListV2";
 import { runWithConcurrency, toggledKey, type TodayToast } from "./today.logic";
 
+import { TodayWorkReview } from "./TodayWorkReview";
+
 const BATCH_CONCURRENCY = 5;
 
 const threadKey = (thread: Pick<EnvironmentThreadShell, "environmentId" | "id">) =>
@@ -102,6 +104,7 @@ export function TodayTidySection(props: {
   const gt = useGT();
   const messages = useMessages();
   const [reviewedRetitleKeys, setReviewedRetitleKeys] = useState<ReadonlySet<string> | null>(null);
+  const [reviewWork, setReviewWork] = useState(false);
   const open = reviewedRetitleKeys !== null;
   const [idleDays, setIdleDays] = useState<TidyIdleDays>(DEFAULT_TIDY_IDLE_DAYS);
   const [retitlePicked, setRetitlePicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -312,7 +315,7 @@ export function TodayTidySection(props: {
   const allArchiveSelected =
     suggestions.length > 0 && archiveSelected.length === suggestions.length;
 
-  if (!open && retitleBatch.length === 0 && suggestions.length === 0) return null;
+  if (!open && !reviewWork && threads.length === 0) return null;
 
   const summary = gt("{renames} to rename · {archives} to archive", {
     renames: retitleBatch.length,
@@ -323,10 +326,21 @@ export function TodayTidySection(props: {
     <View className="gap-5">
       <ListSection title={gt("Tidy threads")}>
         <ListRow
+          icon="checkmark.circle"
+          label={reviewWork ? gt("Close work review") : gt("Review selected threads")}
+          disabled={busy}
+          onPress={() => {
+            setReviewedRetitleKeys(null);
+            setReviewWork(!reviewWork);
+          }}
+        />
+        <ListRow
           icon="paintbrush"
           label={open ? gt("Hide suggestions") : gt("Review suggestions")}
           description={summary}
+          disabled={busy}
           onPress={() => {
+            setReviewWork(false);
             if (open) {
               setReviewedRetitleKeys(null);
             } else {
@@ -337,7 +351,16 @@ export function TodayTidySection(props: {
           }}
         />
       </ListSection>
-      {open ? (
+      {reviewWork && (
+        <TodayWorkReview
+          threads={threads}
+          busy={busy}
+          setBusy={setBusy}
+          describe={subtitleOf}
+          onOpen={(thread) => props.onOpenThread(thread.environmentId, thread.id)}
+        />
+      )}
+      {open && !reviewWork ? (
         <>
           <ListSection
             title={gt("Rename ({count})", { count: retitleBatch.length })}
