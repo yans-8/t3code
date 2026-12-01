@@ -7,6 +7,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
+  ProviderSessionId,
   ProviderUploadFeedbackError,
   RunId,
   ThreadId,
@@ -512,7 +513,7 @@ it("removes one attachment per Backspace when the composer is empty", async () =
   await expect.element(page.getByRole("img", { name: "first.png" })).not.toBeInTheDocument();
 });
 
-it("a failed image-only first send of a new thread keeps the new draft", async () => {
+it("recovers a failed image-only first send alongside the newer draft", async () => {
   using _environment = installFakeEnvironment([]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -554,10 +555,23 @@ it("a failed image-only first send of a new thread keeps the new draft", async (
   await expect.element(editor).toHaveTextContent("next draft");
   launch.release();
 
-  await expect.element(page.getByText("Message not sent")).toBeVisible();
+  await expect.element(page.getByText("Message may not have been sent")).toBeVisible();
   await expect.element(editor).toHaveTextContent("next draft");
-  // With no text there is nothing to copy.
-  expect(page.getByText("Copy message", { exact: true }).query()).toBeNull();
+  const recovery = page.getByRole("button", { name: "Restore failed message", exact: true });
+  await expect.element(recovery).toBeVisible();
+  expect(
+    page.getByRole("button", { name: "Retry failed message", exact: true }).query(),
+  ).toBeNull();
+  await recovery.click();
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await expect.element(editor).not.toHaveTextContent("next draft");
+
+  await page.getByRole("button", { name: "Restore saved draft", exact: true }).click();
+  await expect.element(editor).toHaveTextContent("next draft");
+  const saved = page.getByRole("button", { name: "Restore saved draft", exact: true });
+  await expect.element(saved).toBeVisible();
+  await saved.click();
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
 });
 
 it.each(["new", "existing"] as const)(
@@ -810,11 +824,12 @@ it("a stashed prompt ending in a file chip restores with the chip", async () => 
   await expect.element(chip).toBeVisible();
 });
 
-it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
+it("retries a rejected message with its attachment without replacing the newer draft or selection", async () => {
   const thread = threadWithHistory("rejected-send", 1);
+  let dispatches = 0;
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
-    holdCommand: (command) => command.type === "message.dispatch",
+    holdCommand: (command) => command.type === "message.dispatch" && ++dispatches === 1,
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -830,8 +845,19 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
   });
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
 
+  using _uploads = acceptAttachmentUploads();
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "sample.png", { type: "image/png" }));
+  editor.element().dispatchEvent(
+    new ClipboardEvent("paste", {
+      clipboardData,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await expect.element(page.getByRole("img", { name: "sample.png" })).toBeVisible();
   await userEvent.keyboard("Failed prompt{Enter}");
   await vi.waitFor(() =>
     expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
@@ -842,9 +868,123 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
   await rejectPendingCommand("Attachment 'sample.png' cannot be sent.");
 
   await expect.element(page.getByText("Attachment 'sample.png' cannot be sent.")).toBeVisible();
-  await expect.element(page.getByText("Failed prompt")).not.toBeInTheDocument();
+  const failedMessage = page.getByRole("button", { name: "Restore failed message", exact: true });
+  await expect.element(failedMessage).toBeVisible();
+  expect(
+    [...document.querySelectorAll('[data-message-role="user"]')]
+      .map((row) => row.textContent)
+      .join(),
+  ).not.toContain("Failed prompt");
+  await expect.element(editor).toHaveTextContent("Next draft");
+  const text = editor.element().querySelector("p")?.firstChild;
+  expect(text).toBeInstanceOf(Text);
+  const selection = window.getSelection()!;
+  selection.setBaseAndExtent(text!, 2, text!, 7);
+  const retry = page.getByRole("button", { name: "Retry failed message", exact: true });
+  await retry.click();
+  const messageDispatches = () =>
+    dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  await vi.waitFor(() => expect(messageDispatches()).toHaveLength(2));
+  const [first, second] = messageDispatches();
+  expect(second!.messageId).toBe(first!.messageId);
+  expect(second!.commandId).not.toBe(first!.commandId);
+  expect(second!.text).toBe(first!.text);
+  expect(second!.attachments).toEqual(first!.attachments);
+  expect(second!.attachments).toHaveLength(1);
+  await expect.element(retry).not.toBeInTheDocument();
+  await expect.element(editor).toHaveFocus();
+  expect(selection.toString()).toBe("xt dr");
   expect(editor.element().textContent).toContain("Next draft");
 });
+
+it.each([
+  ["queue", false],
+  ["queue", true],
+  ["feedback", true],
+] as const)(
+  "uses the explicit composer action while approval is visible (%s, feedback supported: %s)",
+  async (action, supportsFeedback) => {
+    const base = threadWithQuestion("audit-approval-queue", "Fixture question");
+    const inputItem = base.items.find((item) => item.type === "user_input_request")!;
+    const waiting = { ...base.runs[0]!, status: "waiting" as const, completedAt: null };
+    const sourceRequest = base.runtimeRequests![0]!;
+    const thread = {
+      ...base,
+      items: [
+        ...base.items.filter((item) => item !== inputItem),
+        {
+          ...inputItem,
+          type: "approval_request" as const,
+          requestId: sourceRequest.id,
+          requestKind: "command" as const,
+          status: "waiting" as const,
+          completedAt: null,
+          prompt: "git status",
+        },
+      ],
+      runtimeRequests: [
+        {
+          ...sourceRequest,
+          kind: "command" as const,
+          responseCapability: {
+            type: "live" as const,
+            providerSessionId: ProviderSessionId.make("audit-test-session"),
+            supportsFeedback,
+          },
+        },
+      ],
+    };
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      followUpBehavior: "steer",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByText("Waiting for approval", { exact: true })).toBeVisible();
+    await act(() => emitThreadEvent(thread.id, { type: "run.updated", payload: waiting }));
+
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    await userEvent.click(editor);
+    await insertText("Please examine the next file.");
+    await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    await userEvent.keyboard("{ControlOrMeta>}");
+    const queue = page.getByRole("button", { name: "Queue message", exact: true });
+    await expect.element(queue).toBeVisible();
+    await userEvent.keyboard("{/ControlOrMeta}");
+
+    const approvalDispatch = () =>
+      dispatchedCommands().find((command) => command.type === "runtime-request.respond");
+    const messageDispatch = () =>
+      dispatchedCommands().find((command) => command.type === "message.dispatch");
+    if (action === "feedback") {
+      await page.getByRole("button", { name: "Decline with feedback", exact: true }).click();
+      await vi.waitFor(() =>
+        expect(approvalDispatch()).toMatchObject({
+          type: "runtime-request.respond",
+          decision: "decline",
+          feedback: "Please examine the next file.",
+        }),
+      );
+      expect(messageDispatch()).toBeUndefined();
+    } else {
+      await queue.click();
+      await vi.waitFor(() =>
+        expect(messageDispatch()).toMatchObject({
+          dispatchMode: { type: "queue_after_active" },
+          text: "Please examine the next file.",
+        }),
+      );
+      expect(approvalDispatch()).toBeUndefined();
+      await expect.element(page.getByText("Waiting for approval", { exact: true })).toBeVisible();
+    }
+  },
+);
 
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   const history = threadWithHistory("interrupted", 1);
