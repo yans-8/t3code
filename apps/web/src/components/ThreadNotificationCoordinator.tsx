@@ -224,7 +224,6 @@ export function startThreadNotifications(
         (forceReview || status === "approval" || status === "input") &&
         requestThreadReview({
           ref: { environmentId, threadId: thread.id },
-          mode: "review",
           target,
           openThread: navigateToThread,
         })

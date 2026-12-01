@@ -1,15 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { useGT, useMessages } from "gt-react";
+import { useGT } from "gt-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 
-import {
-  useQuietThreadShell,
-  useThreadVisibleTurnItems,
-  useThreadProjection,
-} from "../state/entities";
-import { resolveNeedsYouReason } from "./Sidebar.logic";
+import { useQuietThreadShell } from "../state/entities";
 import { listenForThreadReview, type ThreadReviewRequest } from "./threadReview";
-import { threadReviewSummary } from "./threadReviewSummary";
 import { Dialog, DialogClose, DialogHeader, DialogPopup, DialogTitle } from "./ui/dialog";
 import { useOpenThreadPage } from "./workflows/WorkflowThreadPane";
 import { Button } from "./ui/button";
@@ -64,12 +58,8 @@ type OpenReview = ThreadReviewRequest & { restore: ReturnType<typeof recordFocus
 export function ThreadReviewOverlay() {
   const gt = useGT();
   const openPage = useOpenThreadPage();
-  const messages = useMessages();
   const [open, setOpen] = useState<OpenReview | null>(null);
   const shell = useQuietThreadShell(open?.ref ?? null);
-  const peekRef = open?.mode === "peek" ? open.ref : null;
-  const rows = useThreadVisibleTurnItems(peekRef);
-  const projection = useThreadProjection(peekRef);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- public row and notification actions open this overlay without navigating away from the current editor
   useEffect(() => {
     let editorReturn: ReturnType<typeof recordFocus> | null = null;
@@ -100,67 +90,28 @@ export function ThreadReviewOverlay() {
           ? recordFocus()
           : null;
     };
-    let peeking = false;
-    const clearPointer = (event: KeyboardEvent) => {
-      if (peeking && event.key === "Enter") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        peeking = false;
-        setOpen((previous) => previous && { ...previous, mode: "review" });
-      }
+    const clearPointer = () => {
       beforePointer = null;
     };
     const stop = listenForThreadReview((request) => {
-      peeking = request.mode === "peek";
       const restore = editorReturn ?? beforePointer ?? recordFocus();
       beforePointer = null;
       setOpen({ ...request, restore });
     });
-    const release = (event: KeyboardEvent) => {
-      if (event.key === " " || event.key === "Escape") blur();
-    };
-    const blur = () => {
-      peeking = false;
-      setOpen((previous) => (previous?.mode === "peek" ? null : previous));
-    };
     window.addEventListener("focusout", captureEditor, true);
     window.addEventListener("focusin", forgetEditor, true);
     window.addEventListener("pointerdown", remember, true);
     window.addEventListener("keydown", clearPointer, true);
-    window.addEventListener("keyup", release, true);
-    window.addEventListener("blur", blur);
     return () => {
       stop();
       window.removeEventListener("focusout", captureEditor, true);
       window.removeEventListener("focusin", forgetEditor, true);
       window.removeEventListener("pointerdown", remember, true);
       window.removeEventListener("keydown", clearPointer, true);
-      window.removeEventListener("keyup", release, true);
-      window.removeEventListener("blur", blur);
     };
   }, []);
   if (!open) return null;
   const title = shell?.title ?? gt("Thread");
-  if (open.mode === "peek") {
-    const reason = shell ? resolveNeedsYouReason(shell) : null;
-    const summary = threadReviewSummary(rows, shell?.source.pendingRuntimeRequest?.id);
-    return (
-      <aside
-        role="status"
-        data-thread-peek
-        className="pointer-events-none fixed inset-x-4 top-1/3 z-50 mx-auto max-w-sm rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg"
-      >
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {reason ? <p className="mt-1 text-xs text-warning-foreground">{messages(reason)}</p> : null}
-        <p className="mt-2 line-clamp-4 text-sm">
-          {summary || (projection ? gt("No recent message.") : gt("Loading the thread…"))}
-        </p>
-        <p className="mt-3 text-xs text-muted-foreground">
-          {gt("Release Space to return. Enter opens review.")}
-        </p>
-      </aside>
-    );
-  }
   return (
     <Dialog
       open

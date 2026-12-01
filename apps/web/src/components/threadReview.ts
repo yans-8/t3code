@@ -4,7 +4,6 @@ import type { ThreadNotificationTarget } from "./ThreadNotificationCoordinator.l
 
 export type ThreadReviewRequest = {
   ref: ScopedThreadRef;
-  mode: "peek" | "review";
   openThread?: (() => void) | undefined;
   target?: ThreadNotificationTarget | undefined;
 };

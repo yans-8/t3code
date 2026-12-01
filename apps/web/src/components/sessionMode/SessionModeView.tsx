@@ -446,7 +446,7 @@ export function SessionModeView(props: {
               const lane = index >= 2 ? lanes[index - 2] : undefined;
               if (
                 lane &&
-                (event.key === " " || event.key === "Enter") &&
+                event.key === "Enter" &&
                 !event.altKey &&
                 !event.ctrlKey &&
                 !event.metaKey
@@ -455,7 +455,6 @@ export function SessionModeView(props: {
                 if (!event.repeat)
                   requestThreadReview({
                     ref: lane.ref,
-                    mode: event.key === " " ? "peek" : "review",
                     openThread: () => selectTab(index),
                   });
                 return;
@@ -511,7 +510,6 @@ export function SessionModeView(props: {
                 if (lane)
                   requestThreadReview({
                     ref: lane.ref,
-                    mode: "review",
                     openThread: () => selectTab(index),
                   });
               }}

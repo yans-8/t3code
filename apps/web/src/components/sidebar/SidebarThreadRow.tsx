@@ -979,9 +979,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     }
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    if (event.key === " " || props.needsYouEntry) {
-      if (!event.repeat)
-        requestThreadReview({ ref: threadRef, mode: event.key === " " ? "peek" : "review" });
+    if (event.repeat) return;
+    if (props.needsYouEntry) {
+      requestThreadReview({ ref: threadRef });
       return;
     }
     onThreadActivate(threadRef);
@@ -1616,22 +1616,17 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <RelativeTimeLabel timestamp={new Date(props.needsYouEntry.sinceMs).toISOString()} />
           </span>
         ) : null}
-        <SharedTooltipTrigger
-          label={gt("Hold Space on the row to peek")}
-          render={
-            <button
-              type="button"
-              data-thread-review-trigger
-              className="shrink-0 rounded px-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
-              onClick={(event) => {
-                event.stopPropagation();
-                requestThreadReview({ ref: threadRef, mode: "review" });
-              }}
-            />
-          }
+        <button
+          type="button"
+          data-thread-review-trigger
+          className="shrink-0 rounded px-1 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+          onClick={(event) => {
+            event.stopPropagation();
+            requestThreadReview({ ref: threadRef });
+          }}
         >
           {gt("Review")}
-        </SharedTooltipTrigger>
+        </button>
         {stuckRun !== null ? (
           <button
             type="button"
