@@ -476,6 +476,16 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(key).context).toBeUndefined();
   });
 
+  it("preserves the picker caption when the photos could not be added", () => {
+    const key = "caption-without-export";
+    setComposerDraftText(key, "Existing message");
+    expect(appendComposerDraftAttachments(key, [], { caption: "Dictated message" })).toBe(0);
+    expect(getComposerDraftSnapshot(key)).toMatchObject({
+      text: "Existing message\nDictated message",
+      attachments: [],
+    });
+  });
+
   it.each([false, true])(
     "restores visible file chips from legacy drafts (archived: %s)",
     async (archived) => {

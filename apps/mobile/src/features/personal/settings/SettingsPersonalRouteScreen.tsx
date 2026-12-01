@@ -60,7 +60,6 @@ import {
   useThreadFolders,
 } from "../folders/threadFolderActions";
 import { mergePhoneThreadMenuOrder } from "../host-client-settings.logic";
-import { PERSONAL_SHELL } from "../personal-shell";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
 import { writePlaybookMutation, type PlaybookSaveTarget } from "../playbooks/savePlaybook";
 import { renameModelPreset } from "../presets/renameModelPreset";
@@ -964,19 +963,13 @@ export function SettingsPersonalRouteScreen() {
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
         >
           <SettingsSection title={gt("Today & Mac sync")}>
-            {!PERSONAL_SHELL ? (
-              <>
-                <ListRow
-                  icon="sun.max"
-                  label={gt("Open Today")}
-                  description={gt(
-                    "End of day, recordings waiting for a follow-up, and Tidy threads.",
-                  )}
-                  onPress={() => navigation.navigate("SettingsToday")}
-                />
-                <RowDivider />
-              </>
-            ) : null}
+            <ListRow
+              icon="sun.max"
+              label={gt("Open Today")}
+              description={gt("End of day, recordings waiting for a follow-up, and Tidy threads.")}
+              onPress={() => navigation.navigate("SettingsToday")}
+            />
+            <RowDivider />
             <MenuRow
               icon="sun.max"
               label={gt("Day starts at")}

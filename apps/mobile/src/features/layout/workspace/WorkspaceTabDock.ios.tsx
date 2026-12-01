@@ -1,9 +1,21 @@
 import { requireNativeView } from "expo";
-import { View, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from "react-native";
+import {
+  Pressable,
+  View,
+  useWindowDimensions,
+  type NativeSyntheticEvent,
+  type ViewProps,
+} from "react-native";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { nativeSidebarColumnWidth } from "../../../lib/layout";
 import { useDeviceType } from "../../../native/native-layout-metrics";
-import { useWorkspaceTabBar } from "./navigation-tabs";
+import { NAVIGATION_TAB_ICONS, WORKSPACE_TAB_LABELS, useWorkspaceTabBar } from "./navigation-tabs";
+import { useGT, useMessages } from "gt-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppText } from "../../../components/ui/AppText";
+import { GlassSurface } from "../../../components/ui/GlassSurface";
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import type { NavigationTab } from "./navigation-tab-order";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
 import { usePersonalTabBadges } from "../../personal/personal-tab-badges";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
@@ -42,6 +54,17 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const compose = useWorkspaceCompose();
   const compact = useFloatingWorkspaceTabs();
   const onCompose = compact ? compose?.onPress : undefined;
+  if (PERSONAL_SHELL && deviceType === "phone" && props.placement === "window") {
+    return (
+      <PersonalPhoneDock
+        tabs={tabBar.visible}
+        selected={tabBar.selected}
+        badges={badges}
+        onSelect={selectTab}
+        onCompose={onCompose}
+      />
+    );
+  }
   const width =
     props.placement === "column"
       ? undefined
@@ -87,6 +110,92 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
           height: 128,
         }}
       />
+    </View>
+  );
+}
+
+function PersonalPhoneDock(props: {
+  readonly tabs: readonly NavigationTab[];
+  readonly selected: NavigationTab | "settings";
+  readonly badges: Readonly<Record<string, string>>;
+  readonly onSelect: (tab: NavigationTab) => void;
+  readonly onCompose?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { bottom } = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const composeSize = 44;
+  const composeGap = 8;
+  const dockWidth = Math.min(320, width - 2 * (composeSize + composeGap + 10));
+  return (
+    <View
+      pointerEvents="box-none"
+      className="absolute inset-x-0 items-center"
+      style={{ bottom: bottom + 6 }}
+    >
+      <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
+        <View
+          accessibilityRole="tablist"
+          className="h-14 flex-row items-stretch px-1 py-1"
+          style={{ width: dockWidth }}
+        >
+          {props.tabs.map((tab) => {
+            const selected = tab === props.selected;
+            const badge = props.badges[tab];
+            return (
+              <Pressable
+                key={tab}
+                accessibilityRole="tab"
+                accessibilityLabel={m(WORKSPACE_TAB_LABELS[tab])}
+                accessibilityState={{ selected }}
+                accessibilityValue={badge ? { text: badge } : undefined}
+                className="min-w-0 flex-1 items-center justify-center"
+                onPress={() => props.onSelect(tab)}
+              >
+                <View
+                  pointerEvents="none"
+                  className={
+                    "absolute inset-y-0 inset-x-0.5 rounded-full " +
+                    (selected ? "bg-subtle-strong" : "")
+                  }
+                />
+                <SymbolView
+                  name={NAVIGATION_TAB_ICONS[tab]}
+                  size={22}
+                  tintColorClassName={selected ? "accent-primary" : "accent-foreground"}
+                />
+                {badge ? (
+                  <View className="absolute right-1 top-0 min-w-5 rounded-full bg-danger px-1">
+                    <AppText className="text-center text-xs font-t3-semibold text-white">
+                      {badge}
+                    </AppText>
+                  </View>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </GlassSurface>
+      {props.onCompose ? (
+        <View className="absolute top-1.5" style={{ left: (width + dockWidth) / 2 + composeGap }}>
+          <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("New chat")}
+              className="items-center justify-center"
+              style={{ width: composeSize, height: composeSize }}
+              onPress={props.onCompose}
+            >
+              <SymbolView
+                name="square.and.pencil"
+                size={21}
+                tintColorClassName="accent-foreground"
+              />
+            </Pressable>
+          </GlassSurface>
+        </View>
+      ) : null}
     </View>
   );
 }

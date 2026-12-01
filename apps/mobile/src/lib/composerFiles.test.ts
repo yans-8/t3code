@@ -439,6 +439,16 @@ describe("composer file attachments", () => {
       expect(mocks.delete).toHaveBeenCalledWith(video.uri);
     });
 
+    it("keeps the caption when none of the selected gallery items can be read", async () => {
+      mocks.pickGallery.mockResolvedValue({ assets: [], failed: 2, caption: "Review these" });
+
+      await expect(pickComposerMedia({ existingCount: 0, showGallery: true })).resolves.toEqual({
+        attachments: [],
+        caption: "Review these",
+        error: "Could not read some selected items.",
+      });
+    });
+
     it("returns an empty selection when the gallery is dismissed", async () => {
       mocks.pickGallery.mockResolvedValue({ assets: [] });
 

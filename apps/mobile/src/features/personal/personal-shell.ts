@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 
 /**
- * Yan's personal shell on iOS: five tabs (Needs you, Threads, Session, Today, Usage) and none of the
+ * Yan's personal shell on iOS: four tabs (Needs you, Threads, Session, Usage) and none of the
  * source-control chrome he never uses. Every gate below reads this one flag, so turning it off
  * restores the upstream app; the upstream code stays in place, only its entry points hide.
  */

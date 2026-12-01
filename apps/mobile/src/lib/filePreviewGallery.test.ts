@@ -4,12 +4,43 @@ import type { FilePreviewItem } from "../components/ui/FilePreviewModal.types";
 import type { DraftComposerAttachment } from "./composerImages";
 import { composerImageGallery } from "./composerImageGallery";
 import { contextImageGallery } from "./contextImageGallery";
-import { messageImageGallery } from "../features/threads/messageImageGallery";
+import { messageImageGallery, viewedImageGallery } from "../features/threads/messageImageGallery";
 import { filePreviewGallery, filePreviewKey, filePreviewName } from "./filePreviewGallery";
 
 vi.mock("./uuid", () => ({}));
 
 describe("image preview groups", () => {
+  it("keeps viewed tool images in display order and skips an unfinished read", () => {
+    const context = {
+      environmentId: EnvironmentId.make("test"),
+      threadId: ThreadId.make("thread"),
+      workspaceRoot: "/repo",
+    };
+    const group = viewedImageGallery(
+      [
+        { path: "/repo/snapshot.jpg", pending: false },
+        { path: "/repo/loading.jpg", pending: true },
+        { path: "/repo/bridgesmall.jpg", pending: false },
+        { path: "/repo/earth-small.jpg", pending: false },
+      ],
+      context,
+    );
+    const tapped: FilePreviewItem = {
+      kind: "image",
+      name: "bridgesmall.jpg",
+      environmentId: context.environmentId,
+      resource: { _tag: "media-file", threadId: context.threadId, path: "/repo/bridgesmall.jpg" },
+      sourceIdentifier: "tapped-thumbnail",
+    };
+    const pages = filePreviewGallery(tapped, group);
+    expect(pages.map((item) => item.name)).toEqual([
+      "snapshot.jpg",
+      "bridgesmall.jpg",
+      "earth-small.jpg",
+    ]);
+    expect(pages[1]).toBe(tapped);
+  });
+
   it.each([false, true])(
     "keeps one entry per image through upload and delivery (file: %s)",
     (fileBacked) => {

@@ -529,7 +529,7 @@ export async function pickComposerMedia(input: {
       maxVideoBytes: input.maxVideoBytes,
       failed,
     });
-    return caption && picked.attachments.length > 0 ? { ...picked, caption } : picked;
+    return caption ? { ...picked, caption } : picked;
   } finally {
     if (usingGallery && assets.length > 0) {
       const { File } = await import("expo-file-system");

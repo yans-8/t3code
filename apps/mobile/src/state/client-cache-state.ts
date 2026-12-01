@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { decodeStoredShellSnapshot } from "../connection/shell-cache-decoding";
 
 import * as MobileDatabase from "../persistence/mobile-database";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
@@ -70,6 +72,20 @@ export const clientCacheSummaryAtom = clientCacheRuntime
   )
   .pipe(Atom.withLabel("mobile:client-cache:summary"));
 
+export const OFFLINE_INDEX_CACHE_KEY = "offline-thread-index";
+
+export const offlineThreadIndexAtom = Atom.family((environmentId: EnvironmentId) =>
+  clientCacheRuntime.atom(
+    Effect.gen(function* () {
+      const database = yield* MobileDatabase.MobileDatabase;
+      const raw = yield* database.loadCache(environmentId, "shell", OFFLINE_INDEX_CACHE_KEY);
+      if (Option.isNone(raw)) return null;
+      const stored = yield* decodeStoredShellSnapshot(raw.value);
+      return stored.environmentId === environmentId ? stored.snapshot : null;
+    }).pipe(Effect.orElseSucceed(() => null)),
+  ),
+);
+
 export const clearClientCacheAtom = clientCacheRuntime
   .fn((scope: ClientCacheClearScope, get) =>
     Effect.promise(() =>
@@ -85,6 +101,13 @@ export const clearClientCacheAtom = clientCacheRuntime
       ),
       Effect.tap(() =>
         Effect.sync(() => {
+          const summary = AsyncResult.getOrElse(get(clientCacheSummaryAtom), () => null);
+          const environmentIds =
+            scope.type === "environment"
+              ? [scope.environmentId]
+              : (summary?.environments.map(({ environmentId }) => environmentId) ?? []);
+          for (const environmentId of environmentIds)
+            get.refresh(offlineThreadIndexAtom(environmentId));
           get.refresh(clientCacheSummaryAtom);
         }),
       ),

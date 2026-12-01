@@ -1,3 +1,7 @@
+import {
+  resolveViewedImageAsset,
+  type ViewedImage,
+} from "@t3tools/client-runtime/work-log/presentation";
 import type { ChatAttachment, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { imageMimeType } from "@t3tools/shared/image";
 import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";
@@ -23,4 +27,24 @@ export function messageImageGallery(
     if (preview?.kind === "image") images.push(preview.source);
   }
   return images;
+}
+
+export function viewedImageGallery(
+  images: readonly ViewedImage[],
+  context: Parameters<typeof messageImageGallery>[1],
+): FilePreviewItem[] {
+  return images.flatMap(({ path, pending }) => {
+    if (pending) return [];
+    const image = resolveViewedImageAsset(path, context);
+    if (image === null) return [];
+    return [
+      {
+        kind: "image",
+        name: image.alt,
+        environmentId: context.environmentId,
+        resource: image.resource,
+        srcFragment: image.srcFragment,
+      },
+    ];
+  });
 }

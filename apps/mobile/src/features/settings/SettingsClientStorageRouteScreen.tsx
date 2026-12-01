@@ -18,6 +18,8 @@ import {
   type EnvironmentClientCacheSummary,
 } from "../../state/client-cache-state";
 import { useServerConfigs } from "../../state/entities";
+import { downloadOfflineThreadsAtom } from "../../state/offline-thread-download";
+import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -30,6 +32,11 @@ export function SettingsClientStorageRouteScreen() {
   const summaryResult = useAtomValue(clientCacheSummaryAtom);
   const clearResult = useAtomValue(clearClientCacheAtom);
   const clearCache = useAtomSet(clearClientCacheAtom);
+  const downloadResult = useAtomValue(downloadOfflineThreadsAtom);
+  const downloadOfflineThreads = useAtomSet(downloadOfflineThreadsAtom);
+  const connected = useAtomValue(connectedEnvironmentIdsAtom).length > 0;
+  const downloading = downloadResult.waiting;
+  const downloaded = AsyncResult.isSuccess(downloadResult) ? downloadResult.value : null;
   const { savedConnectionsById } = useSavedRemoteConnections();
   const serverConfigs = useServerConfigs();
   const isClearing = clearResult.waiting;
@@ -81,6 +88,31 @@ export function SettingsClientStorageRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <SettingsSection title={gt("Offline threads")}>
+          <SettingsActionRow
+            icon="arrow.down.circle"
+            label={gt("Download all threads")}
+            description={gt("Save recent messages in each thread, including archived threads.")}
+            disabled={!connected || isClearing || downloading}
+            loading={downloading}
+            onPress={() => downloadOfflineThreads(undefined)}
+          />
+          {downloaded && !downloading ? (
+            <Text className="px-4 pb-3 text-sm text-foreground-muted">
+              {gt("{ready} ready for offline use · {missing} unavailable", {
+                ready: downloaded.ready,
+                missing: downloaded.missing,
+              })}
+              {downloaded.unavailableEnvironments > 0
+                ? " " + gt("Some environments could not be downloaded.")
+                : ""}
+            </Text>
+          ) : AsyncResult.isFailure(downloadResult) ? (
+            <Text className="px-4 pb-3 text-sm text-danger-foreground">
+              {gt("Could not finish downloading threads. Try again while connected.")}
+            </Text>
+          ) : null}
+        </SettingsSection>
         <SettingsSection title={gt("Environment caches")}>
           {AsyncResult.isFailure(summaryResult) ? (
             <View className="items-center gap-2 px-6 py-8">
@@ -117,7 +149,7 @@ export function SettingsClientStorageRouteScreen() {
                 machine={resolveEnvironmentMachineKind(
                   serverConfigs.get(environment.environmentId) ?? null,
                 )}
-                disabled={isClearing}
+                disabled={isClearing || downloading}
                 first={index === 0}
                 onClear={() => confirmClearEnvironment(environment)}
               />
@@ -151,7 +183,7 @@ export function SettingsClientStorageRouteScreen() {
                   : gt("Clear caches")
               }
               tone="danger"
-              disabled={isClearing || !summary || summary.recordCount === 0}
+              disabled={isClearing || downloading || !summary || summary.recordCount === 0}
               loading={isClearing}
               onPress={confirmClearAll}
             />

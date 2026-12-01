@@ -5,7 +5,6 @@ export const PERSONAL_TAB_ORDER = [
   "needsYou",
   "threads",
   "session",
-  "today",
   "usage",
 ] as const satisfies ReadonlyArray<NavigationTab>;
 

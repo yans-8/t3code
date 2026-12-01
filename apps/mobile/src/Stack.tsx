@@ -381,7 +381,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/personal",
     options: settingsPage(),
   }),
-  // Also reachable from Settings until the Today tab is in this build.
   SettingsToday: createNativeStackScreen({
     screen: TodayRouteScreen,
     linking: "today",

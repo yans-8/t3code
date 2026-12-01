@@ -266,7 +266,7 @@ export const voiceSpeechBenchmarksAtom = Atom.family((id: EnvironmentId) =>
   speechAtom(id, (prepared) => getEnvironmentSpeechModels(prepared, true)),
 );
 
-// null selects on-device; a grant with no usable transcriber must never fall back.
+// null selects on-device; a configured remote route can use the phone while disconnected.
 export const voiceRouteAtom = Atom.make((get) => {
   const grant = get(voiceGrantAtom);
   if (!grant) return null;
@@ -277,6 +277,9 @@ export const voiceRouteAtom = Atom.make((get) => {
   const connection = get(connectionAtom);
   const registry = get.registry;
   return {
+    disconnected:
+      get(environmentPresentations.presentationAtom(grant.destination.environmentId))?.connection
+        .phase !== "connected",
     transcriber:
       connection &&
       environmentTranscriber(

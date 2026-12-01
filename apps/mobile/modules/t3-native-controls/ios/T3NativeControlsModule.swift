@@ -1,3 +1,4 @@
+import T3VoiceTranscription
 import AVFoundation
 import ExpoModulesCore
 import Photos
@@ -123,6 +124,7 @@ public final class T3NativeControlsModule: Module {
         }
         let gallery = T3DraftPhotoPickerController(
           limit: limit, allowsVideos: allowsVideos, limitedAccess: access == .limited,
+          speech: self.appContext?.moduleRegistry.get(moduleWithName: "T3VoiceTranscription") as? T3VoiceTranscriptionModule,
           onFinish: { assets, failed, caption in complete(assets, failed: failed, caption: caption) },
           onUseSystemPicker: showSystemPicker
         )

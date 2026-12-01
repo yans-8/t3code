@@ -23,16 +23,16 @@ import {
   selectThreadCreationDetail,
 } from "./pending-thread-creation";
 import { serverEnvironment } from "./server";
-import { environmentShell } from "./shell";
+import { browsableEnvironmentShellStateAtom, environmentShell } from "./shell";
 import { threadOutboxManager } from "./thread-outbox";
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
-  environmentShell.stateAtom,
+  browsableEnvironmentShellStateAtom,
 );
 export const olderSettledThreads = createOlderSettledThreadAtoms(
   connectionAtomRuntime,
-  environmentShell.stateAtom,
+  browsableEnvironmentShellStateAtom,
 );
 export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,

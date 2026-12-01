@@ -9,13 +9,35 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { offlineThreadIndexAtom } from "./client-cache-state";
+import { mergeOfflineThreadIndex } from "./offline-thread-download";
 
 export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime);
-export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
+export const browsableEnvironmentShellStateAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const result = get(environmentShell.stateAtom(environmentId));
+    const state = AsyncResult.getOrElse(result, () => EMPTY_SHELL_STATE);
+    if (state.status === "live") return result;
+    const downloaded = AsyncResult.getOrElse(
+      get(offlineThreadIndexAtom(environmentId)),
+      () => null,
+    );
+    if (!downloaded) return result;
+    return AsyncResult.success({
+      ...state,
+      snapshot: Option.some(
+        mergeOfflineThreadIndex(Option.getOrNull(state.snapshot), downloaded, state.removedAt),
+      ),
+    });
+  }),
+);
+export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(
+  browsableEnvironmentShellStateAtom,
+);
 export const environmentShellSummaryAtom = createEnvironmentShellSummaryAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   shellStateValueAtom: environmentShell.stateValueAtom,

@@ -1573,7 +1573,7 @@ export function appendComposerDraftAttachments(
     readonly maxAttachments?: number;
   },
 ): number {
-  if (incoming.length === 0) {
+  if (incoming.length === 0 && !options?.caption) {
     return 0;
   }
   let rejected: ReadonlyArray<DraftComposerAttachment> = [];
@@ -1581,6 +1581,12 @@ export function appendComposerDraftAttachments(
   let duplicates: ReadonlyArray<DraftComposerAttachment> = [];
   updateComposerDrafts((current) => {
     const existing = normalizeDraft(current[draftKey]);
+    const caption = options?.caption;
+    const withCaption = (draft: ComposerDraft): ComposerDraft => {
+      if (!caption) return draft;
+      const separator = draft.text.length > 0 && !draft.text.endsWith("\n") ? "\n" : "";
+      return { ...draft, text: draft.text + separator + caption };
+    };
     const retained = options?.appendReference
       ? draftWithoutInsertionSelection(draftKey, existing, options.insertion)
       : existing;
@@ -1609,7 +1615,7 @@ export function appendComposerDraftAttachments(
     const accepted = attachments.slice(0, Math.min(remaining, contextCapacity));
     rejected = attachments.slice(accepted.length);
     if (accepted.length === 0) {
-      return current;
+      return caption ? { ...current, [draftKey]: withCaption(existing) } : current;
     }
     let draft = { ...existing, attachments: [...existing.attachments, ...accepted] };
     if (options?.appendReference) {
@@ -1626,20 +1632,16 @@ export function appendComposerDraftAttachments(
       );
       if (!inserted) {
         rejected = attachments;
-        return current;
+        return caption ? { ...current, [draftKey]: withCaption(existing) } : current;
       }
       draft = { ...inserted, attachments: [...inserted.attachments] };
       removed = existing.attachments.filter(
         (attachment) => !draft.attachments.includes(attachment),
       );
     }
-    if (options?.caption) {
-      const separator = draft.text.length > 0 && !draft.text.endsWith("\n") ? "\n" : "";
-      draft = { ...draft, text: draft.text + separator + options.caption };
-    }
     return {
       ...current,
-      [draftKey]: draft,
+      [draftKey]: withCaption(draft),
     };
   });
   scheduleUnusedComposerAttachmentCleanup([...rejected, ...removed, ...duplicates]);

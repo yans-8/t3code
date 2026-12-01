@@ -25,6 +25,7 @@ import {
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
+import { voiceTranscriberWithOfflineFallback } from "./voiceTranscriberWithOfflineFallback";
 import {
   readAvailableAppleInputs,
   readLiveSpeechLevel,
@@ -75,7 +76,8 @@ export const localVoiceTranscriberAtom = makePermissionStatusAtom<
 
 const voiceInputAvailableAtom = Atom.make((get) => {
   const route = get(voiceRouteAtom);
-  if (route) return route.transcriber !== null;
+  if (route?.transcriber) return true;
+  if (route && !route.disconnected) return false;
   const transcriber = get(localVoiceTranscriberAtom);
   return transcriber !== null && transcriber !== "checking";
 });
@@ -97,8 +99,12 @@ export const voiceInputAtom = Atom.make((get) => {
   const permission = createVoiceRecordingPermission(() => {
     void session.controller.appMovedToBackground();
   });
+  const readLocalTranscriber = () => {
+    const transcriber = registry.get(localVoiceTranscriberAtom);
+    return transcriber === "checking" ? null : transcriber;
+  };
   const recorder = createLazyVoiceRecorder({
-    getDestination: () => (registry.get(voiceRouteAtom) === null ? "local" : "environment"),
+    getDestination: () => (registry.get(voiceRouteAtom)?.transcriber ? "environment" : "local"),
     create: (destination) =>
       destination === "local"
         ? createVoiceRecorder(VOICE_RECORDING_OPTIONS)
@@ -130,9 +136,13 @@ export const voiceInputAtom = Atom.make((get) => {
     retryFailedRecording: true,
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
-      if (route) return route.transcriber;
-      const transcriber = registry.get(localVoiceTranscriberAtom);
-      return transcriber === "checking" ? null : transcriber;
+      if (!route || route.disconnected) return readLocalTranscriber();
+      if (!route.transcriber) return null;
+      return voiceTranscriberWithOfflineFallback(
+        route.transcriber,
+        readLocalTranscriber,
+        () => registry.get(voiceRouteAtom)?.disconnected === true,
+      );
     },
     requestPermission: permission.requestPermission,
     configureRecording: async () => {

@@ -9,6 +9,7 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private var activeCapture: AnyObject?
   @MainActor private var preparedSpeech: AnyObject?
   private let liveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
+  private static let captionCaptureId = -1
 
   @available(iOS 26, *)
   @MainActor private func prewarmSpeech(locale: String) {
@@ -23,7 +24,9 @@ public class T3VoiceTranscriptionModule: Module {
     id: Int,
     locale: String,
     allowBluetoothRecording: Bool,
-    preferredInputUid: String?
+    preferredInputUid: String?,
+    onText: @escaping @MainActor (String) -> Void,
+    onError: @escaping @MainActor (String, String) -> Void
   ) async throws {
     guard activeCapture == nil else { throw CocoaError(.featureUnsupported) }
     let prepared = preparedSpeech as? LiveAppleSpeechAnalyzer
@@ -39,18 +42,12 @@ public class T3VoiceTranscriptionModule: Module {
       speech: speech,
       allowBluetoothRecording: allowBluetoothRecording,
       preferredInputUid: preferredInputUid,
-      liveLevel: liveLevel
+      liveLevel: liveLevel,
+      deactivatesAudio: id == Self.captionCaptureId
     )
     activeCapture = capture
     do {
-      try await capture.start(
-        onText: { [weak self] text in
-          self?.sendEvent("appleSpeechPartial", ["id": id, "text": text])
-        },
-        onError: { [weak self] code, message in
-          self?.sendEvent("appleSpeechError", ["id": id, "code": code, "message": message])
-        }
-      )
+      try await capture.start(onText: onText, onError: onError)
     } catch {
       await capture.cancel()
       if activeCapture === capture { activeCapture = nil }
@@ -77,6 +74,38 @@ public class T3VoiceTranscriptionModule: Module {
     liveLevel.withLock { $0 = nil }
   }
 
+  // The native picker shares the same active capture as the React Native composer.
+  @available(iOS 26, *)
+  @MainActor public var supportsCaptionDictation: Bool { AppleSpeechEngine.isAvailable }
+
+  @available(iOS 26, *)
+  @MainActor public func startCaptionDictation(
+    locale: Locale,
+    onText: @escaping @MainActor (String) -> Void,
+    onError: @escaping @MainActor (String, String) -> Void
+  ) async throws {
+    let supported = try await AppleSpeechEngine.prepare(locale.identifier(.bcp47))
+    try Task.checkCancellation()
+    try await beginCapture(
+      id: Self.captionCaptureId,
+      locale: supported,
+      allowBluetoothRecording: true,
+      preferredInputUid: nil,
+      onText: onText,
+      onError: onError
+    )
+  }
+
+  @available(iOS 26, *)
+  @MainActor public func finishCaptionDictation() async throws -> String {
+    try await finishCapture(id: Self.captionCaptureId)
+  }
+
+  @available(iOS 26, *)
+  @MainActor public func cancelCaptionDictation() async {
+    await cancelCapture(id: Self.captionCaptureId)
+  }
+
   public func definition() -> ModuleDefinition {
     Name("T3VoiceTranscription")
     Events("appleSpeechPartial", "appleSpeechError")
@@ -98,7 +127,13 @@ public class T3VoiceTranscriptionModule: Module {
         id: id,
         locale: locale,
         allowBluetoothRecording: allowBluetoothRecording ?? false,
-        preferredInputUid: preferredInputUid
+        preferredInputUid: preferredInputUid,
+        onText: { [weak self] text in
+          self?.sendEvent("appleSpeechPartial", ["id": id, "text": text])
+        },
+        onError: { [weak self] code, message in
+          self?.sendEvent("appleSpeechError", ["id": id, "code": code, "message": message])
+        }
       )
     }
     AsyncFunction("finishAppleLiveSpeech") { (id: Int) async throws -> String in
@@ -377,6 +412,7 @@ private final class LiveAppleSpeechCapture {
   private let liveLevel: OSAllocatedUnfairLock<Double?>
   private let speech: LiveAppleSpeechAnalyzer
   private let engine = AVAudioEngine()
+  private let deactivatesAudio: Bool
   private var tapBridge: LiveAudioTapBridge?
   private var tapInstalled = false
   private var audioStopped = false
@@ -390,9 +426,11 @@ private final class LiveAppleSpeechCapture {
     speech: LiveAppleSpeechAnalyzer,
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
-    liveLevel: OSAllocatedUnfairLock<Double?>
+    liveLevel: OSAllocatedUnfairLock<Double?>,
+    deactivatesAudio: Bool
   ) {
     self.id = id
+    self.deactivatesAudio = deactivatesAudio
     self.allowBluetoothRecording = allowBluetoothRecording
     self.preferredInputUid = preferredInputUid
     self.liveLevel = liveLevel
@@ -570,5 +608,8 @@ private final class LiveAppleSpeechCapture {
     }
     tapBridge?.stop()
     tapBridge = nil
+    if deactivatesAudio {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
   }
 }

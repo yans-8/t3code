@@ -183,7 +183,7 @@ import {
   sentImageHandoff,
   type SentImageHandoff,
 } from "../../lib/sentImageHandoff";
-import { messageImageGallery } from "./messageImageGallery";
+import { messageImageGallery, viewedImageGallery } from "./messageImageGallery";
 import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./markdownImageSize";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
@@ -4894,6 +4894,15 @@ function MessageImageGalleryScope(props: {
   children: ReactNode;
 }) {
   const { entry, environmentId, threadId, workspaceRoot } = props;
+  if (entry.type === "viewed-images") {
+    return (
+      <FilePreviewGallery
+        value={viewedImageGallery(entry.images, { environmentId, threadId, workspaceRoot })}
+      >
+        {props.children}
+      </FilePreviewGallery>
+    );
+  }
   const images =
     entry.type === "message"
       ? [
