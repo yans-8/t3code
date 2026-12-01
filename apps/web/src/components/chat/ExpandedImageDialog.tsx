@@ -233,14 +233,6 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               />
             )}
             <div className="mt-1.5 flex max-w-[var(--media-width)] items-center justify-center gap-1 rounded-lg bg-neutral-950 px-2 py-1 text-xs text-white shadow-md">
-              <span
-                title={item.name}
-                className="min-w-0 truncate"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                {item.name}
-              </span>
               {preview.images.length > 1 && (
                 <Button
                   type="button"
@@ -253,11 +245,15 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   <ChevronLeftIcon className="size-5" />
                 </Button>
               )}
-              {imageCount > 1 && (
-                <span aria-live="polite" className="shrink-0 tabular-nums">
-                  {index + 1}/{imageCount}
-                </span>
-              )}
+              <span
+                title={item.name}
+                className="min-w-0 truncate"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                {item.name}
+                {imageCount > 1 ? ` (${index + 1}/${imageCount})` : ""}
+              </span>
               {preview.images.length > 1 && (
                 <Button
                   type="button"
