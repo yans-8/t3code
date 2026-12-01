@@ -37,6 +37,7 @@ export function recommendModelPreset(
   const preferred = modelPresetMode(slot.name) === "deep build" ? "claudeAgent" : "codex";
   return candidates.toSorted(
     (a, b) =>
+      Number(b.resetPriority) - Number(a.resetPriority) ||
       (b.spendable ?? -Infinity) - (a.spendable ?? -Infinity) ||
       Number(b.spendable === null) - Number(a.spendable === null) ||
       Number(b.state.entry.instanceId === preferred) -

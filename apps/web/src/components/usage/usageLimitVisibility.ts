@@ -100,8 +100,15 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
   const limits = provider.usageLimits;
   if (!limits || limits.unavailable) return null;
   const isSonam = provider.instanceId === SONAM_CODEX_ACCOUNT;
+  // Yan and Sonam use weekly pacing. Older snapshots can report only a short window.
+  const codexWeekly =
+    provider.driver === "codex" &&
+    (limits.announcedWeeklyResetAt !== undefined ||
+      ((provider.instanceId === "codex" || isSonam) &&
+        limits.windows.some((window) => window.kind === "weekly")));
   const windows = limits.windows.filter(
     (window) =>
+      (!codexWeekly || window.kind === "weekly") &&
       (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
       (!window.modelIds || window.modelIds.includes(model)) &&
       (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
@@ -109,8 +116,15 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
   if (windows.length === 0) return null;
   const measured = windows.flatMap((window) => {
     const remaining = remainingPercent(window);
-    if (!isSonam && remaining <= 15) return [{ spare: -Infinity, spendable: -Infinity }];
-    const pace = windowPace(usagePaceWindow(provider.driver, limits, window, now), now);
+    const pacingWindow = usagePaceWindow(provider.driver, limits, window, now);
+    const beforeAnnouncement =
+      Boolean(limits.announcedWeeklyResetAt) &&
+      pacingWindow.resetsAt === limits.announcedWeeklyResetAt &&
+      Date.parse(pacingWindow.resetsAt ?? "") > now;
+    if (!isSonam && remaining <= 15 && !beforeAnnouncement) {
+      return [{ spare: -Infinity, spendable: -Infinity }];
+    }
+    const pace = windowPace(pacingWindow, now);
     if (pace === null) {
       // An untouched window without a clock has no measurable pace.
       return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity }];
@@ -130,14 +144,31 @@ export function modelAccountRecommendationCapacity(
   model: string,
   now: number,
 ) {
+  const announcement = Date.parse(provider.usageLimits?.announcedWeeklyResetAt ?? "");
+  const checkedAt = Date.parse(provider.usageLimits?.checkedAt ?? "");
+  if (provider.driver === "codex" && announcement <= now && !(checkedAt >= announcement)) {
+    return null;
+  }
   const capacity = modelAccountCapacity(provider, model, now);
+  const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
+  const resetPriority =
+    provider.driver === "codex" &&
+    fresh &&
+    announcement > now &&
+    announcement - now <= 7 * 24 * 60 * 60_000 &&
+    (capacity?.spendable ?? 0) > 0 &&
+    provider.usageLimits?.windows.some(
+      (window) =>
+        window.kind === "weekly" &&
+        !window.modelIds &&
+        !window.providerIds &&
+        (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
+    ) === true;
   if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
-    return capacity ?? { spare: null, spendable: null };
+    return { ...(capacity ?? { spare: null, spendable: null }), resetPriority };
   }
 
-  const checkedAt = Date.parse(provider.usageLimits?.checkedAt ?? "");
-  const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
-  return fresh && capacity && capacity.spendable > 0 ? capacity : null;
+  return fresh && capacity && capacity.spendable > 0 ? { ...capacity, resetPriority } : null;
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.

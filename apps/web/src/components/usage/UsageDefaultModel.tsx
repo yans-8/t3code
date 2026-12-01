@@ -156,15 +156,21 @@ function DefaultModelControls({
               models.find(({ slug }) => slug === selection?.model) ??
               models.find(({ isLegacy, isCustom }) => !isLegacy && !isCustom);
             if (!model) return [];
-            const spendable = modelAccountRecommendationCapacity(
-              entry.snapshot,
-              model.slug,
-              now,
-            )?.spendable;
-            if (spendable === undefined || spendable === null || spendable < 0) return [];
-            return [{ entry, model, spendable }];
+            const capacity = modelAccountRecommendationCapacity(entry.snapshot, model.slug, now);
+            if (!capacity || capacity.spendable === null || capacity.spendable < 0) return [];
+            return [
+              {
+                entry,
+                model,
+                spendable: capacity.spendable,
+                resetPriority: capacity.resetPriority,
+              },
+            ];
           })
-          .toSorted((a, b) => b.spendable - a.spendable)
+          .toSorted(
+            (a, b) =>
+              Number(b.resetPriority) - Number(a.resetPriority) || b.spendable - a.spendable,
+          )
           .slice(0, 3);
 
   const save = (value: ModelSelection | null) => {

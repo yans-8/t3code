@@ -369,3 +369,56 @@ it("shows measured Claude weekly spare with an untouched session window", async 
     .element(screen.getByRole("button", { name: /Claude · Opus 16% spare/ }))
     .toBeVisible();
 });
+
+it("places both accounts with an announced reset above Claude in spendable order", async () => {
+  const observedAt = "2026-12-01T20:11:00.000Z";
+  const announcedWeeklyResetAt = "2026-12-02T00:00:00.000Z";
+  const account = (
+    provider: ServerProvider,
+    usedPercent: number,
+    resetsAt: string,
+  ): ServerProvider => ({
+    ...provider,
+    usageLimits: {
+      checkedAt: observedAt,
+      announcedWeeklyResetAt,
+      windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent, resetsAt }],
+    },
+  });
+  const claude: ServerProvider = {
+    ...provider("claudeAgent", "Claude", "Opus"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    usageLimits: {
+      checkedAt: observedAt,
+      windows: [
+        {
+          id: "session",
+          kind: "session",
+          label: "5-hour",
+          usedPercent: 2,
+          resetsAt: "2026-12-01T23:30:00.000Z",
+        },
+      ],
+    },
+  };
+  const snapshots = [
+    account(personal, 89, "2026-12-02T17:28:00.000Z"),
+    account(shared, 1, "2026-12-08T19:54:00.000Z"),
+    claude,
+  ];
+  const previousProviders = providerMap.get(remoteId)!;
+  providerMap.set(remoteId, snapshots);
+  using restore = new DisposableStack();
+  restore.defer(() => providerMap.set(remoteId, previousProviders));
+  await using screen = await render(
+    <UsageDefaultModel
+      environmentId={remoteId}
+      providers={snapshots}
+      now={Date.parse(observedAt)}
+    />,
+  );
+  const recommendations = screen.getByRole("button", { name: /% spare/ });
+  await expect.element(recommendations.nth(0)).toHaveTextContent("Sonam · Terra92% spare");
+  await expect.element(recommendations.nth(1)).toHaveTextContent("Personal Codex · Terra9% spare");
+  await expect.element(recommendations.nth(2)).toHaveTextContent("Claude · Opus32% spare");
+});

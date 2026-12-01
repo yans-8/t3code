@@ -2666,7 +2666,25 @@ it.layer(
           // A limits refresh updates limits directly and skips full probes and maintenance checks.
           const probesBeforeLimits = yield* Ref.get(first.probes);
           yield* first.takeMaintenanceReads;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const config = yield* ServerConfig.ServerConfig;
+          const announcement = "2026-06-10T23:00:00.000Z";
+          yield* fs.writeFileString(
+            path.join(config.stateDir, "codex-weekly-resets.json"),
+            `{"codex_first":"${announcement}"}`,
+          );
           yield* registry.refreshUsageLimits();
+          const resetProviders = yield* registry.getProviders;
+          assert.strictEqual(
+            resetProviders.find((entry) => entry.instanceId === first.instance.instanceId)
+              ?.usageLimits?.announcedWeeklyResetAt,
+            announcement,
+          );
+          assert.isUndefined(
+            resetProviders.find((entry) => entry.instanceId === second.instance.instanceId)
+              ?.usageLimits?.announcedWeeklyResetAt,
+          );
           assert.strictEqual(yield* Ref.get(first.probes), probesBeforeLimits);
           assert.deepStrictEqual(yield* first.takeMaintenanceReads, []);
           const refreshedFirst = (yield* registry.getProviders).find(
