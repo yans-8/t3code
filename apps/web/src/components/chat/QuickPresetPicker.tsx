@@ -1,3 +1,4 @@
+import { providerInstancePickerBadge } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -18,17 +19,24 @@ import { modelPickerJumpIndexFromCommand, resolveShortcutCommand } from "../../k
 import { announce } from "../../lib/announce";
 import { cn } from "../../lib/utils";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
-import { modelPresetSlots, moveModelPreset, resolveModelPresetState } from "../../modelPresets";
-import type { ProviderInstanceEntry } from "../../providerInstances";
+import {
+  modelPresetMode,
+  modelPresetSlots,
+  moveModelPreset,
+  resolveModelPresetState,
+} from "../../modelPresets";
+import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PopoverTitle } from "../ui/popover";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { recommendModelPreset } from "../usage/recommendModelPreset";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { modelJumpLabelsByKey, WindowKeyDownListener } from "./ModelPickerContent";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 const PresetPickerPreferences = Schema.Struct({
   provider: Schema.NullOr(Schema.String),
@@ -71,9 +79,7 @@ export function QuickPresetPicker(props: {
   const [saving, setSaving] = useState(false);
   const slots = modelPresetSlots(edit?.base ?? props.presets, props.entries);
   const [now] = useState(Date.now);
-  const hasModes = MODES.every((name) =>
-    slots.some((slot) => slot.name.trim().toLowerCase() === name),
-  );
+  const hasModes = MODES.every((name) => slots.some((slot) => modelPresetMode(slot.name) === name));
   const recommended =
     hasModes && (preferences.provider === null || preferences.provider === RECOMMENDED);
   const mappedDrivers = new Set(slots.flatMap((slot) => [...slot.variants.keys()]));
@@ -122,7 +128,7 @@ export function QuickPresetPicker(props: {
       resolve: messages,
     });
   const rows = ordered.map((slot) => {
-    const isMode = MODES.includes(slot.name.trim().toLowerCase());
+    const isMode = modelPresetMode(slot.name) !== null;
     if (recommended && isMode) {
       const recommendation = recommendModelPreset(
         slot,
@@ -343,6 +349,7 @@ export function QuickPresetPicker(props: {
                 (row.recommended
                   ? gt("No eligible account")
                   : gt("No preset saved for {provider}", { provider: providerLabel })));
+          const recommendedEntry = row.recommended && state?.kind === "ready" ? state.entry : null;
           const jumpLabel = labels.get(slot.id);
           const contents = (
             <>
@@ -350,12 +357,28 @@ export function QuickPresetPicker(props: {
                 {selected ? <CheckIcon aria-hidden="true" className="size-3.5" /> : null}
               </span>
               <span className="min-w-0 flex-1 text-start">
-                <span className="flex flex-wrap items-baseline gap-x-2 text-sm leading-snug font-medium">
-                  <span className="wrap-anywhere">{slot.name}</span>
-                  {row.recommended && state?.kind === "ready" ? (
-                    <span className="wrap-anywhere text-xs font-normal text-muted-foreground">
-                      {state.entry.displayName}
-                    </span>
+                <span className="flex items-center gap-1.5 text-sm leading-snug font-medium">
+                  {recommendedEntry ? (
+                    <SharedTooltipTrigger
+                      render={<span className="flex shrink-0" data-recommended-account-icon />}
+                      label={recommendedEntry.displayName}
+                    >
+                      <ProviderInstanceIcon
+                        driverKind={recommendedEntry.driverKind}
+                        displayName={recommendedEntry.displayName}
+                        accentColor={recommendedEntry.accentColor}
+                        showBadge={shouldShowInstanceBadge(recommendedEntry, props.entries)}
+                        badgeText={providerInstancePickerBadge(recommendedEntry, props.entries)}
+                        className="size-4"
+                        iconClassName="size-4"
+                        indicatorBackground="var(--popover)"
+                        badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
+                      />
+                    </SharedTooltipTrigger>
+                  ) : null}
+                  <span className="min-w-0 wrap-anywhere">{slot.name}</span>
+                  {recommendedEntry ? (
+                    <span className="sr-only">{recommendedEntry.displayName}</span>
                   ) : null}
                 </span>
                 <span className="block wrap-anywhere text-xs leading-snug text-muted-foreground">

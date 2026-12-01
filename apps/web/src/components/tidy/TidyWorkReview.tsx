@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
-import { modelPresetSlots } from "../../modelPresets";
+import { modelPresetMode, modelPresetSlots } from "../../modelPresets";
 import { providerInstanceEntriesFor, type ProviderInstanceEntry } from "../../providerInstances";
 import { readThreadShell, useThreadError, useThreadProjection } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
@@ -364,7 +364,7 @@ function WorkReviewRow(props: {
     const mode = review.kind === "operations" ? "build" : review.kind;
     const slot =
       modelPresetSlots(settings.modelPresets, entries).find(
-        ({ name }) => name.trim().toLowerCase() === mode,
+        ({ name }) => modelPresetMode(name) === mode,
       ) ?? modelPresetSlots(catalogPresets(entries, mode), entries)[0];
     const target = slot ? recommendModelPreset(slot, entries, props.now, undefined, m) : undefined;
     if (target && (target.spare === null || target.spare >= 0)) {

@@ -10,7 +10,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { modelPresetSlots } from "../../modelPresets";
+import { modelPresetMode, modelPresetSlots } from "../../modelPresets";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { useProjects, useThreadShells } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -159,7 +159,7 @@ function MovePreviewRows({
             ? "quick"
             : "build";
         const { entries, slots } = byProject.get(thread.projectId)!;
-        const slot = slots.find(({ name }) => name.trim().toLowerCase() === mode);
+        const slot = slots.find(({ name }) => modelPresetMode(name) === mode);
         const recommendation = slot
           ? recommendModelPreset(
               slot,

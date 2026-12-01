@@ -136,6 +136,21 @@ export function moveModelPreset<T extends { readonly id: string }>(
   return next;
 }
 
+export function modelPresetMode(name: string) {
+  switch (name.trim().toLowerCase()) {
+    case "quick":
+      return "quick";
+    case "work":
+    case "build":
+      return "build";
+    case "deep":
+    case "deep build":
+      return "deep build";
+    default:
+      return null;
+  }
+}
+
 export function modelPresetSlots(
   presets: readonly ModelPreset[],
   entries: readonly ProviderInstanceEntry[],
@@ -148,7 +163,7 @@ export function modelPresetSlots(
   const counts = new Map<string, number>();
 
   for (const preset of presets) {
-    const name = preset.name.trim().toLowerCase();
+    const name = modelPresetMode(preset.name) ?? preset.name.trim().toLowerCase();
     const driver = drivers.get(preset.modelSelection.instanceId);
     const familyKey = JSON.stringify([name, driver]);
     const occurrence = counts.get(familyKey) ?? 0;

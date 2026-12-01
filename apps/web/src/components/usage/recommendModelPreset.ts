@@ -1,7 +1,7 @@
 import type { ProviderInstanceId } from "@t3tools/contracts";
 
 import type { MessageResolver } from "../../i18n/messages";
-import { modelPresetSlots, resolveModelPresetState } from "../../modelPresets";
+import { modelPresetMode, modelPresetSlots, resolveModelPresetState } from "../../modelPresets";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
   modelAccountSpare,
@@ -38,7 +38,7 @@ export function recommendModelPreset(
     if (shared && (!fresh || spare === null || spare < SONAM_OVERFLOW_POINTS)) return [];
     return [{ preset, state, spare, shared }];
   });
-  const preferred = slot.name.trim().toLowerCase() === "deep build" ? "claudeAgent" : "codex";
+  const preferred = modelPresetMode(slot.name) === "deep build" ? "claudeAgent" : "codex";
   const personal = candidates.filter((candidate) => !candidate.shared);
   const preferredAccount = personal.find(({ state }) => state.entry.instanceId === preferred);
   const available = personal.filter(({ spare }) => spare === null || spare >= 0);

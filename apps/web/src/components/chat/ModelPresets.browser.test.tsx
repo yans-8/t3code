@@ -497,7 +497,7 @@ it.each([
     ]);
     const presets: ModelPreset[] = [
       { id: "mode-quick", name: "Quick", modelSelection: { instanceId: yan, model: "terra" } },
-      { id: "mode-build", name: "Build", modelSelection: { instanceId: yan, model: "sol" } },
+      { id: "mode-build", name: "Work", modelSelection: { instanceId: yan, model: "sol" } },
       {
         id: "mode-quick-claude",
         name: "Quick",
@@ -505,17 +505,17 @@ it.each([
       },
       {
         id: "mode-build-claude",
-        name: "Build",
+        name: "Work",
         modelSelection: { instanceId: claude, model: "sol" },
       },
       {
         id: "mode-deep",
-        name: "Deep Build",
+        name: "Deep",
         modelSelection: { instanceId: claude, model: "terra" },
       },
       {
         id: "mode-deep-codex",
-        name: "Deep Build",
+        name: "Deep",
         modelSelection: { instanceId: yan, model: "sol" },
       },
     ];
@@ -547,12 +547,15 @@ it.each([
     );
     const trigger = screen.getByRole("button", { name: /Choose model/ });
     await trigger.click();
-    for (const name of ["Quick", "Build"]) {
+    for (const name of ["Quick", "Work"]) {
       await expect
         .element(page.getByRole("button", { name: new RegExp(`^${name} ${buildAccount}`) }))
         .toBeVisible();
     }
-    await page.getByRole("button", { name: new RegExp(`^Deep Build ${deepAccount}`) }).click();
+    const deepRow = page.getByRole("button", { name: new RegExp(`^Deep ${deepAccount}`) });
+    const accountIcon = deepRow.element().querySelector("[data-recommended-account-icon]");
+    expect(accountIcon?.querySelector("svg, img")).toBeTruthy();
+    await deepRow.click();
     expect(apply).toHaveBeenLastCalledWith(
       expect.objectContaining({
         modelSelection: expect.objectContaining({
