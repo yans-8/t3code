@@ -31,7 +31,8 @@ export function PersonalSettingsLogo() {
       accessibilityRole="button"
       accessibilityLabel={gt("Settings")}
       onPress={() => selectTab("settings")}
-      className="size-11 items-center justify-center active:opacity-70"
+      className="items-center justify-center active:opacity-70"
+      style={{ width: 44, height: 44 }}
     >
       <Image
         source={PERSONAL_LOGO}
