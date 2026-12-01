@@ -270,13 +270,9 @@ function ArchivedThreadBanner({ threadRef }: { readonly threadRef: ScopedThreadR
 
   const restore = async () => {
     setPending(true);
-    try {
-      const result = await unarchiveThread(threadRef);
-      if (result._tag === "Failure") {
-        toastManager.add({ type: "error", title: gt("Failed to unarchive thread") });
-      }
-    } finally {
-      setPending(false);
+    const result = await unarchiveThread(threadRef).finally(() => setPending(false));
+    if (result._tag === "Failure") {
+      toastManager.add({ type: "error", title: gt("Failed to unarchive thread") });
     }
   };
 
