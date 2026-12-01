@@ -433,7 +433,7 @@ export function UsageLimitsSection({
         hiddenLimits={hiddenLimits}
         onHiddenLimitsChange={onHiddenLimitsChange}
       />
-      {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
+      {!hiddenProviders.has("codex") && <UsageApiGrants />}
       {[...scoped].flatMap(([environmentId, presentation]) => {
         const providers = presentation.serverConfig?.providers;
         if (!providers?.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)) return [];
