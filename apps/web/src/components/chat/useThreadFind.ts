@@ -89,7 +89,14 @@ export function useThreadFind({
     findQuery,
     activeFindMatch:
       entryId !== undefined && occurrence !== undefined
-        ? { entryId, runId: runId ?? null, occurrence }
+        ? {
+            entryId,
+            runId: runId ?? null,
+            occurrence,
+            ...(state.highlightQuery && state.offset === 0 && state.localSelection === null
+              ? { highlightQuery: state.highlightQuery }
+              : {}),
+          }
         : null,
     findNavigationId: navigationId,
   };
@@ -265,7 +272,8 @@ function sameTimeline(a: TimelineFields, b: TimelineFields) {
       ? aMatch === bMatch
       : aMatch.entryId === bMatch.entryId &&
         aMatch.runId === bMatch.runId &&
-        aMatch.occurrence === bMatch.occurrence)
+        aMatch.occurrence === bMatch.occurrence &&
+        aMatch.highlightQuery === bMatch.highlightQuery)
   );
 }
 

@@ -81,6 +81,7 @@ const SearchRequest = Schema.Struct({
   /** How many of the newest hits to read. */
   hitLimit: Schema.Number,
   projectId: Schema.NullOr(ProjectId),
+  includeArchived: Schema.Boolean,
   /** Threads the caller already lists, left out before the hit limit. */
   excludedThreadIds: TokenList,
 });
@@ -167,7 +168,7 @@ function accentInsensitiveGlob(token: string): string {
 function buildMessageSearch(
   query: string,
   hasIndex: boolean,
-): Omit<typeof SearchRequest.Type, "projectId" | "excludedThreadIds"> | null {
+): Omit<typeof SearchRequest.Type, "projectId" | "includeArchived" | "excludedThreadIds"> | null {
   const { long, short, words, exact } = messageSearchTokens(query);
   if (long.length === 0) return null;
   // Two-character CJK words are too short for trigrams.
@@ -240,6 +241,7 @@ export const messageHitsQuery = (
     shortSpellings,
     hitLimit,
     projectId,
+    includeArchived,
     excludedThreadIds,
   }: typeof SearchRequest.Encoded,
 ) => sql`
@@ -249,7 +251,7 @@ export const messageHitsQuery = (
       INNER JOIN projection_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
-        AND threads.archived_at IS NULL
+        AND (${includeArchived} OR threads.archived_at IS NULL)
         AND projects.deleted_at IS NULL
         AND (${projectId} IS NULL OR threads.project_id = ${projectId})
         AND threads.thread_id NOT IN (SELECT value FROM json_each(${excludedThreadIds}))
@@ -363,6 +365,7 @@ export interface ThreadSearchHit {
   readonly title: string;
   readonly source: "title" | OrchestrationThreadSearchSource;
   readonly snippet?: string;
+  readonly messageId?: MessageId;
   readonly messageCreatedAt?: string | null;
 }
 
@@ -378,7 +381,10 @@ export class ThreadSearch extends Context.Service<
      * palette ranks them, then message matches for the remaining threads.
      */
     readonly searchThreads: (
-      input: OrchestrationSearchThreadsInput & { readonly projectId?: ProjectId | undefined },
+      input: OrchestrationSearchThreadsInput & {
+        readonly projectId?: ProjectId | undefined;
+        readonly includeArchived?: boolean | undefined;
+      },
     ) => Effect.Effect<{ readonly matches: ReadonlyArray<ThreadSearchHit> }, ThreadSearchError>;
     /**
      * The settled threads before `before` that clients omitting older settled threads should
@@ -438,9 +444,12 @@ export const make = Effect.gen(function* () {
   });
 
   const titleCandidates = SqlSchema.findAll({
-    Request: Schema.Struct({ projectId: Schema.NullOr(ProjectId) }),
+    Request: Schema.Struct({
+      projectId: Schema.NullOr(ProjectId),
+      includeArchived: Schema.Boolean,
+    }),
     Result: TitleCandidateRow,
-    execute: ({ projectId }) => sql`
+    execute: ({ projectId, includeArchived }) => sql`
       SELECT
         threads.payload_json AS thread,
         projects.title AS "projectTitle",
@@ -449,7 +458,7 @@ export const make = Effect.gen(function* () {
       INNER JOIN projection_projects AS projects
         ON projects.project_id = threads.project_id
       WHERE threads.deleted_at IS NULL
-        AND threads.archived_at IS NULL
+        AND (${includeArchived} OR threads.archived_at IS NULL)
         AND projects.deleted_at IS NULL
         AND json_extract(threads.payload_json, '$.lineage.relationshipToParent')
           IS NOT 'subagent'
@@ -532,6 +541,7 @@ export const make = Effect.gen(function* () {
   const searchMessages = Effect.fn("ThreadSearch.search")(function* (
     input: OrchestrationSearchThreadsInput & {
       readonly projectId: ProjectId | null;
+      readonly includeArchived?: boolean;
       /** Threads the caller already lists, which must not use up the limit. */
       readonly excludedThreadIds?: ReadonlySet<ThreadId>;
       /** Off for an agent's search, which has no use for the user's picks. */
@@ -566,6 +576,7 @@ export const make = Effect.gen(function* () {
           : yield* searchRows({
               ...messageSearch,
               projectId: input.projectId,
+              includeArchived: input.includeArchived ?? false,
               excludedThreadIds: [...(input.excludedThreadIds ?? [])],
             });
       }),
@@ -640,9 +651,12 @@ export const make = Effect.gen(function* () {
     const limit = input.limit ?? 50;
     const normalizedQuery = foldSearchQuery(input.query);
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    // Agents call this rarely, and a project has hundreds of threads, not
-    // millions, so ranking every active thread in memory stays cheap.
-    const candidates = yield* read(titleCandidates({ projectId: input.projectId ?? null }));
+    const candidates = yield* read(
+      titleCandidates({
+        projectId: input.projectId ?? null,
+        includeArchived: input.includeArchived ?? false,
+      }),
+    );
     const subjectById = new Map(
       candidates.map((row): [ThreadId, ThreadSearchSubject] => [
         row.thread.id,
@@ -680,12 +694,13 @@ export const make = Effect.gen(function* () {
       query: input.query,
       limit: 50,
       projectId: input.projectId ?? null,
+      includeArchived: input.includeArchived ?? false,
       excludedThreadIds: shown,
       picks: false,
     });
     const messageHits = matches
       .filter((match) => subjectById.has(match.threadId))
-      .map(({ quality: _quality, hits: _hits, messageId: _messageId, ...match }) => ({
+      .map(({ quality: _quality, hits: _hits, ...match }) => ({
         ...match,
         title: subjectById.get(match.threadId)!.title,
       }));

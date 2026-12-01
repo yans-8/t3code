@@ -22,6 +22,19 @@ describe("collectThreadFindRanges", () => {
       [2, "const"],
     ]);
   });
+
+  it("marks the other conversation-search terms without adding Find occurrences", () => {
+    const container = row("Café approached <strong>ShipSage</strong> about a minimum.");
+    expect(
+      collectThreadFindRanges(container, "ShipSage", "cafe ShipSage minimum").map(
+        ({ occurrence, range }) => [occurrence, range.toString()],
+      ),
+    ).toEqual([
+      [-1, "Café"],
+      [0, "ShipSage"],
+      [-1, "minimum"],
+    ]);
+  });
 });
 
 function Highlights(props: Parameters<typeof useThreadFindHighlights>[0]) {

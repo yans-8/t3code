@@ -516,9 +516,8 @@ export function SessionModeView(props: {
         </Button>
       </WorkspacePageHeader>
       <ThreadCycle
-        rows={tabs}
+        keys={tabs.map((tab) => tab.key)}
         currentKey={activePane}
-        showOverlay={false}
         onSelect={(key) =>
           selectTab(
             tabs.findIndex((tab) => tab.key === key),

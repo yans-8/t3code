@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -19,7 +19,8 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
+import { useThreadSelectionStore } from "../threadSelectionStore";
 
 vi.mock("~/environments/primary/auth", { spy: true });
 vi.mock("~/components/ThreadRouteView", () => ({ ThreadRouteView: () => null }));
@@ -80,10 +81,16 @@ it("shows activity on threads and collapsed folders, and opens the active thread
       const shortcuts = document.querySelector("[data-workspace-activity-shortcuts]");
       expect(shortcuts?.querySelectorAll("button")).toHaveLength(2);
     });
+    const selection = useThreadSelectionStore.getState();
+    using _selection = { [Symbol.dispose]: selection.clearSelection };
+    const key = (id: typeof audio.id) => scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, id));
+    await act(() => selection.toggleThread(key(audio.id), key(other.id)));
+    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(2);
     await computerShortcut.click();
     await vi.waitFor(() =>
       expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${computer.id}`),
     );
+    expect(useThreadSelectionStore.getState().selectedThreadKeys.size).toBe(0);
     await audioShortcut.click();
     await vi.waitFor(() =>
       expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${audio.id}`),

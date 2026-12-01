@@ -913,7 +913,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           className: "text-success-foreground",
                         }
                       : null;
+  const touch = props.touch === true;
   const isWokeStatus = topStatus?.icon === "woke";
+  const compactWorkingStatus =
+    !touch &&
+    topStatus?.icon === "working" &&
+    (!props.isActive || variant === "folder" || variant === "folder-multiline");
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1137,7 +1142,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
-  const touch = props.touch === true;
   const [swipeSnoozeMenuOpen, setSwipeSnoozeMenuOpen] = useState(false);
   const onArchiveRow = props.onArchive;
   const onMoveRowToFolder = props.onMoveToFolder;
@@ -1800,7 +1804,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         )}
                       >
                         <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                        {topStatus.label}
+                        {compactWorkingStatus ? null : topStatus.label}
                       </span>
                     ) : (
                       <span className="text-sidebar-muted-foreground text-xs whitespace-nowrap">
@@ -2031,8 +2035,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           {/* Not a live region: a collapsed sidebar is inert, so
                             BackgroundThreadAnnouncer and the open thread's
                             timeline speak status changes instead. */}
-                          {topStatus.label}
-                          {status === "preparing" || status === "working" ? (
+                          {compactWorkingStatus ? null : topStatus.label}
+                          {!compactWorkingStatus &&
+                          (status === "preparing" || status === "working") ? (
                             <span aria-hidden>
                               <WorkingDuration
                                 environmentId={thread.environmentId}

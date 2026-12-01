@@ -46,10 +46,11 @@ type FolderContextMenuHandler = (
 ) => void;
 
 export type SidebarFolderPlacement = "before" | "after";
-type FolderReorder = (fromId: string, toId: string, placement: SidebarFolderPlacement) => void;
+type FolderReorder = (fromId: string, toId: string, placement: SidebarFolderPlacement) => boolean;
 
 const FOLDER_ORDER_TARGET = "data-sidebar-folder-order-target";
 let folderOrderTarget: HTMLElement | null = null;
+let folderMoveAccepted = false;
 
 function clearFolderOrderTarget() {
   folderOrderTarget?.removeAttribute(FOLDER_ORDER_TARGET);
@@ -72,6 +73,7 @@ function SidebarFolder(props: {
   icon: ReactNode;
   dropFolderId: string | null;
   label: string;
+  onMoveCancelled: (label: string) => void;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   hiddenActivityThreads?: readonly EnvironmentThreadShell[] | undefined;
@@ -116,6 +118,7 @@ function SidebarFolder(props: {
           onClick={props.onToggle}
           onDragStart={(event) => {
             if (!dragType || !reorder) return;
+            folderMoveAccepted = false;
             event.dataTransfer.effectAllowed = "move";
             event.dataTransfer.setData(dragType, reorder.id);
           }}
@@ -139,14 +142,19 @@ function SidebarFolder(props: {
               clearFolderOrderTarget();
             }
           }}
-          onDragEnd={clearFolderOrderTarget}
+          onDragEnd={() => {
+            clearFolderOrderTarget();
+            if (!folderMoveAccepted) props.onMoveCancelled(props.label);
+          }}
           onDrop={(event) => {
             if (!dragType || !reorder) return;
             const fromId = event.dataTransfer.getData(dragType);
             if (!fromId) return;
             event.preventDefault();
             clearFolderOrderTarget();
-            if (fromId !== reorder.id) reorder.move(fromId, reorder.id, folderPlacement(event));
+            if (fromId !== reorder.id) {
+              folderMoveAccepted = reorder.move(fromId, reorder.id, folderPlacement(event));
+            }
           }}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -222,6 +230,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onReorder?: FolderReorder | undefined;
+  onMoveCancelled: (label: string) => void;
   onContextMenu: (
     group: SidebarProjectSnapshot,
     position: { x: number; y: number },
@@ -244,6 +253,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       rows={props.children}
       onToggle={() => props.onToggle(group)}
       onContextMenu={(position, source) => props.onContextMenu(group, position, source)}
+      onMoveCancelled={props.onMoveCancelled}
       reorder={props.onReorder && { kind: "project", id: group.projectKey, move: props.onReorder }}
       action={
         <SharedTooltipTrigger
@@ -280,6 +290,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
   children: readonly ReactNode[];
   onToggle: (folderId: string) => void;
   onReorder?: FolderReorder | undefined;
+  onMoveCancelled: (label: string) => void;
   onContextMenu: (
     folder: ThreadFolder,
     position: { x: number; y: number },
@@ -300,6 +311,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
       rows={props.children}
       onToggle={() => props.onToggle(folder.id)}
       onContextMenu={(position, source) => props.onContextMenu(folder, position, source)}
+      onMoveCancelled={props.onMoveCancelled}
       reorder={props.onReorder && { kind: "personal", id: folder.id, move: props.onReorder }}
     />
   );
