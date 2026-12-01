@@ -41,13 +41,7 @@ import {
   composerAttachmentsStillUploading,
   composerAttachmentUploadsAtom,
 } from "../../state/composer-attachment-uploads";
-import Animated, {
-  FadeIn,
-  FadeOut,
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-} from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, ReduceMotion, useSharedValue } from "react-native-reanimated";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
@@ -128,6 +122,7 @@ import {
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,
   ComposerDictationError,
+  ComposerDictationHoldHints,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
   DictationElapsedTime,
@@ -525,9 +520,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [holdCancelArmed, setHoldCancelArmed] = useState(false);
   const [voiceHoldStartedAsPrimary, setVoiceHoldStartedAsPrimary] = useState(false);
   const holdTranslationX = useSharedValue(0);
-  const swipeCancelCueStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: Math.max(-130, Math.min(0, holdTranslationX.value)) }],
-  }));
   const dictationPreview = useRef<ComponentRef<typeof ScrollView>>(null);
   const [voiceSendRequest, setVoiceSendRequest] = useState<{ key: string; text: string } | null>(
     null,
@@ -955,27 +947,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 {gt("Preparing voice input")}
               </Text>
             ) : null}
-            <Animated.View
-              className="ml-auto shrink flex-row items-center gap-2"
-              style={swipeCancelCueStyle}
-            >
-              <SymbolView
-                name={holdCancelArmed ? "xmark" : "arrow.left"}
-                size={14}
-                tintColorClassName={holdCancelArmed ? "accent-danger-foreground" : "accent-icon"}
-                type="monochrome"
-              />
-              <Text
-                numberOfLines={1}
-                className={
-                  holdCancelArmed
-                    ? "text-sm font-t3-semibold text-danger-foreground"
-                    : "text-sm text-foreground"
-                }
-              >
-                {holdCancelArmed ? gt("Release to cancel") : gt("Swipe left to cancel")}
-              </Text>
-            </Animated.View>
+            <ComposerDictationHoldHints
+              cancelArmed={holdCancelArmed}
+              translationX={holdTranslationX}
+            />
           </View>
         ) : null}
         {!isSubmissionLocked &&

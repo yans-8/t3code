@@ -6,9 +6,8 @@ import { useGT, useMessages } from "gt-react-native";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";
 import * as Haptics from "expo-haptics";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import { useSharedValue } from "react-native-reanimated";
 
-import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { IconButton } from "../../../components/ui/IconButton";
@@ -23,6 +22,7 @@ import {
   CompactVoiceWaveform,
   ComposerDictationCancelAction,
   ComposerDictationError,
+  ComposerDictationHoldHints,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
   ComposerDictationStatus,
@@ -70,9 +70,6 @@ export function LaneComposer({
   const [holdCancelArmed, setHoldCancelArmed] = useState(false);
   const [voiceHoldStartedAsPrimary, setVoiceHoldStartedAsPrimary] = useState(false);
   const holdTranslationX = useSharedValue(0);
-  const swipeCancelCueStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: Math.max(-130, Math.min(0, holdTranslationX.value)) }],
-  }));
   const [selection, setSelection] = useState({ start: text.length, end: text.length });
 
   const submitText = useEffectEvent(async (payload: string) => {
@@ -194,27 +191,10 @@ export function LaneComposer({
               {gt("Preparing voice input")}
             </Text>
           ) : null}
-          <Animated.View
-            className="ml-auto shrink flex-row items-center gap-2"
-            style={swipeCancelCueStyle}
-          >
-            <SymbolView
-              name={holdCancelArmed ? "xmark" : "arrow.left"}
-              size={14}
-              tintColorClassName={holdCancelArmed ? "accent-danger-foreground" : "accent-icon"}
-              type="monochrome"
-            />
-            <Text
-              numberOfLines={1}
-              className={
-                holdCancelArmed
-                  ? "text-sm font-t3-semibold text-danger-foreground"
-                  : "text-sm text-foreground"
-              }
-            >
-              {holdCancelArmed ? gt("Release to cancel") : gt("Swipe left to cancel")}
-            </Text>
-          </Animated.View>
+          <ComposerDictationHoldHints
+            cancelArmed={holdCancelArmed}
+            translationX={holdTranslationX}
+          />
         </View>
       ) : null}
       <ComposerDictationError

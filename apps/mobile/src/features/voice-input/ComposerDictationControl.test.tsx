@@ -161,3 +161,41 @@ it.each([
     vi.useRealTimers();
   }
 });
+
+it("locks hands-free when swiping up during a hold", () => {
+  const root = createRoot(document.createElement("div"));
+  const onHoldLock = vi.fn();
+  const onHoldRelease = vi.fn();
+  const onHoldCancel = vi.fn();
+  vi.useFakeTimers();
+  try {
+    act(() =>
+      root.render(
+        <ComposerDictationStartAction
+          isAvailable
+          state={idle}
+          onStart={() => {}}
+          onTouchRecordingStart={() => {}}
+          onHoldLock={onHoldLock}
+          onHoldRelease={onHoldRelease}
+          onHoldCancel={onHoldCancel}
+          onCancel={onHoldCancel}
+        />,
+      ),
+    );
+    act(() => {
+      gesture.callbacks?.onBegin?.();
+      vi.runOnlyPendingTimers();
+      gesture.callbacks?.onUpdate?.({ translationX: 0, translationY: -64 });
+      gesture.callbacks?.onTouchesUp?.();
+      gesture.callbacks?.onFinalize?.({ canceled: false });
+    });
+
+    expect(onHoldLock).toHaveBeenCalledOnce();
+    expect(onHoldRelease).not.toHaveBeenCalled();
+    expect(onHoldCancel).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+  }
+});

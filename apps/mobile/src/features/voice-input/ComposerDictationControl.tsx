@@ -442,6 +442,49 @@ export function ComposerDictationStatus(props: {
   );
 }
 
+export function ComposerDictationHoldHints(props: {
+  readonly cancelArmed: boolean;
+  readonly translationX: SharedValue<number>;
+}) {
+  const gt = useGT();
+  const translationX = props.translationX;
+  const cancelStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: Math.max(HOLD_AUTO_CANCEL_X, Math.min(0, translationX.value)) }],
+  }));
+
+  return (
+    <View pointerEvents="none" className="ml-auto min-w-0 shrink items-end gap-0.5">
+      {!props.cancelArmed ? (
+        <View className="flex-row items-center justify-end gap-2">
+          <SymbolView
+            name="arrow.up"
+            size={14}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+          <Text className="shrink text-sm text-foreground">{gt("Swipe up to lock")}</Text>
+        </View>
+      ) : null}
+      <Animated.View className="flex-row items-center justify-end gap-2" style={cancelStyle}>
+        <SymbolView
+          name={props.cancelArmed ? "xmark" : "arrow.left"}
+          size={14}
+          tintColorClassName={props.cancelArmed ? "accent-danger-foreground" : "accent-icon"}
+          type="monochrome"
+        />
+        <Text
+          className={cn(
+            "shrink text-sm",
+            props.cancelArmed ? "font-t3-semibold text-danger-foreground" : "text-foreground",
+          )}
+        >
+          {props.cancelArmed ? gt("Release to cancel") : gt("Swipe left to cancel")}
+        </Text>
+      </Animated.View>
+    </View>
+  );
+}
+
 export function ComposerDictationCancelAction(props: {
   readonly size?: "regular" | "large";
   readonly presentation: VoiceComposerPresentation;
