@@ -9,7 +9,13 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+} from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -61,7 +67,8 @@ export function QuickPresetPicker(props: {
     | ((instanceId: ProviderInstanceId, model: string) => string | null)
     | undefined;
   readonly onApply: (preset: ModelPreset) => void;
-  readonly onShowAll: () => void;
+  readonly catalogOpen: boolean;
+  readonly onShowAll: (source: "hover" | "activate") => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -236,6 +243,7 @@ export function QuickPresetPicker(props: {
       <WindowKeyDownListener
         onKeyDown={(event) => {
           if (
+            props.catalogOpen ||
             event.defaultPrevented ||
             event.repeat ||
             event.isComposing ||
@@ -258,7 +266,7 @@ export function QuickPresetPicker(props: {
           ) {
             event.preventDefault();
             event.stopPropagation();
-            props.onShowAll();
+            props.onShowAll("activate");
             return;
           }
           const slot = modelPickerJumpIndexFromCommand(command ?? "");
@@ -466,11 +474,24 @@ export function QuickPresetPicker(props: {
           </Link>
           <button
             type="button"
-            onClick={props.onShowAll}
+            aria-expanded={props.catalogOpen}
+            aria-haspopup="dialog"
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") props.onShowAll("hover");
+            }}
+            onClick={() => props.onShowAll("activate")}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
+                return;
+              event.preventDefault();
+              props.onShowAll("activate");
+            }}
             className="flex min-h-8 cursor-pointer items-center justify-between rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
-            <T>All models…</T>
-            <ChevronRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            <span className="flex items-center gap-2">
+              <ChevronLeftIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              <T>All models…</T>
+            </span>
           </button>
         </div>
       ) : null}

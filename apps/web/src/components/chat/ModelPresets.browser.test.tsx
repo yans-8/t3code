@@ -114,7 +114,7 @@ const retired: ModelPreset = {
   modelSelection: { instanceId, model: "gpt-retired" },
 };
 
-function Picker(props: { onApply: (selection: ModelSelection) => void }) {
+function Picker(props: { onApply: (selection: ModelSelection) => void; quickPresets?: boolean }) {
   const [selection, setSelection] = useState<ModelSelection>({
     instanceId,
     model: "sol",
@@ -129,6 +129,8 @@ function Picker(props: { onApply: (selection: ModelSelection) => void }) {
       instanceEntries={entries}
       modelOptionsByInstance={options}
       triggerAriaLabel="Choose model"
+      quickPresets={props.quickPresets ?? false}
+      effortColumn={props.quickPresets ? <div>Reasoning</div> : undefined}
       onInstanceModelChange={(nextInstanceId, model) =>
         setSelection({ instanceId: nextInstanceId, model })
       }
@@ -142,6 +144,41 @@ function Picker(props: { onApply: (selection: ModelSelection) => void }) {
     />
   );
 }
+
+it("opens the catalog on the left without moving or applying a preset", async () => {
+  await page.viewport(1152, 800);
+  presetStore.set([quick]);
+  const onApply = vi.fn();
+  await using screen = await render(
+    <div className="fixed right-8 bottom-8">
+      <Picker onApply={onApply} quickPresets />
+    </div>,
+  );
+
+  const trigger = screen.getByRole("button", { name: "Choose model" });
+  await trigger.click();
+  const allModels = page.getByRole("button", { name: "All models…" });
+  const presets = allModels.element().closest('[data-slot="popover-positioner"]')!;
+  const before = presets.getBoundingClientRect();
+  expect(Math.abs(before.right - trigger.element().getBoundingClientRect().right)).toBeLessThan(3);
+  const search = page.getByPlaceholder("Search models...");
+  await expect.element(search).not.toBeInTheDocument();
+
+  await allModels.hover();
+  await expect.element(search).toBeVisible();
+  const catalog = search.element().closest('[data-slot="popover-positioner"]')!;
+  await expect.poll(() => catalog.getBoundingClientRect().right).toBeLessThanOrEqual(before.left);
+  expect(catalog.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+  expect(Math.abs(presets.getBoundingClientRect().left - before.left)).toBeLessThan(3);
+  expect(onApply).not.toHaveBeenCalled();
+  await expect.element(page.getByText("Reasoning", { exact: true })).toBeVisible();
+
+  (allModels.element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(allModels).not.toBeInTheDocument();
+});
 
 it("applies a preset's whole selection in one pick and keeps an unusable one disabled", async () => {
   presetStore.set([quick, retired]);

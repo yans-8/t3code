@@ -148,7 +148,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const composerFloatingLayerProps = useComposerMenuProps({ preserveDraftCaret: true });
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
-  const [showAll, setShowAll] = useState(false);
+  const [catalogLayout, setCatalogLayout] = useState<"side" | "inline" | null>(null);
   const [pickedPresetId, setPickedPresetId] = useState<string | null>(null);
   const [previousPreset, setPreviousPreset] = useState<{
     id: string;
@@ -156,7 +156,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   } | null>(null);
   const presets = useEnvironmentModelPresets(props.quickPresets ? props.environmentId : null);
   const hasQuickPresets = Boolean(props.quickPresets && props.modelPresets && presets.length > 0);
-  const showQuickPresets = hasQuickPresets && !showAll;
+  const showQuickPresets = hasQuickPresets && catalogLayout !== "inline";
   const currentPresetSelection = props.modelPresets?.current;
   const matchingPresets =
     hasQuickPresets && currentPresetSelection
@@ -223,13 +223,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for newly released models on every open; a parent, a keybinding or the palette can open the picker, so no one handler sees them all
   useEffect(() => {
-    if (isMenuOpen && !showQuickPresets) refreshModelCatalog();
-  }, [isMenuOpen, showQuickPresets]);
+    if (isMenuOpen && (!hasQuickPresets || catalogLayout !== null)) refreshModelCatalog();
+  }, [isMenuOpen, hasQuickPresets, catalogLayout]);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const initialTarget = useRef<ReturnType<typeof takeOpenTarget>>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
+  const catalogRef = useRef<HTMLDivElement | null>(null);
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
@@ -264,7 +265,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
-    if (!open) setShowAll(false);
+    if (!open) setCatalogLayout(null);
     props.onOpenChange?.(open);
     if (props.open === undefined) {
       setUncontrolledIsMenuOpen(open);
@@ -276,7 +277,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * to the column's first enabled option. False when nothing took focus.
    */
   const focusEffort = (rows: "levels" | "any") => {
-    const column = popupRef.current?.querySelector("[data-model-picker-effort]");
+    const column = (catalogRef.current ?? popupRef.current)?.querySelector(
+      "[data-model-picker-effort]",
+    );
     const level =
       column?.querySelector<HTMLElement>(
         '[data-effort-level][aria-checked="true"]:not(:disabled)',
@@ -296,15 +299,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       focusEffort("any");
       return;
     }
-    popupRef.current
+    (catalogRef.current ?? popupRef.current)
       ?.querySelector<HTMLButtonElement>("[data-composer-permissions-trigger]")
       ?.click();
   };
 
-  const openFullPicker = () => {
-    popupRef.current?.focus({ preventScroll: true });
-    setShowAll(true);
-    if (!isCoarsePointer) {
+  const openFullPicker = (source: "hover" | "activate") => {
+    const leftSpace = popupRef.current?.getBoundingClientRect().left ?? 0;
+    const opensToLeft = leftSpace >= (docked ? 560 : 440);
+    if (source === "hover" && !opensToLeft) return;
+    if (!opensToLeft) popupRef.current?.focus({ preventScroll: true });
+    setCatalogLayout(opensToLeft ? "side" : "inline");
+    if (source === "activate" && !isCoarsePointer) {
       window.requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
     }
   };
@@ -433,6 +439,41 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     />
   );
 
+  const catalog = (
+    <>
+      {props.effortColumn ? (
+        <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+          <div className="flex w-190 max-h-(--available-height) max-w-[min(calc(100vw-1.5rem),var(--available-width))] flex-col">
+            {/* One fixed height, so a model with more options never resizes the popup. Short
+                  windows shrink it and keep the footer. */}
+            <div className="flex h-120 min-h-0 max-sm:flex-col">
+              {picker}
+              <div
+                data-model-picker-effort
+                className="flex min-h-0 w-44 flex-col border-l border-border/70 bg-muted/40 sm:shrink-0 max-sm:h-44 max-sm:max-h-[45%] max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  searchInputRef.current?.focus();
+                }}
+              >
+                {props.effortColumn}
+              </div>
+            </div>
+            {props.footer}
+          </div>
+        </DockedPickerContext>
+      ) : (
+        picker
+      )}
+      {props.selectedModels === undefined && !docked ? (
+        <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
+      ) : null}
+    </>
+  );
+
   return (
     <Popover
       open={isMenuOpen}
@@ -447,7 +488,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         const target = initialTarget.current;
         initialTarget.current = null;
         if (open && docked && target) openTarget(target);
-        if (!open) setShowAll(false);
+        if (!open) setCatalogLayout(null);
       }}
     >
       <PopoverTrigger
@@ -472,7 +513,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               if (!docked) return;
               const target = takeOpenTarget(triggerRef.current);
               if (!target) return;
-              setShowAll(true);
+              setCatalogLayout("inline");
               if (!isMenuOpen) {
                 initialTarget.current = target;
                 return;
@@ -596,7 +637,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   popupRef.current
               : searchInputRef
         }
-        align={props.popupAlign ?? "start"}
+        align={hasQuickPresets ? "end" : (props.popupAlign ?? "start")}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
         {...(docked
@@ -617,37 +658,40 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             terminalOpen={props.terminalOpen ?? false}
             getModelDisabledReason={props.getModelDisabledReason}
             onApply={applyPreset}
+            catalogOpen={catalogLayout === "side"}
             onShowAll={openFullPicker}
           />
-        ) : props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex w-190 max-h-(--available-height) max-w-[calc(100vw-1.5rem)] flex-col">
-              {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-              <div className="flex h-120 min-h-0 max-sm:flex-col">
-                {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-44 flex-col border-l border-border/70 bg-muted/40 sm:shrink-0 max-sm:h-44 max-sm:max-h-[45%] max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
-              </div>
-              {props.footer}
-            </div>
-          </DockedPickerContext>
         ) : (
-          picker
+          catalog
         )}
-        {props.selectedModels === undefined && !docked && !showQuickPresets ? (
-          <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
+        {showQuickPresets ? (
+          <Popover
+            open={catalogLayout === "side"}
+            onOpenChange={(open, details) => {
+              if (open) return;
+              if (details.reason === "escape-key") {
+                setIsMenuOpen(false);
+              } else {
+                setCatalogLayout(null);
+              }
+            }}
+          >
+            <PopoverPopup
+              {...composerFloatingLayerProps}
+              ref={catalogRef}
+              anchor={popupRef}
+              side="left"
+              align="end"
+              sideOffset={4}
+              collisionAvoidance={{ side: "none", align: "shift" }}
+              padding="none"
+              initialFocus={false}
+              finalFocus={false}
+              aria-label={gt("All models…")}
+            >
+              {catalog}
+            </PopoverPopup>
+          </Popover>
         ) : null}
       </PopoverPopup>
     </Popover>
