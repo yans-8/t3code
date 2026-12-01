@@ -173,7 +173,12 @@ export function QuickPresetPicker(props: {
       recommended: false,
     };
   });
-  const showRow = (row: (typeof rows)[number]) => !recommended || edit !== null || row.recommended;
+  const showRow = (row: (typeof rows)[number]) => {
+    if (edit !== null) return true;
+    if (recommended) return row.recommended;
+    const { variants, name } = row.slot;
+    return modelPresetMode(name) !== null || variants.has(provider) || variants.has(undefined);
+  };
   const labels = modelJumpLabelsByKey(
     ordered.map((slot) => slot.id),
     keybindings,

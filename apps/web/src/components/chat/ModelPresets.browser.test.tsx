@@ -372,7 +372,8 @@ it("remembers accounts by provider and applies the same named slot to the chosen
     name: "quick",
     modelSelection: { instanceId: claude, model: "sonnet" },
   };
-  presetStore.set([fast, build, sonnet]);
+  const standalone = { ...build, id: "switch-standalone", name: "Sonam GPT - Build" };
+  presetStore.set([fast, build, sonnet, standalone]);
   const apply = vi.fn();
 
   const effort = describeComposerEffort(
@@ -422,7 +423,10 @@ it("remembers accounts by provider and applies the same named slot to the chosen
   await choose(account, "AMS");
   await expect.element(page.getByRole("button", { name: /^Quick/ })).not.toMatchTextContent(/Fast/);
   await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
+  const standaloneRow = page.getByRole("button", { name: /^Sonam GPT - Build/ });
+  await expect.element(standaloneRow).toBeVisible();
   await choose(provider, "Claude");
+  await expect.element(standaloneRow).not.toBeInTheDocument();
   await choose(account, "Claude Other");
   await expect.element(page.getByRole("button", { name: /^Quick/ })).toMatchTextContent(/Sonnet/);
   await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
