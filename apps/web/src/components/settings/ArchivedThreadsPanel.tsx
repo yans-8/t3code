@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useThreadActions } from "../../hooks/useThreadActions";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { RelativeTime } from "../RelativeTime";
@@ -278,7 +280,13 @@ export function ArchivedThreadsPanel() {
         title={
           <span className="flex min-w-0 items-center gap-2">
             <ArchiveIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate">{thread.title}</span>
+            <Link
+              to="/$environmentId/$threadId"
+              params={buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id))}
+              className="truncate hover:underline"
+            >
+              {thread.title}
+            </Link>
           </span>
         }
         description={
