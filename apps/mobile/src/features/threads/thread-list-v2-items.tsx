@@ -904,16 +904,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const isContinuation = thread.lineage.continuation === true;
   const isFork = thread.lineage.relationshipToParent === "fork" && !thread.lineage.sideChat;
-  const lineageMarker = isFork ? (
-    <View className="justify-center" style={{ height: titleLineHeight }}>
-      <SymbolView
-        name="arrowshape.turn.up.right"
-        size={12}
-        tintColorClassName={rowAppearance.mutedIconTintClassName}
-        type="monochrome"
-      />
-    </View>
-  ) : null;
+  const lineageMarker =
+    isContinuation || isFork ? (
+      <View className="justify-center" style={{ height: titleLineHeight }}>
+        <SymbolView
+          name="arrowshape.turn.up.right"
+          size={12}
+          tintColorClassName={rowAppearance.mutedIconTintClassName}
+          type="monochrome"
+        />
+      </View>
+    ) : null;
   // List items keep marked text so they stay the same objects across a language switch.
   const timeLabel = pendingSync ? gt("Waiting to sync") : props.timeLabel && m(props.timeLabel);
   const snoozeWakeLabelText =
@@ -1576,6 +1577,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const hasMetaRow =
     showsError || Boolean(props.environmentLabel) || pr !== null || Boolean(providerNameLabel);
   const inFolder = props.inFolder === true;
+  const pinIndicator = pinnedRow ? (
+    <SymbolView
+      name="pin"
+      size={11}
+      tintColorClassName={rowAppearance.mutedIconTintClassName}
+      type="monochrome"
+    />
+  ) : null;
   const cardContent = (
     <>
       <View className="flex-row items-start gap-2">
@@ -1633,14 +1642,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             />
           ) : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          {pinnedRow ? (
-            <SymbolView
-              name="pin"
-              size={11}
-              tintColorClassName={rowAppearance.mutedIconTintClassName}
-              type="monochrome"
-            />
-          ) : null}
           {showsWoke ? (
             <Pressable
               className="-m-2.5 flex-row items-center gap-1 p-2.5"
@@ -1717,6 +1718,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               {timeLabel}
             </Text>
           )}
+          {pinIndicator}
         </View>
       </View>
       {props.searchMatch ? (
@@ -1887,7 +1889,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         }}
         style={
           sidebarPane && inFolder
-            ? [rowAppearance.cardStyle, { paddingLeft: 24 }]
+            ? [rowAppearance.cardStyle, { paddingLeft: 20 }]
             : rowAppearance.cardStyle
         }
       >
@@ -1902,14 +1904,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             <View
               className={cn(
                 THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
-                inFolder && "pl-8",
+                inFolder && "pl-7",
                 props.directDrag && "pr-1",
               )}
             >
               {fadedCardContent}
             </View>
             {!omitInlineDivider && showsCardDivider ? (
-              <View className={cn("h-px bg-border-subtle", inFolder ? "ml-8" : "ml-5")} />
+              <View className={cn("h-px bg-border-subtle", inFolder ? "ml-7" : "ml-5")} />
             ) : null}
           </View>
         )}
@@ -1935,7 +1937,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
             "min-h-[44px] flex-row items-center gap-2 py-2",
             sidebarPane && "px-3",
-            inFolder && (sidebarPane ? "pl-6" : "pl-8"),
+            inFolder && (sidebarPane ? "pl-5" : "pl-7"),
             props.directDrag && !sidebarPane && "pr-1",
           )}
         >
@@ -2005,6 +2007,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               ? snoozeWakeLabelText
               : timeLabel}
           </Text>
+          {pinIndicator}
         </View>
       </RowPressable>
     );
@@ -2066,7 +2069,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 </Menu>
               </View>
               {showsCardDivider ? (
-                <View className={cn("h-px bg-border-subtle", inFolder ? "ml-8" : "ml-5")} />
+                <View className={cn("h-px bg-border-subtle", inFolder ? "ml-7" : "ml-5")} />
               ) : null}
             </View>
           ) : (
