@@ -9,6 +9,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
 import { applyComposerPreset } from "../../modelPresets";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -293,7 +294,11 @@ export function ComposerModelPicker({
   ...pickerProps
 }: Omit<
   ComponentProps<typeof ProviderModelPicker>,
-  "selectedModels" | "onToggleModel" | "onInstanceModelChange" | "modelPresets"
+  | "selectedModels"
+  | "onToggleModel"
+  | "onInstanceModelChange"
+  | "onCombinationSelect"
+  | "modelPresets"
 > & {
   readonly multipleModelsEnabled: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
@@ -367,6 +372,26 @@ export function ComposerModelPicker({
             onToggleModel: toggleModel,
           }
         : {})}
+      onCombinationSelect={({ instanceId, model, options }) => {
+        onMultipleModelSelectionsChange(null);
+        const sameModel =
+          selectedModelSelection.instanceId === instanceId &&
+          selectedModelSelection.model === model;
+        const remembered = sameModel
+          ? []
+          : (useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[model] ??
+            []);
+        const merged = options?.length
+          ? [
+              ...remembered.filter(({ id }) => !options.some((choice) => choice.id === id)),
+              ...options,
+            ]
+          : undefined;
+        onProviderModelSelect(instanceId, model, {
+          focusComposer: !pickerProps.isComposerOwned,
+          ...(merged ? { modelOptions: merged } : {}),
+        });
+      }}
       onInstanceModelChange={(instanceId, model) => {
         onMultipleModelSelectionsChange(null);
         onProviderModelSelect(instanceId, model, { focusComposer: !pickerProps.isComposerOwned });

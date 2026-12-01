@@ -130,7 +130,11 @@ function Picker(props: { onApply: (selection: ModelSelection) => void; quickPres
       modelOptionsByInstance={options}
       triggerAriaLabel="Choose model"
       quickPresets={props.quickPresets ?? false}
-      effortColumn={props.quickPresets ? <div>Reasoning</div> : undefined}
+      effortColumn={props.quickPresets ? <div>Advanced reasoning</div> : undefined}
+      onCombinationSelect={(combination) => {
+        setSelection(combination);
+        props.onApply(combination);
+      }}
       onInstanceModelChange={(nextInstanceId, model) =>
         setSelection({ instanceId: nextInstanceId, model })
       }
@@ -145,12 +149,12 @@ function Picker(props: { onApply: (selection: ModelSelection) => void; quickPres
   );
 }
 
-it("opens the catalog on the left without moving or applying a preset", async () => {
+it("hovers from account through model and reasoning and applies only on the final click", async () => {
   await page.viewport(1152, 800);
   presetStore.set([quick]);
   const onApply = vi.fn();
   await using screen = await render(
-    <div className="fixed right-8 bottom-8">
+    <div className="fixed left-8 bottom-8">
       <Picker onApply={onApply} quickPresets />
     </div>,
   );
@@ -158,26 +162,53 @@ it("opens the catalog on the left without moving or applying a preset", async ()
   const trigger = screen.getByRole("button", { name: "Choose model" });
   await trigger.click();
   const allModels = page.getByRole("button", { name: "All models…" });
-  const presets = allModels.element().closest('[data-slot="popover-positioner"]')!;
-  const before = presets.getBoundingClientRect();
-  expect(Math.abs(before.right - trigger.element().getBoundingClientRect().right)).toBeLessThan(3);
-  const search = page.getByPlaceholder("Search models...");
-  await expect.element(search).not.toBeInTheDocument();
+  const popup = allModels.element().closest('[data-slot="popover-positioner"]')!;
+  const left = popup.getBoundingClientRect().left;
+  expect(Math.abs(left - trigger.element().getBoundingClientRect().left)).toBeLessThan(3);
 
   await allModels.hover();
-  await expect.element(search).toBeVisible();
-  const catalog = search.element().closest('[data-slot="popover-positioner"]')!;
-  await expect.poll(() => catalog.getBoundingClientRect().right).toBeLessThanOrEqual(before.left);
-  expect(catalog.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
-  expect(Math.abs(presets.getBoundingClientRect().left - before.left)).toBeLessThan(3);
+  const account = page.getByRole("button", { name: "Work Codex", exact: true });
+  await expect.element(account).toBeVisible();
+  expect(account.element().getBoundingClientRect().left).toBeGreaterThan(
+    allModels.element().getBoundingClientRect().right,
+  );
+  await account.hover();
+  await page.getByRole("button", { name: "Terra", exact: true }).hover();
+  await page.getByRole("button", { name: "High", exact: true }).hover();
+  const fast = page.getByRole("button", { name: "Fast", exact: true });
+  await expect.element(fast).toBeVisible();
   expect(onApply).not.toHaveBeenCalled();
-  await expect.element(page.getByText("Reasoning", { exact: true })).toBeVisible();
+  expect(Math.abs(popup.getBoundingClientRect().left - left)).toBeLessThan(3);
 
-  (allModels.element() as HTMLElement).focus();
-  await userEvent.keyboard("{ArrowLeft}");
-  await expect.element(search).toHaveFocus();
-  await userEvent.keyboard("{Escape}");
+  await fast.click();
+  expect(onApply).toHaveBeenCalledExactlyOnceWith({
+    instanceId,
+    model: "terra",
+    options: [
+      { id: "reasoningEffort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ],
+  });
   await expect.element(allModels).not.toBeInTheDocument();
+
+  await page.viewport(760, 800);
+  await trigger.click();
+  await allModels.click();
+  await expect.element(account).toHaveFocus();
+  await account.click();
+  await page.getByRole("button", { name: "Sol", exact: true }).click();
+  await page.getByRole("button", { name: "Medium", exact: true }).click();
+  expect(onApply).toHaveBeenCalledTimes(1);
+  await page.getByRole("button", { name: "Standard", exact: true }).click();
+  expect(onApply).toHaveBeenLastCalledWith({
+    instanceId,
+    model: "sol",
+    options: [
+      { id: "reasoningEffort", value: "medium" },
+      { id: "serviceTier", value: "standard" },
+    ],
+  });
+  await page.viewport(1152, 800);
 });
 
 it("applies a preset's whole selection in one pick and keeps an unusable one disabled", async () => {
@@ -358,7 +389,11 @@ it("persists quick preset order and applies the saved first slot from the compos
   await expect
     .element(page.getByRole("button", { name: /^Quick/ }))
     .toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "All models…" }).click();
+  const allModels = page.getByRole("button", { name: "All models…" });
+  (allModels.element() as HTMLElement).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(page.getByRole("button", { name: "Work Codex", exact: true })).toHaveFocus();
+  await page.getByRole("button", { name: "Search models..." }).click();
   await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
   await userEvent.keyboard("{Escape}");
   await trigger.click();

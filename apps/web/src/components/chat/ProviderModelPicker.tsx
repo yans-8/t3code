@@ -30,6 +30,7 @@ import { withoutComposerSpeed } from "../../modelPresets";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { QuickPresetPicker } from "./QuickPresetPicker";
+import { focusCascadePanel, ModelPickerCascade } from "./ModelPickerCascade";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -125,6 +126,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  onCombinationSelect?: (selection: ModelSelection) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -148,7 +150,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const composerFloatingLayerProps = useComposerMenuProps({ preserveDraftCaret: true });
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
-  const [catalogLayout, setCatalogLayout] = useState<"side" | "inline" | null>(null);
+  const [catalogMode, setCatalogMode] = useState<"columns" | "steps" | "advanced" | null>(null);
   const [pickedPresetId, setPickedPresetId] = useState<string | null>(null);
   const [previousPreset, setPreviousPreset] = useState<{
     id: string;
@@ -156,7 +158,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   } | null>(null);
   const presets = useEnvironmentModelPresets(props.quickPresets ? props.environmentId : null);
   const hasQuickPresets = Boolean(props.quickPresets && props.modelPresets && presets.length > 0);
-  const showQuickPresets = hasQuickPresets && catalogLayout !== "inline";
+  const showQuickPresets = hasQuickPresets && catalogMode !== "advanced";
+  const catalogRequested = !hasQuickPresets || catalogMode !== null;
   const currentPresetSelection = props.modelPresets?.current;
   const matchingPresets =
     hasQuickPresets && currentPresetSelection
@@ -223,14 +226,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for newly released models on every open; a parent, a keybinding or the palette can open the picker, so no one handler sees them all
   useEffect(() => {
-    if (isMenuOpen && (!hasQuickPresets || catalogLayout !== null)) refreshModelCatalog();
-  }, [isMenuOpen, hasQuickPresets, catalogLayout]);
+    if (isMenuOpen && catalogRequested) refreshModelCatalog();
+  }, [isMenuOpen, catalogRequested]);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const initialTarget = useRef<ReturnType<typeof takeOpenTarget>>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
-  const catalogRef = useRef<HTMLDivElement | null>(null);
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
@@ -265,7 +267,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
-    if (!open) setCatalogLayout(null);
+    if (!open) setCatalogMode(null);
     props.onOpenChange?.(open);
     if (props.open === undefined) {
       setUncontrolledIsMenuOpen(open);
@@ -277,9 +279,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    * to the column's first enabled option. False when nothing took focus.
    */
   const focusEffort = (rows: "levels" | "any") => {
-    const column = (catalogRef.current ?? popupRef.current)?.querySelector(
-      "[data-model-picker-effort]",
-    );
+    const column = popupRef.current?.querySelector("[data-model-picker-effort]");
     const level =
       column?.querySelector<HTMLElement>(
         '[data-effort-level][aria-checked="true"]:not(:disabled)',
@@ -299,20 +299,25 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       focusEffort("any");
       return;
     }
-    (catalogRef.current ?? popupRef.current)
+    popupRef.current
       ?.querySelector<HTMLButtonElement>("[data-composer-permissions-trigger]")
       ?.click();
   };
 
-  const openFullPicker = (source: "hover" | "activate") => {
-    const leftSpace = popupRef.current?.getBoundingClientRect().left ?? 0;
-    const opensToLeft = leftSpace >= (docked ? 560 : 440);
-    if (source === "hover" && !opensToLeft) return;
-    if (!opensToLeft) popupRef.current?.focus({ preventScroll: true });
-    setCatalogLayout(opensToLeft ? "side" : "inline");
-    if (source === "activate" && !isCoarsePointer) {
-      window.requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+  const openAdvanced = () => {
+    popupRef.current?.focus({ preventScroll: true });
+    setCatalogMode("advanced");
+    if (!isCoarsePointer) {
+      requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
     }
+  };
+  const openCascade = (source: "hover" | "activate") => {
+    const rightSpace = window.innerWidth - (popupRef.current?.getBoundingClientRect().left ?? 0);
+    const stacked = isCoarsePointer || rightSpace < 835;
+    if (stacked && source === "hover") return;
+    if (stacked) popupRef.current?.focus({ preventScroll: true });
+    setCatalogMode(stacked ? "steps" : "columns");
+    if (source === "activate") focusCascadePanel(popupRef.current, 0);
   };
   const applyPreset = (preset: ModelPreset) => {
     if (props.disabled) return;
@@ -488,7 +493,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         const target = initialTarget.current;
         initialTarget.current = null;
         if (open && docked && target) openTarget(target);
-        if (!open) setCatalogLayout(null);
+        if (!open) setCatalogMode(null);
       }}
     >
       <PopoverTrigger
@@ -513,7 +518,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               if (!docked) return;
               const target = takeOpenTarget(triggerRef.current);
               if (!target) return;
-              setCatalogLayout("inline");
+              setCatalogMode("advanced");
               if (!isMenuOpen) {
                 initialTarget.current = target;
                 return;
@@ -634,65 +639,86 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   popupRef.current?.querySelector<HTMLElement>(
                     "[data-quick-preset]:not(:disabled)",
                   ) ??
+                  popupRef.current?.querySelector<HTMLElement>(
+                    "[data-cascade-row]:not(:disabled)",
+                  ) ??
                   popupRef.current
               : searchInputRef
         }
-        align={hasQuickPresets ? "end" : (props.popupAlign ?? "start")}
+        align={hasQuickPresets ? "start" : (props.popupAlign ?? "start")}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
-        {...(docked
-          ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
+        side={docked ? "top" : "bottom"}
+        {...(docked || hasQuickPresets
+          ? { collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
         className="before:hidden"
+        variant={catalogMode === "columns" ? "bare" : "default"}
         padding="none"
         touchBackdrop
       >
         {showQuickPresets && props.modelPresets ? (
-          <QuickPresetPicker
-            environmentId={props.environmentId}
-            presets={presets}
-            activeInstanceId={props.activeInstanceId}
-            selectedPresetId={currentPreset?.id}
-            entries={props.instanceEntries}
-            keybindings={props.keybindings}
-            terminalOpen={props.terminalOpen ?? false}
-            getModelDisabledReason={props.getModelDisabledReason}
-            onApply={applyPreset}
-            catalogOpen={catalogLayout === "side"}
-            onShowAll={openFullPicker}
-          />
+          <div className="flex w-max max-h-(--available-height) items-end">
+            {catalogMode !== "steps" ? (
+              <div
+                className={cn("shrink-0", catalogMode === "columns" && "dropdown-glass rounded-lg")}
+              >
+                <QuickPresetPicker
+                  environmentId={props.environmentId}
+                  presets={presets}
+                  activeInstanceId={props.activeInstanceId}
+                  selectedPresetId={currentPreset?.id}
+                  entries={props.instanceEntries}
+                  keybindings={props.keybindings}
+                  terminalOpen={props.terminalOpen ?? false}
+                  getModelDisabledReason={props.getModelDisabledReason}
+                  onApply={applyPreset}
+                  catalogOpen={catalogMode === "columns"}
+                  onShowAll={openCascade}
+                  onAdvanced={openAdvanced}
+                />
+              </div>
+            ) : null}
+            {catalogMode === "columns" || catalogMode === "steps" ? (
+              <ModelPickerCascade
+                entries={props.instanceEntries}
+                models={props.modelOptionsByInstance}
+                current={props.modelPresets.current}
+                stacked={catalogMode === "steps"}
+                getDisabledReason={(id, model) =>
+                  props.getModelDisabledReason?.(id, model) ??
+                  (props.lockedProvider !== null &&
+                  !props.instanceEntries.some(
+                    (entry) =>
+                      entry.instanceId === id &&
+                      entry.driverKind === props.lockedProvider &&
+                      (props.lockedContinuationGroupKey == null ||
+                        entry.continuationGroupKey === props.lockedContinuationGroupKey),
+                  )
+                    ? gt("Unavailable")
+                    : null)
+                }
+                onApply={(selection) => {
+                  if (props.disabled) return;
+                  if (props.onCombinationSelect) props.onCombinationSelect(selection);
+                  else props.onInstanceModelChange(selection.instanceId, selection.model);
+                  setIsMenuOpen(false);
+                }}
+                onBack={() => {
+                  setCatalogMode(null);
+                  requestAnimationFrame(() =>
+                    popupRef.current
+                      ?.querySelector<HTMLElement>("[data-model-cascade-trigger]")
+                      ?.focus(),
+                  );
+                }}
+                onAdvanced={openAdvanced}
+              />
+            ) : null}
+          </div>
         ) : (
           catalog
         )}
-        {showQuickPresets ? (
-          <Popover
-            open={catalogLayout === "side"}
-            onOpenChange={(open, details) => {
-              if (open) return;
-              if (details.reason === "escape-key") {
-                setIsMenuOpen(false);
-              } else {
-                setCatalogLayout(null);
-              }
-            }}
-          >
-            <PopoverPopup
-              {...composerFloatingLayerProps}
-              ref={catalogRef}
-              anchor={popupRef}
-              side="left"
-              align="end"
-              sideOffset={4}
-              collisionAvoidance={{ side: "none", align: "shift" }}
-              padding="none"
-              initialFocus={false}
-              finalFocus={false}
-              aria-label={gt("All models…")}
-            >
-              {catalog}
-            </PopoverPopup>
-          </Popover>
-        ) : null}
       </PopoverPopup>
     </Popover>
   );
