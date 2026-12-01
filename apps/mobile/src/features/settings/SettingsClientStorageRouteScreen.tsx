@@ -19,10 +19,13 @@ import {
 } from "../../state/client-cache-state";
 import { useServerConfigs } from "../../state/entities";
 import { downloadOfflineThreadsAtom } from "../../state/offline-thread-download";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { formatBytes } from "../../lib/formatBytes";
 
@@ -32,6 +35,8 @@ export function SettingsClientStorageRouteScreen() {
   const summaryResult = useAtomValue(clientCacheSummaryAtom);
   const clearResult = useAtomValue(clearClientCacheAtom);
   const clearCache = useAtomSet(clearClientCacheAtom);
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
   const downloadResult = useAtomValue(downloadOfflineThreadsAtom);
   const downloadOfflineThreads = useAtomSet(downloadOfflineThreadsAtom);
   const connected = useAtomValue(connectedEnvironmentIdsAtom).length > 0;
@@ -89,6 +94,20 @@ export function SettingsClientStorageRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <SettingsSection title={gt("Offline threads")}>
+          <SettingsSwitchRow
+            icon="wifi"
+            tapRow
+            label={gt("Auto-refresh on Wi-Fi")}
+            subtitle={gt("Update offline threads while the app is open on Wi-Fi.")}
+            disabled={!AsyncResult.isSuccess(preferences)}
+            value={
+              AsyncResult.isSuccess(preferences) &&
+              preferences.value.refreshOfflineThreadsOnWifi === true
+            }
+            onValueChange={(value) => {
+              void savePreferences({ refreshOfflineThreadsOnWifi: value });
+            }}
+          />
           <SettingsActionRow
             icon="arrow.down.circle"
             label={gt("Download all threads")}

@@ -3522,6 +3522,8 @@
   "951b3078d76bbaa6": "Borrar todas las cachés",
   "fdfbf773e9f6e36f": "Cachés de entornos",
   "77d92505504a98f2": "Offline threads",
+  "a6a1a64fe2376704": "Actualizar automáticamente por Wi-Fi",
+  "5353847b8b2ae8b9": "Actualiza los hilos sin conexión mientras la app está abierta y conectada a Wi-Fi.",
   "9c62aa03a7ecf115": "Download all threads",
   "9f0dec285ef27904": "Save recent messages in each thread, including archived threads.",
   "906f36f8faa07828": "{ready} ready for offline use · {missing} unavailable",

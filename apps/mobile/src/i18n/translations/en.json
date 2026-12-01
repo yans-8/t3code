@@ -3529,6 +3529,8 @@
   "951b3078d76bbaa6": "Clear All Caches",
   "fdfbf773e9f6e36f": "Environment caches",
   "77d92505504a98f2": "Offline threads",
+  "a6a1a64fe2376704": "Auto-refresh on Wi-Fi",
+  "5353847b8b2ae8b9": "Update offline threads while the app is open on Wi-Fi.",
   "9c62aa03a7ecf115": "Download all threads",
   "9f0dec285ef27904": "Save recent messages in each thread, including archived threads.",
   "906f36f8faa07828": "{ready} ready for offline use · {missing} unavailable",

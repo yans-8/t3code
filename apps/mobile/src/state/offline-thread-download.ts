@@ -50,8 +50,8 @@ export function mergeOfflineThreadIndex(
 }
 
 export const downloadOfflineThreadsAtom = connectionAtomRuntime
-  .fn((_: void, get) =>
-    Effect.gen(function* () {
+  .fn((signal: AbortSignal | undefined, get) => {
+    const download = Effect.gen(function* () {
       const database = yield* MobileDatabase;
       const cache = yield* Persistence.EnvironmentCacheStore;
       const shells = yield* ShellSnapshotLoader.ShellSnapshotLoader;
@@ -127,8 +127,20 @@ export const downloadOfflineThreadsAtom = connectionAtomRuntime
         missing += counts.length - counts.filter(Boolean).length;
       }
 
-      get.refresh(clientCacheSummaryAtom);
       return { ready, missing, unavailableEnvironments };
-    }),
-  )
+    });
+    const refreshSummary = Effect.sync(() => get.refresh(clientCacheSummaryAtom));
+    if (!signal) return download.pipe(Effect.ensuring(refreshSummary));
+    if (signal.aborted) return Effect.succeed(null);
+    const stopped = Effect.callback<null>((resume) => {
+      const stop = () => resume(Effect.succeed(null));
+      if (signal.aborted) {
+        stop();
+        return;
+      }
+      signal.addEventListener("abort", stop, { once: true });
+      return Effect.sync(() => signal.removeEventListener("abort", stop));
+    });
+    return Effect.raceFirst(stopped, download).pipe(Effect.ensuring(refreshSummary));
+  })
   .pipe(Atom.keepAlive, Atom.withLabel("mobile:offline-thread-download"));

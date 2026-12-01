@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppText } from "./AppText";
 import { ListRowLayout, type ListRowContentProps } from "./ListRowLayout";
@@ -13,6 +13,7 @@ import { ThemedSwitch } from "./ThemedSwitch";
 export function ListToggleRow(
   props: Omit<ListRowContentProps, "detail"> & {
     readonly value: boolean | null;
+    readonly tapRow?: boolean;
     readonly onValueChange: (value: boolean) => void;
   },
 ) {
@@ -22,7 +23,7 @@ export function ListToggleRow(
     setPicked(value);
     props.onValueChange(value);
   };
-  return (
+  const row = (
     <ListRowLayout
       icon={props.icon}
       label={props.label}
@@ -59,5 +60,25 @@ export function ListToggleRow(
         )
       }
     />
+  );
+  if (!props.tapRow || props.value === null) return row;
+  const value = props.value;
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={props.label}
+      accessibilityHint={props.description}
+      accessibilityState={{ checked: value, disabled: props.disabled === true }}
+      disabled={props.disabled}
+      onPress={() => pick(!value)}
+    >
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {row}
+      </View>
+    </Pressable>
   );
 }

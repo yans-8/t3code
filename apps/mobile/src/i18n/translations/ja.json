@@ -3518,6 +3518,8 @@
   "951b3078d76bbaa6": "すべてのキャッシュを消去",
   "fdfbf773e9f6e36f": "環境のキャッシュ",
   "77d92505504a98f2": "Offline threads",
+  "a6a1a64fe2376704": "Wi-Fiで自動更新",
+  "5353847b8b2ae8b9": "アプリを開いてWi-Fiに接続している間に、オフライン用のスレッドを更新します。",
   "9c62aa03a7ecf115": "Download all threads",
   "9f0dec285ef27904": "Save recent messages in each thread, including archived threads.",
   "906f36f8faa07828": "{ready} ready for offline use · {missing} unavailable",
