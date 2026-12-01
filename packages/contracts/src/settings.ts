@@ -559,6 +559,7 @@ const ApiGrantSnapshot = Schema.Struct({
   totalUsd: Schema.optionalKey(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
   checkedAt: Schema.String,
   expiresOn: Schema.optionalKey(Schema.String),
+  startsOn: Schema.optionalKey(Schema.String),
 });
 const ApiGrantSnapshots = Schema.Struct({
   yan: Schema.optionalKey(ApiGrantSnapshot),

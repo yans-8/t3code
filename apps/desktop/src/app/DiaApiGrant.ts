@@ -9,7 +9,14 @@ import * as NodeUtil from "node:util";
 
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 type Result =
-  | { status: "ok"; remainingUsd: number; checkedAt: string; expiresOn?: string }
+  | {
+      status: "ok";
+      remainingUsd: number;
+      checkedAt: string;
+      expiresOn?: string;
+      startsOn?: string;
+      totalUsd?: number;
+    }
   | { status: "sign-in" | "unavailable" };
 
 const openTab = `
@@ -114,6 +121,18 @@ export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Resu
       /^\d{4}-\d{2}-\d{2}$/.test(rawExpiry) && Number.isFinite(Date.parse(rawExpiry))
         ? rawExpiry
         : undefined;
+    const startsOn = url.searchParams.get("startsOn") ?? "";
+    const totalUsd = Number(url.searchParams.get("totalUsd"));
+    const grantPeriod =
+      expiresOn &&
+      /^\d{4}-\d{2}-\d{2}$/.test(startsOn) &&
+      Date.parse(startsOn) < Date.parse(expiresOn) &&
+      Number.isFinite(totalUsd) &&
+      totalUsd > 0 &&
+      totalUsd >= remainingUsd &&
+      totalUsd <= entry.amount
+        ? { startsOn, totalUsd }
+        : {};
     resolveResult(
       status === "ok" &&
         balance !== null &&
@@ -125,6 +144,7 @@ export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Resu
             remainingUsd,
             checkedAt: new Date().toISOString(),
             ...(expiresOn ? { expiresOn } : {}),
+            ...grantPeriod,
           }
         : { status: status === "sign-in" ? "sign-in" : "unavailable" },
     );

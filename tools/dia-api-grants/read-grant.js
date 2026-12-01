@@ -23,6 +23,8 @@
     if (grant) {
       callback.searchParams.set("balance", String(grant.balance));
       callback.searchParams.set("expiresOn", grant.expiresOn);
+      callback.searchParams.set("startsOn", grant.startsOn);
+      callback.searchParams.set("totalUsd", String(grant.totalUsd));
     }
     location.replace(callback);
   }
@@ -55,8 +57,9 @@
         cell.textContent.trim(),
       );
       const match = /^\$([\d,]+\.\d\d)\s*\/\s*\$([\d,]+\.\d\d)$/.exec(dollar ?? "");
-      const period = (Date.parse(expires) - Date.parse(received)) / 86_400_000;
+      const start = Date.parse(`${received} UTC`);
       const end = Date.parse(`${expires} UTC`);
+      const period = (end - start) / 86_400_000;
       const total = match && Number(match[2].replaceAll(",", ""));
       const isFull = total === amount && period >= 27 && period <= 32;
       const isInitial =
@@ -66,6 +69,7 @@
         !match ||
         !["Available", "Inactive"].includes(state) ||
         !Number.isFinite(period) ||
+        period <= 0 ||
         !(end + 86_400_000 > Date.now()) ||
         (!isFull && !isInitial)
       )
@@ -74,6 +78,8 @@
         {
           balance: Number(match[1].replaceAll(",", "")),
           expiresOn: new Date(end).toISOString().slice(0, 10),
+          startsOn: new Date(start).toISOString().slice(0, 10),
+          totalUsd: total,
         },
       ];
     });

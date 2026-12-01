@@ -1,3 +1,4 @@
+import { elapsedShare, paceOf } from "@t3tools/shared/usageLimits";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
@@ -49,6 +50,9 @@ export function UsageApiGrants() {
             remainingUsd: result.remainingUsd,
             checkedAt: result.checkedAt,
             ...(result.expiresOn ? { expiresOn: result.expiresOn } : {}),
+            ...(result.startsOn && result.totalUsd !== undefined
+              ? { startsOn: result.startsOn, totalUsd: result.totalUsd }
+              : {}),
           },
         },
       });
@@ -83,6 +87,26 @@ export function UsageApiGrants() {
           const checked = Date.parse(snapshot?.checkedAt ?? "");
           const recorded = snapshot && Number.isFinite(checked);
           const expires = Date.parse(snapshot?.expiresOn ?? "");
+          const starts = Date.parse(snapshot?.startsOn ?? "");
+          const total = snapshot?.totalUsd;
+          const window =
+            recorded &&
+            total !== undefined &&
+            total > 0 &&
+            snapshot.remainingUsd <= total &&
+            checked >= starts &&
+            checked < expires
+              ? {
+                  id: "api-grant",
+                  kind: "monthly" as const,
+                  label,
+                  usedPercent: ((total - snapshot.remainingUsd) / total) * 100,
+                  resetsAt: snapshot.expiresOn,
+                  windowDurationMins: (expires - starts) / 60_000,
+                }
+              : null;
+          const elapsed = window ? elapsedShare(window, checked) : null;
+          const pace = window ? paceOf(window, checked) : null;
           return (
             <div key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div>
@@ -97,6 +121,21 @@ export function UsageApiGrants() {
                       : gt("Verified {checked}", { checked: date.format(checked) })
                     : gt("Balance unverified")}
                 </div>
+                {window && elapsed !== null && pace && (
+                  <div className="text-xs text-muted-foreground">
+                    {pace === "ahead"
+                      ? gt("Over pace")
+                      : pace === "under"
+                        ? gt("Under pace")
+                        : gt("On pace")}
+                    {" · "}
+                    {gt("{spent}% spent · {elapsed}% of grant period elapsed · {days}d left", {
+                      spent: Math.round(window.usedPercent),
+                      elapsed: Math.round(elapsed * 100),
+                      days: Math.ceil((expires - checked) / 86_400_000),
+                    })}
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {recorded && (
