@@ -36,7 +36,6 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
   const { preset, state } = props;
   const [actionsOpen, setActionsOpen] = useState(false);
   const unavailable = state.kind === "unavailable";
-  const detail = unavailable ? state.reason : state.summary;
   const limits = state.entry?.snapshot.usageLimits;
   const model = preset.modelSelection.model;
   const [now] = useState(Date.now);
@@ -82,7 +81,9 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
       )}
       <div className="flex min-w-0 flex-1 flex-col text-left">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-sm font-normal leading-snug">{preset.name}</span>
+          <span className="min-w-0 wrap-anywhere text-sm font-medium leading-snug">
+            {preset.name}
+          </span>
           {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
           {unavailable ? (
             <Badge variant="outline" size="sm">
@@ -90,15 +91,14 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
             </Badge>
           ) : null}
         </div>
-        <span
-          className="min-w-0 truncate text-xs leading-snug text-muted-foreground"
-          onPointerEnter={(event) => {
-            const text = event.currentTarget;
-            text.title = text.scrollWidth > text.clientWidth ? detail : "";
-          }}
-        >
-          {detail}
+        <span className="wrap-anywhere text-xs leading-snug text-muted-foreground">
+          {state.summary}
         </span>
+        {unavailable ? (
+          <span className="wrap-anywhere text-xs leading-snug text-muted-foreground">
+            {state.reason}
+          </span>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {/* React events from the menu's portal bubble to the row, which would take them as picking
@@ -147,7 +147,7 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
           </Menu>
         </span>
         {quota === null ? null : (
-          <span className="text-xs tabular-nums text-muted-foreground">
+          <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground">
             {gt("{remaining}% left", { remaining: quota })}
           </span>
         )}

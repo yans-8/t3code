@@ -178,7 +178,7 @@ export function QuickPresetPicker(props: {
 
   return (
     <div
-      className="flex w-80 max-w-[calc(100vw-2rem)] flex-col"
+      className="flex max-h-(--available-height) w-100 max-w-[calc(100vw-2rem)] flex-col"
       data-model-picker-content="true"
       onKeyDown={(event) => {
         if (
@@ -237,7 +237,7 @@ export function QuickPresetPicker(props: {
           apply(rows[slot]);
         }}
       />
-      <div className="flex min-h-8 items-center justify-between gap-2 px-2 py-1">
+      <div className="flex min-h-8 shrink-0 items-center justify-between gap-2 px-2 py-1">
         <PopoverTitle>
           <T>My presets</T>
         </PopoverTitle>
@@ -266,7 +266,7 @@ export function QuickPresetPicker(props: {
         ) : null}
       </div>
       {!edit && (hasModes || providers.length > 1 || accounts.length > 1) ? (
-        <div className="flex min-w-0 gap-1.5 px-2 pb-1.5">
+        <div className="flex min-w-0 shrink-0 gap-1.5 px-2 pb-1.5">
           {hasModes || providers.length > 1 ? (
             <div className="min-w-0 flex-1">
               <Select
@@ -322,7 +322,7 @@ export function QuickPresetPicker(props: {
           ) : null}
         </div>
       ) : null}
-      <div className="flex min-w-0 flex-col gap-0.5 px-1 pb-1">
+      <div className="flex min-h-0 min-w-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1 pb-1">
         {rows.map((row, index) => {
           const { slot, preset, state } = row;
           const selected =
@@ -345,15 +345,15 @@ export function QuickPresetPicker(props: {
                 {selected ? <CheckIcon aria-hidden="true" className="size-3.5" /> : null}
               </span>
               <span className="min-w-0 flex-1 text-start">
-                <span className="flex items-baseline gap-2 text-sm leading-snug font-medium">
-                  <span className="truncate">{slot.name}</span>
+                <span className="flex flex-wrap items-baseline gap-x-2 text-sm leading-snug font-medium">
+                  <span className="wrap-anywhere">{slot.name}</span>
                   {row.recommended && state?.kind === "ready" ? (
-                    <span className="truncate text-xs font-normal text-muted-foreground">
+                    <span className="wrap-anywhere text-xs font-normal text-muted-foreground">
                       {state.entry.displayName}
                     </span>
                   ) : null}
                 </span>
-                <span className="block truncate text-xs leading-snug text-muted-foreground">
+                <span className="block wrap-anywhere text-xs leading-snug text-muted-foreground">
                   {detail}
                 </span>
               </span>
@@ -361,7 +361,7 @@ export function QuickPresetPicker(props: {
             </>
           );
           return edit ? (
-            <div key={slot.id} className="flex min-h-10 items-center gap-2 px-2">
+            <div key={slot.id} className="flex min-h-10 shrink-0 items-center gap-2 px-2">
               {contents}
               <div className="flex shrink-0 gap-0.5">
                 <Button
@@ -393,7 +393,7 @@ export function QuickPresetPicker(props: {
               data-quick-preset
               onClick={() => apply(row)}
               className={cn(
-                "flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-popover-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+                "flex min-h-10 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-popover-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
                 selected && "bg-accent",
               )}
             >
@@ -403,7 +403,7 @@ export function QuickPresetPicker(props: {
         })}
       </div>
       {!edit ? (
-        <div className="grid border-t border-border/70 p-1">
+        <div className="grid shrink-0 border-t border-border/70 p-1">
           <Link
             to="/usage"
             search={{

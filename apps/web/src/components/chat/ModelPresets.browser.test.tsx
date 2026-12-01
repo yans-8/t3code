@@ -193,6 +193,64 @@ it("saves the current selection as a named preset, then renames and deletes it",
   expect(presetStore.get()).toEqual([]);
 });
 
+it("keeps complete preset details readable in the docked picker at desktop and narrow widths", async () => {
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  const longName = "Deep Build with the primary work account";
+  presetStore.set([
+    ...Array.from({ length: 7 }, (_, index) => ({
+      ...quick,
+      id: `preset-${index}`,
+      name: `Work preset ${index + 1}`,
+    })),
+    { ...quick, id: "deep", name: longName },
+  ]);
+  const container = document.createElement("div");
+  container.style.cssText = "position:fixed;bottom:24px;left:24px";
+  await page.viewport(1200, 720);
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instanceId}
+      model="sol"
+      lockedProvider={null}
+      instanceEntries={entries}
+      modelOptionsByInstance={options}
+      triggerAriaLabel="Choose model"
+      onInstanceModelChange={() => {}}
+      modelPresets={{ current: quick.modelSelection, onApply: () => {} }}
+      effortColumn={<button type="button">Reasoning controls</button>}
+    />,
+    { container },
+  );
+  await screen.getByRole("button", { name: "Choose model" }).click();
+
+  const lastRow = page.getByRole("option", { name: new RegExp(longName) });
+  const save = page.getByRole("button", { name: "Save current as preset…" });
+  const detail = lastRow.getByText("Work Codex · Terra · Medium · Fast", { exact: true });
+  const account = page.getByRole("button", { name: "Work Codex", exact: true });
+  await expect.element(account.getByText("Work Codex")).toBeVisible();
+  await vi.waitFor(() => {
+    const rowBounds = lastRow.element().getBoundingClientRect();
+    expect(rowBounds.top).toBeGreaterThan(0);
+    expect(rowBounds.bottom).toBeLessThanOrEqual(save.element().getBoundingClientRect().top);
+  });
+
+  await page.viewport(375, 420);
+  await expect.element(save).toBeInViewport();
+  await expect.element(page.getByRole("button", { name: "Reasoning controls" })).toBeInViewport();
+  const list = page.getByRole("listbox").element();
+  const text = detail.element();
+  await vi.waitFor(() => {
+    expect(list.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+    expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+  });
+  lastRow.element().scrollIntoView({ block: "nearest" });
+  await expect.element(lastRow).toBeInViewport();
+});
+
 it("persists quick preset order and applies the saved first slot from the composer", async () => {
   const build: ModelPreset = {
     id: "build",
