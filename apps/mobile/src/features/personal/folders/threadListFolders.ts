@@ -27,6 +27,22 @@ export function threadListFolderKey(folderId: string): string {
   return `personal-folder:${folderId}`;
 }
 
+export function reorderThreadFolderList(
+  folders: ReadonlyArray<ThreadFolder>,
+  fromId: string,
+  toId: string,
+  placement: "before" | "after",
+): ReadonlyArray<ThreadFolder> {
+  if (fromId === toId) return folders;
+  const moved = folders.find((folder) => folder.id === fromId);
+  if (!moved) return folders;
+  const order = folders.filter((folder) => folder.id !== fromId);
+  const target = order.findIndex((folder) => folder.id === toId);
+  if (target < 0) return folders;
+  order.splice(target + (placement === "after" ? 1 : 0), 0, moved);
+  return order.every((folder, index) => folder === folders[index]) ? folders : order;
+}
+
 function isShelfHeader(item: ThreadListV2ListItem): boolean {
   return (
     item.type === "v2-working-shelf" ||

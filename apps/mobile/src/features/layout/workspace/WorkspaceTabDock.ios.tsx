@@ -1,4 +1,5 @@
 import { requireNativeView } from "expo";
+import { useState } from "react";
 import {
   Pressable,
   View,
@@ -6,6 +7,9 @@ import {
   type NativeSyntheticEvent,
   type ViewProps,
 } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { useSharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { nativeSidebarColumnWidth } from "../../../lib/layout";
 import { useDeviceType } from "../../../native/native-layout-metrics";
@@ -37,6 +41,9 @@ const NativeSidebarTabBar = requireNativeView<
     onCompose: () => void;
   }
 >("T3NativeControls", "SidebarTabBar");
+
+const PHONE_DOCK_HEIGHT = 56;
+const PHONE_TAB_PADDING = 4;
 
 /**
  * The workspace tab bar wherever it's drawn. A sidebar column hosts it so it slides with the
@@ -128,6 +135,41 @@ function PersonalPhoneDock(props: {
   const composeWidth = 52;
   const fullWidth = Math.min(352, width - 24);
   const tabWidth = fullWidth - composeWidth;
+  const { tabs, onSelect } = props;
+  const tabCount = tabs.length;
+  const [previewIndex, setPreviewIndex] = useState(-1);
+  const dragIndex = useSharedValue(-1);
+  const tabIndexAt = (x: number, y: number) => {
+    "worklet";
+    if (x < 0 || x >= tabWidth || y < 0 || y >= PHONE_DOCK_HEIGHT) return -1;
+    const slotWidth = (tabWidth - PHONE_TAB_PADDING * 2) / tabCount;
+    return Math.min(tabCount - 1, Math.max(0, Math.floor((x - PHONE_TAB_PADDING) / slotWidth)));
+  };
+  const updatePreview = ({ x, y }: { x: number; y: number }) => {
+    "worklet";
+    const index = tabIndexAt(x, y);
+    if (index === dragIndex.get()) return;
+    dragIndex.set(index);
+    scheduleOnRN(setPreviewIndex, index);
+  };
+  const finishDrag = (index: number) => {
+    setPreviewIndex(-1);
+    const tab = tabs[index];
+    if (tab !== undefined) onSelect(tab);
+  };
+  const drag = usePanGesture({
+    enabled: tabCount > 1,
+    maxPointers: 1,
+    activeOffsetX: [-8, 8],
+    failOffsetY: [-12, 12],
+    onActivate: updatePreview,
+    onUpdate: updatePreview,
+    onDeactivate: (event) => {
+      "worklet";
+      dragIndex.set(-1);
+      scheduleOnRN(finishDrag, event.canceled ? -1 : tabIndexAt(event.x, event.y));
+    },
+  });
   return (
     <View
       pointerEvents="box-none"
@@ -141,53 +183,61 @@ function PersonalPhoneDock(props: {
           fallbackClassName="bg-card"
           className="flex-row items-center self-start"
         >
-          <View
-            accessibilityRole="tablist"
-            className="h-14 flex-row items-stretch px-1 py-0.5"
-            style={{ width: tabWidth }}
-          >
-            {props.tabs.map((tab) => {
-              const selected = tab === props.selected;
-              const badge = props.badges[tab];
-              return (
-                <Pressable
-                  key={tab}
-                  accessibilityRole="tab"
-                  accessibilityLabel={m(WORKSPACE_TAB_LABELS[tab])}
-                  accessibilityState={{ selected }}
-                  accessibilityValue={badge ? { text: badge } : undefined}
-                  className="min-w-0 flex-1 items-center justify-center"
-                  onPress={() => props.onSelect(tab)}
-                >
-                  <View
-                    pointerEvents="none"
-                    className={
-                      "absolute inset-y-0 inset-x-0.5 rounded-full " +
-                      (selected ? "bg-subtle-strong" : "")
-                    }
-                  />
-                  <SymbolView
-                    name={NAVIGATION_TAB_ICONS[tab]}
-                    size={22}
-                    tintColorClassName={selected ? "accent-primary" : "accent-foreground"}
-                  />
-                  {badge ? (
-                    <View className="absolute right-1 top-0 min-w-5 rounded-full bg-danger-foreground px-1">
-                      <AppText className="text-center text-xs font-t3-semibold text-screen">
-                        {badge}
-                      </AppText>
-                    </View>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
+          <GestureDetector gesture={drag}>
+            <View
+              accessibilityRole="tablist"
+              collapsable={false}
+              className="flex-row items-stretch py-0.5"
+              style={{
+                width: tabWidth,
+                height: PHONE_DOCK_HEIGHT,
+                paddingHorizontal: PHONE_TAB_PADDING,
+              }}
+            >
+              {tabs.map((tab, index) => {
+                const selected = tab === props.selected;
+                const highlighted = previewIndex < 0 ? selected : index === previewIndex;
+                const badge = props.badges[tab];
+                return (
+                  <Pressable
+                    key={tab}
+                    accessibilityRole="tab"
+                    accessibilityLabel={m(WORKSPACE_TAB_LABELS[tab])}
+                    accessibilityState={{ selected }}
+                    accessibilityValue={badge ? { text: badge } : undefined}
+                    className="min-w-0 flex-1 items-center justify-center"
+                    onPress={() => onSelect(tab)}
+                  >
+                    <View
+                      pointerEvents="none"
+                      className={
+                        "absolute inset-y-0 inset-x-0.5 rounded-full " +
+                        (highlighted ? "bg-subtle-strong" : "")
+                      }
+                    />
+                    <SymbolView
+                      name={NAVIGATION_TAB_ICONS[tab]}
+                      size={22}
+                      tintColorClassName={highlighted ? "accent-primary" : "accent-foreground"}
+                    />
+                    {badge ? (
+                      <View className="absolute right-1 top-0 min-w-5 rounded-full bg-danger-foreground px-1">
+                        <AppText className="text-center text-xs font-t3-semibold text-screen">
+                          {badge}
+                        </AppText>
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </GestureDetector>
           {props.onCompose ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt("New chat")}
-              className="h-14 items-center justify-center active:opacity-70"
-              style={{ width: composeWidth }}
+              className="items-center justify-center active:opacity-70"
+              style={{ width: composeWidth, height: PHONE_DOCK_HEIGHT }}
               onPress={props.onCompose}
             >
               <View pointerEvents="none" className="absolute left-0 h-5 w-px bg-border" />

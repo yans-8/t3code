@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { threadJumpTarget } from "../../keyboard/threadKeyboardShortcuts";
 import type { ThreadListV2ListItem, ThreadListV2ThreadListItem } from "../../threads/threadListV2";
-import { withThreadListFolders } from "./threadListFolders";
+import { reorderThreadFolderList, withThreadListFolders } from "./threadListFolders";
 
 const clients = { id: "clients", name: "Clients" };
 const ops = { id: "ops", name: "Ops" };
@@ -38,6 +38,31 @@ const base = {
   onlyNonEmpty: false,
   selectedThreadKey: null,
 };
+
+describe("reorderThreadFolderList", () => {
+  const projects = { id: "projects", name: "Projects" };
+  const folders = [clients, ops, projects];
+
+  it("moves folders above or below the target and keeps threads with each folder", () => {
+    const moved = reorderThreadFolderList(folders, projects.id, clients.id, "before");
+    expect(moved).toEqual([projects, clients, ops]);
+    expect(reorderThreadFolderList(moved, projects.id, ops.id, "after")).toEqual(folders);
+    const thread = row("venchi", { tags: [threadFolderTag("clients")] });
+    expect(keys(withThreadListFolders([thread], { ...base, folders: moved }))).toEqual([
+      "personal-folder:projects",
+      "personal-folder:clients",
+      "v2-thread:env:venchi",
+      "personal-folder:ops",
+    ]);
+  });
+
+  it("leaves unchanged or stale drops alone", () => {
+    expect(reorderThreadFolderList(folders, clients.id, ops.id, "before")).toBe(folders);
+    expect(reorderThreadFolderList(folders, clients.id, clients.id, "after")).toBe(folders);
+    expect(reorderThreadFolderList(folders, projects.id, "missing", "before")).toBe(folders);
+    expect(reorderThreadFolderList(folders, "missing", projects.id, "before")).toBe(folders);
+  });
+});
 
 describe("withThreadListFolders", () => {
   it("lists folders after pinned threads and takes their inbox threads out of the list", () => {

@@ -23,6 +23,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/server";
 import { threadEnvironment } from "../../../state/threads";
 import { workspaceConnections } from "../../../state/workspace";
+import { reorderThreadFolderList } from "./threadListFolders";
 
 type FolderThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "source">;
 
@@ -74,17 +75,19 @@ async function writeFolders(
 ): Promise<boolean> {
   const lists = connectedFolderLists((atom) => appAtomRegistry.get(atom));
   const results = await Promise.all(
-    lists.map((list) =>
-      runAtomCommand(
+    lists.flatMap((list) => {
+      const folders = next(list.folders);
+      if (folders === list.folders) return [];
+      return runAtomCommand(
         appAtomRegistry,
         serverEnvironment.updateSettings,
         {
           environmentId: list.environmentId,
-          input: { patch: { threadFolders: [...next(list.folders)] } },
+          input: { patch: { threadFolders: [...folders] } },
         },
         { reportFailure: false },
-      ),
-    ),
+      );
+    }),
   );
   const failure = results.find(
     (result) => result._tag === "Failure" && !isAtomCommandInterrupted(result),
@@ -92,6 +95,14 @@ async function writeFolders(
   if (failure === undefined || failure._tag !== "Failure") return true;
   Dialog.alert(m(msg("Could not save folders")), failureText(failure));
   return false;
+}
+
+export async function reorderThreadFolders(
+  fromId: string,
+  toId: string,
+  placement: "before" | "after",
+): Promise<void> {
+  await writeFolders((current) => reorderThreadFolderList(current, fromId, toId, placement));
 }
 
 /** Puts `threads` in `folderId`, or in no folder for null. Each thread keeps one folder tag. */

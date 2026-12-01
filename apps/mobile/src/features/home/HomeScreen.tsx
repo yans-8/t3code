@@ -84,7 +84,7 @@ import {
 } from "../../state/thread-order";
 import { readEnvironmentScope } from "../../state/session";
 import { steadyShellsHoldingAtom } from "../../state/threads";
-import { moveThreadsToFolder } from "../personal/folders/threadFolderActions";
+import { moveThreadsToFolder, reorderThreadFolders } from "../personal/folders/threadFolderActions";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { CustomSnoozeSheet } from "../threads/CustomSnoozeSheet";
 import {
@@ -553,6 +553,8 @@ export function HomeScreen(props: HomeScreenProps) {
   }, [activateVisibleRows, swipeEnabled, homeItems]);
 
   const dragEnabled = PERSONAL_SHELL && Platform.OS === "ios" && props.visible && !hasSearchQuery;
+  const folderRows = homeItems.filter((item) => item.type === "personal-folder");
+  const canReorderFolders = dragEnabled && folderRows.length > 1;
   const [snoozeDrop, setSnoozeDrop] = useState<EnvironmentThreadShell | null>(null);
   const folderDropId = (row: HomeThreadListItem | undefined) =>
     row?.type === "personal-folder"
@@ -693,18 +695,38 @@ export function HomeScreen(props: HomeScreenProps) {
     bottomInset: iosBottomClearance,
     canDrop,
     onDrop: dropThread,
+    onReorderFolder: reorderThreadFolders,
     onLift: handleScrollBeginDrag,
   });
 
   const renderV2Item = ({ item }: { readonly item: HomeThreadListItem }) => {
     if (item.type === "personal-folder") {
-      return (
+      const folderIndex = folderRows.findIndex((row) => row.key === item.key);
+      const row = (
         <ThreadFolderRow
           folder={item.folder}
           count={item.count}
           expanded={item.expanded}
           pane={sidebarSurface ? "sidebar" : "screen"}
+          reorderEnabled={canReorderFolders}
+          previousFolderId={folderRows[folderIndex - 1]?.folder.id}
+          nextFolderId={folderRows[folderIndex + 1]?.folder.id}
         />
+      );
+      return canReorderFolders ? (
+        <ThreadListDragRow
+          item={item}
+          scrollGesture={homeScrollGesture}
+          lifted={drag.lifted?.source.key === item.key}
+          fingerY={drag.fingerY}
+          onStart={drag.start}
+          onUpdate={drag.update}
+          onFinish={drag.finish}
+        >
+          {row}
+        </ThreadListDragRow>
+      ) : (
+        row
       );
     }
     if (item.type === "v2-pending") {
@@ -875,6 +897,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ExtraData = useMemo(
     () => ({
       liftedKey,
+      canReorderFolders,
       activeNewTask,
       projectByKey,
       projectTitleByProjectKey: v2ProjectTitleByProjectKey,
@@ -887,6 +910,7 @@ export function HomeScreen(props: HomeScreenProps) {
     }),
     [
       liftedKey,
+      canReorderFolders,
       activeNewTask,
       projectByKey,
       v2ProjectTitleByProjectKey,
@@ -1167,9 +1191,15 @@ export function HomeScreen(props: HomeScreenProps) {
           </SwipeableScrollGateProvider>
           {drag.lifted ? (
             <ThreadListDragOverlay
-              thread={drag.lifted.source.item.thread}
+              title={
+                drag.lifted.source.type === "personal-folder"
+                  ? drag.lifted.source.folder.name
+                  : drag.lifted.source.item.thread.title
+              }
               sections={drag.lifted.sections}
-              fromFolder={drag.lifted.source.folderId !== undefined}
+              fromFolder={
+                drag.lifted.source.type === "v2-thread" && drag.lifted.source.folderId !== undefined
+              }
               bottomInset={iosBottomClearance}
               targetKeyStore={drag.targetKeyStore}
               fingerY={drag.fingerY}
