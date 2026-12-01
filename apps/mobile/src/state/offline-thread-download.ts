@@ -4,14 +4,19 @@ import {
   makeStoredShellSnapshotEncoder,
 } from "@t3tools/client-runtime/platform";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import { ThreadSnapshotLoader } from "@t3tools/client-runtime/state/threads";
-import { isOlderSettledThreadShell, type OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
+import {
+  isOlderSettledThreadShell,
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ShellSnapshot,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -33,6 +38,10 @@ interface OfflineThreadDownloadRequest {
 
 const RECENT_THREAD_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
 const encodeIndex = makeStoredShellSnapshotEncoder();
+const loadArchivedShell = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "mobile:offline-thread-download:archive",
+  tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
+});
 
 export function mergeOfflineThreadIndex(
   live: OrchestrationV2ShellSnapshot | null,
@@ -83,12 +92,32 @@ export const downloadOfflineThreadsAtom = connectionAtomRuntime
           unavailableEnvironments++;
           continue;
         }
+        const archive = yield* loadArchivedShell
+          .run(get.registry, {
+            environmentId,
+            input: {},
+          })
+          .pipe(
+            Effect.option,
+            Effect.timeoutOrElse({
+              duration: "20 seconds",
+              orElse: () => Effect.succeedNone,
+            }),
+          );
+        const cachedIndex = Option.isNone(archive)
+          ? yield* AtomRegistry.getResult(get.registry, offlineThreadIndexAtom(environmentId))
+          : null;
+        const archivedThreads = Option.isSome(archive)
+          ? archive.value.threads
+          : (cachedIndex?.archivedThreads ?? result.archivedThreads);
+        const activeIds = new Set(result.threads.map((thread) => thread.id));
+        if (Option.isNone(archive)) unavailableEnvironments++;
         const index: OrchestrationV2ShellSnapshot = {
           schemaVersion: result.schemaVersion,
           snapshotSequence: result.snapshotSequence,
           projects: result.projects,
           threads: result.threads,
-          archivedThreads: result.archivedThreads,
+          archivedThreads: archivedThreads.filter((thread) => !activeIds.has(thread.id)),
         };
         const payload = yield* encodeIndex({
           environmentId,
