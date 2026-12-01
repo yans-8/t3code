@@ -149,6 +149,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
   const [showAll, setShowAll] = useState(false);
   const [pickedPresetId, setPickedPresetId] = useState<string | null>(null);
+  const [previousPreset, setPreviousPreset] = useState<{
+    id: string;
+    selection: ModelSelection;
+  } | null>(null);
   const presets = useEnvironmentModelPresets(props.quickPresets ? props.environmentId : null);
   const hasQuickPresets = Boolean(props.quickPresets && props.modelPresets && presets.length > 0);
   const showQuickPresets = hasQuickPresets && !showAll;
@@ -162,7 +166,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const currentDriver = props.instanceEntries.find(
     (entry) => entry.instanceId === currentPresetSelection?.instanceId,
   )?.driverKind;
-  const sameProviderPreset = (modelSelection: ModelSelection) =>
+  const withoutSpeed = (selection: ModelSelection): ModelSelection => ({
+    ...selection,
+    options: (selection.options ?? []).filter(
+      ({ id }) => id !== "serviceTier" && id !== "fastMode",
+    ),
+  });
+  const sameProviderPreset = (modelSelection: ModelSelection, ignoreSpeed = false) =>
     currentPresetSelection !== null &&
     currentPresetSelection !== undefined &&
     currentDriver !== undefined &&
@@ -170,17 +180,39 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ({ instanceId, driverKind }) =>
         instanceId === modelSelection.instanceId && driverKind === currentDriver,
     ) &&
-    modelSelectionsEqual(currentPresetSelection, {
-      ...modelSelection,
-      instanceId: currentPresetSelection.instanceId,
-    });
+    modelSelectionsEqual(
+      ignoreSpeed ? withoutSpeed(currentPresetSelection) : currentPresetSelection,
+      {
+        ...(ignoreSpeed ? withoutSpeed(modelSelection) : modelSelection),
+        instanceId: currentPresetSelection.instanceId,
+      },
+    );
+  const presetIdentity = currentPresetSelection && withoutSpeed(currentPresetSelection);
+  const matchesPreviousIdentity =
+    previousPreset !== null &&
+    Boolean(presetIdentity && modelSelectionsEqual(previousPreset.selection, presetIdentity));
   const currentPreset = hasQuickPresets
     ? (presets.find(
-        ({ id, modelSelection }) => id === pickedPresetId && sameProviderPreset(modelSelection),
+        ({ id, modelSelection }) =>
+          id === pickedPresetId && sameProviderPreset(modelSelection, true),
+      ) ??
+      presets.find(
+        ({ id, modelSelection }) =>
+          matchesPreviousIdentity &&
+          id === previousPreset?.id &&
+          sameProviderPreset(modelSelection, true),
       ) ??
       matchingPresets[0] ??
       presets.find(({ modelSelection }) => sameProviderPreset(modelSelection)))
     : undefined;
+  // Speed has its own control. Keep the displayed preset across a speed-only edit.
+  if (currentPreset && presetIdentity) {
+    if (currentPreset.id !== previousPreset?.id || !matchesPreviousIdentity) {
+      setPreviousPreset({ id: currentPreset.id, selection: presetIdentity });
+    }
+  } else if (previousPreset) {
+    setPreviousPreset(null);
+  }
   const registry = useContext(RegistryContext);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,

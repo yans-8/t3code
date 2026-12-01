@@ -48,7 +48,7 @@ import { render } from "../../../test/render";
 import { removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ComposerModelPicker } from "./ComposerFooterControls";
-import { describeComposerEffort } from "./ComposerModelEffort";
+import { ComposerSpeedButton, describeComposerEffort } from "./ComposerModelEffort";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex_work");
@@ -596,3 +596,85 @@ it.each([
     expect(apply).toHaveBeenLastCalledWith(pinned);
   },
 );
+
+it("keeps Work selected when speed matches another saved preset", async () => {
+  const account = ProviderInstanceId.make("codex_sonam");
+  const accounts = deriveProviderInstanceEntries([
+    entries[0]!.snapshot,
+    { ...entries[0]!.snapshot, instanceId: account, displayName: "Sonam" },
+  ]);
+  const reasoning = { id: "reasoningEffort", value: "high" };
+  const work: ModelPreset = {
+    id: "work",
+    name: "Work",
+    modelSelection: {
+      instanceId,
+      model: "sol",
+      options: [reasoning, { id: "serviceTier", value: "priority" }],
+    },
+  };
+  const saved: ModelPreset = {
+    id: "sonam-build",
+    name: "Sonam GPT - Build",
+    modelSelection: {
+      instanceId: account,
+      model: "sol",
+      options: [reasoning, { id: "serviceTier", value: "standard" }],
+    },
+  };
+  presetStore.set([work, saved]);
+
+  function Composer() {
+    const [selection, setSelection] = useState<ModelSelection>({
+      ...work.modelSelection,
+      instanceId: account,
+    });
+    return (
+      <>
+        <ProviderModelPicker
+          environmentId={EnvironmentId.make("work-speed-test")}
+          quickPresets
+          activeInstanceId={account}
+          model={selection.model}
+          lockedProvider={null}
+          instanceEntries={accounts}
+          modelOptionsByInstance={
+            new Map(accounts.map((entry) => [entry.instanceId, entry.models]))
+          }
+          triggerAriaLabel="Choose model"
+          onInstanceModelChange={() => {}}
+          modelPresets={{
+            current: selection,
+            onApply: (preset) => setSelection(preset.modelSelection),
+          }}
+        />
+        <ComposerSpeedButton
+          traits={{
+            provider: ProviderDriverKind.make("codex"),
+            instanceId: account,
+            model: selection.model,
+            models: accounts[1]!.snapshot.models,
+            modelOptions: selection.options,
+            onModelOptionsChange: (options) =>
+              setSelection({ ...selection, options: options ?? [] }),
+          }}
+          size="sm"
+          disabled={false}
+        />
+      </>
+    );
+  }
+
+  await using screen = await render(<Composer />);
+  const model = screen.getByRole("button", { name: /Choose model/ });
+  const label = model.getByText("Work", { exact: true });
+  const speed = screen.getByRole("button", { name: "Fast" });
+  await expect.element(label).toBeVisible();
+  await expect.element(speed).toHaveAttribute("aria-pressed", "true");
+  await speed.click();
+  await expect.element(speed).toHaveAttribute("aria-pressed", "false");
+  await expect.element(label).toBeVisible();
+  await speed.click();
+  await expect.element(speed).toHaveAttribute("aria-pressed", "true");
+  await expect.element(label).toBeVisible();
+});
