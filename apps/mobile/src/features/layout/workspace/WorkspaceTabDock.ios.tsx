@@ -137,7 +137,7 @@ function PersonalPhoneDock(props: {
       <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
         <View
           accessibilityRole="tablist"
-          className="h-14 flex-row items-stretch px-1 py-1"
+          className="h-14 flex-row items-stretch px-1 py-0.5"
           style={{ width: dockWidth }}
         >
           {props.tabs.map((tab) => {
@@ -166,8 +166,8 @@ function PersonalPhoneDock(props: {
                   tintColorClassName={selected ? "accent-primary" : "accent-foreground"}
                 />
                 {badge ? (
-                  <View className="absolute right-1 top-0 min-w-5 rounded-full bg-danger px-1">
-                    <AppText className="text-center text-xs font-t3-semibold text-white">
+                  <View className="absolute right-1 top-0 min-w-5 rounded-full bg-danger-foreground px-1">
+                    <AppText className="text-center text-xs font-t3-semibold text-screen">
                       {badge}
                     </AppText>
                   </View>
