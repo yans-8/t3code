@@ -1129,6 +1129,7 @@ export function NewTaskDraftScreen(props: {
         draftMode={{
           content: heroViewport,
           controls: draftControls,
+          onModelOptionsChange: flow.setSelectedModelOptions,
           editorRef: promptInputRef,
           sendBlockedReason: setupBlockReason,
           interactionLocked: isComposerInteractionLocked,

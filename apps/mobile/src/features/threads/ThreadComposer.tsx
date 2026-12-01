@@ -19,6 +19,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
+  type ProviderOptionSelection,
   type ServerConfig as T3ServerConfig,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
@@ -45,6 +46,8 @@ import Animated, { FadeIn, FadeOut, ReduceMotion, useSharedValue } from "react-n
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
+import { selectThreadModel } from "../../state/thread-model-selection";
+import { rememberModelOptions } from "../../state/use-model-option-memory";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   captureComposerDraftInsertion,
@@ -153,6 +156,9 @@ export interface ThreadComposerProps {
   readonly placeholder: string;
   readonly contentMaxWidth?: number;
   readonly draftControls?: ReactNode;
+  readonly onDraftModelOptionsChange?:
+    | ((options: ReadonlyArray<ProviderOptionSelection>) => void)
+    | undefined;
   readonly bottomInset?: number;
   readonly connectionState: RemoteClientConnectionState;
   readonly environmentLabel: string | null;
@@ -847,6 +853,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
+        speedDisabled={!props.canOperateThread || isSubmissionLocked || modelUnavailable}
+        onSpeedChange={(options) => {
+          if (props.isDraft) {
+            props.onDraftModelOptionsChange?.(options);
+            return;
+          }
+          rememberModelOptions(
+            currentModelSelection.instanceId,
+            currentModelSelection.model,
+            options,
+          );
+          selectThreadModel(
+            {
+              environmentId: props.environmentId,
+              threadId: props.selectedThread.id,
+              draftKey: composerDraftKey,
+            },
+            { ...currentModelSelection, options },
+          );
+        }}
         onPress={openSettings}
       />
     </View>
