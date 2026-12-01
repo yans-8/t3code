@@ -173,10 +173,20 @@ it("hovers from account through model and reasoning and applies only on the fina
     allModels.element().getBoundingClientRect().right,
   );
   await account.hover();
+  const getColumnBounds = () =>
+    ["Account", "Model", "Reasoning", "Speed"].map((name) => {
+      const { offsetTop, offsetLeft, offsetWidth } = page
+        .getByRole("region", { name, exact: true })
+        .element() as HTMLElement;
+      return { top: offsetTop, left: offsetLeft, width: offsetWidth };
+    });
+  const bounds = getColumnBounds();
+  expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
   await page.getByRole("button", { name: "Terra", exact: true }).hover();
   await page.getByRole("button", { name: "High", exact: true }).hover();
   const fast = page.getByRole("button", { name: "Fast", exact: true });
   await expect.element(fast).toBeVisible();
+  expect(getColumnBounds()).toEqual(bounds);
   expect(onApply).not.toHaveBeenCalled();
   expect(Math.abs(popup.getBoundingClientRect().left - left)).toBeLessThan(3);
 
@@ -764,4 +774,85 @@ it("keeps Work selected when speed matches another saved preset", async () => {
   await speed.click();
   await expect.element(speed).toHaveAttribute("aria-pressed", "true");
   await expect.element(label).toBeVisible();
+});
+
+it("applies the saved account, model, reasoning, and speed from Recommended", async () => {
+  const environmentId = EnvironmentId.make("recommended-explicit-default-test");
+  const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
+  removeLocalStorageItem(preferenceKey);
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => removeLocalStorageItem(preferenceKey));
+
+  const sonam = ProviderInstanceId.make("codex_codex_sonam");
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const original = entries[0]!.snapshot;
+  const accounts = deriveProviderInstanceEntries([
+    original,
+    { ...original, instanceId: sonam, displayName: "Sonam" },
+    {
+      ...original,
+      instanceId: claude,
+      displayName: "Claude",
+      driver: ProviderDriverKind.make("claudeAgent"),
+    },
+  ]);
+  const savedDefault: ModelSelection = {
+    instanceId: sonam,
+    model: "sol",
+    options: [
+      { id: "reasoningEffort", value: "medium" },
+      { id: "serviceTier", value: "priority" },
+    ],
+  };
+  const active: ModelSelection = { instanceId: claude, model: "sol" };
+  presetStore.set([
+    { id: "quick-codex", name: "Quick", modelSelection: { instanceId, model: "terra" } },
+    { id: "work-codex", name: "Work", modelSelection: { instanceId, model: "terra" } },
+    { id: "deep-claude", name: "Deep", modelSelection: active },
+    {
+      id: "deep-codex",
+      name: "Deep",
+      modelSelection: {
+        instanceId,
+        model: "sol",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+    },
+  ]);
+  const select = vi.fn();
+  await using screen = await render(
+    <ComposerModelPicker
+      environmentId={environmentId}
+      activeInstanceId={claude}
+      model={active.model}
+      lockedProvider={null}
+      multipleModelsEnabled={false}
+      multipleModelSelections={null}
+      onMultipleModelSelectionsChange={() => {}}
+      selectedModelSelection={active}
+      presetDefaultSelection={savedDefault}
+      instanceEntries={accounts}
+      modelOptionsByInstance={new Map(accounts.map((entry) => [entry.instanceId, entry.models]))}
+      keybindings={compileResolvedKeybindingsConfig([
+        { key: "alt+2", command: "modelPicker.jump.2", when: "modelPickerOpen" },
+      ])}
+      triggerAriaLabel="Choose model"
+      onProviderModelSelect={select}
+    />,
+  );
+  await screen.getByRole("button", { name: /Choose model/ }).click();
+  await expect
+    .element(page.getByRole("button", { name: /Quick Sonam/ }))
+    .toMatchTextContent(/Terra · Medium · Fast/);
+  await expect
+    .element(page.getByRole("button", { name: /Work Sonam/ }))
+    .toMatchTextContent(/Sol · Medium · Fast/);
+  await expect
+    .element(page.getByRole("button", { name: /Deep Sonam/ }))
+    .toMatchTextContent(/Sol · High · Fast/);
+  await userEvent.keyboard("{Alt>}2{/Alt}");
+  expect(select).toHaveBeenCalledExactlyOnceWith(sonam, "sol", {
+    focusComposer: true,
+    modelOptions: savedDefault.options,
+  });
 });

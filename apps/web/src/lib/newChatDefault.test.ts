@@ -16,10 +16,17 @@ it("defaults to the Work account with capacity and honors current and legacy pro
   const projectId = ProjectId.make("project");
   const codex = ProviderInstanceId.make("codex");
   const claude = ProviderInstanceId.make("claudeAgent");
-  const pinned = { instanceId: codex, model: "gpt-6.2-sol" };
+  const pinned = {
+    instanceId: codex,
+    model: "gpt-6.2-sol",
+    options: [
+      { id: "reasoningEffort", value: "medium" },
+      { id: "serviceTier", value: "priority" },
+    ],
+  };
   const work = { instanceId: claude, model: "claude-opus-5-5" };
   const provider = (
-    selection: typeof pinned,
+    selection: { instanceId: ProviderInstanceId; model: string },
     driver: "codex" | "claudeAgent",
     usedPercent: number,
   ): ServerProvider => ({
@@ -60,7 +67,12 @@ it("defaults to the Work account with capacity and honors current and legacy pro
   };
 
   expect(
-    resolveNewChatDefault(resolveProjectSettings(settings, projectId), providers, projectId, now),
+    resolveNewChatDefault(
+      resolveProjectSettings({ ...settings, defaultModelSelection: null }, projectId),
+      providers,
+      projectId,
+      now,
+    ),
   ).toEqual(work);
 
   const liveAt = Date.parse("2026-12-01T20:11:00.000Z");
@@ -100,6 +112,7 @@ it("defaults to the Work account with capacity and honors current and legacy pro
   const effective = resolveProjectSettings(
     {
       ...settings,
+      defaultModelSelection: null,
       providerInstances: {
         ...settings.providerInstances,
         [sonam]: { driver: "codex", displayName: "Sonam", enabled: true, config: {} },
@@ -108,12 +121,27 @@ it("defaults to the Work account with capacity and honors current and legacy pro
     projectId,
   );
   expect(resolveNewChatDefault(effective, liveProviders, projectId, liveAt)).toEqual({
-    ...pinned,
+    model: pinned.model,
+    options: [{ id: "reasoningEffort", value: "medium" }],
     instanceId: sonam,
   });
-  expect(resolveNewChatDefault(effective, [yanSnapshot, liveClaude], projectId, liveAt)).toEqual(
-    pinned,
-  );
+  expect(resolveNewChatDefault(effective, [yanSnapshot, liveClaude], projectId, liveAt)).toEqual({
+    instanceId: codex,
+    model: pinned.model,
+    options: [{ id: "reasoningEffort", value: "medium" }],
+  });
+  const sonamDefault = { ...pinned, instanceId: sonam };
+  expect(
+    resolveNewChatDefault(
+      resolveProjectSettings(
+        { ...effective.settings, defaultModelSelection: sonamDefault },
+        projectId,
+      ),
+      liveProviders,
+      projectId,
+      liveAt,
+    ),
+  ).toEqual(sonamDefault);
   expect(modelAccountRecommendationCapacity(sonamSnapshot, pinned.model, liveAt)?.spendable).toBe(
     92,
   );
@@ -128,6 +156,9 @@ it("defaults to the Work account with capacity and honors current and legacy pro
       Date.parse(globalReset),
     )?.resetPriority,
   ).toBe(false);
+  expect(
+    resolveNewChatDefault(resolveProjectSettings(settings, projectId), providers, projectId, now),
+  ).toEqual(pinned);
   expect(
     resolveNewChatDefault(
       resolveProjectSettings(

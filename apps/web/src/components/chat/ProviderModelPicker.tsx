@@ -141,9 +141,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   footer?: ReactNode;
   /** Named presets in Favorites; applying one sets the whole selection and closes the picker. */
   quickPresets?: boolean;
+  presetDefaultSelection?: ModelSelection | null | undefined;
   modelPresets?: {
     current: ModelSelection | null;
-    onApply: (preset: ModelPreset) => void;
+    onApply: (preset: ModelPreset, usePresetSpeed?: true) => void;
     instanceId?: ProviderInstanceId;
   };
 }) {
@@ -312,17 +313,22 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     }
   };
   const openCascade = (source: "hover" | "activate") => {
+    if (catalogMode === "columns") {
+      if (source === "activate") focusCascadePanel(popupRef.current, 0);
+      return;
+    }
     const rightSpace = window.innerWidth - (popupRef.current?.getBoundingClientRect().left ?? 0);
-    const stacked = isCoarsePointer || rightSpace < 835;
+    const stacked = isCoarsePointer || rightSpace < 844;
     if (stacked && source === "hover") return;
     if (stacked) popupRef.current?.focus({ preventScroll: true });
     setCatalogMode(stacked ? "steps" : "columns");
     if (source === "activate") focusCascadePanel(popupRef.current, 0);
   };
-  const applyPreset = (preset: ModelPreset) => {
+  const applyPreset = (preset: ModelPreset, usePresetSpeed?: true) => {
     if (props.disabled) return;
     setPickedPresetId(preset.id);
-    props.modelPresets?.onApply(preset);
+    if (usePresetSpeed) props.modelPresets?.onApply(preset, true);
+    else props.modelPresets?.onApply(preset);
     setIsMenuOpen(false);
   };
 
@@ -658,16 +664,21 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         touchBackdrop
       >
         {showQuickPresets && props.modelPresets ? (
-          <div className="flex w-max max-h-(--available-height) items-end">
+          <div
+            className={cn(
+              "flex max-h-(--available-height) w-max",
+              catalogMode === "columns" && "dropdown-glass h-80 rounded-lg",
+            )}
+          >
             {catalogMode !== "steps" ? (
-              <div
-                className={cn("shrink-0", catalogMode === "columns" && "dropdown-glass rounded-lg")}
-              >
+              <div className="flex min-h-0 shrink-0">
                 <QuickPresetPicker
                   environmentId={props.environmentId}
                   presets={presets}
                   activeInstanceId={props.activeInstanceId}
                   selectedPresetId={currentPreset?.id}
+                  currentSelection={currentPresetSelection}
+                  defaultSelection={props.presetDefaultSelection}
                   entries={props.instanceEntries}
                   keybindings={props.keybindings}
                   terminalOpen={props.terminalOpen ?? false}

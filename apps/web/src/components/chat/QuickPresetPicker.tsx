@@ -5,8 +5,10 @@ import {
   ProviderInstanceId,
   type EnvironmentId,
   type ModelPreset,
+  type ModelSelection,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
@@ -20,6 +22,7 @@ import { announce } from "../../lib/announce";
 import { cn } from "../../lib/utils";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
 import {
+  applyComposerPreset,
   modelPresetMode,
   modelPresetSlots,
   moveModelPreset,
@@ -54,13 +57,15 @@ export function QuickPresetPicker(props: {
   readonly presets: readonly ModelPreset[];
   readonly activeInstanceId: ProviderInstanceId;
   readonly selectedPresetId?: string | undefined;
+  readonly currentSelection?: ModelSelection | null | undefined;
+  readonly defaultSelection?: ModelSelection | null | undefined;
   readonly entries: readonly ProviderInstanceEntry[];
   readonly keybindings?: ResolvedKeybindingsConfig | undefined;
   readonly terminalOpen: boolean;
   readonly getModelDisabledReason?:
     | ((instanceId: ProviderInstanceId, model: string) => string | null)
     | undefined;
-  readonly onApply: (preset: ModelPreset) => void;
+  readonly onApply: (preset: ModelPreset, usePresetSpeed?: true) => void;
   readonly catalogOpen: boolean;
   readonly onShowAll: (source: "hover" | "activate") => void;
   readonly onAdvanced: () => void;
@@ -130,13 +135,41 @@ export function QuickPresetPicker(props: {
       getModelDisabledReason: props.getModelDisabledReason,
       resolve: messages,
     });
+  const defaultSelection = props.defaultSelection;
+  const defaultEntry = props.entries.find(
+    ({ instanceId }) => instanceId === defaultSelection?.instanceId,
+  );
   const rows = ordered.map((slot) => {
     const speedFree = (preset: ModelPreset) => ({
       ...preset,
       modelSelection: withoutComposerSpeed(preset.modelSelection),
     });
-    const isMode = modelPresetMode(slot.name) !== null;
+    const mode = modelPresetMode(slot.name);
+    const isMode = mode !== null;
     if (recommended && isMode) {
+      if (defaultSelection && defaultEntry) {
+        const variant = slot.variants.get(defaultEntry.driverKind);
+        const preset =
+          mode === "build"
+            ? {
+                ...variant,
+                id: variant?.id ?? slot.id,
+                name: slot.name,
+                modelSelection: defaultSelection,
+              }
+            : variant && {
+                ...variant,
+                modelSelection: applyComposerPreset(
+                  { ...variant.modelSelection, instanceId: defaultEntry.instanceId },
+                  defaultSelection,
+                  props.entries,
+                ),
+              };
+        const state = preset ? resolve(preset) : null;
+        if (preset && state?.kind === "ready") {
+          return { slot, preset, state, recommended: true, usePresetSpeed: true as const };
+        }
+      }
       const recommendation = recommendModelPreset(
         {
           ...slot,
@@ -191,7 +224,8 @@ export function QuickPresetPicker(props: {
 
   const apply = (row: (typeof rows)[number] | undefined) => {
     if (edit || !row?.preset || !showRow(row) || row.state?.kind !== "ready") return;
-    props.onApply(row.preset);
+    if (row.usePresetSpeed) props.onApply(row.preset, true);
+    else props.onApply(row.preset);
     announce(gt("Preset: {name}", { name: row.preset.name }), "model-picker");
   };
   const saveOrder = async () => {
@@ -361,8 +395,11 @@ export function QuickPresetPicker(props: {
           const { slot, preset, state } = row;
           const selected =
             preset !== undefined &&
-            preset.id === props.selectedPresetId &&
-            preset.modelSelection.instanceId === props.activeInstanceId;
+            (row.usePresetSpeed
+              ? !!props.currentSelection &&
+                modelSelectionsEqual(preset.modelSelection, props.currentSelection)
+              : preset.id === props.selectedPresetId &&
+                preset.modelSelection.instanceId === props.activeInstanceId);
           const detail =
             state?.kind === "ready"
               ? row.recommended
@@ -454,7 +491,7 @@ export function QuickPresetPicker(props: {
         })}
       </div>
       {!edit ? (
-        <div className="grid shrink-0 border-t border-border/70 p-1">
+        <div className="mt-auto grid shrink-0 border-t border-border/70 p-1">
           <Link
             to="/usage"
             search={{
@@ -480,7 +517,7 @@ export function QuickPresetPicker(props: {
               event.preventDefault();
               props.onShowAll("activate");
             }}
-            className="flex min-h-8 cursor-pointer items-center justify-between rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-h-8 cursor-pointer items-center justify-between rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-accent"
           >
             <T>All models…</T>
             <ChevronRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />

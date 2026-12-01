@@ -166,6 +166,60 @@ const providerMap = new Map(
   environments.map(({ environmentId }) => [environmentId, [...providers, shared]]),
 );
 
+it("aligns the model controls and keeps them within a narrow viewport", async () => {
+  const model = work.models[0]!;
+  const workWithReasoning: ServerProvider = {
+    ...work,
+    models: [
+      {
+        ...model,
+        capabilities: {
+          ...model.capabilities,
+          optionDescriptors: [
+            ...(model.capabilities?.optionDescriptors ?? []),
+            {
+              id: "reasoningEffort",
+              label: "Reasoning",
+              type: "select",
+              role: "reasoning",
+              currentValue: "medium",
+              options: [
+                { id: "low", label: "Low" },
+                { id: "medium", label: "Medium" },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  await using screen = await render(
+    <UsageDefaultModel environmentId={primaryId} providers={[workWithReasoning, personal]} />,
+  );
+  const controls = [
+    screen.getByRole("combobox", { name: "Provider account" }),
+    screen.getByRole("button", { name: "Model", exact: true }),
+    screen.getByRole("combobox", { name: "Reasoning" }),
+    screen.getByRole("combobox", { name: "Speed" }),
+  ];
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  try {
+    await page.viewport(960, 800);
+    const wide = controls.map((control) => control.element().getBoundingClientRect());
+    expect(new Set(wide.map(({ top }) => top)).size).toBe(1);
+    expect(new Set(wide.map(({ bottom }) => bottom)).size).toBe(1);
+
+    await page.viewport(390, 800);
+    const narrow = controls.map((control) => control.element().getBoundingClientRect());
+    for (const { left, right } of narrow) {
+      expect(left).toBeGreaterThanOrEqual(0);
+      expect(right).toBeLessThanOrEqual(390);
+    }
+  } finally {
+    await page.viewport(viewport.width, viewport.height);
+  }
+});
+
 it("saves the selected account's preset and its options on the requested environment", async () => {
   writeSettings.mockImplementation(
     async ({

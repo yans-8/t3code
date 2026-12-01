@@ -267,8 +267,8 @@ function DefaultModelControls({
         </label>
       ) : null}
       {active ? (
-        <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
-          <div className="min-w-0 basis-36 space-y-1">
+        <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
+          <div className="grid min-w-0 basis-36 gap-1">
             <div className="text-xs text-muted-foreground">
               <T>Provider account</T>
             </div>
@@ -292,7 +292,7 @@ function DefaultModelControls({
               </SelectPopup>
             </Select>
           </div>
-          <div className="min-w-0 basis-44 grow max-w-64 space-y-1">
+          <div className="grid min-w-0 max-w-64 basis-44 grow gap-1">
             <div className="text-xs text-muted-foreground">
               <T>Model</T>
             </div>
@@ -304,7 +304,7 @@ function DefaultModelControls({
               lockedProvider={null}
               instanceEntries={[active]}
               modelOptionsByInstance={options}
-              triggerClassName={`${SETTINGS_PICKER_TRIGGER_CLASSNAME} w-full min-h-8 text-start sm:min-h-7`}
+              triggerClassName={`${SETTINGS_PICKER_TRIGGER_CLASSNAME} h-8 w-full text-start sm:h-7`}
               triggerAriaLabel={gt("Model")}
               showTriggerChevron
               {...(!current ? { triggerLabel: gt("Choose a model") } : {})}
@@ -418,7 +418,7 @@ function DefaultModelTraits(props: TraitsSelectionInput & { disabled: boolean })
           ? "on"
           : "off";
     return (
-      <div key={descriptor.id} className="min-w-24 space-y-1">
+      <div key={descriptor.id} className="grid min-w-24 gap-1">
         <div className="text-xs text-muted-foreground">{label}</div>
         <Select
           value={value}

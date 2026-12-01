@@ -16,15 +16,22 @@ import { registerModelPickerContent } from "../../modelPickerVisibility";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getDisplayModelName, type ModelEsque } from "./providerIconUtils";
 
-const panelWidths = ["w-32", "w-40", "w-28", "w-28"];
+const columnIds = ["account", "model", "reasoning", "speed"] as const;
+const columnWidths = {
+  account: "w-32",
+  model: "w-40",
+  reasoning: "w-28",
+  speed: "w-28",
+};
 
 export function focusCascadePanel(popup: HTMLElement | null, index: number) {
   requestAnimationFrame(() => {
-    popup
-      ?.querySelector<HTMLElement>(
-        `[data-model-cascade-panel="${index}"] [data-cascade-row]:not(:disabled)`,
-      )
-      ?.focus({ preventScroll: true });
+    const panel = popup?.querySelector(`[data-model-cascade-panel="${index}"]`);
+    const row =
+      panel?.querySelector<HTMLElement>(
+        '[data-cascade-row][aria-expanded="true"]:not(:disabled)',
+      ) ?? panel?.querySelector<HTMLElement>("[data-cascade-row]:not(:disabled)");
+    row?.focus({ preventScroll: true });
   });
 }
 
@@ -35,7 +42,6 @@ type Row = {
   next?: boolean;
   selected?: boolean;
   disabledReason?: string | null;
-  preview?: () => void;
   choose: () => void;
 };
 
@@ -103,10 +109,15 @@ export function ModelPickerCascade(props: {
     if (info.speed && speed) options.push({ id: info.speed.id, value: speed.value });
     props.onApply({ instanceId: entry.instanceId, model: slug, options });
   };
-  const panels: Array<{ id: string; label: string; rows: Row[] }> = [
+  const labels = {
+    account: gt("Account"),
+    model: gt("Model"),
+    reasoning: gt("Reasoning"),
+    speed: gt("Speed"),
+  };
+  const panels: Array<{ id: (typeof columnIds)[number]; rows: Row[] }> = [
     {
       id: "account",
-      label: gt("Account"),
       rows: props.entries
         .filter((entry) => entry.enabled && props.models.get(entry.instanceId)?.length)
         .map((entry) => ({
@@ -126,7 +137,6 @@ export function ModelPickerCascade(props: {
   if (account) {
     panels.push({
       id: "model",
-      label: gt("Model"),
       rows: models
         .filter(
           ({ isLegacy, slug }) =>
@@ -143,10 +153,6 @@ export function ModelPickerCascade(props: {
             disabledReason,
             next,
             selected: current?.instanceId === accountId && current.model === item.slug,
-            preview: () => {
-              setModel(next ? item.slug : null);
-              setEffort(null);
-            },
             choose: () => {
               if (next) {
                 if (item.slug === model) return;
@@ -167,7 +173,6 @@ export function ModelPickerCascade(props: {
       if (reasoningChoices.length) {
         panels.push({
           id: "reasoning",
-          label: gt("Reasoning"),
           rows: reasoningChoices.map((choice) => ({
             key: String(choice.value),
             label: choice.label,
@@ -180,7 +185,6 @@ export function ModelPickerCascade(props: {
       if (speedChoices.length && (effort || reasoningChoices.length === 0)) {
         panels.push({
           id: "speed",
-          label: gt("Speed"),
           rows: speedChoices.map((choice) => ({
             key: String(choice.value),
             label: choice.label,
@@ -208,18 +212,23 @@ export function ModelPickerCascade(props: {
     focusCascadePanel(element.closest('[data-slot="popover-popup"]'), index - 1);
   };
 
-  return panels.map(({ id, label, rows }, index) =>
-    props.stacked && index !== panels.length - 1 ? null : (
+  const visibleIds = props.stacked ? panels.slice(-1).map(({ id }) => id) : columnIds;
+  return visibleIds.map((id) => {
+    const index = panels.findIndex((panel) => panel.id === id);
+    const label = labels[id];
+    const rows = panels[index]?.rows ?? [];
+    return (
       <section
         key={id}
         aria-label={label}
-        data-model-cascade-panel={index}
+        data-model-cascade-panel={index >= 0 ? index : undefined}
         data-model-picker-content="true"
         className={cn(
-          "flex max-h-(--available-height) min-h-0 shrink-0 flex-col self-end border-s border-border/70 p-1 text-sm",
+          "flex max-h-(--available-height) min-h-0 shrink-0 flex-col p-1 text-sm",
           props.stacked
-            ? "w-80 max-w-[calc(100vw-2rem)] border-s-0"
-            : ["dropdown-glass rounded-lg shadow-sm", panelWidths[index]],
+            ? "w-80 max-w-[calc(100vw-2rem)]"
+            : ["border-s border-border/70", columnWidths[id]],
+          index < 0 && "bg-foreground/3",
         )}
         onKeyDown={(event) => {
           if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -241,7 +250,7 @@ export function ModelPickerCascade(props: {
           }
         }}
       >
-        <header className="flex items-center gap-1 px-1.5 py-1 text-xs font-medium text-muted-foreground">
+        <header className="flex min-h-7 shrink-0 items-center gap-1 px-1.5 text-xs font-medium text-muted-foreground">
           {props.stacked ? (
             <button
               type="button"
@@ -328,6 +337,6 @@ export function ModelPickerCascade(props: {
           </button>
         ) : null}
       </section>
-    ),
-  );
+    );
+  });
 }
