@@ -54,6 +54,23 @@ it("shows a long proposed reply in full and reveals the keyboard hint on demand"
   const button = suggestion.element();
   const helpElement = help.element();
   const text = screen.getByText(reply).element();
+  const boundsWithinRow = () => {
+    const bounds = button.getBoundingClientRect();
+    const row = screen.getByRole("group", { name: "Quick replies" }).element();
+    const origin = row.getBoundingClientRect();
+    return [bounds.x - origin.x, bounds.y - origin.y, bounds.width, bounds.height];
+  };
+  const initialBounds = boundsWithinRow();
+  await userEvent.hover(suggestion);
+  await vi.waitFor(() => {
+    const highlight = getComputedStyle(button, "::before");
+    expect(highlight.opacity).toBe("1");
+    expect(highlight.top).toBe("2px");
+    expect(highlight.right).toBe("2px");
+    expect(highlight.bottom).toBe("2px");
+    expect(highlight.transitionDuration).toBe("0.12s");
+  });
+  expect(boundsWithinRow()).toEqual(initialBounds);
   const fullReplyFits = () => {
     const range = document.createRange();
     range.selectNodeContents(text);

@@ -52,6 +52,8 @@ const buttonVariants = cva(
           "[--control-icon-color:var(--contrast-muted-foreground)] border-transparent text-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent",
         "ghost-muted":
           "[--control-icon-color:currentColor] border-transparent text-muted-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-foreground",
+        "ghost-muted-inset":
+          "isolate border-transparent text-muted-foreground before:inset-0.5 before:-z-10 before:rounded-md before:bg-accent before:opacity-0 before:transition-opacity before:duration-120 before:ease-out [:hover,:focus-visible,[data-pressed]]:text-foreground [:hover,:focus-visible,[data-pressed]]:before:opacity-100 motion-reduce:before:transition-none",
         "ghost-destructive":
           "[--control-icon-color:currentColor] border-transparent text-muted-foreground data-pressed:bg-accent [:hover,[data-pressed]]:bg-accent [:hover,[data-pressed]]:text-destructive",
         glass:

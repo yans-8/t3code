@@ -37,7 +37,7 @@ function QuickReplyButton({
     <Button
       type="button"
       size={predicted ? "sm-multiline" : "xs"}
-      variant="ghost-muted"
+      variant={predicted ? "ghost-muted-inset" : "ghost-muted"}
       aria-label={predicted ? gt("Insert suggested reply: {reply}", { reply: text }) : undefined}
       className={predicted ? "min-w-0 max-w-full shrink" : undefined}
       // Keeps focus in the composer; keyboard users still reach the buttons with Tab.
