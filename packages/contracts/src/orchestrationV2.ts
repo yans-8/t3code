@@ -4806,6 +4806,20 @@ export class OrchestrationV2SearchThreadError extends Schema.TaggedError<Orchest
   }
 }
 
+export const ContinuationContextReview = Schema.Struct({
+  updates: Schema.Array(Schema.String),
+  recommendedDestinations: Schema.optionalKey(Schema.Array(Schema.NullOr(ProjectId))),
+  destinations: Schema.Array(
+    Schema.Struct({
+      projectId: ProjectId,
+      title: Schema.String,
+      path: Schema.String,
+      createProject: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
+});
+export type ContinuationContextReview = typeof ContinuationContextReview.Type;
+
 export const OrchestrationV2RpcSchemas = {
   continueThread: {
     input: Schema.Struct({
@@ -4813,11 +4827,14 @@ export const OrchestrationV2RpcSchemas = {
       targetThreadId: ThreadId,
       commandId: CommandId,
       retryContextOnly: Schema.optionalKey(Schema.Boolean),
+      reviewProjectDestinations: Schema.optionalKey(Schema.Boolean),
+      contextDestinations: Schema.optionalKey(Schema.Array(ProjectId)),
     }),
     output: Schema.Struct({
       sequence: NonNegativeInt,
       targetThreadId: ThreadId,
       sourceArchived: Schema.Boolean,
+      contextReview: Schema.optionalKey(ContinuationContextReview),
       contextUpdate: Schema.Struct({
         status: Schema.Literals(["updated", "unchanged", "failed", "not_configured"]),
         path: Schema.NullOr(Schema.String),

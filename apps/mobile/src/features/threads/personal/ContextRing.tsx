@@ -1,8 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
+import { withContinuationShell } from "./continuationNavigation";
+import { lanePosition, saveLanePosition } from "../../personal/session/sessionReadingPosition";
+import { useNavigation } from "@react-navigation/native";
+import { appAtomRegistry } from "../../../state/atom-registry";
+import { environmentThreadShells } from "../../../state/threads";
+import { useSelectWorkspaceTab } from "../../layout/workspace/useSelectWorkspaceTab";
+import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
+import { sessionCoordinatorAtom, setSessionCoordinator } from "../../personal/session/sessionState";
+import { readJob, saveContinuationContext } from "./continuationContext";
 import {
   contextMeterTone,
   contextUsedPercent,
 } from "@t3tools/client-runtime/personal/context-meter";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -24,7 +35,7 @@ import {
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Haptics from "../../../lib/appHaptics";
 import { useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { createContext, useLayoutEffect, useRef } from "react";
 import { View } from "react-native";
 import { useResolveClassNames } from "uniwind";
 import Svg, { Circle } from "react-native-svg";
@@ -37,13 +48,12 @@ import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentScope } from "../../../state/session";
 import { threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
-import {
-  useSelectedThreadProjection,
-  useSelectedThreadVisibleTurnItems,
-} from "../../../state/use-thread-detail";
+import { useThreadProjection, useThreadVisibleTurnItems } from "../../../state/use-thread-detail";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { readDeviceMark, writeDeviceMark } from "./deviceMarks";
 import { waitForThreadShell } from "../threadForkNavigation";
+
+const continuingAtom = Atom.family((_source: string) => Atom.make(false));
 
 const RADIUS = 7;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -74,11 +84,13 @@ export function useContextWindowContinue(input: {
   readonly serverConfig: ServerConfig | null;
   readonly canOperate: boolean;
   readonly atStoppingPoint: boolean;
+  readonly inSession?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const projection = useSelectedThreadProjection();
-  const items = useSelectedThreadVisibleTurnItems();
+  const source = scopeThreadRef(input.environmentId, input.shell.id);
+  const projection = useThreadProjection(source);
+  const items = useThreadVisibleTurnItems(source);
   const continueInNewThread = useAtomCommand(threadEnvironment.continueInNewThread, {
     label: "continue in new thread",
     reportFailure: false,
@@ -88,8 +100,8 @@ export function useContextWindowContinue(input: {
   });
   const canReviewContext = useEnvironmentScope(input.environmentId, AuthFilesystemWriteScope);
   const selectDetail = useSelectWorkspaceDetail();
-  const [continuing, setContinuing] = useState(false);
-  const continuingRef = useRef(false);
+  const busyAtom = continuingAtom(scopedThreadKey(source));
+  const continuing = useAtomValue(busyAtom);
 
   const serverProjection =
     projection?.projection.thread.id === input.shell.id ? projection.projection : null;
@@ -112,6 +124,8 @@ export function useContextWindowContinue(input: {
       : contextUsedPercent({ usedTokens: window.usedTokens ?? 0, maxTokens });
 
   const supported =
+    input.shell.archivedAt === null &&
+    input.shell.deletedAt === null &&
     isListedThreadLineage(input.shell.lineage) &&
     input.serverConfig?.environment.capabilities.threadFreshSessionFork === true;
   const sourceRun = serverProjection === null ? null : latestForkableRun(serverProjection.runs);
@@ -130,53 +144,28 @@ export function useContextWindowContinue(input: {
   const retryMark =
     "t3code:continuation-context:" +
     JSON.stringify([input.environmentId, input.shell.id, sourceRun?.id]);
-  const reviewContext = async (targetThreadId: ThreadId, retryContextOnly: boolean) => {
-    const result = await continueWithContext({
-      environmentId: input.environmentId,
-      input: {
-        threadId: input.shell.id,
-        targetThreadId,
-        commandId: CommandId.make(uuidv4()),
-        ...(retryContextOnly ? { retryContextOnly: true } : {}),
-      },
-    });
-    if (result._tag !== "Success") {
-      reportFailure(
-        result,
-        retryContextOnly
-          ? gt("Could not retry the context save")
-          : gt("Could not continue in a new thread"),
-      );
-      return;
-    }
-    const successor = result.value.targetThreadId;
-    if (result.value.sourceArchived) writeDeviceMark(retryMark, null);
-    else writeDeviceMark(retryMark, successor);
-    if (!retryContextOnly) await openThread(successor);
-    if (result.value.sourceArchived) return;
-
-    const { status, error } = result.value.contextUpdate;
-    const retry = status === "failed" || status === "not_configured";
-    Dialog.alert(
-      gt("New thread ready · original still active"),
-      status === "not_configured"
-        ? gt("Choose a project context file in project settings on Mac, then retry here.")
-        : (error ??
-            (retry
-              ? gt("Project context was not updated")
-              : gt("The original could not be archived."))),
-      retry
-        ? [
-            { text: gt("Close"), style: "cancel" },
-            {
-              text: gt("Retry context save"),
-              onPress: () => void runContinuation(() => reviewContext(successor, true)),
-            },
-          ]
-        : undefined,
-    );
-  };
-
+  const navigation = useNavigation();
+  const selectTab = useSelectWorkspaceTab();
+  const tabs = useWorkspaceTabs();
+  const origin = useRef<AbortController | null>(null);
+  const originKey = JSON.stringify([
+    input.environmentId,
+    input.shell.id,
+    tabs?.state.selectedTab,
+    tabs?.settingsOpen,
+  ]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancel pending external navigation when the originating pane changes or unmounts
+  useLayoutEffect(() => {
+    const scope = new AbortController();
+    origin.current = scope;
+    return () => scope.abort(originKey);
+  }, [
+    navigation,
+    input.environmentId,
+    input.shell.id,
+    tabs?.state.selectedTab,
+    tabs?.settingsOpen,
+  ]);
   const reportFailure = (
     result: Exclude<
       Awaited<ReturnType<typeof continueWithContext | typeof continueInNewThread>>,
@@ -192,30 +181,16 @@ export function useContextWindowContinue(input: {
     }
   };
 
-  const openThread = async (targetThreadId: ThreadId) => {
-    if (await waitForThreadShell(scopeThreadRef(input.environmentId, targetThreadId))) {
-      selectDetail({
-        name: "Thread",
-        params: { environmentId: input.environmentId, threadId: targetThreadId },
-      });
-    } else {
-      Dialog.alert(
-        gt("The new thread did not reach this client"),
-        gt("Reconnect and open it from the thread list."),
-      );
-    }
-  };
-
   const runContinuation = async (action: () => Promise<void>) => {
-    if (continuingRef.current) return;
-    continuingRef.current = true;
-    setContinuing(true);
+    if (appAtomRegistry.get(busyAtom)) return;
+    const release = appAtomRegistry.mount(busyAtom);
+    appAtomRegistry.set(busyAtom, true);
     const failure = await action().then(
       () => null,
       (error: unknown) => ({ error }),
     );
-    continuingRef.current = false;
-    setContinuing(false);
+    appAtomRegistry.set(busyAtom, false);
+    release();
     if (failure) {
       Dialog.alert(
         gt("Could not continue in a new thread"),
@@ -225,29 +200,133 @@ export function useContextWindowContinue(input: {
   };
 
   const onContinue = async (mode: "review" | "keep" = "review") => {
-    if (sourceRun === null || (mode === "review" ? reviewDisabledReason : disabledReason) !== null)
+    if (
+      !supported ||
+      sourceRun === null ||
+      (mode === "review" ? reviewDisabledReason : disabledReason) !== null
+    )
       return;
     void Haptics.selectionAsync();
-    const targetThreadId = ThreadId.make(uuidv4());
-    await runContinuation(async () => {
-      if (mode === "review") {
-        const saved = readDeviceMark(retryMark);
-        if (typeof saved === "string" && saved.length > 0)
-          await reviewContext(ThreadId.make(saved), true);
-        else await reviewContext(targetThreadId, false);
-        return;
+    const previous = mode === "review" ? readDeviceMark(retryMark) : null;
+    const retry = typeof previous === "string" && previous.length > 0;
+    const target = scopeThreadRef(input.environmentId, ThreadId.make(retry ? previous : uuidv4()));
+    const coordinator = appAtomRegistry.get(sessionCoordinatorAtom);
+    const isCoordinator =
+      coordinator?.environmentId === source.environmentId &&
+      coordinator.threadId === source.threadId;
+    const session =
+      input.inSession || isCoordinator || input.shell.source.tags?.includes("session-coordinator");
+    const signal = origin.current?.signal;
+    let left = false;
+    const activeRoute = () => {
+      const state = navigation.getState();
+      return state?.routes[state.index];
+    };
+    const requestingRoute = activeRoute();
+    const visible = () =>
+      activeRoute()?.key === requestingRoute?.key &&
+      activeRoute()?.params === requestingRoute?.params &&
+      !left &&
+      !signal?.aborted &&
+      navigation.isFocused() &&
+      (!input.inSession ||
+        (tabs?.isTabActive("session") === true &&
+          appAtomRegistry.get(sessionCoordinatorAtom)?.threadId === source.threadId));
+    let waitingForContext = mode === "review";
+    const open = () => {
+      if (session) {
+        for (const lane of ["session", "needs-you"] as const) {
+          saveLanePosition(
+            scopedThreadKey(target),
+            lane,
+            lanePosition(scopedThreadKey(source), lane),
+          );
+        }
+        setSessionCoordinator(target);
+        selectTab("session");
+      } else {
+        selectDetail({ name: "Thread", params: target });
       }
-      const result = await continueInNewThread({
-        environmentId: input.environmentId,
-        input: {
-          sourceThreadId: input.shell.id,
-          targetThreadId,
-          runId: sourceRun.id,
-          creationSource: "mobile",
-        },
+    };
+    await runContinuation(async () => {
+      const onBlur = navigation.addListener("blur", () => {
+        left = true;
       });
-      if (result._tag === "Success") await openThread(targetThreadId);
-      else reportFailure(result, gt("Could not continue in a new thread"));
+      const atom = environmentThreadShells.threadShellAtom(target);
+      try {
+        await withContinuationShell({
+          watch: (ready) =>
+            appAtomRegistry.subscribe(atom, (shell) => {
+              if (shell) ready();
+            }),
+          present: () => appAtomRegistry.get(atom) !== null,
+          wait: () => waitForThreadShell(target),
+          stillAtOrigin: visible,
+          onReady: () => {
+            if (waitingForContext) writeDeviceMark(retryMark, target.threadId);
+          },
+          open,
+          missing: () =>
+            Dialog.alert(
+              gt("The new thread did not reach this client"),
+              gt("Reconnect and open it from the thread list."),
+            ),
+          run: async () => {
+            if (mode === "review") {
+              const existing = readJob(input.environmentId, target.threadId);
+              if (!(retry && existing?.review)) {
+                return await saveContinuationContext(
+                  input.environmentId,
+                  existing ?? {
+                    projectId: input.shell.projectId,
+                    source: input.shell.id,
+                    target: target.threadId,
+                    sourceMark: retryMark,
+                  },
+                  async () => {
+                    const result = await continueWithContext({
+                      environmentId: input.environmentId,
+                      input: {
+                        threadId: input.shell.id,
+                        targetThreadId: target.threadId,
+                        commandId: CommandId.make(uuidv4()),
+                        reviewProjectDestinations: true,
+                        ...(retry && { retryContextOnly: true }),
+                      },
+                    });
+                    if (result._tag !== "Success") {
+                      if (!appAtomRegistry.get(atom) && visible())
+                        reportFailure(result, gt("Could not continue in a new thread"));
+                      throw squashAtomCommandFailure(result);
+                    }
+                    waitingForContext = false;
+                    return result.value;
+                  },
+                  (error) =>
+                    errorDisplayMessage(error, messages) ?? gt("Could not save project context."),
+                );
+              }
+            } else {
+              const result = await continueInNewThread({
+                environmentId: input.environmentId,
+                input: {
+                  sourceThreadId: input.shell.id,
+                  targetThreadId: target.threadId,
+                  runId: sourceRun.id,
+                  creationSource: "mobile",
+                },
+              });
+              if (result._tag !== "Success") {
+                if (visible()) reportFailure(result, gt("Could not continue in a new thread"));
+                return false;
+              }
+            }
+            return true;
+          },
+        });
+      } finally {
+        onBlur();
+      }
     });
   };
 
@@ -268,6 +347,10 @@ export function useContextWindowContinue(input: {
  * 90%. The menu opens a fresh session and lets the host review project context before archiving.
  * Hidden when the provider reports no context limit.
  */
+export const ContinuationContext = createContext<ReturnType<
+  typeof useContextWindowContinue
+> | null>(null);
+
 export function ContextRing(props: {
   readonly continuation: ReturnType<typeof useContextWindowContinue>;
 }) {

@@ -76,7 +76,7 @@ function readDecoded<T>(key: string, decode: (raw: unknown) => T): T {
   return value;
 }
 
-function useStoredValue<T>(key: string | null, decode: (raw: unknown) => T, empty: T): T {
+export function useStoredValue<T>(key: string | null, decode: (raw: unknown) => T, empty: T): T {
   return useSyncExternalStore(
     (listener) => (key === null ? () => {} : subscribeDeviceMark(key, listener)),
     () => (key === null ? empty : readDecoded(key, decode)),

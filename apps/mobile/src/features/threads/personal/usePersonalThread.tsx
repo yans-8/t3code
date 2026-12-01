@@ -1,3 +1,4 @@
+import { ContinuationStatus } from "./ContinuationStatus";
 import { RegistryContext } from "@effect/atom-react";
 import { deriveReopenHandoff } from "@t3tools/client-runtime/personal/reopen-handoff";
 import { setAutoContinueChain } from "@t3tools/client-runtime/personal/quick-replies";
@@ -24,7 +25,7 @@ import {
 } from "../../../state/use-composer-drafts";
 import { threadHasUnseenCompletion } from "../threadListV2";
 import { ComposerPersonalBar } from "./ComposerPersonalBar";
-import { ContextRing, useContextWindowContinue } from "./ContextRing";
+import { ContextRing, ContinuationContext } from "./ContextRing";
 import { requestLinkPreviews } from "./linkPreviewStore";
 import { MessageActionSheet } from "./MessageActionSheet";
 import type { MessageActionTarget, PersonalThreadActions } from "./PersonalThreadContext";
@@ -133,21 +134,7 @@ export function usePersonalThread(input: {
   const latestAssistant = messages.findLast(
     (message) => message.role === "assistant" && !message.streaming,
   );
-  const atStoppingPoint =
-    !input.busy &&
-    input.approvals === 0 &&
-    input.questions === 0 &&
-    input.queuedRuns === 0 &&
-    input.shell.pendingBackgroundTasks.length === 0 &&
-    input.shell.latestRun?.status !== "running";
-
-  const contextContinue = useContextWindowContinue({
-    environmentId: input.environmentId,
-    shell: input.shell,
-    serverConfig: config,
-    canOperate: canOperate && !input.editingQueuedRun,
-    atStoppingPoint,
-  });
+  const contextContinue = useContext(ContinuationContext);
 
   const reopenShows =
     reopenRunId !== null && !reopenDismissed && input.shell.latestRun?.runId === reopenRunId;
@@ -187,30 +174,30 @@ export function usePersonalThread(input: {
       />
     ) : null;
 
-  const composerTop: ReactNode = input.draft ? null : (
-    <ComposerPersonalBar
-      environmentId={input.environmentId}
-      threadId={input.shell.id}
-      threadKey={input.threadKey}
-      draftKey={input.composerDraftKey}
-      shell={input.shell}
-      serverConfig={config}
-      ready={canOperate && !input.editingQueuedRun}
-      running={input.busy}
-      queuedRuns={input.queuedRuns}
-      contextContinue={contextContinue}
-      pendingRequest={input.approvals > 0 || input.questions > 0}
-      onSend={send}
-      onEdit={(text) => {
-        input.setDraftText(text);
-        input.focusComposer(text.length);
-      }}
-    />
-  );
+  const composerTop: ReactNode =
+    input.draft || !contextContinue ? null : (
+      <ComposerPersonalBar
+        environmentId={input.environmentId}
+        threadId={input.shell.id}
+        threadKey={input.threadKey}
+        draftKey={input.composerDraftKey}
+        shell={input.shell}
+        serverConfig={config}
+        ready={canOperate && !input.editingQueuedRun}
+        running={input.busy}
+        queuedRuns={input.queuedRuns}
+        contextContinue={contextContinue}
+        pendingRequest={input.approvals > 0 || input.questions > 0}
+        onSend={send}
+        onEdit={(text) => {
+          input.setDraftText(text);
+          input.focusComposer(text.length);
+        }}
+      />
+    );
 
-  const sendAccessory: ReactNode = input.draft ? null : (
-    <ContextRing continuation={contextContinue} />
-  );
+  const sendAccessory: ReactNode =
+    input.draft || !contextContinue ? null : <ContextRing continuation={contextContinue} />;
 
   const onPastedText = (pastedText: string, draftBefore: string) => {
     if (
@@ -257,7 +244,12 @@ export function usePersonalThread(input: {
     actions,
     feedHeader,
     feedFooter,
-    composerTop,
+    composerTop: (
+      <>
+        <ContinuationStatus environmentId={input.environmentId} target={input.shell.id} />
+        {composerTop}
+      </>
+    ),
     readingPlayer,
     sendAccessory,
     onPastedText,

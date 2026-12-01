@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type ComponentType,
 } from "react";
 import { View } from "react-native";
 
@@ -117,7 +118,11 @@ export type ThreadScreenFrame = (
   content: ReactNode,
 ) => ReactNode;
 
-function ThreadScreenOutlet(props: { readonly frame?: ThreadScreenFrame }) {
+type ScreenProvider = ComponentType<{ screen: ThreadDetailScreenProps; children: ReactNode }>;
+function ThreadScreenOutlet(props: {
+  readonly frame?: ThreadScreenFrame;
+  readonly provider?: ScreenProvider;
+}) {
   const store = useContext(ThreadScreenContext)!;
   const content = useSyncExternalStore(store.subscribe, store.getSnapshot);
   if (content === null) return null;
@@ -128,12 +133,14 @@ function ThreadScreenOutlet(props: { readonly frame?: ThreadScreenFrame }) {
       {screenProps === null ? fallback : <ThreadDetailScreen {...screenProps} />}
     </ScreenContent>
   );
-  return (
+  const rendered = (
     <>
       {content.header}
       {props.frame ? props.frame(screenProps?.selectedThread ?? null, body) : body}
     </>
   );
+  const Provider = props.provider;
+  return Provider && screenProps ? <Provider screen={screenProps}>{rendered}</Provider> : rendered;
 }
 
 // Controllers can change from draft to live without replacing the native screen,
@@ -141,16 +148,18 @@ function ThreadScreenOutlet(props: { readonly frame?: ThreadScreenFrame }) {
 export function ThreadScreenHost({
   children,
   frame,
+  provider,
 }: {
   readonly children: ReactNode;
   readonly frame?: ThreadScreenFrame;
+  readonly provider?: ScreenProvider;
 }) {
   const [store] = useState(createThreadScreenStore);
   return (
     <ThreadScreenContext.Provider value={store}>
       {children}
       <View className="flex-1 bg-screen android:bg-header">
-        <ThreadScreenOutlet frame={frame} />
+        <ThreadScreenOutlet frame={frame} provider={provider} />
       </View>
     </ThreadScreenContext.Provider>
   );
