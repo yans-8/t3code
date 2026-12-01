@@ -384,6 +384,7 @@ export const refreshDiaApiGrant = DesktopIpc.makeIpcMethod({
       status: Schema.Literal("ok"),
       remainingUsd: Schema.Number,
       checkedAt: Schema.String,
+      expiresOn: Schema.optionalKey(Schema.String),
     }),
     Schema.Struct({ status: Schema.Literals(["sign-in", "unavailable"]) }),
   ]),

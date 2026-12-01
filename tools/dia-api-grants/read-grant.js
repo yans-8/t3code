@@ -17,10 +17,13 @@
   )
     return;
 
-  function finish(status, balance) {
+  function finish(status, grant) {
     const callback = new URL(`http://127.0.0.1:${port}/${nonce}`);
     callback.searchParams.set("status", status);
-    if (balance !== undefined) callback.searchParams.set("balance", String(balance));
+    if (grant) {
+      callback.searchParams.set("balance", String(grant.balance));
+      callback.searchParams.set("expiresOn", grant.expiresOn);
+    }
     location.replace(callback);
   }
 
@@ -67,7 +70,12 @@
         (!isFull && !isInitial)
       )
         return [];
-      return [Number(match[1].replaceAll(",", ""))];
+      return [
+        {
+          balance: Number(match[1].replaceAll(",", "")),
+          expiresOn: new Date(end).toISOString().slice(0, 10),
+        },
+      ];
     });
     if (balances.length === 1) finish("ok", balances[0]);
     else finish("unavailable");

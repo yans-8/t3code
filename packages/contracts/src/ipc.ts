@@ -1211,7 +1211,7 @@ export interface DesktopBridge {
   refreshDiaApiGrant?: (
     account: "yan" | "sonam",
   ) => Promise<
-    | { status: "ok"; remainingUsd: number; checkedAt: string }
+    | { status: "ok"; remainingUsd: number; checkedAt: string; expiresOn?: string }
     | { status: "sign-in" | "unavailable" }
   >;
   openExternal: (url: string) => Promise<boolean>;

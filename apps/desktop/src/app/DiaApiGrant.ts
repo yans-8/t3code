@@ -9,7 +9,7 @@ import * as NodeUtil from "node:util";
 
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
 type Result =
-  | { status: "ok"; remainingUsd: number; checkedAt: string }
+  | { status: "ok"; remainingUsd: number; checkedAt: string; expiresOn?: string }
   | { status: "sign-in" | "unavailable" };
 
 const openTab = `
@@ -109,13 +109,23 @@ export async function refreshDiaApiGrant(account: "yan" | "sonam"): Promise<Resu
     const status = url.searchParams.get("status");
     const balance = url.searchParams.get("balance");
     const remainingUsd = Number(balance);
+    const rawExpiry = url.searchParams.get("expiresOn") ?? "";
+    const expiresOn =
+      /^\d{4}-\d{2}-\d{2}$/.test(rawExpiry) && Number.isFinite(Date.parse(rawExpiry))
+        ? rawExpiry
+        : undefined;
     resolveResult(
       status === "ok" &&
         balance !== null &&
         Number.isFinite(remainingUsd) &&
         remainingUsd >= 0 &&
         remainingUsd <= entry.amount
-        ? { status: "ok", remainingUsd, checkedAt: new Date().toISOString() }
+        ? {
+            status: "ok",
+            remainingUsd,
+            checkedAt: new Date().toISOString(),
+            ...(expiresOn ? { expiresOn } : {}),
+          }
         : { status: status === "sign-in" ? "sign-in" : "unavailable" },
     );
   });

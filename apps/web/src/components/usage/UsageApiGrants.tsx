@@ -17,6 +17,12 @@ const date = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
+const grantDate = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
 export function UsageApiGrants() {
   const gt = useGT();
   const snapshots = useClientSettings((settings) => settings.apiGrantSnapshots);
@@ -39,7 +45,11 @@ export function UsageApiGrants() {
       await persistClientSettingsPatch({
         apiGrantSnapshots: {
           ...snapshots,
-          [account]: { remainingUsd: result.remainingUsd, checkedAt: result.checkedAt },
+          [account]: {
+            remainingUsd: result.remainingUsd,
+            checkedAt: result.checkedAt,
+            ...(result.expiresOn ? { expiresOn: result.expiresOn } : {}),
+          },
         },
       });
       setStatus((old) => ({ ...old, [account]: undefined }));
@@ -72,13 +82,19 @@ export function UsageApiGrants() {
           const snapshot = snapshots[id];
           const checked = Date.parse(snapshot?.checkedAt ?? "");
           const recorded = snapshot && Number.isFinite(checked);
+          const expires = Date.parse(snapshot?.expiresOn ?? "");
           return (
             <div key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div>
                 <div className="text-sm">{label}</div>
                 <div className="text-xs text-muted-foreground">
                   {recorded
-                    ? gt("Verified {checked}", { checked: date.format(checked) })
+                    ? Number.isFinite(expires)
+                      ? gt("Grant ends {expires} · Verified {checked}", {
+                          expires: grantDate.format(expires),
+                          checked: date.format(checked),
+                        })
+                      : gt("Verified {checked}", { checked: date.format(checked) })
                     : gt("Balance unverified")}
                 </div>
               </div>
