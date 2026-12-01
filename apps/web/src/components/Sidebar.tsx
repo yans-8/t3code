@@ -149,7 +149,7 @@ import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { getClientSettings, updateClientSettings, useClientSettings } from "../hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
@@ -1222,28 +1222,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const threadFolders = useThreadFolders();
   const { touch } = useTouchLayout();
-  const reorderProjectFolder = useStableCallback(
-    (fromId: string, toId: string, placement: SidebarFolderPlacement) => {
-      const from = projectGroups.find((group) => group.projectKey === fromId);
-      const to = projectGroups.find((group) => group.projectKey === toId);
-      if (!from || from.archived || !to || to.archived) return;
-      const memberKeys = (group: SidebarProjectSnapshot) =>
-        group.memberProjects.map((member) => member.physicalProjectKey);
-      const state = useUiStateStore.getState();
-      state.reorderProjects(
-        projectGroups.flatMap(memberKeys),
-        memberKeys(from),
-        memberKeys(to),
-        placement,
-      );
-      if (
-        useUiStateStore.getState().projectOrder !== state.projectOrder &&
-        getClientSettings().sidebarProjectSortOrder !== "manual"
-      ) {
-        void updateClientSettings({ sidebarProjectSortOrder: "manual" });
-      }
-    },
-  );
   const reorderPersonalFolder = useStableCallback(threadFolders.reorderFolders);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const newThreadContext = useHandleNewThread();
@@ -1343,7 +1321,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
-  const scopeGroups = pickableProjectGroups(projectGroups);
+  const sidebarProjectSortOrder = useClientSettings((settings) => settings.sidebarProjectSortOrder);
+  // Manual folder order can place any project above a pinned project.
+  const scopeGroups =
+    boringSidebarEnabled && sidebarProjectSortOrder === "manual"
+      ? projectGroups.filter((project) => !project.archived)
+      : pickableProjectGroups(projectGroups);
+  const reorderProjectFolder = useStableCallback(
+    (fromId: string, toId: string, placement: SidebarFolderPlacement) => {
+      const from = scopeGroups.find((group) => group.projectKey === fromId);
+      const to = scopeGroups.find((group) => group.projectKey === toId);
+      if (!from || !to) return;
+      const memberKeys = (group: SidebarProjectSnapshot) =>
+        group.memberProjects.map((member) => member.physicalProjectKey);
+      const state = useUiStateStore.getState();
+      state.reorderProjects(
+        scopeGroups.flatMap(memberKeys),
+        memberKeys(from),
+        memberKeys(to),
+        placement,
+      );
+      if (
+        useUiStateStore.getState().projectOrder !== state.projectOrder &&
+        sidebarProjectSortOrder !== "manual"
+      ) {
+        void updateClientSettings({ sidebarProjectSortOrder: "manual" });
+      }
+    },
+  );
   const archivedProjectKeys = new Set(
     projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
   );

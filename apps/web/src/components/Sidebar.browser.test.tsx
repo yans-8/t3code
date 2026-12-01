@@ -41,7 +41,7 @@ import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/en
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
-import { useUiStateStore } from "../uiStateStore";
+import { PERSISTED_STATE_KEY, useUiStateStore } from "../uiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
@@ -331,6 +331,46 @@ it("drags a project folder above another and persists the visible order as Manua
     source.element().compareDocumentPosition(target.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(getClientSettings().sidebarProjectSortOrder).toBe("manual");
+});
+
+it("keeps a folder dropped above a pinned project in Manual order", async () => {
+  using cleanup = new DisposableStack();
+  const previousSettings = getClientSettings();
+  const previousProjectOrder = useUiStateStore.getState().projectOrder;
+  cleanup.defer(() => __setClientSettingsForTests(previousSettings));
+  cleanup.defer(() => useUiStateStore.setState({ projectOrder: previousProjectOrder }));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: true,
+    sidebarProjectSortOrder: "manual",
+  });
+  useUiStateStore.setState({ projectOrder: [] });
+  const pinned = { ...project("Pinned project"), pinnedAt: "2026-01-01T00:00:00.000Z" };
+  const eastRiver = project("East River in Miniature");
+  vi.mocked(useProjects).mockReturnValue([pinned, eastRiver]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(eastRiver.id, 1)]);
+
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const source = screen.getByRole("button", { name: "East River in Miniature", exact: true });
+  const target = screen.getByRole("button", { name: "Pinned project", exact: true });
+  expect(
+    target.element().compareDocumentPosition(source.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await userEvent.dragAndDrop(source, target, { targetPosition: { x: 20, y: 5 } });
+  expect(
+    source.element().compareDocumentPosition(target.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  window.dispatchEvent(new Event("beforeunload"));
+  const saved = JSON.parse(window.localStorage.getItem(PERSISTED_STATE_KEY) ?? "{}");
+  expect(saved.projectOrder).toEqual([
+    expect.stringContaining(eastRiver.workspaceRoot),
+    expect.stringContaining(pinned.workspaceRoot),
+  ]);
 });
 
 it("keeps pinned cards to one line without the project label", async () => {
