@@ -6,6 +6,7 @@ import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { readProject } from "../state/entities";
 import { readEnvironment, readEnvironmentProviders } from "../state/environments";
+import { resolveNewChatDefault } from "./newChatDefault";
 import { hasExplicitComposerModelSelection } from "./chatThreadActions";
 
 /** Gives a draft that moved project or machine the model a new thread there would start with. */
@@ -16,9 +17,14 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
   const project = readProject(projectRef);
   const settings = readEnvironment(projectRef.environmentId)?.serverConfig?.settings;
   const providers = readEnvironmentProviders(projectRef.environmentId) ?? [];
+  const now = Date.now();
   const defaultSelection = settings
-    ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).settings
-        .defaultModelSelection
+    ? resolveNewChatDefault(
+        resolveProjectSettings(settings, projectRef.projectId, project ?? undefined),
+        providers,
+        projectRef.projectId,
+        now,
+      )
     : (project?.defaultModelSelection ?? null);
   const resolution = resolveNewThreadModelSelection({
     defaultSelection:
@@ -30,7 +36,7 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
     providers,
     ...(settings ? { settings } : {}),
     projectId: projectRef.projectId,
-    now: Date.now(),
+    now,
   });
   const selection = resolution.fallback ? resolution.selection : defaultSelection;
   if (selection) store.setModelSelection(draftId, selection, { replaceOptions: true });

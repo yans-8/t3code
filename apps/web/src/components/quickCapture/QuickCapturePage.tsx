@@ -1,3 +1,4 @@
+import { resolveNewChatDefault } from "../../lib/newChatDefault";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -310,9 +311,14 @@ function QuickCaptureEditor({
         settings,
         destinationProject.id,
         destinationProject,
-      ).settings;
+      );
       const defaultSelection =
-        projectSettings.defaultModelSelection ??
+        resolveNewChatDefault(
+          projectSettings,
+          providers,
+          destinationProject.id,
+          Date.parse(createdAt),
+        ) ??
         resolveProjectDefaultProviderModelSelection(providers, settings, destinationProject.id);
       if (defaultSelection === null) {
         setStatus({
@@ -336,14 +342,14 @@ function QuickCaptureEditor({
         message: content,
         modelSelection,
         titleSeed: title,
-        runtimeMode: projectSettings.defaultRuntimeMode,
+        runtimeMode: projectSettings.settings.defaultRuntimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         bootstrap: {
           createThread: {
             projectId: destinationProject.id,
             title,
             modelSelection,
-            runtimeMode: projectSettings.defaultRuntimeMode,
+            runtimeMode: projectSettings.settings.defaultRuntimeMode,
             interactionMode: DEFAULT_INTERACTION_MODE,
             branch: null,
             worktreePath: null,
