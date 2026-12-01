@@ -1,5 +1,4 @@
 import type { ProviderOptionDescriptor } from "@t3tools/contracts";
-import { ZapIcon } from "lucide-react";
 
 import type { ComposerControlSize } from "./ComposerControl";
 
@@ -90,23 +89,34 @@ export function EffortGlyph(props: { count: number; filled: number; size?: Compo
   );
 }
 
-/** One bolt for Fast. Ultrafast adds an outlined echo behind it, cut away by the surface color. */
-export function FastBolt(props: { ultra: boolean }) {
+function RoundedBolt(props: { filled?: boolean; className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      data-composer-control-icon
+      viewBox="0 0 24 24"
+      className={props.className}
+      fill={props.filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth={props.filled ? 1 : 1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M13 3 5 13h6l-1 8 9-11h-6l1-7Z" />
+    </svg>
+  );
+}
+
+export function ComposerSpeedGlyph(props: { active: boolean; ultra: boolean }) {
   if (!props.ultra) {
-    return (
-      <ZapIcon
-        aria-hidden="true"
-        data-composer-control-icon
-        className="size-3 shrink-0 fill-current"
-      />
-    );
+    return <RoundedBolt filled={props.active} className="size-3 shrink-0" />;
   }
   return (
     <span aria-hidden="true" className="relative h-3 w-3.75 shrink-0">
-      <ZapIcon className="absolute top-0 left-0.75 size-3" />
-      <ZapIcon
-        strokeWidth={4}
-        className="absolute top-0 left-0 size-3 fill-current stroke-(--chat-composer-glass-surface) [paint-order:stroke]"
+      <RoundedBolt className="absolute top-0 left-0.75 size-3" />
+      <RoundedBolt
+        filled
+        className="absolute top-0 left-0 size-3 stroke-4 stroke-(--chat-composer-glass-surface) [paint-order:stroke]"
       />
     </span>
   );

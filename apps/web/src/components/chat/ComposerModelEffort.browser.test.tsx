@@ -287,10 +287,14 @@ it.each(["codex", "claudeAgent"] as const)(
     await using screen = await render(<Composer />, { router: false });
     const toggle = screen.getByRole("button", { name: "Fast" });
     const modelButton = screen.getByRole("button", { name: "fusion High" });
-    expect(modelButton.element().querySelector(".lucide-zap")).toBeNull();
+    expect(modelButton.element().querySelector("[data-composer-control-icon]")).toBeNull();
+    const glyph = () => toggle.element().querySelector("svg");
+    expect(glyph()?.getAttribute("stroke-linejoin")).toBe("round");
+    expect(glyph()?.getAttribute("fill")).toBe("currentColor");
     await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
     await toggle.click();
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(glyph()?.getAttribute("fill")).toBe("none");
     expect(written[0]).toEqual([
       reasoning,
       { id: speed.id, value: provider === "codex" ? "default" : false },

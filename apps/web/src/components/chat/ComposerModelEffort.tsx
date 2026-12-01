@@ -8,7 +8,7 @@ import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon, ZapIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -25,7 +25,7 @@ import { Switch } from "../ui/switch";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
-import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
+import { ComposerSpeedGlyph, EffortGlyph, resolveEffortGlyph } from "./EffortGlyph";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
@@ -602,11 +602,7 @@ export function ComposerSpeedButton(props: {
   const active = speedSelect
     ? current?.label === "Fast" || current?.label === "Ultrafast"
     : fastToggle?.currentValue === true;
-  const icon = active ? (
-    <FastBolt ultra={current?.label === "Ultrafast"} />
-  ) : (
-    <ZapIcon aria-hidden="true" data-composer-control-icon className="size-3" />
-  );
+  const icon = <ComposerSpeedGlyph active={active} ultra={current?.label === "Ultrafast"} />;
   const label = gt("Fast", { $context: "response speed" });
   const tooltip = gt("Speed: {speed}", {
     speed: current?.label ?? (active ? label : gt("Standard", { $context: "response speed" })),
