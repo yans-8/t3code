@@ -204,7 +204,7 @@ export function QuickPresetPicker(props: {
 
   return (
     <div
-      className="flex max-h-(--available-height) w-100 max-w-[calc(100vw-2rem)] flex-col"
+      className="flex max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] flex-col"
       data-model-picker-content="true"
       onKeyDown={(event) => {
         if (
