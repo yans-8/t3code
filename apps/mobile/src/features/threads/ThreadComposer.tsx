@@ -922,13 +922,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             onDiscard={voiceInput.discardRecovered}
           />
         )}
-        {PERSONAL_SHELL &&
-        !props.isDraft &&
-        (draftMessage.length > 0 || voiceInput.isBusy || props.activeThreadBusy) ? (
-          <Text className="mb-1 text-xs text-foreground-muted">
-            {gt("{action} · {thread}", { action: sendLabel, thread: props.selectedThread.title })}
-          </Text>
-        ) : null}
         {PERSONAL_SHELL && isVoiceInputPresented && voiceInput.partialText.length > 0 ? (
           <ScrollView
             ref={dictationPreview}
