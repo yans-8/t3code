@@ -8,7 +8,7 @@ import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon, ZapIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -22,7 +22,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Switch } from "../ui/switch";
-import type { ComposerControlSize } from "./ComposerControl";
+import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
@@ -38,7 +38,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 type BooleanDescriptor = Extract<ProviderOptionDescriptor, { type: "boolean" }>;
 
-/** Service tiers, Claude's Fast mode, and Ultracode sit in the footer, not the column. */
+/** Speed and Ultracode have dedicated controls outside the model options column. */
 function splitSpeed(
   selects: ReadonlyArray<SelectDescriptor>,
   toggles: ReadonlyArray<BooleanDescriptor>,
@@ -80,7 +80,7 @@ function columnControls(
 
 /**
  * What the model trigger shows after the model name: the effort word (or bars, per the
- * Appearance setting), a bolt for Fast, a workflow icon for Ultracode, and other traits such as a
+ * Appearance setting), a workflow icon for Ultracode, and other traits such as a
  * context window.
  */
 export function describeComposerEffort(
@@ -88,10 +88,10 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = m,
-): { suffix: ReactNode; speedSuffix: ReactNode; detail: string | null } {
-  if (!traits) return { suffix: null, speedSuffix: null, detail: null };
+): { suffix: ReactNode; detail: string | null } {
+  if (!traits) return { suffix: null, detail: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
-  if (!visibility.hasAnyControls) return { suffix: null, speedSuffix: null, detail: null };
+  if (!visibility.hasAnyControls) return { suffix: null, detail: null };
   const modelSelection =
     traits.instanceId && traits.model
       ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
@@ -99,7 +99,9 @@ export function describeComposerEffort(
   const primary = visibility.primarySelectDescriptor;
   const display = buildTraitsTriggerDisplay(
     {
-      descriptors: visibility.shownDescriptors,
+      descriptors: visibility.shownDescriptors.filter(
+        ({ id }) => id !== "serviceTier" && id !== "fastMode",
+      ),
       primarySelectDescriptorId: primary?.id ?? null,
       ultrathinkPromptControlled: visibility.ultrathinkPromptControlled,
       modelSelection,
@@ -137,10 +139,6 @@ export function describeComposerEffort(
               modelSelection,
               traits.reportedModelSelection,
             ) ?? (reasoning.id === "thinking" ? reasoning.label : null));
-  const speedSuffix =
-    display.speedLabel === "Fast" || display.speedLabel === "Ultrafast" ? (
-      <FastBolt ultra={display.speedLabel === "Ultrafast"} />
-    ) : null;
   // Agent options such as modes live in the picker; the trigger adds only the context window.
   const contextWindow =
     visibility.contextWindowDescriptor &&
@@ -149,11 +147,10 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
-  if (!word && !glyph && !speedSuffix && !display.ultracode && !contextWindow)
-    return { suffix: null, speedSuffix: null, detail: display.label };
+  if (!word && !glyph && !display.ultracode && !contextWindow)
+    return { suffix: null, detail: display.label };
   return {
     detail: display.label,
-    speedSuffix,
     suffix: (
       <span
         className={cn(
@@ -169,7 +166,6 @@ export function describeComposerEffort(
         ) : glyph ? (
           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
         ) : null}
-        {speedSuffix}
         {display.ultracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
@@ -583,79 +579,105 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
 const FOOTER_SEGMENT =
   "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
-function SpeedSegment(props: {
-  checked: boolean;
-  label: string;
-  /** The untranslated speed name that picks the bolt, when `label` is translated. */
-  speed?: string;
-  description?: string | undefined;
-  onPick: () => void;
+export function ComposerSpeedButton(props: {
+  traits: TraitsSelectionInput;
+  size: ComposerControlSize;
+  disabled: boolean;
 }) {
-  const speed = props.speed ?? props.label;
-  const buttonProps = {
-    type: "button",
-    role: "radio",
-    "aria-checked": props.checked,
-    "data-checked": props.checked || undefined,
-    className: FOOTER_SEGMENT,
-    onClick: props.onPick,
-  } as const;
-  const content = (
-    <>
-      {speed === "Fast" || speed === "Ultrafast" ? (
-        <FastBolt ultra={speed === "Ultrafast"} />
-      ) : null}
-      {props.label}
-    </>
-  );
-  if (!props.description) return <button {...buttonProps}>{content}</button>;
-  return (
-    <SharedTooltipTrigger render={<button {...buttonProps} />} label={props.description}>
-      {content}
-    </SharedTooltipTrigger>
-  );
-}
-
-function SpeedControl(props: { traits: TraitsSelectionInput }) {
   const gt = useGT();
   const traits = useTraitsSelection(props.traits);
   const { speedSelect, fastToggle } = splitSpeed(
     traits.selectDescriptors,
     traits.booleanDescriptors,
   );
-  if (traits.modelIsUnavailable || (!speedSelect && !fastToggle)) return null;
+  if (traits.modelIsUnavailable) return null;
+
+  const choices = speedSelect ? selectableProviderOptionChoices(speedSelect) : [];
+  const value = speedSelect ? traits.selectValue(speedSelect) : null;
+  const current = choices.find((choice) => choice.id === value);
+  const standard = choices.find(
+    (choice) => choice.id === "default" || choice.id === "standard" || choice.label === "Standard",
+  );
+  const fast = choices.find((choice) => choice.label === "Fast");
+  const active = speedSelect
+    ? current?.label === "Fast" || current?.label === "Ultrafast"
+    : fastToggle?.currentValue === true;
+  const icon = active ? (
+    <FastBolt ultra={current?.label === "Ultrafast"} />
+  ) : (
+    <ZapIcon aria-hidden="true" data-composer-control-icon className="size-3" />
+  );
+  const label = gt("Fast", { $context: "response speed" });
+  const tooltip = gt("Speed: {speed}", {
+    speed: current?.label ?? (active ? label : gt("Standard", { $context: "response speed" })),
+  });
+  const controlProps = { size: props.size, disabled: props.disabled };
+
+  const next = active ? standard : fast;
+  if (speedSelect && choices.length === 2 && standard && fast && next) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <ComposerControl
+            {...controlProps}
+            aria-label={label}
+            aria-pressed={active}
+            onClick={() => traits.changeSelect(speedSelect, next.id)}
+          />
+        }
+        label={tooltip}
+      >
+        {icon}
+      </SharedTooltipTrigger>
+    );
+  }
+  if (speedSelect && choices.length > 1) {
+    return (
+      <Menu>
+        <MenuTrigger render={<ComposerControl {...controlProps} aria-label={tooltip} />}>
+          {icon}
+        </MenuTrigger>
+        <MenuPopup side="top" align="end" {...composerFloatingLayerProps}>
+          <MenuRadioGroup
+            aria-label={speedSelect.label}
+            value={value ?? ""}
+            onValueChange={(nextValue: string) => {
+              if (nextValue !== value) traits.changeSelect(speedSelect, nextValue);
+            }}
+          >
+            {choices.map((choice) => (
+              <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
+                <span className="min-w-0 flex-1">
+                  {choice.label}
+                  {choice.description ? (
+                    <span className="block text-muted-foreground text-xs">
+                      {choice.description}
+                    </span>
+                  ) : null}
+                </span>
+                <MenuRadioItemIndicator />
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+    );
+  }
+  if (!fastToggle) return null;
   return (
-    <div
-      role="radiogroup"
-      aria-label={speedSelect?.label ?? fastToggle?.label}
-      className="flex rounded-lg bg-input/40 p-0.5"
+    <SharedTooltipTrigger
+      render={
+        <ComposerControl
+          {...controlProps}
+          aria-label={label}
+          aria-pressed={active}
+          onClick={() => traits.changeBoolean(fastToggle.id, !active)}
+        />
+      }
+      label={tooltip}
     >
-      {speedSelect
-        ? selectableProviderOptionChoices(speedSelect).map((option) => (
-            <SpeedSegment
-              key={option.id}
-              checked={option.id === traits.selectValue(speedSelect)}
-              label={option.label}
-              description={option.description}
-              onPick={() => traits.changeSelect(speedSelect, option.id)}
-            />
-          ))
-        : fastToggle
-          ? ([false, true] as const).map((value) => (
-              <SpeedSegment
-                key={String(value)}
-                checked={(fastToggle.currentValue === true) === value}
-                speed={value ? "Fast" : "Standard"}
-                label={
-                  value
-                    ? gt("Fast", { $context: "response speed" })
-                    : gt("Standard", { $context: "response speed" })
-                }
-                onPick={() => traits.changeBoolean(fastToggle.id, value)}
-              />
-            ))
-          : null}
-    </div>
+      {icon}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -723,7 +745,7 @@ function PermissionsMenu(props: {
   );
 }
 
-/** The model picker's footer: speed stays one click away, permissions sit one menu deeper. */
+/** The model picker footer holds Ultracode, permissions and comparison actions. */
 export function ComposerPickerFooter(props: {
   traits: TraitsSelectionInput | null;
   runtimeMode: RuntimeMode;
@@ -734,7 +756,6 @@ export function ComposerPickerFooter(props: {
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
       {props.traits ? <UltracodeControl traits={props.traits} /> : null}
       <PermissionsMenu
         runtimeMode={props.runtimeMode}

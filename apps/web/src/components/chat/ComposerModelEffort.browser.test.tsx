@@ -10,7 +10,11 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
-import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import {
+  ComposerEffortColumn,
+  ComposerSpeedButton,
+  describeComposerEffort,
+} from "./ComposerModelEffort";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
 // Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
@@ -218,3 +222,82 @@ it("hides Cyber Access when asked and keeps its program in what a pick writes", 
     .toHaveAttribute("aria-checked", "true");
   expect(written.at(-1)).toContainEqual({ id: "cyberAccessProgram", value: "daybreakBlue" });
 });
+
+it.each(["codex", "claudeAgent"] as const)(
+  "toggles %s speed without changing reasoning or opening the model picker",
+  async (provider) => {
+    const speed: ProviderOptionSelection =
+      provider === "codex"
+        ? { id: "serviceTier", value: "priority" }
+        : { id: "fastMode", value: true };
+    const model = {
+      ...models[0]!,
+      capabilities: createModelCapabilities({
+        optionDescriptors: [
+          {
+            id: "thought_level",
+            label: "Thinking",
+            type: "select",
+            role: "reasoning",
+            currentValue: "medium",
+            options: [
+              { id: "medium", label: "Medium" },
+              { id: "high", label: "High" },
+            ],
+          },
+          provider === "codex"
+            ? {
+                id: speed.id,
+                label: "Service Tier",
+                type: "select",
+                currentValue: "default",
+                options: [
+                  { id: "default", label: "Standard" },
+                  { id: "priority", label: "Fast" },
+                ],
+              }
+            : { id: speed.id, label: "Fast", type: "boolean", currentValue: false },
+        ],
+      }),
+    };
+    const reasoning = { id: "thought_level", value: "high" };
+    const written: Array<ReadonlyArray<ProviderOptionSelection>> = [];
+    function Composer() {
+      const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([
+        reasoning,
+        speed,
+      ]);
+      const traits = {
+        ...traitsInput(options, (next) => {
+          written.push(next ?? []);
+          setOptions(next ?? []);
+        }),
+        provider: ProviderDriverKind.make(provider),
+        models: [model],
+      };
+      return (
+        <>
+          <button type="button">
+            {model.slug} {describeComposerEffort(traits, "label", "sm").suffix}
+          </button>
+          <ComposerSpeedButton traits={traits} size="sm" disabled={false} />
+        </>
+      );
+    }
+    await using screen = await render(<Composer />, { router: false });
+    const toggle = screen.getByRole("button", { name: "Fast" });
+    const modelButton = screen.getByRole("button", { name: "fusion High" });
+    expect(modelButton.element().querySelector(".lucide-zap")).toBeNull();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(written[0]).toEqual([
+      reasoning,
+      { id: speed.id, value: provider === "codex" ? "default" : false },
+    ]);
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(written[1]).toEqual([reasoning, speed]);
+    await expect.element(modelButton).toBeInTheDocument();
+  },
+);

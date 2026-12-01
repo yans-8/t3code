@@ -28,6 +28,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import {
   ComposerEffortColumn,
   ComposerPickerFooter,
+  ComposerSpeedButton,
   describeComposerEffort,
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
@@ -44,8 +45,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { ComparePickHint, CompareWithButton } from "./CompareModels";
 
 /**
- * The composer footer controls: the model picker (which also holds effort, speed and
- * permissions), mode controls and the overflow menu for blocks that do not fit. Rendered in the
+ * The composer footer controls: the model picker, speed and mode controls and the overflow menu for blocks that do not fit. Rendered in the
  * expanded footer or the resting controls host.
  */
 // Model and effort share one trigger; it stays filled while its popup is open.
@@ -254,7 +254,6 @@ export function ComposerControlsBar(props: {
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
       triggerSuffix={effort.suffix}
-      presetTriggerSuffix={effort.speedSuffix}
       triggerDetail={effort.detail}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
@@ -305,6 +304,13 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {traitsInput ? (
+        <ComposerSpeedButton
+          traits={traitsInput}
+          size={controlSize}
+          disabled={providerCatalogPending || isSendBusy}
+        />
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {

@@ -126,7 +126,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
-  presetTriggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
   triggerDetail?: string | null;
   /** Composer shortcuts this trigger answers besides the picker's own. */
@@ -530,7 +529,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
-          {currentPreset ? props.presetTriggerSuffix : props.triggerSuffix}
+          {currentPreset ? null : props.triggerSuffix}
           {hasQuickPresets || props.showTriggerChevron ? (
             <ChevronDownIcon
               aria-hidden="true"
