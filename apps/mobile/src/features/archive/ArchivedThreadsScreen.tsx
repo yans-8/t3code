@@ -17,7 +17,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { T, useGT } from "gt-react-native";
 import { useMemo, useRef, type ComponentProps } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -179,6 +179,7 @@ function ArchivedThreadRow(props: {
   readonly isFirst: boolean;
   readonly isLast: boolean;
   readonly onDelete: () => void;
+  readonly onOpen: () => void;
   readonly onSwipeableClose: (methods: SwipeableMethods) => void;
   readonly onSwipeableWillOpen: (methods: SwipeableMethods) => void;
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
@@ -196,8 +197,10 @@ function ArchivedThreadRow(props: {
     Boolean(part),
   );
   const rowContent = (
-    <View
-      className={`flex-row items-center gap-3 bg-grouped-card px-4 py-3 ${props.isLast ? "" : "border-b border-separator"}`}
+    <Pressable
+      accessibilityRole="button"
+      onPress={props.onOpen}
+      className={`flex-row items-center gap-3 bg-grouped-card active:bg-subtle px-4 py-3 ${props.isLast ? "" : "border-b border-separator"}`}
     >
       <View className="h-[34px] w-[34px] items-center justify-center rounded-[11px] bg-subtle">
         <SymbolView
@@ -237,7 +240,7 @@ function ArchivedThreadRow(props: {
           </View>
         ) : null}
       </View>
-    </View>
+    </Pressable>
   );
   const containerStyle = {
     borderTopLeftRadius: props.isFirst ? 20 : 0,
@@ -296,6 +299,7 @@ export function ArchivedThreadsScreen(props: {
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly sortOrder: ArchivedThreadSortOrder;
   readonly onDeleteThread: (thread: EnvironmentThreadShell) => void;
+  readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onRefresh: () => void;
   readonly onSearchQueryChange: (query: string) => void;
@@ -373,6 +377,10 @@ export function ArchivedThreadsScreen(props: {
         isFirst={item.isFirst}
         isLast={item.isLast}
         onDelete={() => onDeleteThread(item.thread)}
+        onOpen={() => {
+          openSwipeableRef.current?.close();
+          props.onOpenThread(item.thread);
+        }}
         onSwipeableClose={handleSwipeableClose}
         onSwipeableWillOpen={handleSwipeableWillOpen}
         onUnarchive={() => onUnarchiveThread(item.thread)}

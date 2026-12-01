@@ -249,6 +249,7 @@ function confirmThreadDeletion(
 
 export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly unarchiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
@@ -874,6 +875,9 @@ export function useThreadListActions(): {
   return {
     archiveThread: useStableCallback((thread: EnvironmentThreadShell) =>
       archiveThread(liveThread(thread)),
+    ),
+    unarchiveThread: useStableCallback((thread: EnvironmentThreadShell) =>
+      executeAction("unarchive", thread),
     ),
     confirmDeleteThread: useStableCallback((thread: EnvironmentThreadShell) =>
       confirmDeleteThread(liveThread(thread)),

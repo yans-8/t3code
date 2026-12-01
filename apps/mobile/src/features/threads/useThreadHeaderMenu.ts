@@ -75,6 +75,15 @@ export function useThreadHeaderMenu(props: {
     "copy-thread-id": () => copyTextWithHaptic(thread.id, { target: "thread-id" }),
   };
 
+  if (props.canOperate && thread.archivedAt !== null) {
+    entries.unshift({
+      id: "unarchive",
+      title: gt("Unarchive", { $context: "verb, swipe action" }),
+      image: "arrow.uturn.backward",
+    });
+    callbacks.unarchive = () => void actions.unarchiveThread(thread);
+  }
+
   if (props.canOperate && thread.archivedAt === null) {
     entries.push(
       buildMoveToFolderMenuItem(folders, thread.source.tags, m),

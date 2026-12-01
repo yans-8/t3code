@@ -216,6 +216,7 @@ function makeThread(input: Partial<EnvironmentThreadShell> = {}): EnvironmentThr
 
 const mutationCases = [
   ["archiveThread", "archive"],
+  ["unarchiveThread", "unarchive"],
   ["settleThread", "settle"],
   ["unsettleThread", "unsettle"],
   ["snoozeThread", "snooze"],
@@ -261,6 +262,20 @@ it("reports a failed title generation as unsuccessful and allows another request
 
   state.titleOutcome = { status: "renamed" };
   expect(await actions.regenerateThreadTitle(thread)).toBe(true);
+});
+
+it("restores an archived thread outside the active list", async () => {
+  const thread = makeThread({ archivedAt: "2026-12-01T12:00:00.000Z" });
+
+  expect(await useThreadListActions().unarchiveThread(thread)).toBe(true);
+  expect(state.requests).toEqual([
+    {
+      action: "unarchive",
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id },
+    },
+  ]);
+  expect(state.archivedRefreshes).toEqual([thread.environmentId]);
 });
 
 describe("thread list operation permissions", () => {
