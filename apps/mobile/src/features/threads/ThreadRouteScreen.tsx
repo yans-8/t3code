@@ -1,3 +1,4 @@
+import { ContinuationProvider } from "./personal/ContinuationProvider";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -242,7 +243,10 @@ function UnavailableThreadDraftRedirect(props: { readonly environmentId: Environ
 
 export function ThreadRouteScreen(props: ThreadRouteScreenProps) {
   return (
-    <ThreadScreenHost frame={PERSONAL_SHELL ? openThreadTabsFrame : undefined}>
+    <ThreadScreenHost
+      provider={ContinuationProvider}
+      frame={PERSONAL_SHELL ? openThreadTabsFrame : undefined}
+    >
       {props.route.params?.draft ? (
         <NewTaskDraftRouteScreen
           key={draftRouteIdentity(props.route.params.draft)}

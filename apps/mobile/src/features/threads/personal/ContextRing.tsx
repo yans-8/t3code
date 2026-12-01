@@ -159,13 +159,7 @@ export function useContextWindowContinue(input: {
     const scope = new AbortController();
     origin.current = scope;
     return () => scope.abort(originKey);
-  }, [
-    navigation,
-    input.environmentId,
-    input.shell.id,
-    tabs?.state.selectedTab,
-    tabs?.settingsOpen,
-  ]);
+  }, [originKey]);
   const reportFailure = (
     result: Exclude<
       Awaited<ReturnType<typeof continueWithContext | typeof continueInNewThread>>,

@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { ContinuationContext } from "./personal/ContextRing";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -37,6 +39,7 @@ export function useThreadHeaderMenu(props: {
   readonly openFind?: (() => void) | undefined;
   readonly actions: ReturnType<typeof useThreadListActions>;
 }): AppBarMenu | null {
+  const continuation = useContext(ContinuationContext);
   const gt = useGT();
   const m = useMessages();
   const navigation = useNavigation();
@@ -172,6 +175,18 @@ export function useThreadHeaderMenu(props: {
     title: gt("Thread actions"),
     icon: "ellipsis",
     items: [
+      ...(continuation?.supported && props.canOperate && thread.archivedAt === null
+        ? [
+            {
+              id: "continue-in-new-thread",
+              title: gt("Continue in new thread"),
+              icon: "plus.bubble",
+              disabled: continuation.continuing || continuation.disabledReason !== null,
+              onPress: () =>
+                void continuation.onContinue(continuation.reviewDisabledReason ? "keep" : "review"),
+            },
+          ]
+        : []),
       ...layoutThreadRowMenu(entries, layout, { nested: true }, m).map(menuItem),
       {
         id: "customize-menu",
