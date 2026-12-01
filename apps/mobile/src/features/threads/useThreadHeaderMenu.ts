@@ -7,6 +7,7 @@ import { parseMoveToFolderChoice } from "@t3tools/client-runtime/state/thread-fo
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
+import { Platform } from "react-native";
 
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import * as Dialog from "../../components/ui/Dialog";
@@ -98,7 +99,13 @@ export function useThreadHeaderMenu(props: {
         title: gt("Archive", { $context: "verb, thread action" }),
         image: "archivebox",
       });
-      callbacks.archive = () => void actions.archiveThread(thread);
+      callbacks.archive = () => {
+        void actions.archiveThread(thread).then((archived) => {
+          if (archived && Platform.OS === "ios" && navigation.isFocused()) {
+            selectTab("threads", { columns: false });
+          }
+        });
+      };
     }
     if (capabilities?.threadSnooze) {
       const now = new Date(nowMs).toISOString();
