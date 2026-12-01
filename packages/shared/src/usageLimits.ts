@@ -800,8 +800,7 @@ export function usagePaceWindow(
     window.modelIds ||
     window.providerIds ||
     !credits?.availableCount ||
-    limits.unavailable ||
-    window.usedPercent <= 20
+    limits.unavailable
   )
     return window;
 

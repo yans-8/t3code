@@ -253,9 +253,9 @@ describe("pace", () => {
       earlierRefill,
     );
     const refreshed = { ...weekly, usedPercent: 0 };
-    expect(usagePaceWindow(ProviderDriverKind.make("codex"), limits, refreshed, time)).toBe(
-      refreshed,
-    );
+    const unusedPace = usagePaceWindow(ProviderDriverKind.make("codex"), limits, refreshed, time);
+    expect(unusedPace.resetsAt).toBe(expiry);
+    expect(remainingPercent(unusedPace)).toBe(100);
     expect(usagePaceWindow(ProviderDriverKind.make("claudeAgent"), limits, weekly, time)).toBe(
       weekly,
     );

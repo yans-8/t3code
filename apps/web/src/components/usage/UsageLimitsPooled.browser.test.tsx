@@ -89,6 +89,46 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
 });
 
 describe("UsageLimitsPooled next refill", () => {
+  it("shows an expiring banked reset separately from the automatic refill on a lightly used account", async () => {
+    const checkedAt = "2026-12-01T01:50:00Z";
+    const sonam = {
+      ...managedChatGpt("sonam", "Sonam"),
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "weekly",
+            label: "Weekly",
+            kind: "weekly" as const,
+            usedPercent: 2,
+            resetsAt: "2026-12-07T20:24:02Z",
+            windowDurationMins: 10_080,
+          },
+        ],
+        resetCredits: { availableCount: 3, nextExpiresAt: "2026-12-01T22:55:22Z" },
+      },
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: { providers: [sonam] },
+        },
+      ],
+    ]);
+    await using screen = await render(
+      <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+    );
+    await expect.element(screen.getByText("85% spare", { exact: true })).toBeVisible();
+    await screen
+      .getByRole("button", { name: /Sonam: 98% left.*13% pace to banked reset expiry/ })
+      .click();
+    await expect.element(page.getByText("Auto refill", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Banked resets", { exact: true })).toBeVisible();
+    await expect.element(page.getByText(/3 banked · expires in 21h 5m/)).toBeVisible();
+  });
+
   it("shows spare weekly capacity through the first banked reset expiry", async () => {
     const now = Date.parse("2026-11-30T07:25:00Z");
     const sonam = {
