@@ -80,7 +80,9 @@ it("starts only on foreground Wi-Fi and cancels automatic downloads when eligibi
     expect(mocks.download).not.toHaveBeenCalled();
     appAtomRegistry.set(connected, ["fixture"]);
     expect(mocks.download).toHaveBeenCalledTimes(1);
-    const signal = mocks.download.mock.calls[0]?.[1] as AbortSignal;
+    const request = mocks.download.mock.calls[0]?.[1] as { scope: string; signal: AbortSignal };
+    expect(request.scope).toBe("all");
+    const { signal } = request;
     expect(signal.aborted).toBe(false);
 
     networkChanged(cellular);
@@ -98,7 +100,9 @@ it("starts only on foreground Wi-Fi and cancels automatic downloads when eligibi
 
     mocks.isAppActive.mockReturnValue(false);
     appStateChanged();
-    expect((mocks.download.mock.calls[2]?.[1] as AbortSignal | undefined)?.aborted).toBe(true);
+    expect(
+      (mocks.download.mock.calls[2]?.[1] as { signal: AbortSignal } | undefined)?.signal.aborted,
+    ).toBe(true);
     networkChanged(wifi);
     vi.advanceTimersByTime(30 * 60 * 1_000);
     expect(mocks.download).toHaveBeenCalledTimes(3);

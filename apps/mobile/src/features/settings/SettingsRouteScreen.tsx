@@ -301,6 +301,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
         page("SettingsLabs", "flask", gt("Labs")),
         page("SettingsAbout", "info.circle", gt("About")),
         page("SettingsArchive", "archivebox", gt("Archive")),
+        page("SettingsClientStorage", "arrow.down.circle", gt("Subway Mode")),
       ],
     },
   ];

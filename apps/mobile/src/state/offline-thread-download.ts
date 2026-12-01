@@ -7,6 +7,7 @@ import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import { ThreadSnapshotLoader } from "@t3tools/client-runtime/state/threads";
 import { isOlderSettledThreadShell, type OrchestrationV2ShellSnapshot } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -23,6 +24,14 @@ import {
 import { connectedEnvironmentIdsAtom } from "./presentation";
 import { environmentSession } from "./session";
 
+export type OfflineThreadDownloadScope = "recent" | "all";
+
+interface OfflineThreadDownloadRequest {
+  readonly scope: OfflineThreadDownloadScope;
+  readonly signal?: AbortSignal;
+}
+
+const RECENT_THREAD_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
 const encodeIndex = makeStoredShellSnapshotEncoder();
 
 export function mergeOfflineThreadIndex(
@@ -50,12 +59,14 @@ export function mergeOfflineThreadIndex(
 }
 
 export const downloadOfflineThreadsAtom = connectionAtomRuntime
-  .fn((signal: AbortSignal | undefined, get) => {
+  .fn(({ signal, scope }: OfflineThreadDownloadRequest, get) => {
     const download = Effect.gen(function* () {
       const database = yield* MobileDatabase;
       const cache = yield* Persistence.EnvironmentCacheStore;
       const shells = yield* ShellSnapshotLoader.ShellSnapshotLoader;
       const threads = yield* ThreadSnapshotLoader;
+      const updatedSince =
+        scope === "recent" ? (yield* Clock.currentTimeMillis) - RECENT_THREAD_WINDOW_MS : undefined;
       let ready = 0;
       let missing = 0;
       const connected = new Set(get(connectedEnvironmentIdsAtom));
@@ -96,7 +107,10 @@ export const downloadOfflineThreadsAtom = connectionAtomRuntime
           [...index.threads, ...index.archivedThreads].map((thread) => [thread.id, thread]),
         );
         const counts = yield* Effect.forEach(
-          [...rows.values()],
+          [...rows.values()].filter(
+            (row) =>
+              updatedSince === undefined || DateTime.toEpochMillis(row.updatedAt) >= updatedSince,
+          ),
           (row) =>
             Effect.gen(function* () {
               const stored = yield* cache.loadThread(environmentId, row.id);

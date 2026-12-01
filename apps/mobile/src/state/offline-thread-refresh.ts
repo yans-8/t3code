@@ -38,7 +38,7 @@ export function installOfflineThreadRefresh(): () => void {
       update();
     }, REFRESH_INTERVAL_MS);
     controller = new AbortController();
-    appAtomRegistry.set(downloadOfflineThreadsAtom, controller.signal);
+    appAtomRegistry.set(downloadOfflineThreadsAtom, { scope: "all", signal: controller.signal });
   };
 
   const stopObservingNetwork = () => {

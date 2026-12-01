@@ -93,6 +93,39 @@ export function SettingsClientStorageRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <SettingsSection title={gt("Subway Mode")}>
+          <SettingsActionRow
+            icon="clock"
+            label={gt("Download recent threads")}
+            description={gt("Save recent messages from threads updated in the last 7 days.")}
+            disabled={!connected || isClearing || downloading}
+            onPress={() => downloadOfflineThreads({ scope: "recent" })}
+          />
+          <SettingsActionRow
+            icon="arrow.down.circle"
+            label={gt("Download all threads")}
+            description={gt("Save recent messages in each thread, including archived threads.")}
+            disabled={!connected || isClearing || downloading}
+            onPress={() => downloadOfflineThreads({ scope: "all" })}
+          />
+          {downloading ? (
+            <Text className="px-4 pb-3 text-sm text-foreground-muted">{gt("Downloading…")}</Text>
+          ) : downloaded ? (
+            <Text className="px-4 pb-3 text-sm text-foreground-muted">
+              {gt("{ready} ready for offline use · {missing} unavailable", {
+                ready: downloaded.ready,
+                missing: downloaded.missing,
+              })}
+              {downloaded.unavailableEnvironments > 0
+                ? " " + gt("Some environments could not be downloaded.")
+                : ""}
+            </Text>
+          ) : AsyncResult.isFailure(downloadResult) ? (
+            <Text className="px-4 pb-3 text-sm text-danger-foreground">
+              {gt("Could not finish downloading threads. Try again while connected.")}
+            </Text>
+          ) : null}
+        </SettingsSection>
         <SettingsSection title={gt("Offline threads")}>
           <SettingsSwitchRow
             icon="wifi"
@@ -108,29 +141,6 @@ export function SettingsClientStorageRouteScreen() {
               void savePreferences({ refreshOfflineThreadsOnWifi: value });
             }}
           />
-          <SettingsActionRow
-            icon="arrow.down.circle"
-            label={gt("Download all threads")}
-            description={gt("Save recent messages in each thread, including archived threads.")}
-            disabled={!connected || isClearing || downloading}
-            loading={downloading}
-            onPress={() => downloadOfflineThreads(undefined)}
-          />
-          {downloaded && !downloading ? (
-            <Text className="px-4 pb-3 text-sm text-foreground-muted">
-              {gt("{ready} ready for offline use · {missing} unavailable", {
-                ready: downloaded.ready,
-                missing: downloaded.missing,
-              })}
-              {downloaded.unavailableEnvironments > 0
-                ? " " + gt("Some environments could not be downloaded.")
-                : ""}
-            </Text>
-          ) : AsyncResult.isFailure(downloadResult) ? (
-            <Text className="px-4 pb-3 text-sm text-danger-foreground">
-              {gt("Could not finish downloading threads. Try again while connected.")}
-            </Text>
-          ) : null}
         </SettingsSection>
         <SettingsSection title={gt("Environment caches")}>
           {AsyncResult.isFailure(summaryResult) ? (
