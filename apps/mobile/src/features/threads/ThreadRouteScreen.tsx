@@ -511,6 +511,7 @@ function ThreadRouteContent(
     environmentIdRaw !== null && threadId !== null ? `${environmentIdRaw}:${threadId}` : null;
   // The chosen mode survives thread switches; "route" only applies while the route
   // supplies an inspector, which is also the default whenever it does.
+  const [findThreadKey, setFindThreadKey] = useState<string | null>(null);
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
   const previewTarget = props.inspectorPresentation ? undefined : params.inspector;
   const inspectorMode = (() => {
@@ -1060,6 +1061,11 @@ function ThreadRouteContent(
               thread={selectedThread}
               canOperateThread={canOperateThread}
               capabilities={serverConfig?.environment.capabilities}
+              onFind={
+                serverConfig?.threadFind === true && routeThreadIdentity
+                  ? () => setFindThreadKey(routeThreadIdentity)
+                  : undefined
+              }
               title={selectedThread.title}
               subtitle={threadStatusLabel ?? headerSubtitle}
               gitControls={threadGitControlProps}
@@ -1085,6 +1091,8 @@ function ThreadRouteContent(
         environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
         feedbackSubmissions={composer.feedbackSubmissions}
         onDismissFeedback={composer.dismissFeedback}
+        findOpen={findThreadKey !== null && findThreadKey === routeThreadIdentity}
+        onCloseFind={() => setFindThreadKey(null)}
         selectedThreadFeed={composer.selectedThreadFeed}
         pendingHandoff={composer.pendingHandoff}
         activityRun={composer.selectedThreadActivityRun}

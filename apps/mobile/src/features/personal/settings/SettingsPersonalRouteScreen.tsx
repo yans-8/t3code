@@ -94,6 +94,7 @@ const SLOT_LABELS = {
 
 /** Slots the phone's menu has; desktop-only slots keep their positions when saving. */
 const PHONE_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
+  "find",
   "open-session-mode",
   "new-thread-on-branch",
   "pin",

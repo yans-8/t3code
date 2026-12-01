@@ -506,6 +506,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "thread_created" ||
     item.type === "system_notice" ||
     item.type === "proposed_plan" ||
+    item.type === "todo_list" ||
     item.type === "secret_request" ||
     item.type === "feedback_request" ||
     item.type === "link_request"
@@ -730,8 +731,21 @@ function itemSummary(
     }
     case "proposed_plan":
       return resolve(msg("Proposed plan"));
-    case "todo_list":
-      return resolve(msg("Plan updated"));
+    case "todo_list": {
+      const done = item.steps.filter((step) => step.status === "completed").length;
+      const current =
+        item.steps.find((step) => step.status === "running") ??
+        item.steps.find((step) => step.status === "pending");
+      return current
+        ? resolve(
+            msg("Tasks {done}/{total} · {current}", {
+              done,
+              total: item.steps.length,
+              current: current.text,
+            }),
+          )
+        : resolve(msg("Tasks {done}/{total}", { done, total: item.steps.length }));
+    }
     case "user_message":
       return resolve(msg("User message"));
     case "assistant_message":
@@ -913,11 +927,18 @@ function toFeedActivity(
   const getFullDetail = memoizeValue(() =>
     item.type === "proposed_plan"
       ? item.markdown
-      : readPaths
-        ? readPaths.join("\n") || null
-        : item.type === "notification"
-          ? item.detail?.trim() || null
-          : formatItemFullDetail(row, item),
+      : item.type === "todo_list"
+        ? item.steps
+            .map(
+              (step) =>
+                `${step.status === "completed" ? "✓" : step.status === "running" ? "●" : "○"} ${step.text}`,
+            )
+            .join("\n")
+        : readPaths
+          ? readPaths.join("\n") || null
+          : item.type === "notification"
+            ? item.detail?.trim() || null
+            : formatItemFullDetail(row, item),
   );
   const getCopyText = memoizeValue(() =>
     item.type === "proposed_plan"
@@ -1157,6 +1178,26 @@ export function failedFeedRunIds(
  * it, or the segment after its run's last steer when `presented` shows that
  * fold. Null for user messages, which never fold.
  */
+export function isThreadFindTarget(
+  entry: {
+    readonly id: string;
+    readonly type: string;
+    readonly activities?: ReadonlyArray<ThreadFeedActivity>;
+  },
+  id: string,
+): boolean {
+  if (entry.type === "message") return entry.id === id;
+  return (
+    entry.activities?.some(
+      ({ projectedItem: { item } }) =>
+        item.id === id ||
+        (item.type === "user_input_request" &&
+          item.questionAnswer !== undefined &&
+          id === `async-answer:${item.questionAnswer.requestId}`),
+    ) === true
+  );
+}
+
 export function messageFoldRunId(
   feed: ReadonlyArray<ThreadFeedEntry>,
   entryId: string,
@@ -2596,7 +2637,8 @@ export function buildThreadFeed(
     const row = visibleTurnItems[index]!;
     const item = row.item;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
-    if (item.type === "todo_list" || item.type === "checkpoint") continue;
+    if (item.type === "checkpoint" || (item.type === "todo_list" && item.steps.length === 0))
+      continue;
     if (
       item.type === "user_message" &&
       item.inputIntent === "queued_turn" &&

@@ -1,5 +1,6 @@
 import {
   MessageId,
+  PlanId,
   RuntimeRequestId,
   NodeId,
   ProviderInstanceId,
@@ -25,6 +26,7 @@ import {
   createThreadFeedCache,
   deriveThreadFeedPresentation,
   messageFoldRunId,
+  isThreadFindTarget,
   type ThreadFeedCache,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
@@ -2293,4 +2295,23 @@ it("caps live thought previews while preserving reasoning detail", () => {
   expect(activity.detail).toBe(text);
   expect(JSON.parse(activity.getFullDetail()!).item).toMatchObject({ text });
   expect(activity.getCopyText()).toContain(text);
+});
+
+it("preserves task progress in history after the run leaves the composer", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("plan", "2026-08-29T00:00:00.000Z", 1), type: "todo_list",
+    planId: PlanId.make("plan"), steps: [
+      {id: "one", text: "Read the report", status: "completed"},
+      {id: "two", text: "Compare both totals", status: "running"},
+    ],
+  };
+  const row = buildThreadFeed([projected(item, 0)])[0];
+  expect(row?.type).toBe("activity-group");
+  if (row?.type !== "activity-group") return;
+  const task = row.activities[0]!;
+  expect(task.summary).toContain("1/2");
+  expect(task.summary).toContain("Compare both totals");
+  expect(task.getFullDetail()).toContain("Read the report");
+  expect(task.canExpand).toBe(true);
+  expect(isThreadFindTarget(row, "plan")).toBe(true);
 });

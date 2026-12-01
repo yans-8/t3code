@@ -30,6 +30,10 @@ import { cn } from "../../../lib/cn";
 import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { relativeTime } from "../../../lib/time";
+import { threadLinkHref } from "@t3tools/shared/threadLinks";
+import { requestThreadMessageJump } from "../../threads/threadMessageJump";
+import { scopedThreadKey } from "../../../lib/scopedEntities";
+import { searchLegacyLocalThreads } from "./searchLegacyLocalThreads";
 import { useStableCallback } from "../../../lib/useStableCallback";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentProjects } from "../../../state/projects";
@@ -69,10 +73,17 @@ function useSearchableEnvironments() {
     () =>
       environments.flatMap((environment) => {
         const config = configs.get(environment.environmentId);
-        return environment.connectionState === "connected" &&
-          config?.environment.capabilities.conversationSearch === true &&
-          config.settings.conversationSearchCommand !== ""
-          ? [{ environmentId: environment.environmentId, label: environment.environmentLabel }]
+        return environment.connectionState === "connected" && config !== undefined
+          ? [
+              {
+                environmentId: environment.environmentId,
+                label: environment.environmentLabel,
+                indexed:
+                  config.environment.capabilities.conversationSearch === true &&
+                  config.settings.conversationSearchCommand !== "",
+                liveOnly: config.environment.capabilities.conversationSearchLiveOnly === true,
+              },
+            ]
           : [];
       }),
     [configs, environments],
@@ -257,8 +268,7 @@ function ConversationPreviewSheet(props: {
 }
 
 /**
- * "Search all conversations" for the Threads search: runs the primary searchable host's
- * conversation search command only on explicit ask or keyboard submit, never per keystroke.
+ * Search the shared transcript index once and collect live matches from each connected host on submit.
  * T3 results open in-app; non-T3 results open a preview sheet to read or continue in T3.
  */
 export function ConversationSearchPanel(props: { readonly query: string }) {
@@ -315,8 +325,36 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
     const failures: string[] = [];
     let index: string | undefined;
     const seen = new Set<string>();
-    // Query only the primary searchable host so multi-Mac setups don't double embedding/search calls.
-    for (const environment of searchable) {
+    let indexedHost: EnvironmentId | null = null;
+    const add = (environment: (typeof searchable)[number], result: ConversationSearchResult) => {
+      const action = conversationSearchResultAction(result, environment.environmentId);
+      const key =
+        action.kind === "thread"
+          ? threadLinkHref(action)
+          : (result.url ?? result.id ?? JSON.stringify([result.source, result.title, result.date]));
+      if (seen.has(key)) {
+        if (result.messageId) {
+          const existing = entries.findIndex((entry) => {
+            const previous = conversationSearchResultAction(entry.result, entry.environmentId);
+            return previous.kind === "thread" && threadLinkHref(previous) === key;
+          });
+          if (existing >= 0)
+            entries[existing] = {
+              environmentId: environment.environmentId,
+              environmentLabel: environment.label,
+              result,
+            };
+        }
+        return;
+      }
+      seen.add(key);
+      entries.push({
+        environmentId: environment.environmentId,
+        environmentLabel: environment.label,
+        result,
+      });
+    };
+    for (const environment of searchable.filter((host) => host.indexed)) {
       const response = await searchConversations(
         { environmentId: environment.environmentId, input: { query } },
         { signal: request.controller.signal },
@@ -328,16 +366,8 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
       if (response._tag === "Success") {
         index = environment.label;
         failures.length = 0;
-        for (const result of response.value.results) {
-          const dedupeKey = result.url ?? result.id ?? `${result.title}\u0000${result.date ?? ""}`;
-          if (seen.has(dedupeKey)) continue;
-          seen.add(dedupeKey);
-          entries.push({
-            environmentId: environment.environmentId,
-            environmentLabel: environment.label,
-            result,
-          });
-        }
+        indexedHost = environment.environmentId;
+        for (const result of response.value.results) add(environment, result);
         break;
       }
       const message =
@@ -349,6 +379,44 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
           : message,
       );
     }
+    // Older combined-search hosts may return index rows alone. Their normal thread search fills in local matches without rerunning the index.
+    const secondary = searchable.filter(
+      (host) => host.environmentId !== indexedHost || !host.liveOnly,
+    );
+    let liveSucceeded = false;
+    const readLive = async (host: (typeof searchable)[number]) => {
+      if (!host.liveOnly)
+        return searchLegacyLocalThreads(host.environmentId, query, request.controller.signal);
+      const response = await searchConversations(
+        { environmentId: host.environmentId, input: { query, liveOnly: true } },
+        { signal: request.controller.signal },
+      );
+      if (response._tag !== "Success") throw squashAtomCommandFailure(response);
+      return response.value.results;
+    };
+    const live = await Promise.all(
+      secondary.map((host) =>
+        readLive(host).then(
+          (rows) => ({ host, rows, error: null }),
+          (error: unknown) => ({
+            host,
+            rows: null,
+            error: thrownErrorMessage(error, m) ?? gt("The search could not be run."),
+          }),
+        ),
+      ),
+    );
+    if (activeSearch.current !== request) return;
+    for (const result of live) {
+      if (result.rows) {
+        liveSucceeded = true;
+        for (const row of result.rows) add(result.host, row);
+      } else
+        failures.push(
+          gt("{environment}: {message}", { environment: result.host.label, message: result.error }),
+        );
+    }
+    const missedIndex = searchable.some((host) => host.indexed) && index === undefined;
     activeSearch.current = null;
     setRun({
       query,
@@ -356,7 +424,7 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
       entries,
       ...(index === undefined ? {} : { index }),
       failures:
-        index === undefined && failures.length === 0
+        (missedIndex || (index === undefined && !liveSucceeded)) && failures.length === 0
           ? [gt("Search was interrupted. Try again.")]
           : failures,
     });
@@ -439,6 +507,11 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
         );
         return;
       }
+      if (entry.result.messageId)
+        requestThreadMessageJump(
+          scopedThreadKey(action.environmentId, action.threadId),
+          entry.result.messageId,
+        );
       selectDetail({
         name: "Thread",
         params: { environmentId: String(action.environmentId), threadId: String(action.threadId) },

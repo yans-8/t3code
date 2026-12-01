@@ -274,6 +274,7 @@ import {
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
   messageFoldRunId,
+  isThreadFindTarget,
 } from "../../lib/threadActivity";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { type ThreadWorkGroupScrollPosition } from "./thread-feed-scroll-position";
@@ -4094,9 +4095,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
   const jumpRunId =
-    jumpReady &&
-    !presentedFeed.some((entry) => entry.type === "message" && entry.id === jumpToMessageId)
-      ? messageFoldRunId(props.feed, jumpToMessageId, presentedFeed)
+    jumpReady && !presentedFeed.some((entry) => isThreadFindTarget(entry, jumpToMessageId))
+      ? (messageFoldRunId(props.feed, jumpToMessageId, presentedFeed) ??
+        props.feed.find(
+          (entry): entry is Extract<ThreadFeedEntry, { type: "activity-group" }> =>
+            entry.type === "activity-group" && isThreadFindTarget(entry, jumpToMessageId),
+        )?.runId)
       : null;
   if (jumpRunId && !expandedTurnIds.has(jumpRunId)) {
     setInteractionState((current) => ({
@@ -4184,7 +4188,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (list && bottom > 0) list.reportContentInset({ bottom });
   };
   const jumpIndex = jumpReady
-    ? presentedFeed.findIndex((entry) => entry.type === "message" && entry.id === jumpToMessageId)
+    ? presentedFeed.findIndex((entry) => isThreadFindTarget(entry, jumpToMessageId))
     : null;
   const landJump = useEffectEvent((index: number) => {
     const list = listRef.current;

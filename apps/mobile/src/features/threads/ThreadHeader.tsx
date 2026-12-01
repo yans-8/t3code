@@ -42,6 +42,7 @@ import {
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly canOperateThread?: boolean;
+  readonly onFind?: (() => void) | undefined;
   readonly capabilities?: ExecutionEnvironmentCapabilities | undefined;
   readonly title: string;
   readonly subtitle: string;
@@ -108,6 +109,7 @@ export function ThreadHeader(props: {
     actions: threadActions,
     capabilities: props.capabilities,
     openSnooze: () => setCustomSnoozeOpen(true),
+    openFind: props.onFind,
   });
   const menus = [
     threadMenu,

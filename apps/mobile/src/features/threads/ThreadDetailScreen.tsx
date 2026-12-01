@@ -1,4 +1,7 @@
 import { AppText } from "../../components/ui/AppText";
+import { isThreadFindTarget } from "../../lib/threadActivity";
+import { ThreadFindBar } from "./personal/ThreadFindBar";
+import { ThreadTaskProgress } from "./personal/ThreadTaskProgress";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { FocusedApprovalEntry } from "../personal/FocusedApprovalEntry";
 import { EmailSendEvidence } from "./personal/EmailSendEvidence";
@@ -240,6 +243,8 @@ import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
 import { voiceInputBlocksSubmission } from "@t3tools/client-runtime/voice-input";
 
 export interface ThreadDetailScreenProps {
+  readonly findOpen?: boolean;
+  readonly onCloseFind?: () => void;
   readonly draftMode?: {
     /** viewportHeight excludes the composer so draft chrome can resize it without feedback. */
     readonly content: (
@@ -1049,7 +1054,7 @@ function ThreadDetailBody(
   );
   const jumpMessageLoaded =
     jumpMessageId !== null &&
-    selectedThreadFeed.some((entry) => entry.type === "message" && entry.id === jumpMessageId);
+    selectedThreadFeed.some((entry) => isThreadFindTarget(entry, jumpMessageId));
   const historyForJump = props.historyControls;
   // History down to the message in one request; another page if it is not
   // there yet.
@@ -1806,6 +1811,18 @@ function ThreadDetailBody(
         <View className="flex-1" />
       )}
 
+      {showContent && props.findOpen && props.onCloseFind ? (
+        <ThreadFindBar
+          key={selectedThreadKey}
+          environmentId={props.environmentId}
+          threadId={props.selectedThread.id}
+          threadKey={selectedThreadKey}
+          top={navigationHeaderHeight}
+          feed={selectedThreadFeed}
+          captureReturn={captureReadingReturn}
+          onClose={props.onCloseFind}
+        />
+      ) : null}
       {showContent ? personal.overlay(navigationHeaderHeight) : null}
 
       {showContent ? (
@@ -1928,6 +1945,16 @@ function ThreadDetailBody(
                       });
                     }}
                   />
+                  {PERSONAL_SHELL &&
+                  !props.draftMode &&
+                  props.selectedThreadDetailRef &&
+                  props.selectedThread.latestRun?.status === "running" ? (
+                    <ThreadTaskProgress
+                      key={props.selectedThread.latestRun.runId}
+                      runId={props.selectedThread.latestRun.runId}
+                      target={props.selectedThreadDetailRef}
+                    />
+                  ) : null}
                   {returnFromSource ? (
                     <Pressable
                       accessibilityRole="button"

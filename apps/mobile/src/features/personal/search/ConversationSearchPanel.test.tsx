@@ -4,6 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { searchLegacyLocalThreads } from "./searchLegacyLocalThreads";
 import { ConversationSearchPanel } from "./ConversationSearchPanel";
 
 const { search, hosts, configs, workspace } = vi.hoisted(() => {
@@ -49,6 +50,7 @@ vi.mock("react-native", () => ({
 vi.mock("../../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => null,
 }));
+vi.mock("./searchLegacyLocalThreads", () => ({ searchLegacyLocalThreads: vi.fn(async () => []) }));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
@@ -177,6 +179,62 @@ it("shows no matches when the fallback host completes after the primary is inter
     expect(panel.container.textContent).toContain("No conversations found");
     expect(panel.container.textContent).not.toContain("Search was interrupted");
   } finally {
+    panel.unmount();
+  }
+});
+
+it("merges another host's live results without a second transcript index request", async () => {
+  search.mockResolvedValue(emptyResult);
+  vi.mocked(searchLegacyLocalThreads).mockResolvedValueOnce([
+    {
+      title: "Fresh secondary thread",
+      id: "new",
+      url: "t3-thread://v2/fallback/new",
+      date: null,
+      snippet: "audit notes",
+      source: "T3 Code",
+    },
+  ]);
+  const panel = mount("audit notes");
+  try {
+    await act(async () => panel.submitFromKeyboard());
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(panel.container.textContent).toContain("Fresh secondary thread");
+    expect(panel.container.textContent).not.toContain("No conversations found");
+  } finally {
+    panel.unmount();
+  }
+});
+
+it("queries the shared index once and requests live-only rows from another capable host", async () => {
+  const secondary = configs.get("fallback")!;
+  const previous = secondary.environment.capabilities;
+  const upgraded = { ...previous, conversationSearchLiveOnly: true };
+  secondary.environment.capabilities = upgraded;
+  search.mockResolvedValueOnce(emptyResult).mockResolvedValueOnce(
+    AsyncResult.success({
+      results: [
+        {
+          title: "Fresh live host result",
+          id: "new",
+          url: null,
+          date: null,
+          snippet: "audit notes",
+          source: "T3 Code",
+        },
+      ],
+    }),
+  );
+  const panel = mount("audit notes");
+  try {
+    await act(async () => panel.submitFromKeyboard());
+    expect(search.mock.calls.map(([input]) => input)).toEqual([
+      { environmentId: "primary", input: { query: "audit notes" } },
+      { environmentId: "fallback", input: { query: "audit notes", liveOnly: true } },
+    ]);
+    expect(panel.container.textContent).toContain("Fresh live host result");
+  } finally {
+    secondary.environment.capabilities = previous;
     panel.unmount();
   }
 });

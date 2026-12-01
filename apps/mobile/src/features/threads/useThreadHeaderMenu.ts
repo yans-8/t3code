@@ -34,6 +34,7 @@ export function useThreadHeaderMenu(props: {
   readonly canOperate: boolean;
   readonly capabilities: ExecutionEnvironmentCapabilities | undefined;
   readonly openSnooze: () => void;
+  readonly openFind?: (() => void) | undefined;
   readonly actions: ReturnType<typeof useThreadListActions>;
 }): AppBarMenu | null {
   const gt = useGT();
@@ -144,6 +145,10 @@ export function useThreadHeaderMenu(props: {
       callbacks.pin = () => void actions.pinThread(thread);
       callbacks.unpin = () => void actions.unpinThread(thread);
     }
+  }
+  if (props.openFind) {
+    entries.push({ id: "find", title: gt("Find in thread"), image: "magnifyingglass" });
+    callbacks.find = props.openFind;
   }
   const menuItem = (entry: MenuAction): AppBarMenuItem => {
     const id = entry.id ?? entry.title;

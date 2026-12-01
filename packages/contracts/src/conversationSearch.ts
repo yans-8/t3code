@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { TrimmedString } from "./baseSchemas.ts";
+import { MessageId, TrimmedString } from "./baseSchemas.ts";
 
 /** Longer queries are cut to this before they are sent. */
 export const CONVERSATION_SEARCH_QUERY_MAX_LENGTH = 200;
@@ -12,6 +12,8 @@ export const ConversationSearchInput = Schema.Struct({
     Schema.isMinLength(2),
     Schema.isMaxLength(CONVERSATION_SEARCH_QUERY_MAX_LENGTH),
   ),
+  /** Skip the external transcript index when another host already searched it. */
+  liveOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type ConversationSearchInput = typeof ConversationSearchInput.Type;
 
@@ -28,6 +30,8 @@ export const ConversationSearchResult = Schema.Struct({
   /** When the conversation happened, as the command wrote it (ISO 8601 when it follows the contract). */
   date: Schema.NullOr(Schema.String),
   snippet: Schema.NullOr(Schema.String),
+  /** Present for a native T3 message hit. */
+  messageId: Schema.optionalKey(MessageId),
   /** An `http(s)` page, a `t3-thread://` link, or another app's own link scheme. */
   url: Schema.NullOr(Schema.String),
 });
