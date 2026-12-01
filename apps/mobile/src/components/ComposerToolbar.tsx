@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -278,6 +279,47 @@ export function ComposerToolbarScroller(props: {
                 : `linear-gradient(to right, ${props.fadeTransparent ?? "transparent"} 0%, ${props.fadeOpaque} 100%)`,
           }}
         />
+      ) : null}
+    </View>
+  );
+}
+
+export function ComposerRunStatus(props: {
+  readonly status: "working" | "paused";
+  readonly onAction?: () => void;
+  readonly disabled?: boolean;
+}) {
+  const gt = useGT();
+  const working = props.status === "working";
+  return (
+    <View className="min-h-11 flex-row items-center justify-between gap-3">
+      <View className="min-w-0 shrink flex-row items-center gap-2">
+        {working ? <View className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
+        <Text className="min-w-0 shrink text-sm text-foreground-muted">
+          {working ? gt("Working…") : gt("Paused")}
+        </Text>
+      </View>
+      {props.onAction ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: props.disabled }}
+          disabled={props.disabled}
+          onPress={props.onAction}
+          className={cn(
+            "min-h-11 flex-row items-center gap-1.5 rounded-lg px-1.5 active:opacity-70",
+            props.disabled && "opacity-45",
+          )}
+        >
+          <SymbolView
+            name={working ? "stop.fill" : "play"}
+            size={12}
+            tintColorClassName={working ? "accent-danger-foreground" : "accent-icon"}
+            type="monochrome"
+          />
+          <Text className={cn("text-sm font-t3-semibold", working && "text-danger-foreground")}>
+            {working ? gt("Stop run") : gt("Resume thread")}
+          </Text>
+        </Pressable>
       ) : null}
     </View>
   );

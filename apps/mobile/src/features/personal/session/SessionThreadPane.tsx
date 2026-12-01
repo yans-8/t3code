@@ -409,7 +409,7 @@ export function SessionThreadBody(props: {
                 )}
               </View>
             ))}
-            {working ? (
+            {working && !PERSONAL_SHELL ? (
               <View className="flex-row items-center gap-2" accessibilityRole="progressbar">
                 <AppActivityIndicator size="small" />
                 <Text textRole="footnote" className="text-foreground-muted">

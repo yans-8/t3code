@@ -83,6 +83,7 @@ import { fileRoutePathSegments } from "../files/filePath";
 import {
   ComposerActionButton,
   ComposerInlineControl,
+  ComposerRunStatus,
   ComposerToolbarRow,
 } from "../../components/ComposerToolbar";
 import { formatTokens } from "@t3tools/shared/usageFormat";
@@ -244,7 +245,7 @@ function SendActionButton(props: {
     <ComposerActionButton
       accessibilityLabel={props.accessibilityLabel}
       size={props.size}
-      icon={presentation.icon}
+      icon={PERSONAL_SHELL && presentation.action !== null ? "arrow.up" : presentation.icon}
       variant="primary"
       disabled={props.disabled}
       onPress={() => props.onSend()}
@@ -371,11 +372,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     draftMessage.trim().length > 0 ||
     draftAttachments.length > 0 ||
     (queuedEdit?.existingAttachments.length ?? 0) > 0;
-  const showStopAction = !hasContent && props.canStopThread && queuedEdit === null;
+  const showRunStatus = PERSONAL_SHELL && (props.activeThreadBusy || props.canStopThread);
+  const showStopAction =
+    !PERSONAL_SHELL && !hasContent && props.canStopThread && queuedEdit === null;
   const onResumeQueue = props.onResumeQueue;
   const [resumingQueue, setResumingQueue] = useState(false);
   const showResumeAction =
-    !hasContent && !showStopAction && queuedEdit === null && onResumeQueue !== null;
+    !hasContent &&
+    !showRunStatus &&
+    !showStopAction &&
+    queuedEdit === null &&
+    onResumeQueue !== null;
   const handleResumeQueue = async () => {
     if (resumingQueue || onResumeQueue === null) return;
     setResumingQueue(true);
@@ -846,12 +853,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   );
 
   const baseVoicePrimary =
-    PERSONAL_SHELL &&
-    voiceInput.isAvailable &&
-    !hasContent &&
-    !showStopAction &&
-    !showResumeAction &&
-    queuedEdit === null;
+    PERSONAL_SHELL && voiceInput.isAvailable && !hasContent && queuedEdit === null;
   const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
 
   const compactBeforeSend =
@@ -923,6 +925,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           >
             <Text className="text-sm text-foreground">{voiceInput.partialText}</Text>
           </ScrollView>
+        ) : null}
+        {showRunStatus ? (
+          <ComposerRunStatus
+            status="working"
+            onAction={props.canStopThread ? props.onStopThread : undefined}
+            disabled={!props.canOperateThread}
+          />
+        ) : PERSONAL_SHELL && showResumeAction ? (
+          <ComposerRunStatus
+            status="paused"
+            onAction={() => void handleResumeQueue()}
+            disabled={!props.canOperateThread || resumingQueue}
+          />
         ) : null}
         {heldVoice ? (
           <View
@@ -1314,7 +1329,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     disabled={!props.canOperateThread}
                     onPress={props.onStopThread}
                   />
-                ) : showResumeAction ? (
+                ) : !PERSONAL_SHELL && showResumeAction ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
                     accessibilityLabel={gt("Resume thread")}
@@ -1404,7 +1419,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       disabled={!props.canOperateThread}
                       onPress={props.onStopThread}
                     />
-                  ) : showResumeAction && voicePresentation.showsSend ? (
+                  ) : !PERSONAL_SHELL && showResumeAction && voicePresentation.showsSend ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={gt("Resume thread")}

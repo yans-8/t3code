@@ -8,6 +8,7 @@ import { type TextInputInstance, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { useSharedValue } from "react-native-reanimated";
 
+import { ComposerRunStatus } from "../../../components/ComposerToolbar";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { IconButton } from "../../../components/ui/IconButton";
@@ -144,9 +145,13 @@ export function LaneComposer({
   };
 
   const showStop =
-    working === true && onStop !== undefined && trimmed.length === 0 && !dictationActive;
+    !PERSONAL_SHELL &&
+    working === true &&
+    onStop !== undefined &&
+    trimmed.length === 0 &&
+    !dictationActive;
   const baseVoicePrimary =
-    PERSONAL_SHELL && voiceInput.isAvailable && trimmed.length === 0 && !showStop && !sending;
+    PERSONAL_SHELL && voiceInput.isAvailable && trimmed.length === 0 && !sending;
   const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
   const destinationLabel = working
     ? gt("Queue for {destination}", { destination })
@@ -171,6 +176,11 @@ export function LaneComposer({
           onDiscard={voiceInput.discardRecovered}
         />
       )}
+      {PERSONAL_SHELL && working ? (
+        <View className="px-3">
+          <ComposerRunStatus status="working" onAction={onStop} disabled={send === null} />
+        </View>
+      ) : null}
       {heldVoice && dictationActive ? (
         <View className="flex-row items-center gap-3 border-b border-border bg-panel px-4 py-2">
           {voiceInput.state.phase === "recording" ? (
