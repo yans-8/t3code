@@ -4762,7 +4762,6 @@
   "e5911cda35b05b57": "다음 전송 시 먼저 기록의 토큰 {tokens}개를 압축합니다",
   "ad83e67ab7244b26": "먼저 압축",
   "a08bfc5ba22195ab": "전체 기록 유지",
-  "c165e328dff097af": "{action} · {thread}",
   "68a4461e56df0896": "음성 입력 준비 중",
   "140ba482a418f1c6": "손을 떼어 취소",
   "6933210a5ecec754": "왼쪽으로 밀어 취소",
@@ -5772,7 +5771,6 @@
   "b217a7e47b63601c": "Show the pinned card",
   "6952426123753231": "Fold the pinned card",
   "232f8bddcbd044b3": "Show pinned card",
-  "d71ae7fb1c58f82e": "Pinned card",
   "1d845d600ed624db": "Reply in this lane",
   "02e44581ada472bf": "Prepare this Session task using its existing context and prepared work. Show any decision or outgoing draft for review.",
   "3547bd74c87a88e6": "Could not open this task lane.",
@@ -6293,5 +6291,26 @@
   "ad208e3e32c85029": "모두 숨기기",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "채팅의 도구 호출",
-  "8d545d54c0a9e950": "에이전트가 실행하는 명령, 편집, 검색을 숨깁니다. 성공한 항목 숨기기는 실패를 남겨 둡니다. Zen은 최종 답변만 표시합니다. 승인, 질문, 오류는 항상 표시됩니다."
+  "8d545d54c0a9e950": "에이전트가 실행하는 명령, 편집, 검색을 숨깁니다. 성공한 항목 숨기기는 실패를 남겨 둡니다. Zen은 최종 답변만 표시합니다. 승인, 질문, 오류는 항상 표시됩니다.",
+  "e4fb5aaeaa4f3bd7": "Stop run",
+  "f163505c3940d62d": "{row}. 컴퓨터 사용 중",
+  "6a01a9d96594f231": "사용량을 새로 고쳐 공지된 한도 초기화를 확인하세요.",
+  "114afc5463e4f48d": [
+    "공지된 초기화 기준 사용 속도: 지금까지 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% 남아 있어야 함"
+  ],
+  "451bdfa0f190c955": "Swipe up to lock",
+  "c84b130d97e63868": "컴퓨터 사용 중",
+  "64a55a8431034ea9": "컴퓨터 사용 중 · {thread} 열기",
+  "c59720248f69d5aa": "추천",
+  "50191b81713e80c7": "빠르게",
+  "48cbd77fffac4713": "작업",
+  "e100c021efa923d3": "심층",
+  "eb7bd777ac8c6787": "{name} · {account}",
+  "769bce57b86d04ef": "햅틱 피드백"
 }

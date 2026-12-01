@@ -4766,7 +4766,6 @@
   "e5911cda35b05b57": "下次发送会先压缩 {tokens} token 的历史",
   "ad83e67ab7244b26": "先压缩",
   "a08bfc5ba22195ab": "保留完整历史",
-  "c165e328dff097af": "{action} · {thread}",
   "68a4461e56df0896": "正在准备语音输入",
   "140ba482a418f1c6": "松开以取消",
   "6933210a5ecec754": "向左滑动以取消",
@@ -5774,7 +5773,6 @@
   "b217a7e47b63601c": "Show the pinned card",
   "6952426123753231": "Fold the pinned card",
   "232f8bddcbd044b3": "Show pinned card",
-  "d71ae7fb1c58f82e": "Pinned card",
   "1d845d600ed624db": "Reply in this lane",
   "02e44581ada472bf": "Prepare this Session task using its existing context and prepared work. Show any decision or outgoing draft for review.",
   "3547bd74c87a88e6": "Could not open this task lane.",
@@ -6296,5 +6294,26 @@
   "ad208e3e32c85029": "全部隐藏",
   "3328503592789bed": "专注模式",
   "856812e7e1fc445e": "聊天中的工具调用",
-  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。"
+  "8d545d54c0a9e950": "隐藏智能体执行的命令、编辑和搜索。“隐藏成功的调用”仍保留失败项；“专注模式”仅显示最终回答。审批、提问和错误始终显示。",
+  "e4fb5aaeaa4f3bd7": "Stop run",
+  "f163505c3940d62d": "{row}。正在操作电脑",
+  "6a01a9d96594f231": "刷新用量以确认已通知的配额重置。",
+  "114afc5463e4f48d": [
+    "按已通知的重置时间计算：现在应剩余 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "451bdfa0f190c955": "Swipe up to lock",
+  "c84b130d97e63868": "正在操作电脑",
+  "64a55a8431034ea9": "正在操作电脑 · 打开 {thread}",
+  "c59720248f69d5aa": "推荐",
+  "50191b81713e80c7": "快速",
+  "48cbd77fffac4713": "工作",
+  "e100c021efa923d3": "深入",
+  "eb7bd777ac8c6787": "{name} · {account}",
+  "769bce57b86d04ef": "触觉反馈"
 }

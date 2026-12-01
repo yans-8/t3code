@@ -2,7 +2,7 @@ import type { ThreadFolder } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { memo, useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";

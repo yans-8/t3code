@@ -893,7 +893,7 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
   }
 
   private func confirmSaved() {
-    UINotificationFeedbackGenerator().notificationOccurred(.success)
+    if T3AppHaptics.enabled { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     UIAccessibility.post(notification: .announcement, argument: "Saved to Photos")
     saveItem.image = UIImage(systemName: "checkmark")
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in

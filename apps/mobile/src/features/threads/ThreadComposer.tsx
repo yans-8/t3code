@@ -29,7 +29,6 @@ import {
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
-import * as Haptics from "expo-haptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentRef, ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
@@ -1335,7 +1334,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     setHeldVoice(false);
                     setHoldCancelArmed(false);
                     setVoiceHoldStartedAsPrimary(false);
-                    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                     void finishAndSendVoice();
                   }}
                   onHoldCancel={() => {
@@ -1396,7 +1394,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   size={usesLargeControls ? "large" : "regular"}
                   presentation={voicePresentation}
                   onCancel={() => {
-                    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                     voiceInput.cancel();
                   }}
                 />
@@ -1432,7 +1429,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         props.interactionLocked
                       }
                       onPress={() => {
-                        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                         void finishAndSendVoice();
                       }}
                     />

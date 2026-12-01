@@ -49,9 +49,10 @@ const EXPLICIT_ASK =
 const ASK_X = /(?:want me to|should i|shall i|ok to|okay to|would you like me to)\s+([^?.!\n]+)/g;
 const CHOICE_FRAME =
   /^(?:(?:so|and|ok|okay)[, ]+)?(?:should i|shall i|do you want me to|do you want to|would you like me to|would you like to|want me to|do you prefer|would you prefer|which (?:one )?(?:do you prefer|would you like|should i|do you want)|prefer)[,:]?\s+/;
-const OPTION_PICK = /\b(?:pick|choose|which|prefer|select|option|reply with|your call|go with)\b/;
+const OPTION_PICK =
+  /^(?:which (?:one|option|of (?:these|the))\b[^?\n]*\?|(?:please )?(?:pick|choose|select) (?:one|an option)\b|(?:please )?reply with (?:a (?:number|letter)|(?:the )?option (?:number|letter)|[1A]\s*(?:,|or)\s*[2B])\b)/i;
 const PLAN =
-  /\b(?:here'?s (?:the|my|a) (?:plan|proposal)|the plan is|my plan|proposed plan|next,? i'?ll|next i will|next step|i can [^.\n]{0,160}if you(?:'d)? (?:like|want|prefer)|if you(?:'d)? (?:like|want|prefer),? i (?:can|could|will|'ll)|i'?ll (?:go ahead|proceed|start)|ready to (?:proceed|start|go)|say the word|just say (?:go|the word))\b/;
+  /\b(?:here'?s (?:the|my|a) (?:plan|proposal)|the plan is|my plan|proposed plan|next,? i'?ll|next i will|i can [^.\n]{0,160}if you(?:'d)? (?:like|want|prefer)|if you(?:'d)? (?:like|want|prefer),? i (?:can|could|will|'ll)|i'?ll (?:go ahead|proceed|start)|ready to (?:proceed|start|go)|say the word|just say (?:go|the word))\b/;
 const DONE_LEAD =
   /^\W*(?:done|complete|completed|finished|all set|shipped|fixed|merged|pushed|deployed)\b/;
 const DONE_BODY =
@@ -59,8 +60,8 @@ const DONE_BODY =
 const WAITING =
   /\b(?:waiting (?:on|for)|i'?ll (?:wait|check back)|still (?:running|in progress)|in progress|running in (?:the )?background|background (?:task|job|process)|ci (?:is|still) (?:running|pending)|will notify|monitoring)\b/;
 const OPTION_LINES = [
-  /^\s*(?:[-*]\s+)?\**(?:option\s+)?(\d{1,2})\**\s*[.):\u2014\u2013-]\**\s+\S/i,
-  /^\s*(?:[-*]\s+)?\**(?:option\s+([A-D])|([A-D]))\**\s*[.):\u2014\u2013-]\**\s+\S/,
+  /^\s*(?:[-*]\s+)?\**(?:option\s+)?(\d{1,2})\**\s*[.):\u2014\u2013-]\**\s+(\S.*)/i,
+  /^\s*(?:[-*]\s+)?\**(?:option\s+([A-D])|([A-D]))\**\s*[.):\u2014\u2013-]\**\s+(\S.*)/,
 ] as const;
 
 const lastSentence = (paragraph: string) => {
@@ -117,33 +118,38 @@ function yesLabel(sentence: string): string {
 
 function optionChips(text: string): ReadonlyArray<string> | null {
   const lines = text.split("\n");
-  let labels: string[] = [];
+  let choices: Array<{ id: string; text: string }> = [];
   let lastIndex = -1;
   lines.forEach((line, index) => {
-    for (const pattern of OPTION_LINES) {
-      const match = pattern.exec(line);
-      const label = match ? (match[1] ?? match[2] ?? "").toUpperCase() : "";
-      if (label.length === 0) continue;
-      if (label === "1" || label === "A") labels = [];
-      labels.push(label);
-      lastIndex = index;
-      return;
-    }
+    const numbered = OPTION_LINES[0].exec(line);
+    const lettered = numbered === null ? OPTION_LINES[1].exec(line) : null;
+    const id = numbered?.[1] ?? lettered?.[1] ?? lettered?.[2];
+    const body = numbered?.[2] ?? lettered?.[3];
+    if (id === undefined || body === undefined) return;
+    if (id === "1" || id === "A") choices = [];
+    choices.push({ id, text: body.replace(/\*\*([^*]+)\*\*/g, "$1").trim() });
+    lastIndex = index;
   });
-  const [first, second] = labels;
-  if (!(first === "1" && second === "2") && !(first === "A" && second === "B")) return null;
+  const ids = choices[0]?.id === "1" ? ["1", "2", "3", "4"] : ["A", "B", "C", "D"];
+  if (
+    choices.length < 2 ||
+    choices.length > MAX_CONTEXTUAL_CHIPS ||
+    !choices.every(({ id, text }, index) => id === ids[index] && /\p{L}/u.test(text))
+  )
+    return null;
   const tail = lines
     .slice(lastIndex + 1)
     .join("\n")
-    .trim();
-  if (tail.length === 0 || tail.length > 400) return null;
-  if (!OPTION_PICK.test(tail.toLowerCase())) return null;
-  return labels.slice(0, 3);
+    .trim()
+    .replace(/^\*+/, "");
+  if (!OPTION_PICK.test(tail)) return null;
+  const labels = choices.map(({ text }) => capitalize(text));
+  return new Set(labels.map(normalizeReply)).size === labels.length ? labels : null;
 }
 
 /**
  * Chips for the last completed assistant message: only what the message and the thread state
- * support. The predicted prompt always leads; everything else is a plain text reply.
+ * support. Explicit menus show all their choices. Otherwise the predicted prompt leads.
  */
 export function contextualQuickReplies({
   lastAssistantText,
@@ -178,9 +184,8 @@ export function contextualQuickReplies({
     latin &&
     (trailingQuestion(finalParagraph) || EXPLICIT_ASK.test(finalParagraph)) &&
     !WH_QUESTION.test(sentence.trim());
-  if (options) {
-    chips.push(...options);
-  } else if (asks) {
+  if (options) return options;
+  if (asks) {
     const choices = choicesFrom(sentence);
     if (choices === null) chips.push(yesLabel(sentence), "No");
     else chips.push(...choices);

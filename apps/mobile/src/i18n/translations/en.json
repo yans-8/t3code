@@ -4786,7 +4786,6 @@
   "e5911cda35b05b57": "Next send compacts {tokens} tokens of history first",
   "ad83e67ab7244b26": "Compacts first",
   "a08bfc5ba22195ab": "Keeps the full history",
-  "c165e328dff097af": "{action} · {thread}",
   "68a4461e56df0896": "Preparing voice input",
   "140ba482a418f1c6": "Release to cancel",
   "6933210a5ecec754": "Swipe left to cancel",
@@ -5796,7 +5795,6 @@
   "b217a7e47b63601c": "Show the pinned card",
   "6952426123753231": "Fold the pinned card",
   "232f8bddcbd044b3": "Show pinned card",
-  "d71ae7fb1c58f82e": "Pinned card",
   "1d845d600ed624db": "Reply in this lane",
   "02e44581ada472bf": "Prepare this Session task using its existing context and prepared work. Show any decision or outgoing draft for review.",
   "3547bd74c87a88e6": "Could not open this task lane.",
@@ -6317,5 +6315,26 @@
   "ad208e3e32c85029": "Hide all",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool calls in chat",
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "e4fb5aaeaa4f3bd7": "Stop run",
+  "f163505c3940d62d": "{row}. Computer Use active",
+  "6a01a9d96594f231": "Refresh usage to check the announced refill.",
+  "114afc5463e4f48d": [
+    "Announced refill pace: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% left by now"
+  ],
+  "451bdfa0f190c955": "Swipe up to lock",
+  "c84b130d97e63868": "Computer Use active",
+  "64a55a8431034ea9": "Computer Use active · Open {thread}",
+  "c59720248f69d5aa": "Recommended",
+  "50191b81713e80c7": "Quick",
+  "48cbd77fffac4713": "Work",
+  "e100c021efa923d3": "Deep",
+  "eb7bd777ac8c6787": "{name} · {account}",
+  "769bce57b86d04ef": "Haptic feedback"
 }

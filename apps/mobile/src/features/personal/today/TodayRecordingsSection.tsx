@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";

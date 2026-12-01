@@ -1,4 +1,5 @@
 import { msg, useGT, useMessages } from "gt-react-native";
+import { useAtomValue } from "@effect/atom-react";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useFocusEffect, useIsFocused, useNavigationState } from "@react-navigation/native";
@@ -22,6 +23,12 @@ import { shouldRestoreNativeSearch } from "./workspace-tabs-state";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
+import { useControlTheme } from "../../../components/ui/useControlTheme";
+import {
+  activeComputerUseThreadsAtom,
+  COMPUTER_USE_SYMBOL,
+} from "../../threads/computer-use-activity";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
@@ -53,6 +60,43 @@ export function WorkspaceToolbar(props: {
   const { panes } = useWorkspacePaneState();
   const searchRef = useRef<SearchBarCommands>(null);
   const settingsMenu = useSettingsEnvironmentMenu();
+  const selectDetail = useSelectWorkspaceDetail();
+  const computerUseThreads = useAtomValue(activeComputerUseThreadsAtom);
+  const computerUseTint = useControlTheme().colors["--color-primary"];
+  const openComputerUseThread = (thread: (typeof computerUseThreads)[number]) =>
+    selectDetail({
+      name: "Thread",
+      params: { environmentId: thread.environmentId, threadId: thread.threadId },
+    });
+  const activeThread = computerUseThreads[0];
+  const computerUseButton =
+    computerUseThreads.length > 1 ? (
+      <Toolbar.Menu
+        identifier="workspace-computer-use"
+        accessibilityLabel={gt("Computer Use active")}
+        icon={COMPUTER_USE_SYMBOL}
+        tintColor={computerUseTint}
+      >
+        {computerUseThreads.map((thread) => (
+          <Toolbar.MenuAction
+            key={JSON.stringify([thread.environmentId, thread.threadId])}
+            onPress={() => openComputerUseThread(thread)}
+          >
+            {thread.title}
+          </Toolbar.MenuAction>
+        ))}
+      </Toolbar.Menu>
+    ) : activeThread ? (
+      <Toolbar.Button
+        identifier="workspace-computer-use"
+        accessibilityLabel={gt("Computer Use active · Open {thread}", {
+          thread: activeThread.title,
+        })}
+        icon={COMPUTER_USE_SYMBOL}
+        tintColor={computerUseTint}
+        onPress={() => openComputerUseThread(activeThread)}
+      />
+    ) : null;
   // The Settings list takes the selected tab's place, so search follows it.
   const selectedTab = workspace.settingsOpen ? "settings" : workspace.state.selectedTab;
   const tab = workspace.state.tabs[selectedTab];
@@ -221,6 +265,7 @@ export function WorkspaceToolbar(props: {
       ) : (
         <Toolbar placement="right">
           {searchButton}
+          {selectedTab === "threads" ? computerUseButton : null}
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
           {composeButton}
           {compose === null ||

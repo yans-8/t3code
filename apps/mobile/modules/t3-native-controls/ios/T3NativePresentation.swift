@@ -517,6 +517,7 @@ struct T3DraftPhotoPicker: View {
 
   @available(iOS 26, *)
   private func startDictation(_ speech: T3VoiceTranscriptionModule) {
+    if T3AppHaptics.enabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     captionFocused = false
     dictationError = nil
     addAfterStarting = false
@@ -566,8 +567,9 @@ struct T3DraftPhotoPicker: View {
         caption = combinedCaption(words)
         dictatedText = ""
         dictationPhase = .idle
-        if addToDraft && !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-          addAttachmentsToDraft()
+        if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          if T3AppHaptics.enabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+          if addToDraft { addAttachmentsToDraft() }
         }
         return
       } catch {

@@ -10,7 +10,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";

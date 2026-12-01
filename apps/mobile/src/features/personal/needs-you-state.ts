@@ -14,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/personal/stuck-threads";
 import type { NavigationState } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { AppState } from "react-native";
 
 import { rootNavigationRef } from "../../lib/rootNavigation";

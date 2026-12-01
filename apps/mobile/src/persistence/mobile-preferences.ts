@@ -226,6 +226,7 @@ export interface Preferences {
   readonly autoContinueEnabled?: boolean;
   readonly nextNeedsYouAutoAdvance?: boolean;
   readonly readAloudButton?: boolean;
+  readonly hapticsEnabled?: boolean;
   /** Personal folders shown open in the thread list; the rest stay closed. */
   readonly collapsedThreadFolders?: readonly string[];
   /** Individual quota rows/pools hidden in the iPhone Usage Limits cockpit. */
@@ -340,6 +341,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     autoContinueEnabled?: boolean;
     nextNeedsYouAutoAdvance?: boolean;
     readAloudButton?: boolean;
+    hapticsEnabled?: boolean;
     collapsedThreadFolders?: readonly string[];
     hiddenUsageLimitKeys?: readonly string[];
   } = {};
@@ -568,6 +570,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.readAloudButton === "boolean") {
     preferences.readAloudButton = parsed.readAloudButton;
+  }
+  if (typeof parsed.hapticsEnabled === "boolean") {
+    preferences.hapticsEnabled = parsed.hapticsEnabled;
   }
   if (Array.isArray(parsed.collapsedThreadFolders)) {
     preferences.collapsedThreadFolders = parsed.collapsedThreadFolders.filter(

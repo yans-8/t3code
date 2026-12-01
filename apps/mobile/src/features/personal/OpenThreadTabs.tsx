@@ -12,7 +12,7 @@ import { resolveThreadTitleText } from "@t3tools/shared/threadTitleIcon";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { StackActions } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";

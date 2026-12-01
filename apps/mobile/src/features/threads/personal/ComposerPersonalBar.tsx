@@ -25,7 +25,7 @@ import {
 import type { EnvironmentId, ServerConfig, ThreadId } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useIsFocused } from "@react-navigation/native";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -80,11 +80,11 @@ function QuickReplyChip(props: {
         props.disabled && "opacity-50",
         props.predicted
           ? "min-w-0 flex-1 rounded-xl border-border bg-card py-1.5"
-          : "rounded-full border-border bg-card",
+          : "max-w-64 rounded-full border-border bg-card py-1.5",
       )}
     >
       <Text
-        numberOfLines={props.predicted ? undefined : 1}
+        numberOfLines={props.predicted ? undefined : 2}
         className="font-t3-medium text-sm text-foreground"
       >
         {props.label}
@@ -257,6 +257,19 @@ export function ComposerPersonalBar(props: {
       ? offered
       : null;
   const replyText = ready ? latestAssistantReplyText(items) : null;
+  const predictionLabel = predicted?.text.trim();
+  const chips = contextualQuickReplies({
+    lastAssistantText: replyText,
+    threadState: {
+      running: props.running,
+      queuedRuns: props.queuedRuns,
+      backgroundTasks: props.shell.pendingBackgroundTasks.length,
+      pendingRequest: props.pendingRequest,
+    },
+    predicted: predictionLabel ?? null,
+    fallback: settings.quickRepliesFallback,
+  });
+  const hasPredictionChip = predictionLabel !== undefined && chips[0] === predictionLabel;
 
   const chain = autoContinue.chains.get(props.threadKey) ?? 0;
   const runKey = predicted ? autoContinueRunKey(props.environmentId, predicted.runId) : null;
@@ -264,6 +277,7 @@ export function ComposerPersonalBar(props: {
   const autoContinueOffer =
     settings.autoContinueEnabled &&
     countdownActive &&
+    hasPredictionChip &&
     predicted !== null &&
     runKey !== null &&
     !autoContinue.settledRuns.has(runKey) &&
@@ -273,18 +287,6 @@ export function ComposerPersonalBar(props: {
     canChainAutoContinue(chain)
       ? { key: runKey, text: predicted.text }
       : null;
-  const chips = contextualQuickReplies({
-    lastAssistantText: replyText,
-    threadState: {
-      running: props.running,
-      queuedRuns: props.queuedRuns,
-      backgroundTasks: props.shell.pendingBackgroundTasks.length,
-      pendingRequest: props.pendingRequest,
-    },
-    predicted: predicted?.text ?? null,
-    fallback: settings.quickRepliesFallback,
-  });
-
   const settleOffer = () => {
     if (predicted) settleAutoContinueRun(autoContinueRunKey(props.environmentId, predicted.runId));
   };
@@ -324,8 +326,6 @@ export function ComposerPersonalBar(props: {
   // Never show the duplicate predicted chip / quick replies while the countdown is active.
   const showChips =
     autoContinueOffer === null && settings.quickRepliesEnabled && ready && chips.length > 0;
-  const predictionLabel = predicted?.text.trim();
-  const hasPredictionChip = predictionLabel !== undefined && chips[0] === predictionLabel;
   const quickReplyChips = hasPredictionChip ? chips.slice(1) : chips;
   if (previews.length === 0 && !showContextBanner && autoContinueOffer === null && !showChips) {
     return null;

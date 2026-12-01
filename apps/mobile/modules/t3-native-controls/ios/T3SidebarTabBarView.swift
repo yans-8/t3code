@@ -93,7 +93,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     }
     composeButton.accessibilityLabel = "New chat"
     composeButton.addAction(UIAction { [weak self] _ in
-      self?.composeFeedback.impactOccurred()
+      if T3AppHaptics.enabled { self?.composeFeedback.impactOccurred() }
       self?.onCompose()
     }, for: .touchUpInside)
     composeButton.isHidden = true

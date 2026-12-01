@@ -786,12 +786,13 @@ export function elapsedShare(window: ServerProviderUsageWindow, now: number): nu
   return Math.max(0, Math.min(1, (length - (resetsAt - now)) / length));
 }
 
-/** An earlier redemption deadline can guide pace without changing the reported refill. */
+/** An earlier redemption or announced reset deadline can guide pace without changing the reported refill. */
 export function usagePaceWindow(
   driver: ServerProvider["driver"],
   limits: ServerProviderUsageLimits,
   window: ServerProviderUsageWindow,
   now: number,
+  includeUnusedCredits = false,
 ): ServerProviderUsageWindow {
   const credits = limits.resetCredits;
   if (
@@ -799,26 +800,122 @@ export function usagePaceWindow(
     window.kind !== "weekly" ||
     window.modelIds ||
     window.providerIds ||
-    !credits?.availableCount ||
-    limits.unavailable ||
-    window.usedPercent <= 20
+    limits.unavailable
   )
     return window;
 
   const refill = resetMillis(window);
   if (refill !== null && refill <= now) return window;
   const cutoff = Math.min(refill ?? Infinity, now + WEEK_MINUTES * MINUTE);
-  const expiry = (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
-    .map((at) => Date.parse(at))
+  const creditExpiries =
+    credits?.availableCount && (includeUnusedCredits || window.usedPercent > 20)
+      ? (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
+      : [];
+  const deadline = [...creditExpiries, limits.announcedWeeklyResetAt]
+    .map((at) => (at ? Date.parse(at) : NaN))
     .filter((at) => at > now && at <= cutoff && at !== refill)
     .reduce((earliest, at) => Math.min(earliest, at), Infinity);
-  return Number.isFinite(expiry)
+  return Number.isFinite(deadline)
     ? {
         ...window,
-        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(expiry)),
+        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(deadline)),
         windowDurationMins: WEEK_MINUTES,
       }
     : window;
+}
+
+// Quota-only sources omit a window duration. Fall back to the known quota periods.
+function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
+  const direct = paceRemainingPercent(window, now);
+  if (direct !== null) return direct;
+  const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+  if (!Number.isFinite(reset)) return null;
+  const minutes =
+    window.kind === "weekly"
+      ? 10_080
+      : window.kind === "monthly"
+        ? 43_200
+        : window.kind === "session"
+          ? 300
+          : null;
+  return minutes === null
+    ? null
+    : Math.round(Math.max(0, Math.min(100, ((reset - now) / (minutes * 60_000)) * 100)));
+}
+
+const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
+function modelAccountCapacity(provider: ServerProvider, model: string, now: number) {
+  const limits = provider.usageLimits;
+  if (!limits || limits.unavailable) return null;
+  const isSonam = provider.instanceId === SONAM_CODEX_ACCOUNT;
+  // Yan and Sonam use weekly pacing. Older snapshots can report only a short window.
+  const codexWeekly =
+    provider.driver === "codex" &&
+    (limits.announcedWeeklyResetAt !== undefined ||
+      ((provider.instanceId === "codex" || isSonam) &&
+        limits.windows.some((window) => window.kind === "weekly")));
+  const windows = limits.windows.filter(
+    (window) =>
+      (!codexWeekly || window.kind === "weekly") &&
+      (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
+      (!window.modelIds || window.modelIds.includes(model)) &&
+      (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
+  );
+  if (windows.length === 0) return null;
+  const announcement = Date.parse(limits.announcedWeeklyResetAt ?? "");
+  const measured = windows.flatMap((window) => {
+    const remaining = remainingPercent(window);
+    const pacingWindow = usagePaceWindow(provider.driver, limits, window, now, true);
+    const beforeAnnouncement =
+      announcement > now && Date.parse(pacingWindow.resetsAt ?? "") === announcement;
+    if (!isSonam && remaining <= 15 && !beforeAnnouncement) {
+      return [{ spare: -Infinity, spendable: -Infinity }];
+    }
+    const pace = windowPace(pacingWindow, now);
+    if (pace === null) {
+      // An untouched window without a clock has no measurable pace.
+      return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity }];
+    }
+    const spare = remaining - pace;
+    const buffer = isSonam ? Math.ceil(Math.max(pace * 0.3, 5)) : 0;
+    return [{ spare, spendable: spare - buffer }];
+  });
+  return {
+    spare: measured.length ? Math.min(...measured.map(({ spare }) => spare)) : 0,
+    spendable: measured.length ? Math.min(...measured.map(({ spendable }) => spendable)) : 0,
+  };
+}
+
+export function modelAccountRecommendationCapacity(
+  provider: ServerProvider,
+  model: string,
+  now: number,
+) {
+  const announcement = Date.parse(provider.usageLimits?.announcedWeeklyResetAt ?? "");
+  const checkedAt = Date.parse(provider.usageLimits?.checkedAt ?? "");
+  if (provider.driver === "codex" && announcement <= now && !(checkedAt >= announcement)) {
+    return null;
+  }
+  const capacity = modelAccountCapacity(provider, model, now);
+  const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
+  const resetPriority =
+    provider.driver === "codex" &&
+    fresh &&
+    announcement > now &&
+    announcement - now <= 7 * 24 * 60 * 60_000 &&
+    (capacity?.spendable ?? 0) > 0 &&
+    provider.usageLimits?.windows.some(
+      (window) =>
+        window.kind === "weekly" &&
+        !window.modelIds &&
+        !window.providerIds &&
+        (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
+    ) === true;
+  if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
+    return { ...(capacity ?? { spare: null, spendable: null }), resetPriority };
+  }
+
+  return fresh && capacity && capacity.spendable > 0 ? { ...capacity, resetPriority } : null;
 }
 
 // Bars show quota remaining, so even pace tracks time remaining.

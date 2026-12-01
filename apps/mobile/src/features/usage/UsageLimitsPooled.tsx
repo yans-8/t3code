@@ -9,7 +9,7 @@ import {
   collectLimitPools,
   displayLimitWindows,
   paceRemainingPercent,
-  usagePaceWindow,
+  usagePaceWindow as providerPaceWindow,
   remainingPercent,
   type LimitAccount,
   type LimitPoolMember,
@@ -21,7 +21,7 @@ import {
   cursorUsageWindowDetails,
 } from "@t3tools/shared/usageLimitsCopy";
 import { AsyncResult } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -884,6 +884,15 @@ function quotaSourceTitle(label: string, driver: "antigravity" | "codex" | "clau
   return label;
 }
 
+function usagePaceWindow(
+  driver: Parameters<typeof providerPaceWindow>[0],
+  limits: Parameters<typeof providerPaceWindow>[1],
+  window: ServerProviderUsageWindow,
+  now: number,
+) {
+  return providerPaceWindow(driver, limits, window, now, true);
+}
+
 function splitAccountWindows(windows: ReadonlyArray<ServerProviderUsageWindow>): {
   readonly primary: ServerProviderUsageWindow | null;
   readonly short: ServerProviderUsageWindow | null;
@@ -1018,7 +1027,10 @@ export function UsageLimitsSection({
             const reset = resetLabels(pacingWindow, now, m);
             const resetCompact =
               reset && pacingWindow !== column.window
-                ? gt("Credit expires {time}", { time: reset.compact })
+                ? Date.parse(pacingWindow.resetsAt ?? "") ===
+                  Date.parse(column.account.limits.announcedWeeklyResetAt ?? "")
+                  ? gt("Resets {time}", { time: reset.compact })
+                  : gt("Credit expires {time}", { time: reset.compact })
                 : (reset?.compact ?? null);
             items.push({
               key,
@@ -1059,7 +1071,10 @@ export function UsageLimitsSection({
           const reset = resetLabels(pacingWindow, now, m);
           const resetCompact =
             reset && pacingWindow !== window
-              ? gt("Credit expires {time}", { time: reset.compact })
+              ? Date.parse(pacingWindow.resetsAt ?? "") ===
+                Date.parse(member.account.limits.announcedWeeklyResetAt ?? "")
+                ? gt("Resets {time}", { time: reset.compact })
+                : gt("Credit expires {time}", { time: reset.compact })
               : (reset?.compact ?? null);
           items.push({
             key,
@@ -1274,7 +1289,10 @@ export function UsageLimitsSection({
                     const reset = resetLabels(pacingWindow, now, m);
                     const resetCompact =
                       reset && pacingWindow !== member.window
-                        ? gt("Credit expires {time}", { time: reset.compact })
+                        ? Date.parse(pacingWindow.resetsAt ?? "") ===
+                          Date.parse(member.account.limits.announcedWeeklyResetAt ?? "")
+                          ? gt("Resets {time}", { time: reset.compact })
+                          : gt("Credit expires {time}", { time: reset.compact })
                         : (reset?.compact ?? null);
                     const shortWindow = member.account.limits.windows.find(
                       (candidate) =>
@@ -1390,7 +1408,10 @@ export function UsageLimitsSection({
                     const reset = resetLabels(pacingWindow, now, m);
                     const resetCompact =
                       reset && pacingWindow !== window
-                        ? gt("Credit expires {time}", { time: reset.compact })
+                        ? Date.parse(pacingWindow.resetsAt ?? "") ===
+                          Date.parse(account.limits.announcedWeeklyResetAt ?? "")
+                          ? gt("Resets {time}", { time: reset.compact })
+                          : gt("Credit expires {time}", { time: reset.compact })
                         : (reset?.compact ?? null);
                     const segmentColor =
                       normalizeProviderAccentColor(account.accentColor) ?? poolColor;
@@ -1544,6 +1565,16 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const pacingWindow =
     account && window ? usagePaceWindow(account.driver, account.limits, window, now) : window;
   const evenPace = pacingWindow ? paceRemainingPercent(pacingWindow, now) : null;
+  const announcedAt = account?.limits.announcedWeeklyResetAt;
+  const pacedToAnnouncement =
+    pacingWindow !== undefined &&
+    announcedAt !== undefined &&
+    Date.parse(pacingWindow.resetsAt ?? "") === Date.parse(announcedAt);
+  const staleAfterAnnouncement =
+    window?.kind === "weekly" &&
+    announcedAt !== undefined &&
+    Date.parse(announcedAt) <= now &&
+    !(Date.parse(account?.limits.checkedAt ?? "") >= Date.parse(announcedAt));
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
@@ -1609,9 +1640,17 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   </T>
                 </Text>
               ) : null}
-              {evenPace !== null ? (
+              {staleAfterAnnouncement ? (
                 <Text className="text-sm text-foreground-muted">
-                  {pacingWindow === window ? (
+                  <T>Refresh usage to check the announced refill.</T>
+                </Text>
+              ) : evenPace !== null ? (
+                <Text className="text-sm text-foreground-muted">
+                  {pacedToAnnouncement ? (
+                    <T>
+                      Announced refill pace: <Var>{evenPace}</Var>% left by now
+                    </T>
+                  ) : pacingWindow === window ? (
                     <T>
                       Even pace: <Var>{evenPace}</Var>% left by now
                     </T>

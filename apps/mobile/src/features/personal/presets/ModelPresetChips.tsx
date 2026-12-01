@@ -12,11 +12,13 @@ import {
   type ProjectId,
   type ServerConfig,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type { MenuAction } from "@react-native-menu/menu";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
-import { Pressable, ScrollView } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
+import { AppText } from "../../../components/ui/AppText";
 import { Chip } from "../../../components/ui/Chip";
 import * as Dialog from "../../../components/ui/Dialog";
 import { Menu } from "../../../components/ui/Menu";
@@ -25,6 +27,7 @@ import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/server";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
 import { renameModelPreset } from "./renameModelPreset";
+import { preservePresetSpeed, resolveRecommendedModelPresets } from "./recommendedModelPresets";
 
 function normalizeOptions(options: ModelSelection["options"]) {
   return [...(options ?? [])].sort((left, right) => left.id.localeCompare(right.id));
@@ -96,6 +99,8 @@ export function ModelPresetChips(props: {
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly currentSelection: ModelSelection | null;
+  readonly now: number;
+  readonly lockedProviderInstanceId?: ModelSelection["instanceId"] | undefined;
   readonly onApply: (selection: ModelSelection) => void;
 }) {
   const gt = useGT();
@@ -104,6 +109,15 @@ export function ModelPresetChips(props: {
   if (environmentId === null) return null;
   const config = configs.get(environmentId);
   const presets = config?.settings.modelPresets ?? [];
+  const recommendations =
+    config &&
+    resolveRecommendedModelPresets(
+      config,
+      props.projectId,
+      resolveProjectSettings(config.settings, props.projectId).settings.defaultModelSelection,
+      props.now,
+      props.lockedProviderInstanceId,
+    );
 
   const saveCurrent = () => {
     if (currentSelection === null) return;
@@ -167,61 +181,105 @@ export function ModelPresetChips(props: {
   };
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 8 }}
-    >
-      {presets.map((preset, index) => {
-        const readiness = modelPresetReadiness(config, preset, props.projectId);
-        return (
-          <Menu
-            key={preset.id}
-            actions={presetActions(preset, index)}
-            shouldOpenOnLongPress
-            onPressAction={({ nativeEvent }) => handlePresetAction(preset, nativeEvent.event)}
+    <>
+      {config && recommendations && recommendations.length > 0 ? (
+        <View>
+          <AppText className="px-5 text-sm font-t3-semibold">{gt("Recommended")}</AppText>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingTop: 4,
+              paddingBottom: 4,
+              gap: 8,
+            }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt("Use preset {name}: {summary}", {
-                name: preset.name,
-                summary: readiness.summary,
-              })}
-              accessibilityHint={readiness.reason ?? undefined}
-              onPress={() => {
-                if (!readiness.ready) {
-                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-                  Dialog.alert(
-                    gt("{name} unavailable", { name: preset.name }),
-                    readiness.reason ?? gt("This preset is not available right now."),
-                  );
-                  return;
-                }
-                void Haptics.selectionAsync();
-                props.onApply(preset.modelSelection);
-              }}
-              className="min-h-11 justify-center"
-              style={{ opacity: readiness.ready ? 1 : 0.45 }}
-            >
-              <Chip
-                label={preset.name}
-                icon="slider.horizontal.3"
-                selected={sameSelection(preset.modelSelection, currentSelection)}
-              />
-            </Pressable>
-          </Menu>
-        );
-      })}
-      {currentSelection !== null ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt("Save the current model as a preset")}
-          onPress={saveCurrent}
-          className="min-h-11 justify-center"
-        >
-          <Chip label={gt("Save current")} icon="plus" />
-        </Pressable>
+            {recommendations.map((recommendation) => {
+              const { mode, provider } = recommendation;
+              const modeName =
+                mode === "quick" ? gt("Quick") : mode === "work" ? gt("Work") : gt("Deep");
+              const account = provider.displayName ?? provider.instanceId;
+              const name = gt("{name} · {account}", { name: modeName, account });
+              const selection = recommendation.usesSavedDefault
+                ? recommendation.selection
+                : preservePresetSpeed(recommendation.selection, currentSelection, config.providers);
+              const selected = sameSelection(selection, currentSelection);
+              return (
+                <Pressable
+                  key={mode}
+                  accessibilityRole="button"
+                  accessibilityLabel={name}
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    if (!selected) void Haptics.selectionAsync();
+                    props.onApply(selection);
+                  }}
+                  className="min-h-11 justify-center"
+                >
+                  <Chip label={name} selected={selected} />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
       ) : null}
-    </ScrollView>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 8 }}
+      >
+        {presets.map((preset, index) => {
+          const readiness = modelPresetReadiness(config, preset, props.projectId);
+          return (
+            <Menu
+              key={preset.id}
+              actions={presetActions(preset, index)}
+              shouldOpenOnLongPress
+              onPressAction={({ nativeEvent }) => handlePresetAction(preset, nativeEvent.event)}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Use preset {name}: {summary}", {
+                  name: preset.name,
+                  summary: readiness.summary,
+                })}
+                accessibilityHint={readiness.reason ?? undefined}
+                onPress={() => {
+                  if (!readiness.ready) {
+                    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                    Dialog.alert(
+                      gt("{name} unavailable", { name: preset.name }),
+                      readiness.reason ?? gt("This preset is not available right now."),
+                    );
+                    return;
+                  }
+                  void Haptics.selectionAsync();
+                  props.onApply(preset.modelSelection);
+                }}
+                className="min-h-11 justify-center"
+                style={{ opacity: readiness.ready ? 1 : 0.45 }}
+              >
+                <Chip
+                  label={preset.name}
+                  icon="slider.horizontal.3"
+                  selected={sameSelection(preset.modelSelection, currentSelection)}
+                />
+              </Pressable>
+            </Menu>
+          );
+        })}
+        {currentSelection !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt("Save the current model as a preset")}
+            onPress={saveCurrent}
+            className="min-h-11 justify-center"
+          >
+            <Chip label={gt("Save current")} icon="plus" />
+          </Pressable>
+        ) : null}
+      </ScrollView>
+    </>
   );
 }

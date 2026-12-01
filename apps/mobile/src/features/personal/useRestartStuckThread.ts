@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/personal/stuck-threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { MessageId, type RunId } from "@t3tools/contracts";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { msg } from "gt-react-native";
 import { useRef, useState } from "react";
 

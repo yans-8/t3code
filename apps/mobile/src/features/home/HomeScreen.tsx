@@ -658,11 +658,11 @@ export function HomeScreen(props: HomeScreenProps) {
         }))
       )
         return;
-      await moveThreadsToFolder([thread], folder);
+      await moveThreadsToFolder([thread], folder, false);
       return;
     }
     if (section === "active" && from === "active" && source.folderId) {
-      const unfiled = await moveThreadsToFolder([thread], null);
+      const unfiled = await moveThreadsToFolder([thread], null, false);
       if (!unfiled) return;
       const target = drop.row;
       if (
@@ -684,7 +684,7 @@ export function HomeScreen(props: HomeScreenProps) {
         : null;
     if (await handleMoveThread(thread, { section, targetId, placement: drop.placement })) {
       if (section === "active" && threadFolderIdOf(thread.source.tags, folderIds) !== null)
-        await moveThreadsToFolder([thread], null);
+        await moveThreadsToFolder([thread], null, false);
     }
   };
   const drag = useThreadListDrag({

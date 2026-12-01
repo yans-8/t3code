@@ -37,7 +37,7 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { AsyncResult } from "effect/reactivity";
 import {
   createContext,
@@ -332,6 +332,7 @@ type ThreadSettingsSessionValue = {
   readonly projectId: ProjectId | null;
   readonly applyPreset: ((selection: ModelSelection) => boolean) | null;
   readonly providerInstanceId?: ProviderInstanceId;
+  readonly lockedProviderInstanceId?: ProviderInstanceId | undefined;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly favoriteKeys: ReadonlySet<string>;
   readonly favoritesLoaded: boolean;
@@ -682,6 +683,7 @@ function ThreadSettingsSessionProvider(
     projectId: props.projectId,
     applyPreset,
     providerInstanceId: props.providerInstanceId,
+    lockedProviderInstanceId: props.lockedProviderInstanceId,
     providerGroups,
     manageHidden,
     setManageHidden,
@@ -1292,6 +1294,8 @@ function ThreadSettingsMainContent(props: {
               environmentId={session.environmentId}
               projectId={session.projectId}
               currentSelection={session.displayedModelSelection}
+              lockedProviderInstanceId={session.lockedProviderInstanceId}
+              now={now}
               onApply={(selection) => {
                 if (session.applyPreset?.(selection) !== false) props.onClose();
               }}

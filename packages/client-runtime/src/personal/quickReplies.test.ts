@@ -201,22 +201,32 @@ describe("contextualQuickReplies", () => {
     [
       "numbered options",
       "There are three ways to do it:\n\n1. Patch the parser\n2. Rewrite the lexer\n3. Add a shim\n\nWhich one do you prefer?",
-      ["1", "2", "3"],
+      ["Patch the parser", "Rewrite the lexer", "Add a shim"],
     ],
     [
       "loose numbered options with option word",
       "**Option 1:** keep the cache\n\n**Option 2:** drop the cache\n\nPick one and I will start.",
-      ["1", "2"],
+      ["Keep the cache", "Drop the cache"],
     ],
     [
       "lettered options",
       "A) Ship it now\nB) Wait for review\nC) Split the PR\nD) Abandon\n\nChoose one.",
-      ["A", "B", "C"],
+      ["Ship it now", "Wait for review", "Split the PR", "Abandon"],
     ],
     [
       "numbered steps with a yes/no question",
       "Steps:\n1. Update the schema\n2. Backfill rows\n\nShould I proceed?",
       ["Yes", "No"],
+    ],
+    [
+      "numbered instructions followed by a reference to an option",
+      "1. Shut down the Mac.\n2. Open Disk Utility.\n3. Run First Aid.\n\nIf it fails, leave the **Erase** option alone. Tell me what First Aid reported.",
+      [],
+    ],
+    [
+      "numbered instructions followed by another instruction",
+      "1. Shut down the Mac.\n2. Start in Recovery.\n\nChoose Disk Utility from the sidebar.",
+      [],
     ],
     ["plan proposal", "Here's the plan: split the file, move the tests, update imports.", ["Go"]],
     ["next I'll", "The audit is clean. Next I'll wire the settings row and add tests.", ["Go"]],
@@ -269,6 +279,12 @@ describe("contextualQuickReplies", () => {
     expect(run("Should I fix them?", { predicted: "yes" })).toEqual(["yes", "Yes, fix them", "No"]);
     expect(run("Want me to continue?", { predicted: "Go" })).toEqual(["Go", "Yes", "No"]);
     expect(run("Here's the plan: do it.", { predicted: "go" })).toEqual(["go"]);
+  });
+
+  it("shows explicit choices ahead of a generic prediction", () => {
+    expect(
+      run("A. Reuse the draft\nB. Start fresh\n\nChoose one.", { predicted: "Go ahead" }),
+    ).toEqual(["Reuse the draft", "Start fresh"]);
   });
 
   it("caps the row at four chips", () => {

@@ -4,6 +4,10 @@ import {
 } from "@t3tools/client-runtime/personal/open-thread-tabs";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { NavigationState } from "@react-navigation/native";
+import { requireOptionalNativeModule } from "expo";
+import { AppState } from "react-native";
+import { installHapticAcknowledgment } from "../../lib/appHapticAcknowledgment";
+import { acknowledgeAsync, setHapticsEnabled } from "../../lib/appHaptics";
 import { AsyncResult } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -19,7 +23,31 @@ import { PERSONAL_SHELL } from "./personal-shell";
 /** Starts the personal shell's services: the settings import, the stuck watch and Next. */
 export function installPersonalServices(): () => void {
   if (!PERSONAL_SHELL) return () => {};
-  const disposers = [installHostClientSettingsImport(), installNeedsYou()];
+  const native = requireOptionalNativeModule<{ setHapticsEnabled?: (enabled: boolean) => void }>(
+    "T3NativeControls",
+  );
+  let appliedHaptics: boolean | undefined;
+  const disposeHaptics = appAtomRegistry.subscribe(
+    mobilePreferencesAtom,
+    (result) => {
+      if (!AsyncResult.isSuccess(result)) return;
+      const enabled = result.value.hapticsEnabled !== false;
+      if (appliedHaptics === enabled) return;
+      appliedHaptics = enabled;
+      setHapticsEnabled(enabled);
+      native?.setHapticsEnabled?.(enabled);
+    },
+    { immediate: true },
+  );
+  const disposeAcknowledgment = installHapticAcknowledgment(() => {
+    if (AppState.currentState === "active") void acknowledgeAsync();
+  });
+  const disposers = [
+    installHostClientSettingsImport(),
+    installNeedsYou(),
+    disposeHaptics,
+    disposeAcknowledgment,
+  ];
   return () => {
     for (const dispose of disposers) dispose();
   };

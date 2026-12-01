@@ -1,5 +1,5 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { msg, useMessages } from "gt-react-native";
 import {
   useEffect,
@@ -350,7 +350,7 @@ export function useThreadListDrag(input: {
       if (!didActivate) {
         didActivate = true;
         input.onLift();
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         paint(current);
         setLifted(current);
       } else {
@@ -398,7 +398,7 @@ export function useThreadListDrag(input: {
     if (target) {
       const { source } = current;
       const { drop } = target;
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft);
       saving.current = true;
       const save =
         source.type === "v2-thread"

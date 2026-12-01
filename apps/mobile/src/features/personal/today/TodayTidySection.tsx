@@ -15,7 +15,7 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT, useMessages } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";

@@ -1,12 +1,14 @@
 import { useIsFocused } from "@react-navigation/native";
 import {
   nextThreadAnnouncement,
+  type ThreadActivitySnapshot,
   type ThreadAnnouncementMemory,
 } from "@t3tools/client-runtime/state/thread-activity-announcement";
 import { useEffect, useRef } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 
 import { m } from "../../i18n/messages";
+import { notificationAsync, NotificationFeedbackType } from "../../lib/appHaptics";
 import { useAppActive } from "../../lib/appState";
 import {
   nextThreadActivitySnapshot,
@@ -14,11 +16,26 @@ import {
   type ThreadActivityMemory,
 } from "./threadStatusAnnouncement";
 
+function threadStatusHaptic({ status, requestId, runId, runStatus }: ThreadActivitySnapshot) {
+  if ((status === "approval" || status === "input") && requestId !== null) {
+    return { key: `request:${requestId}`, type: NotificationFeedbackType.Warning };
+  }
+  if (status !== "idle" || runId === null) return null;
+  if (runStatus === "failed") {
+    return { key: `run:${runId}`, type: NotificationFeedbackType.Error };
+  }
+  if (runStatus === "completed") {
+    return { key: `run:${runId}`, type: NotificationFeedbackType.Success };
+  }
+  return null;
+}
+
 /** Tells VoiceOver and TalkBack when the open thread starts working, needs the user, or finishes. */
 export function useThreadStatusAnnouncements({
   threadKey,
   subject,
   detailBehind,
+  connected,
   approvalRequestId,
   userInputRequestId,
   shellRequestId,
@@ -32,17 +49,19 @@ export function useThreadStatusAnnouncements({
   readonly subject: string | null;
   /** See isDetailBehindShell. */
   readonly detailBehind: boolean;
+  readonly connected: boolean;
 }) {
   // A retained route stays mounted under the screen above it; it speaks only while shown,
   // and starts from a silent baseline when it is shown again.
   const focused = useIsFocused();
   const appActive = useAppActive();
-  const activeKey = focused && appActive ? threadKey : null;
+  const activeKey = focused && appActive && connected ? threadKey : null;
   const memoryRef = useRef<{
     threadKey: string;
     activity: ThreadActivityMemory;
     announcement: ThreadAnnouncementMemory;
   } | null>(null);
+  const hapticMemory = useRef<{ threadKey: string; keys: Set<string> } | null>(null);
   const runId = run?.runId ?? null;
   const runStatus = run?.status ?? null;
 
@@ -64,6 +83,16 @@ export function useThreadStatusAnnouncements({
     });
     const next = nextThreadAnnouncement(previous?.announcement ?? null, activity.snapshot, m);
     memoryRef.current = { threadKey: activeKey, activity, announcement: next.memory };
+    if (Platform.OS === "ios") {
+      if (hapticMemory.current?.threadKey !== activeKey) {
+        hapticMemory.current = { threadKey: activeKey, keys: new Set() };
+      }
+      const feedback = threadStatusHaptic(activity.snapshot);
+      if (feedback !== null && !hapticMemory.current.keys.has(feedback.key)) {
+        hapticMemory.current.keys.add(feedback.key);
+        if (next.announcement !== null) void notificationAsync(feedback.type);
+      }
+    }
     // Queued, like the web's polite region, so VoiceOver doesn't cut off what it is reading.
     if (next.announcement !== null) {
       AccessibilityInfo.announceForAccessibilityWithOptions(

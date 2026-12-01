@@ -14,7 +14,7 @@ import {
   type EmailDraft,
 } from "@t3tools/client-runtime/personal/email-cards";
 import { useIsFocused } from "@react-navigation/native";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";

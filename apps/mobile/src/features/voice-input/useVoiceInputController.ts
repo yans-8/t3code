@@ -5,6 +5,7 @@ import {
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 
+import { acknowledgeHaptic } from "../../lib/appHapticAcknowledgment";
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { consumeRecoveredWords, recoveredDictation, recoveryKey } from "./interruptedWords";
 import { subscribeDeviceMark } from "../threads/personal/deviceMarks";
@@ -59,6 +60,7 @@ export function useVoiceInputController(input: {
           commit.current = { text };
           if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
             latestInput.current.onChangeSelection(selection);
+            acknowledgeHaptic();
           }
         },
         captured.selection,

@@ -6,6 +6,15 @@ import Security
 import UIKit
 import UniformTypeIdentifiers
 
+enum T3AppHaptics {
+  private static let key = "t3.appHapticsEnabled"
+
+  static var enabled: Bool {
+    get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+    set { UserDefaults.standard.set(newValue, forKey: key) }
+  }
+}
+
 @ExpoModule("T3NativeControls")
 public final class T3NativeControlsModule: Module {
   private let presentationSources = T3PresentationSources()
@@ -20,6 +29,7 @@ public final class T3NativeControlsModule: Module {
 
   public func definition() -> ModuleDefinition {
     Events("videoPlaybackChange")
+    Function("setHapticsEnabled") { (enabled: Bool) in T3AppHaptics.enabled = enabled }
     Constants {
       if #available(iOS 26.0, *) {
         return [

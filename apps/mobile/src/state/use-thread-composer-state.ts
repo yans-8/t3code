@@ -1,3 +1,4 @@
+import { acknowledgeHaptic } from "../lib/appHapticAcknowledgment";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import {
   seedPublicLinkCards,
@@ -907,6 +908,7 @@ export function useThreadComposerState(input: {
     const messageId = MessageId.make(metadata.messageId);
     onWillEnqueue?.();
     clearThreadComposerError(threadKey);
+    const queuedOffline = selectedEnvironmentRuntime?.connectionState !== "connected";
     const enqueuePromise = enqueueThreadOutboxMessage({
       environmentId: selectedThreadShell.environmentId,
       threadId: selectedThreadShell.id,
@@ -929,6 +931,7 @@ export function useThreadComposerState(input: {
     if (freshContext) setFreshSessionPending(threadKey, false);
     enqueuePromise.then(
       () => {
+        if (queuedOffline) acknowledgeHaptic();
         setKeepFullHistory(threadKey, false);
         scheduleUnusedComposerAttachmentCleanup(attachments);
       },

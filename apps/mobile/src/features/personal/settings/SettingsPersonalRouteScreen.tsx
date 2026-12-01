@@ -22,7 +22,7 @@ import {
 } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { AsyncResult } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
@@ -46,7 +46,7 @@ import { Sheet } from "../../../components/ui/Sheet";
 import { Toast } from "../../../components/ui/Toast";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { mobilePreferencesAtom } from "../../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { environmentProjects } from "../../../state/projects";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../../state/server";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
@@ -205,6 +205,7 @@ function writeServerSettings(environmentId: EnvironmentId, patch: ServerSettings
 function PhonePreferencesSection(props: { readonly settings: PersonalClientSettings }) {
   const gt = useGT();
   const { settings } = props;
+  const preferences = useAtomValue(mobilePreferencesAtom);
   return (
     <SettingsSection
       title={gt("Phone preferences")}
@@ -212,6 +213,15 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
         "Overrides on this phone. Toggling here stays local; untouched settings follow your Mac.",
       )}
     >
+      <SettingsSwitchRow
+        tapRow
+        label={gt("Haptic feedback")}
+        value={!AsyncResult.isSuccess(preferences) || preferences.value.hapticsEnabled !== false}
+        onValueChange={(hapticsEnabled) => {
+          void runAtomCommand(appAtomRegistry, saveMobilePreferences, { hapticsEnabled });
+        }}
+      />
+      <RowDivider />
       <View className="gap-2 bg-grouped-card px-4 py-3">
         <Text textRole="body" className="font-t3-medium text-foreground">
           {gt("Read aloud speed")}

@@ -5,7 +5,6 @@ import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, View } from "react-native";
-import * as Haptics from "expo-haptics";
 import { useSharedValue } from "react-native-reanimated";
 
 import { ComposerRunStatus } from "../../../components/ComposerToolbar";
@@ -218,7 +217,6 @@ export function LaneComposer({
               <ComposerDictationCancelAction
                 presentation={voicePresentation}
                 onCancel={() => {
-                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                   voiceInput.cancel();
                 }}
               />
@@ -245,7 +243,6 @@ export function LaneComposer({
                     variant="primary"
                     accessibilityLabel={gt("Send dictation")}
                     onPress={() => {
-                      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       void finishAndSendVoice();
                     }}
                   />
@@ -316,7 +313,6 @@ export function LaneComposer({
               setHeldVoice(false);
               setHoldCancelArmed(false);
               setVoiceHoldStartedAsPrimary(false);
-              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               void finishAndSendVoice();
             }}
             onHoldCancel={() => {

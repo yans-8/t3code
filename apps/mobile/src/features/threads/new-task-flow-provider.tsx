@@ -3,6 +3,8 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { useNowMinuteMs } from "../../lib/clock";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { resolveRecommendedModelPresets } from "../personal/presets/recommendedModelPresets";
 import { m, type MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
 import React, { useRef, useState } from "react";
@@ -471,6 +473,20 @@ export function NewTaskFlowProvider(
     projectSettings.settings.defaultModelSelection,
     selectedProject?.id ?? null,
   );
+  const recommendedWork =
+    PERSONAL_SHELL &&
+    draftModelSelection === null &&
+    projectDefaultModelSelection === null &&
+    projectSettings.settings.defaultModelSelection === null &&
+    projectSettings.sources.defaultModelSelection !== "project"
+      ? (resolveRecommendedModelPresets(
+          selectedEnvironmentServerConfig,
+          selectedProject?.id ?? null,
+          null,
+          modelSelectionNow,
+        ).find(({ mode }) => mode === "work")?.selection ?? null)
+      : null;
+  const defaultModelSelection = projectDefaultModelSelection ?? recommendedWork;
   const stickyModelSelection = resolveDefaultableModelSelection(
     selectedEnvironmentServerConfig,
     storedStickyModelSelection,
@@ -478,21 +494,20 @@ export function NewTaskFlowProvider(
   );
   const modelOptions = buildModelOptions(
     selectedEnvironmentServerConfig,
-    draftModelSelection ?? projectDefaultModelSelection ?? stickyModelSelection,
+    draftModelSelection ?? defaultModelSelection ?? stickyModelSelection,
     undefined,
     selectedProject?.id ?? null,
   );
 
   const selectedDefaultModel = resolveNewTaskModelSelection({
     draftSelection: draftModelSelection,
-    projectDefaultSelection: projectDefaultModelSelection,
+    projectDefaultSelection: defaultModelSelection,
     stickySelection: stickyModelSelection,
     modelOptions,
   });
   const selectedModel = resolveNewThreadModelSelection({
     defaultSelection: selectedDefaultModel,
-    explicitSelection:
-      draftModelSelection ?? (projectDefaultModelSelection ? null : stickyModelSelection),
+    explicitSelection: draftModelSelection ?? (defaultModelSelection ? null : stickyModelSelection),
     fallbackSelection: selectedEnvironmentServerConfig?.settings.fallbackModelSelection ?? null,
     providers: selectedEnvironmentServerConfig?.providers ?? [],
     ...(selectedEnvironmentServerConfig

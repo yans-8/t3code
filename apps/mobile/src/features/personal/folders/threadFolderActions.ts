@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-folders";
 import { MAX_THREAD_FOLDERS, type EnvironmentId, type ThreadFolder } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { msg } from "gt-react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
@@ -109,6 +109,7 @@ export async function reorderThreadFolders(
 export async function moveThreadsToFolder(
   threads: ReadonlyArray<FolderThread>,
   folderId: string | null,
+  feedback = true,
 ): Promise<boolean> {
   const results = await Promise.all(
     threads.map(async (thread) => {
@@ -126,7 +127,7 @@ export async function moveThreadsToFolder(
   );
   const failure = results.find((result) => result !== null && !isAtomCommandInterrupted(result));
   if (failure == null) {
-    void Haptics.selectionAsync();
+    if (feedback) void Haptics.selectionAsync();
     return true;
   }
   Dialog.alert(m(msg("Could not move the thread")), failureText(failure));

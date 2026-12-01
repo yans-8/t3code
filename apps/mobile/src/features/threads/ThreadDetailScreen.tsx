@@ -22,8 +22,8 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import { useChildThreadInputs, useThreadReportedModelSelection } from "../../state/entities";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
+import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import {
   effectiveSnoozed,
   threadWokeAt,
@@ -88,7 +88,8 @@ import { AuthOrchestrationOperateScope, isProviderNativeSubagentThread } from "@
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
-import * as Haptics from "expo-haptics";
+import { threadStreamHaptics } from "./threadStreamHaptics";
+import * as Haptics from "../../lib/appHaptics";
 import {
   useCallback,
   useEffect,
@@ -177,7 +178,6 @@ import {
   threadEnvironment,
 } from "../../state/threads";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { threadStreamHaptics } from "./threadStreamHaptics";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScopeDenied } from "../../state/session";
@@ -355,9 +355,13 @@ const ComposerPanels = Platform.OS === "android" ? Animated.ScrollView : Animate
 // A child, so focus and app state changes do not re-render the thread body.
 // The native stack keeps covered screens mounted, so gate on focus too.
 function ThreadStreamHaptics(props: { readonly threadRef: ScopedThreadRef | null }) {
-  const screenIsFocused = useIsFocused();
-  const appIsActive = useAppActive();
-  useAtomMount(threadStreamHaptics(screenIsFocused && appIsActive ? props.threadRef : null));
+  const streamFocused = useIsFocused();
+  const streamAppActive = useAppActive();
+  useAtomMount(
+    threadStreamHaptics(
+      Platform.OS !== "ios" && streamFocused && streamAppActive ? props.threadRef : null,
+    ),
+  );
   return null;
 }
 

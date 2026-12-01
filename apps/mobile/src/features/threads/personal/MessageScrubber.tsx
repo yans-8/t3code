@@ -6,7 +6,7 @@ import {
   scrubberScrollOffset,
   scrubberTickTopPercent,
 } from "@t3tools/client-runtime/personal/message-scrubber";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { useRef, useState, type RefObject } from "react";
 import { View, type GestureResponderEvent } from "react-native";

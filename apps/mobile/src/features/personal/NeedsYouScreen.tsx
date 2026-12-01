@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";

@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import { resolveMessageActions } from "@t3tools/client-runtime/personal/message-actions";
 import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-reply";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { useContext } from "react";
 import { Platform, Pressable, View, type ColorValue } from "react-native";

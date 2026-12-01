@@ -26,7 +26,7 @@ import {
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import {
   type ReactNode,
@@ -64,6 +64,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/pre
 import { useEnvironmentShellReadiness } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { refreshArchivedThreadsForEnvironment } from "../../archive/useArchivedThreadSnapshots";
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 import { useNeedsYouQueue } from "../needs-you-state";
 import { listNeedsYouLaneShells } from "./needsYouLanes";
@@ -177,7 +178,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
     cycleLane,
   );
 
-  const settle = useAtomCommand(threadEnvironment.settle, { reportFailure: false });
+  const archive = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
   const unsettle = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
   const unarchive = useAtomCommand(threadEnvironment.unarchive, { reportFailure: false });
   const [closingKeys, setClosingKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -195,7 +196,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const closeLane = async (lane: Lane) => {
     if (closingKeys.has(lane.key)) return;
     setClosingKeys((current) => new Set([...current, lane.key]));
-    const result = await settle({
+    const result = await archive({
       environmentId: lane.ref.environmentId,
       input: { threadId: lane.ref.threadId },
     });
@@ -205,11 +206,12 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
       return next;
     });
     if (result._tag === "Failure") {
-      Dialog.alert(gt("Could not close the lane"), gt("The thread could not be settled."));
+      Dialog.alert(gt("Could not close the lane"), gt("The thread could not be archived."));
       return;
     }
+    refreshArchivedThreadsForEnvironment(lane.ref.environmentId);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    showClosedNotice(lane, "unsettle");
+    showClosedNotice(lane, "unarchive");
   };
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Closed notice offers Undo for five seconds, then goes
@@ -234,7 +236,9 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
         : await unarchive({ ...input, input: { threadId: closed.lane.ref.threadId } });
     if (result._tag === "Failure") {
       Dialog.alert(gt("Could not reopen the lane"), gt("The thread could not be reopened."));
+      return;
     }
+    if (closed.undo === "unarchive") refreshArchivedThreadsForEnvironment(input.environmentId);
   };
 
   // Also notice lanes closed externally (agent settling itself or coordinator refresh).

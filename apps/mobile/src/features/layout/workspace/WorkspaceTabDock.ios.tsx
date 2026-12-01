@@ -10,6 +10,7 @@ import {
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { selectionAsync } from "../../../lib/appHaptics";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { nativeSidebarColumnWidth } from "../../../lib/layout";
 import { useDeviceType } from "../../../native/native-layout-metrics";
@@ -139,6 +140,7 @@ function PersonalPhoneDock(props: {
   const tabCount = tabs.length;
   const [previewIndex, setPreviewIndex] = useState(-1);
   const dragIndex = useSharedValue(-1);
+  const lastTick = useSharedValue(0);
   const tabIndexAt = (x: number, y: number) => {
     "worklet";
     if (x < 0 || x >= tabWidth || y < 0 || y >= PHONE_DOCK_HEIGHT) return -1;
@@ -151,6 +153,11 @@ function PersonalPhoneDock(props: {
     if (index === dragIndex.get()) return;
     dragIndex.set(index);
     scheduleOnRN(setPreviewIndex, index);
+    const now = Date.now();
+    if (index >= 0 && now - lastTick.get() >= 75) {
+      lastTick.set(now);
+      scheduleOnRN(selectionAsync);
+    }
   };
   const finishDrag = (index: number) => {
     setPreviewIndex(-1);
@@ -162,7 +169,11 @@ function PersonalPhoneDock(props: {
     maxPointers: 1,
     activeOffsetX: [-8, 8],
     failOffsetY: [-12, 12],
-    onActivate: updatePreview,
+    onActivate: (event) => {
+      "worklet";
+      lastTick.set(Date.now());
+      updatePreview(event);
+    },
     onUpdate: updatePreview,
     onDeactivate: (event) => {
       "worklet";
@@ -206,7 +217,10 @@ function PersonalPhoneDock(props: {
                     accessibilityState={{ selected }}
                     accessibilityValue={badge ? { text: badge } : undefined}
                     className="min-w-0 flex-1 items-center justify-center"
-                    onPress={() => onSelect(tab)}
+                    onPress={() => {
+                      if (!selected) void selectionAsync();
+                      onSelect(tab);
+                    }}
                   >
                     <View
                       pointerEvents="none"

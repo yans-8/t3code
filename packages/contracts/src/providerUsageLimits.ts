@@ -52,6 +52,8 @@ export const ServerProviderUsageLimits = Schema.Struct({
   zeroSpendCap: Schema.optional(Schema.Boolean),
   credentialFingerprint: Schema.optional(TrimmedNonEmptyString),
   resetCredits: Schema.optional(ServerProviderResetCredits),
+  /** Host-announced Codex weekly refill used for pacing. */
+  announcedWeeklyResetAt: Schema.optional(IsoDateTime),
   externalUsage: Schema.optional(
     Schema.Struct({
       label: TrimmedNonEmptyString,

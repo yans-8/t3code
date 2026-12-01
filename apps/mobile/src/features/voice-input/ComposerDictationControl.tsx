@@ -1,5 +1,5 @@
 import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import * as Haptics from "expo-haptics";
+import * as Haptics from "../../lib/appHaptics";
 import { useGT } from "gt-react-native";
 import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
@@ -621,11 +621,9 @@ export function ComposerDictationStartAction(props: {
       if (!session.cancelArmed && session.lastTranslationY <= HOLD_LOCK_Y) {
         session.settled = true;
         if (holdTranslationX) holdTranslationX.set(0);
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
         props.onHoldLock?.();
         return;
       }
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       props.onHoldActive?.();
     }, HOLD_TO_SEND_MS);
   });
@@ -639,21 +637,18 @@ export function ComposerDictationStartAction(props: {
       clearHoldGestureTimer(session);
       session.settled = true;
       if (holdTranslationX) holdTranslationX.set(0);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       props.onHoldCancel?.();
       return;
     }
 
     if (!session.cancelArmed && translationX <= HOLD_CANCEL_ARM_X) {
       session.cancelArmed = true;
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Rigid);
       props.onHoldCancelArmed?.();
       return;
     }
 
     if (session.cancelArmed && translationX > HOLD_CANCEL_DISARM_X) {
       session.cancelArmed = false;
-      void Haptics.selectionAsync();
       props.onHoldCancelDisarmed?.();
       return;
     }
@@ -662,7 +657,6 @@ export function ComposerDictationStartAction(props: {
       clearHoldGestureTimer(session);
       session.settled = true;
       if (holdTranslationX) holdTranslationX.set(0);
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       props.onHoldLock?.();
     }
   });
@@ -683,7 +677,6 @@ export function ComposerDictationStartAction(props: {
     session.settled = true;
 
     if (session.cancelArmed || (wasCancelled && !session.fingerLifted)) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
       props.onHoldCancel?.();
     } else if (session.holdConfirmed) {
       props.onHoldRelease?.();
@@ -750,6 +743,7 @@ export function ComposerDictationStartAction(props: {
             return;
           }
         }
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         props.onStart();
       }}
     />
