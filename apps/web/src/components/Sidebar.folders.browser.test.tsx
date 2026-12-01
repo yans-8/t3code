@@ -348,6 +348,10 @@ describe("sidebar personal folders", () => {
       expect(pinX(continuedRow)).toBeCloseTo(x);
       expect(pinX(laneRow)).toBeCloseTo(x);
       expect(pinX(shortcut)).toBeCloseTo(x);
+      expect(
+        shortcut.getByText("8m", { exact: true }).element().getBoundingClientRect().left -
+          shortcut.element().querySelector("[data-sidebar-title]")!.getBoundingClientRect().right,
+      ).toBeCloseTo(6);
       expect(titleX(continuedRow)).toBeCloseTo(titleX(plainRow));
       expect(titleX(laneRow)).toBeGreaterThan(titleX(plainRow));
 

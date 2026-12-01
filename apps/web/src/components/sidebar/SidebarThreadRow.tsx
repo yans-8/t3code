@@ -259,7 +259,7 @@ function SidebarProviderIcon(props: {
     props.providerEntryByInstanceId.values(),
   );
   return (
-    <span className="inline-flex shrink-0 items-center">
+    <span aria-hidden className="inline-flex shrink-0 items-center">
       <ProviderInstanceIcon
         driverKind={currentEntry.driverKind}
         displayName={currentEntry.displayName}
@@ -1602,12 +1602,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     </div>
   );
   const titleLineIcons = metaLineEmpty ? (
-    <span aria-hidden className="inline-flex shrink-0 items-center gap-1">
-      <SidebarProviderIcon
-        thread={thread}
-        providerEntryByInstanceId={props.providerEntryByInstanceId}
-      />
-    </span>
+    <SidebarProviderIcon
+      thread={thread}
+      providerEntryByInstanceId={props.providerEntryByInstanceId}
+    />
   ) : null;
 
   if (variant !== "card") {
@@ -1966,11 +1964,30 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               ) : (
                 <span
                   className={cn(
-                    "group/sidebar-status-slot relative ml-auto flex h-5 min-w-8 shrink-0 items-stretch justify-end text-xs",
+                    "group/sidebar-status-slot relative ms-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
                     compactPinned && "order-last",
-                    props.settlementSupported && "min-w-12",
-                    props.settlementSupported && (showSnoozeButton || hasUnsentDraft) && "min-w-18",
-                    props.settlementSupported && showSnoozeButton && hasUnsentDraft && "min-w-24",
+                    compactPinned && !titleDriftLabel && !isRegeneratingTitle
+                      ? cn(
+                          hasHoverActions &&
+                            "group-any-hover/sidebar-row:min-w-(--row-actions-width) group-has-[:focus-visible]/sidebar-row:min-w-(--row-actions-width)",
+                          snoozeMenuOpen && "min-w-(--row-actions-width)",
+                          showSnoozeButton && hasUnsentDraft
+                            ? "[--row-actions-width:--spacing(19)]"
+                            : showSnoozeButton || hasUnsentDraft
+                              ? "[--row-actions-width:--spacing(13)]"
+                              : "[--row-actions-width:--spacing(6)]",
+                        )
+                      : cn(
+                          "min-w-8",
+                          props.settlementSupported && "min-w-12",
+                          props.settlementSupported &&
+                            (showSnoozeButton || hasUnsentDraft) &&
+                            "min-w-18",
+                          props.settlementSupported &&
+                            showSnoozeButton &&
+                            hasUnsentDraft &&
+                            "min-w-24",
+                        ),
                     props.sweepAction !== null && "hidden",
                     jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                   )}
