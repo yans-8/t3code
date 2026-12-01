@@ -2214,6 +2214,17 @@ code {
   background-color: inherit;
 }
 
+/* Cover the text in the scroll fade while keeping the controls below it. */
+.messages-timeline-scroll.topbar-scroll-fade
+  [data-sticky-code-block]
+  > .chat-markdown-codeblock-header::before {
+  position: absolute;
+  inset: calc(-1 * var(--chat-code-header-inset)) 0 100%;
+  background-color: inherit;
+  pointer-events: none;
+  content: "";
+}
+
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock pre {
   margin: 0;
   border: none;

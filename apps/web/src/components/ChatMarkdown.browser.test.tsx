@@ -1284,6 +1284,38 @@ describe("ChatMarkdown host media", () => {
   });
 });
 
+it("covers the scroll fade above a pinned code toolbar", async () => {
+  setup();
+  const text = [
+    "Order recap",
+    "",
+    "```text",
+    ...Array.from({ length: 80 }, (_, i) => `Line ${i}`),
+    "```",
+  ].join("\n");
+  await using screen = await render(
+    <div
+      className="messages-timeline-scroll topbar-scroll-fade h-48 overflow-y-auto"
+      data-scrolled=""
+    >
+      <ChatMarkdown cwd="/tmp/project" text={text} />
+    </div>,
+  );
+
+  const timeline = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+  const header = timeline.querySelector<HTMLElement>(".chat-markdown-codeblock-header")!;
+  const initialTop = header.getBoundingClientRect().top;
+  timeline.scrollTop = 200;
+  const headerTop = header.getBoundingClientRect().top;
+  const fadeCover = getComputedStyle(header, "::before");
+
+  expect(timeline.scrollTop).toBe(200);
+  expect(headerTop).toBeLessThan(initialTop);
+  expect(headerTop + parseFloat(fadeCover.top)).toBeCloseTo(timeline.getBoundingClientRect().top);
+  expect(fadeCover.backgroundColor).toBe(getComputedStyle(header).backgroundColor);
+  expect(fadeCover.pointerEvents).toBe("none");
+});
+
 describe("ChatMarkdown copy of line breaks", () => {
   it.each([
     { text: "first line\nsecond line", user: true },
