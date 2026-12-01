@@ -2776,6 +2776,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) => {
+    if (
+      key === "Backspace" &&
+      promptRef.current.length === 0 &&
+      !event.isComposing &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !activePendingIsResponding
+    ) {
+      const file = composerOtherFiles.at(-1) ?? composerVideos.at(-1);
+      const image = preparingComposerImages.at(-1) ?? standaloneComposerImages.at(-1);
+      const queued = activeEditingQueuedAttachments?.at(-1);
+      if (file || image || queued) {
+        if (event.repeat) return true;
+        if (file) removeComposerFileFromDraft(file.id);
+        else if (image) removeComposerImage(image.id);
+        else if (queued) onRemoveEditingQueuedAttachment(queued.attachment.id);
+        return true;
+      }
+    }
     if (key === "Escape" && composerSendHeld && !event.isComposing) {
       cancelHeldSend();
       return true;

@@ -465,6 +465,53 @@ it("a new draft does not load its reserved thread before the server lists it", a
   expect(threadRequests).toEqual([]);
 });
 
+it("removes one attachment per Backspace when the composer is empty", async () => {
+  const thread = threadWithHistory("attachment-backspace", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  using _uploads = acceptAttachmentUploads();
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await userEvent.click(editor);
+  for (const name of ["first.png", "second.png"]) {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], name, { type: "image/png" }));
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await expect.element(page.getByRole("img", { name })).toBeVisible();
+  }
+
+  await userEvent.keyboard("x{Backspace}");
+  await expect.element(page.getByRole("img", { name: "second.png" })).toBeVisible();
+  editor.element().dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: "Backspace",
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await expect.element(page.getByRole("img", { name: "second.png" })).toBeVisible();
+
+  await userEvent.keyboard("{Backspace}");
+  await expect.element(page.getByRole("img", { name: "second.png" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("img", { name: "first.png" })).toBeVisible();
+  await userEvent.keyboard("{Backspace}");
+  await expect.element(page.getByRole("img", { name: "first.png" })).not.toBeInTheDocument();
+});
+
 it("a failed image-only first send of a new thread keeps the new draft", async () => {
   using _environment = installFakeEnvironment([]);
   __setClientSettingsForTests({
