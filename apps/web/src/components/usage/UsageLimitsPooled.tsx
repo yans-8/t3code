@@ -1253,7 +1253,7 @@ function CapacitySummary({
                 <span>
                   {limit.label}
                   {limit.window.resetsAt ? (
-                    <span className="ml-1.5 text-muted-foreground" title={limit.window.resetsAt}>
+                    <span className="ml-1.5 text-muted-foreground">
                       {formatResetsIn(limit.window, now, m, "in")}
                     </span>
                   ) : null}

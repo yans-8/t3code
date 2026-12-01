@@ -232,12 +232,12 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 onError={() => setFailedImageSrc(item.src)}
               />
             )}
-            <div className="mt-1.5 flex max-w-[var(--media-width)] items-center justify-center gap-1 rounded-lg bg-neutral-950 px-2 py-1 text-xs text-white shadow-md">
+            <div className="mt-1.5 flex max-w-[var(--media-width)] items-center justify-center gap-1 rounded-lg border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-md">
               {preview.images.length > 1 && (
                 <Button
                   type="button"
                   size="icon-sm"
-                  variant="overlay"
+                  variant="ghost"
                   className="shrink-0 pointer-coarse:size-11"
                   aria-label={gt("Previous media")}
                   onClick={() => navigateImage(-1)}
@@ -245,12 +245,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                   <ChevronLeftIcon className="size-5" />
                 </Button>
               )}
-              <span
-                title={item.name}
-                className="min-w-0 truncate"
-                aria-live="polite"
-                aria-atomic="true"
-              >
+              <span className="min-w-0 truncate" aria-live="polite" aria-atomic="true">
                 {item.name}
                 {imageCount > 1 ? ` (${index + 1}/${imageCount})` : ""}
               </span>
@@ -258,7 +253,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 <Button
                   type="button"
                   size="icon-sm"
-                  variant="overlay"
+                  variant="ghost"
                   className="shrink-0 pointer-coarse:size-11"
                   aria-label={gt("Next media")}
                   onClick={() => navigateImage(1)}
