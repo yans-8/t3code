@@ -4330,8 +4330,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             className={cn(
                               "flex min-w-0 flex-col gap-px",
                               lane === undefined
-                                ? "ms-5 border-s border-sidebar-border ps-2"
-                                : lane.depth < 4 && "ms-2 border-s border-sidebar-border ps-1.75",
+                                ? "ms-3 border-s border-sidebar-border ps-1"
+                                : lane.depth < 4 && "ms-2 border-s border-sidebar-border ps-1",
                             )}
                           >
                             {children.map((child) =>

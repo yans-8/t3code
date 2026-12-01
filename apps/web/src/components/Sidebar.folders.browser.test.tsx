@@ -16,6 +16,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadFolders } from "../hooks/useThreadFolders";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -30,6 +31,7 @@ import { SidebarProvider } from "./ui/sidebar";
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
+vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadFolders", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("../state/session", { spy: true });
@@ -67,7 +69,10 @@ function thread(id: string, projectId: ProjectId, tags?: string[]): EnvironmentT
   return tags ? { ...fixture, source: { ...fixture.source, tags } } : fixture;
 }
 
-async function renderSidebar(threads: EnvironmentThreadShell[]) {
+async function renderSidebar(
+  threads: EnvironmentThreadShell[],
+  route: ReturnType<typeof useThreadRouteTarget> = null,
+) {
   const workspace = project("workspace");
   const moveThreads = vi.fn().mockResolvedValue(undefined);
   const dropThreadsOnFolder = vi.fn().mockResolvedValue(undefined);
@@ -91,7 +96,7 @@ async function renderSidebar(threads: EnvironmentThreadShell[]) {
     >,
   );
   vi.mocked(useQuietThreadShells).mockReturnValue(threads);
-  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(route);
   vi.mocked(useHandleNewThread).mockReturnValue({
     activeDraftThread: null,
     activeThread: null,
@@ -288,6 +293,76 @@ describe("sidebar personal folders", () => {
       await expect.element(laneHome).toBeVisible();
     },
   );
+
+  it("aligns pinned shortcuts and folder copies through age, hover, and nesting", async () => {
+    using stack = new DisposableStack();
+    const styles = document.createElement("style");
+    styles.textContent = appCss + "\n[data-slot=sidebar-wrapper] { flex-direction: column; }";
+    document.head.append(styles);
+    stack.defer(() => styles.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+
+    const workspace = ProjectId.make("workspace");
+    const folder = threadFolderTag(clients.id);
+    const atlas = thread("Atlas session", workspace, [folder]);
+    const now = "2026-01-02T12:00:00.000Z";
+    vi.mocked(useNowMinute).mockReturnValue(now.slice(0, 16));
+    stack.defer(() => vi.mocked(useNowMinute).mockReset());
+    const pin = (item: EnvironmentThreadShell, minutes: number) => ({
+      ...item,
+      pinnedAt: now,
+      updatedAt: new Date(Date.parse(now) - minutes * 60_000).toISOString(),
+    });
+    const plain = pin(thread("Connect Xun’s Email and Calendar", workspace, [folder]), 34);
+    const continued = pin(thread("Venchi gifts", workspace, [folder]), 3);
+    continued.lineage = { ...continued.lineage, continuation: true };
+    const lane = pin(
+      thread("Justin’s Kids Gift Checkout and Delivery", workspace, [sessionThreadTag(atlas.id)]),
+      8,
+    );
+    const { screen } = await renderSidebar([atlas, plain, continued, lane], {
+      kind: "server",
+      threadRef: { environmentId: local, threadId: plain.id },
+    });
+    await using _screen = screen;
+
+    const folderRow = (title: string) =>
+      screen.getByTestId("sidebar-row-folder").filter({ hasText: title });
+    const plainRow = folderRow(plain.title);
+    const continuedRow = folderRow(continued.title);
+    const laneRow = folderRow(lane.title);
+    const shortcut = screen.getByTestId("sidebar-row-card").filter({ hasText: lane.title });
+    const pinX = (row: typeof plainRow) =>
+      row.getByRole("button", { name: "Unpin thread" }).element().getBoundingClientRect().x;
+    const titleX = (row: typeof plainRow) =>
+      row.element().querySelector("[data-sidebar-title]")!.getBoundingClientRect().x;
+
+    for (const width of [320, 224]) {
+      screen.container.style.inlineSize = `${width}px`;
+      await expect.element(continuedRow.getByText("3m", { exact: true })).toBeVisible();
+      await expect.element(plainRow.getByText("34m", { exact: true })).toBeVisible();
+      const x = pinX(plainRow);
+      expect(pinX(continuedRow)).toBeCloseTo(x);
+      expect(pinX(laneRow)).toBeCloseTo(x);
+      expect(pinX(shortcut)).toBeCloseTo(x);
+      expect(titleX(continuedRow)).toBeCloseTo(titleX(plainRow));
+      expect(titleX(laneRow)).toBeGreaterThan(titleX(plainRow));
+
+      await userEvent.hover(laneRow);
+      expect(pinX(laneRow)).toBeCloseTo(x);
+      await userEvent.unhover(laneRow);
+      await expect.element(plainRow).toHaveAttribute("aria-current", "page");
+      (laneRow.element() as HTMLElement).focus();
+      await userEvent.keyboard("{Enter}");
+      await vi.waitFor(() =>
+        expect(screen.router?.state.location.pathname).toBe(`/local/${lane.id}`),
+      );
+      expect(pinX(laneRow)).toBeCloseTo(x);
+    }
+  });
 
   it.each([true, false])(
     "keeps the title-drift dot fixed on hover and keyboard focus (compact sidebar: %s)",

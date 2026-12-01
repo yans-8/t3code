@@ -1021,7 +1021,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         "relative grid h-6 w-6 shrink-0 place-items-center",
         !titleDriftLabel &&
           !isRegeneratingTitle &&
-          "absolute end-2.5 group-any-hover/sidebar-row:relative group-any-hover/sidebar-row:end-auto group-has-[:focus-visible]/sidebar-row:relative group-has-[:focus-visible]/sidebar-row:end-auto",
+          cn(
+            "pointer-events-none absolute end-2 group-any-hover/sidebar-row:relative group-any-hover/sidebar-row:end-auto group-has-[:focus-visible]/sidebar-row:relative group-has-[:focus-visible]/sidebar-row:end-auto",
+            props.isPinned && "end-7",
+          ),
       )}
     >
       {isRegeneratingTitle ? (
@@ -1282,9 +1285,22 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     isActive: props.isActive,
   });
 
+  const inFolder = variant === "folder" || variant === "folder-multiline";
   const lineageMarker = marker ? (
     <SharedTooltipTrigger
-      render={<span className="flex shrink-0 text-muted-foreground" />}
+      render={
+        <span
+          className={cn(
+            "flex shrink-0 text-muted-foreground",
+            inFolder &&
+              props.sessionLanesExpanded === undefined &&
+              cn(
+                "absolute top-1/2 w-5 -translate-y-1/2 justify-center",
+                variant === "folder-multiline" ? "-start-5" : "start-0",
+              ),
+          )}
+        />
+      }
       label={marker.label}
     >
       <marker.Icon aria-hidden className="size-3.5" />
@@ -1307,8 +1323,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         }}
         className={cn(
           "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          (variant === "folder" || variant === "folder-multiline") &&
-            "absolute start-2.5 top-1/2 -translate-y-1/2",
+          inFolder &&
+            cn(
+              "absolute top-1/2 -translate-y-1/2",
+              variant === "folder-multiline" ? "-start-5" : "start-0",
+            ),
         )}
       >
         <ChevronRightIcon
@@ -1594,14 +1613,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   if (variant !== "card") {
     const needsYou = variant === "needs-you";
     const multiline = variant === "folder-multiline" || needsYou;
-    const inFolder = variant === "folder" || variant === "folder-multiline";
     const hasHoverActions =
       variantAction === "unsnooze" ? props.snoozeSupported : props.settlementSupported;
     const needsYouReason = needsYou ? resolveNeedsYouReason(thread) : null;
     const stuckRun = needsYou && needsYouReason === null ? stuck : null;
     const needsYouLine = needsYou ? (
       // Indented past the favicon so the reason lines up with the title.
-      <div className="mt-0.5 flex min-w-0 items-center gap-1.5 ps-6.5 text-xs">
+      <div className="mt-0.5 flex min-w-0 items-center gap-1.5 ps-5.5 text-xs">
         <span className="min-w-0 truncate text-warning-foreground">
           {needsYouReason !== null ? (
             messages(needsYouReason)
@@ -1689,10 +1707,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 className={cn(
                   rowSurfaceClassName,
                   multiline
-                    ? "flex flex-col justify-center px-2.5 py-1.5"
-                    : cn("flex items-center gap-2.5 px-2.5", props.isSessionLane ? "h-8" : "h-9"),
-                  // Lines titles up with the folder name, past its chevron and icon.
-                  inFolder && (props.isSessionLane ? "ps-6" : "ps-9"),
+                    ? "flex flex-col justify-center px-2 py-1.5"
+                    : cn("flex items-center gap-1.5 px-2", props.isSessionLane ? "h-8" : "h-9"),
+                  inFolder && "ps-5",
                 )}
                 onClick={handleClick}
                 onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1705,12 +1722,14 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             }
           >
             {/* `contents` keeps one-line rows a single flex row. */}
-            <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+            <div
+              className={multiline ? "relative flex h-6 min-w-0 items-center gap-1.5" : "contents"}
+            >
               {sessionDisclosure}
               {inFolder ? null : (
                 <span
                   className={cn(
-                    "flex shrink-0 items-center transition-opacity",
+                    "flex size-4 shrink-0 items-center transition-opacity",
                     (!props.isActive || variantAction === "unsettle") &&
                       "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
                   )}
@@ -1726,7 +1745,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {title}
               {sessionShortcut}
               {multiline && !needsYou ? titleLineIcons : null}
-              {pinIndicator}
               {multiline ? null : terminalStatusIcon}
               {multiline ? null : issueBadge}
               {!isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
@@ -1861,7 +1879,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 </span>
               )}
               {isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
-              {props.sweepAction !== null ? dragDestination : null}
+              {props.sweepAction !== null ? dragDestination : pinIndicator}
             </div>
             <ContinuationSaveStatus threadKey={threadKey} className="ps-5 pb-1" />
             {needsYou ? needsYouLine : multiline ? metaLine : null}
@@ -1916,10 +1934,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         >
           <div
             className={cn(
-              "relative z-10 px-(--sidebar-row-content-inset)",
+              "relative z-10",
               compactPinned
-                ? "flex h-9 min-w-0 items-center gap-1.5"
-                : cn("h-[4.875rem] py-(--sidebar-content-inset)", metaLineEmpty && "h-auto"),
+                ? "flex h-9 min-w-0 items-center gap-1.5 px-2"
+                : cn(
+                    "h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+                    metaLineEmpty && "h-auto",
+                  ),
             )}
           >
             <div className={compactPinned ? "contents" : "flex h-5 min-w-0 items-center gap-1.5"}>
@@ -1927,9 +1948,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {!compactPinned && props.project ? (
                 <ProjectFavicon project={props.project} className="size-4 shrink-0" />
               ) : null}
-              {/* Left of the status slot, the pin would slide when hover swaps the
-                label for the wider row controls. */}
-              {pinIndicator}
               {!compactPinned && props.projectDisplayName ? (
                 <span
                   className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
@@ -2094,6 +2112,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 ? titleAction
                 : null}
             </div>
+            {compactPinned && pinIndicator ? (
+              <span className="order-last flex shrink-0">{pinIndicator}</span>
+            ) : null}
             <ContinuationSaveStatus threadKey={threadKey} className="mt-0.5 ps-5" />
             {metaLine}
           </div>
