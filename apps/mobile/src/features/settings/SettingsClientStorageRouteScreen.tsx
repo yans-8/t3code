@@ -138,7 +138,9 @@ export function SettingsClientStorageRouteScreen() {
             icon="wifi"
             tapRow
             label={gt("Auto-refresh on Wi-Fi")}
-            subtitle={gt("Update offline threads while the app is open on Wi-Fi.")}
+            subtitle={gt(
+              "Updates offline threads while the app is open on Wi-Fi. Manual downloads also work over cellular.",
+            )}
             disabled={!AsyncResult.isSuccess(preferences)}
             value={
               AsyncResult.isSuccess(preferences) &&

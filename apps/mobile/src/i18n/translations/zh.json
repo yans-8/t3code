@@ -3563,7 +3563,7 @@
   "90d7cb4f25d14d74": "Could not finish downloading threads. Try again while connected.",
   "77d92505504a98f2": "Offline threads",
   "a6a1a64fe2376704": "通过 Wi-Fi 自动更新",
-  "5353847b8b2ae8b9": "应用打开且连接到 Wi-Fi 时，更新离线对话。",
+  "41dcf76732bad68e": "应用打开且连接 Wi-Fi 时会更新离线对话。手动下载也可以使用移动网络。",
   "fdfbf773e9f6e36f": "环境缓存",
   "213d06f724779c94": "清除 {size}",
   "53aad50ef6ec4eea": "清除缓存",

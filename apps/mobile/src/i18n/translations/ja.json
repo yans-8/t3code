@@ -3558,7 +3558,7 @@
   "90d7cb4f25d14d74": "Could not finish downloading threads. Try again while connected.",
   "77d92505504a98f2": "Offline threads",
   "a6a1a64fe2376704": "Wi-Fiで自動更新",
-  "5353847b8b2ae8b9": "アプリを開いてWi-Fiに接続している間に、オフライン用のスレッドを更新します。",
+  "41dcf76732bad68e": "アプリを開いてWi-Fiに接続している間、オフライン用のスレッドを更新します。手動ダウンロードはモバイル通信でも使えます。",
   "fdfbf773e9f6e36f": "環境のキャッシュ",
   "213d06f724779c94": "{size} を消去",
   "53aad50ef6ec4eea": "キャッシュを消去",

@@ -5,6 +5,7 @@ import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { SettingsScreen } from "./components/SettingsScreen";
 import {
   mobileProjectGroupingModePatch,
@@ -75,7 +76,7 @@ export function SettingsProjectGroupingRouteScreen() {
             />
           ))}
         </SettingsSection>
-        <WorkingSectionSettings />
+        {PERSONAL_SHELL ? null : <WorkingSectionSettings />}
         <NewThreadSettingsSection />
       </ScrollView>
     </SettingsScreen>

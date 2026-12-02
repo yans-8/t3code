@@ -3568,7 +3568,7 @@
   "90d7cb4f25d14d74": "Could not finish downloading threads. Try again while connected.",
   "77d92505504a98f2": "Offline threads",
   "a6a1a64fe2376704": "Uppdatera automatiskt via wifi",
-  "5353847b8b2ae8b9": "Uppdaterar offlinetrådar när appen är öppen och ansluten till wifi.",
+  "41dcf76732bad68e": "Uppdaterar offlinetrådar när appen är öppen och ansluten till Wi-Fi. Manuella nedladdningar fungerar även via mobilnätet.",
   "fdfbf773e9f6e36f": "Miljöcacher",
   "213d06f724779c94": "Rensa {size}",
   "53aad50ef6ec4eea": "Rensa cacher",

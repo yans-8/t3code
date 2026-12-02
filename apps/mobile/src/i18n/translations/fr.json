@@ -3562,7 +3562,7 @@
   "90d7cb4f25d14d74": "Could not finish downloading threads. Try again while connected.",
   "77d92505504a98f2": "Offline threads",
   "a6a1a64fe2376704": "Actualisation automatique en Wi-Fi",
-  "5353847b8b2ae8b9": "Met à jour les fils hors ligne lorsque l’app est ouverte et connectée au Wi-Fi.",
+  "41dcf76732bad68e": "Actualise les fils hors ligne quand l’application est ouverte et connectée au Wi-Fi. Les téléchargements manuels fonctionnent aussi via le réseau mobile.",
   "fdfbf773e9f6e36f": "Caches des environnements",
   "213d06f724779c94": "Libérer {size}",
   "53aad50ef6ec4eea": "Vider les caches",

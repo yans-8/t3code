@@ -3562,7 +3562,7 @@
   "90d7cb4f25d14d74": "Could not finish downloading threads. Try again while connected.",
   "77d92505504a98f2": "Offline threads",
   "a6a1a64fe2376704": "Wi-Fi에서 자동 업데이트",
-  "5353847b8b2ae8b9": "앱이 열려 있고 Wi-Fi에 연결되어 있을 때 오프라인 스레드를 업데이트합니다.",
+  "41dcf76732bad68e": "Wi-Fi에 연결된 상태에서 앱을 열어 두면 오프라인 스레드를 업데이트합니다. 수동 다운로드는 모바일 데이터로도 할 수 있습니다.",
   "fdfbf773e9f6e36f": "환경 캐시",
   "213d06f724779c94": "{size} 지우기",
   "53aad50ef6ec4eea": "캐시 지우기",

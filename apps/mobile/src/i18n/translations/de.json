@@ -3567,7 +3567,7 @@
   "90d7cb4f25d14d74": "Could not finish downloading threads. Try again while connected.",
   "77d92505504a98f2": "Offline threads",
   "a6a1a64fe2376704": "Automatisch über WLAN aktualisieren",
-  "5353847b8b2ae8b9": "Offline-Threads aktualisieren, während die App geöffnet und mit WLAN verbunden ist.",
+  "41dcf76732bad68e": "Aktualisiert Offline-Threads, solange die App im WLAN geöffnet ist. Manuelle Downloads sind auch über Mobilfunk möglich.",
   "fdfbf773e9f6e36f": "Umgebungs-Caches",
   "213d06f724779c94": "{size} leeren",
   "53aad50ef6ec4eea": "Caches leeren",
