@@ -161,6 +161,9 @@ interface HomeScreenProps {
   readonly projectSortOrder: HomeProjectSortOrder;
   readonly projectGroupingMode: SidebarProjectGroupingMode;
   readonly onSearchQueryChange: (query: string) => void;
+  readonly onOpenConversationSearchResult: (
+    params: ReactNavigation.RootParamList["Thread"],
+  ) => void;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
@@ -1047,7 +1050,12 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       ) : null}
       {props.listTop}
-      {hasSearchQuery ? <ConversationSearchPanel query={props.searchQuery} /> : null}
+      {hasSearchQuery ? (
+        <ConversationSearchPanel
+          query={props.searchQuery}
+          onOpenThread={props.onOpenConversationSearchResult}
+        />
+      ) : null}
     </View>
   );
 

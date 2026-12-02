@@ -7,7 +7,7 @@ import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "rea
 import { type TextInputInstance, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
-import { ComposerRunStatus } from "../../../components/ComposerToolbar";
+import { ComposerActionButton, ComposerRunStatus } from "../../../components/ComposerToolbar";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { IconButton } from "../../../components/ui/IconButton";
@@ -150,19 +150,23 @@ export function LaneComposer({
   const baseVoicePrimary =
     PERSONAL_SHELL && voiceInput.isAvailable && trimmed.length === 0 && !sending;
   const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
+  const showInlineStop =
+    PERSONAL_SHELL && working === true && onStop !== undefined && !dictationActive && send !== null;
   const destinationLabel = working
     ? gt("Queue for {destination}", { destination })
     : gt("Reply to {destination}", { destination });
 
   return (
     <View className="border-t border-border bg-screen">
-      {(text.length > 0 || voiceInput.isBusy) && (
+      {(text.length > 0 || voiceInput.isBusy || showInlineStop) && (
         <Text
           className="px-3 pt-1 text-xs text-foreground-muted"
           numberOfLines={1}
-          accessibilityLabel={destinationLabel}
+          accessibilityLabel={
+            text.length === 0 && !voiceInput.isBusy ? gt("Working…") : destinationLabel
+          }
         >
-          {destinationLabel}
+          {text.length === 0 && !voiceInput.isBusy ? gt("Working…") : destinationLabel}
         </Text>
       )}
       {!voiceInput.isBusy && (
@@ -173,7 +177,7 @@ export function LaneComposer({
           onDiscard={voiceInput.discardRecovered}
         />
       )}
-      {PERSONAL_SHELL && working ? (
+      {PERSONAL_SHELL && working && !showInlineStop ? (
         <View className="px-3">
           <ComposerRunStatus status="working" onAction={onStop} disabled={send === null} />
         </View>
@@ -319,6 +323,9 @@ export function LaneComposer({
               voiceInput.cancel();
             }}
           />
+          {showInlineStop ? (
+            <IconButton icon="stop.fill" accessibilityLabel={gt("Stop run")} onPress={onStop} />
+          ) : null}
           {showStop ? (
             <IconButton
               icon="stop.fill"
@@ -327,10 +334,9 @@ export function LaneComposer({
               onPress={onStop}
             />
           ) : voicePrimary ? null : (
-            <IconButton
-              icon="arrow.up"
-              variant="primary"
-              accessibilityLabel={gt("Send")}
+            <ComposerActionButton
+              icon={working && PERSONAL_SHELL ? "list.number" : "arrow.up"}
+              accessibilityLabel={working && PERSONAL_SHELL ? destinationLabel : gt("Send")}
               disabled={send === null || trimmed.length === 0 || sending}
               onPress={() => {
                 void submitText(trimmed);

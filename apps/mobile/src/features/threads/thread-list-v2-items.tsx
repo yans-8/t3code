@@ -963,14 +963,25 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       input: { threadId: thread.id, visitedAt: props.wokeAt },
     });
   }, [props.wokeAt, thread.environmentId, thread.id, visitThread]);
-  // VoiceOver cannot focus buttons inside the accessible row.
-  const rowAccessibilityActions = useMemo(
-    () => [
-      ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
-      ...(showsWoke ? [{ name: "dismissWoke", label: gt("Dismiss Woke notification") }] : []),
-    ],
-    [gt, prBadgeLabel, showsWoke],
-  );
+  const handleToggleUnread = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (PERSONAL_SHELL && isUnread) {
+      void visitThread({
+        environmentId: thread.environmentId,
+        input: {
+          threadId: thread.id,
+          visitedAt: new Date(
+            Math.max(new Date().getTime(), Date.parse(thread.updatedAt) || 0),
+          ).toISOString(),
+        },
+      });
+    } else {
+      void markThreadUnread({
+        environmentId: thread.environmentId,
+        input: { threadId: thread.id },
+      });
+    }
+  }, [isUnread, markThreadUnread, thread.environmentId, thread.id, thread.updatedAt, visitThread]);
 
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
@@ -1125,9 +1136,19 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         },
         m,
       ),
-      ...(thread.latestRun?.completedAt != null && threadCanArchive(thread.runtime)
-        ? [{ id: "mark-unread", title: gt("Mark unread"), image: "envelope.badge" }]
-        : []),
+      ...(PERSONAL_SHELL
+        ? canOperateThread
+          ? [
+              {
+                id: "mark-unread",
+                title: isUnread ? gt("Mark read") : gt("Mark unread"),
+                image: isUnread ? "checkmark.circle" : "envelope.badge",
+              },
+            ]
+          : []
+        : thread.latestRun?.completedAt != null && threadCanArchive(thread.runtime)
+          ? [{ id: "mark-unread", title: gt("Mark unread"), image: "envelope.badge" }]
+          : []),
       ...(canTurnIntoProject
         ? [
             {
@@ -1140,8 +1161,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : []),
     ],
     [
+      canOperateThread,
       canTurnIntoProject,
       gt,
+      isUnread,
       m,
       props.titleRegenerationSupported,
       thread.latestRun,
@@ -1210,6 +1233,17 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ? [{ id: "customize-menu", title: gt("Customize menu"), image: "slider.horizontal.3" }]
         : []),
     ];
+    const snoozeMenuItems: MenuAction[] =
+      swipeActions.secondary === "snooze"
+        ? [
+            {
+              id: "snooze",
+              title: gt("Snooze", { $context: "verb, thread action" }),
+              image: "clock",
+              subactions: snoozePresetActions,
+            },
+          ]
+        : [];
     if (snoozedRow) {
       return layout({
         state: [localized(SNOOZED_MENU_ACTIONS[0]!)],
@@ -1225,7 +1259,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     }
     if (!props.settlementSupported) {
       return layout({
-        state: [localized(LEGACY_MENU_ACTIONS[0]!)],
+        state: [localized(LEGACY_MENU_ACTIONS[0]!), ...(PERSONAL_SHELL ? snoozeMenuItems : [])],
         reorder: reorderMenuItems,
         pin: pinMenuItems,
         secondary: [...titleMenuItems, localized(LEGACY_MENU_ACTIONS[1]!)],
@@ -1233,7 +1267,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     }
     if (canUnsettle) {
       return layout({
-        state: [localized(SLIM_MENU_ACTIONS[0]!)],
+        state: [localized(SLIM_MENU_ACTIONS[0]!), ...(PERSONAL_SHELL ? snoozeMenuItems : [])],
         reorder: reorderMenuItems.filter(
           (action) => action.id !== "move-up" && action.id !== "move-down",
         ),
@@ -1247,19 +1281,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       });
     }
     return layout({
-      state: [
-        localized(CARD_MENU_ACTIONS[0]!),
-        ...(swipeActions.secondary === "snooze"
-          ? [
-              {
-                id: "snooze",
-                title: gt("Snooze", { $context: "verb, thread action" }),
-                image: "clock",
-                subactions: snoozePresetActions,
-              },
-            ]
-          : []),
-      ],
+      state: [localized(CARD_MENU_ACTIONS[0]!), ...snoozeMenuItems],
       reorder: reorderMenuItems,
       pin: pinMenuItems,
       secondary: [
@@ -1327,10 +1349,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "regenerate-title") handleRegenerateTitle();
       if (nativeEvent.event === "turn-into-project") void turnThreadIntoProject(thread);
       if (nativeEvent.event === "mark-unread") {
-        void markThreadUnread({
-          environmentId: thread.environmentId,
-          input: { threadId: thread.id },
-        });
+        handleToggleUnread();
       }
       if (nativeEvent.event === "copy-thread") {
         const target = threadChipCopyTarget(
@@ -1391,7 +1410,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleUnpin,
       handleUnsettle,
       handleUnsnooze,
-      markThreadUnread,
+      handleToggleUnread,
       setCustomSnoozeOpen,
       selectWorkspaceTab,
       snoozePresets,
@@ -1447,25 +1466,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : null,
     [canOperateThread, gt, handleMenuAction, moveToFolderActions, snoozedRow, thread.title],
   );
-  const handleToggleUnread = useCallback(() => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (isUnread) {
-      void visitThread({
-        environmentId: thread.environmentId,
-        input: {
-          threadId: thread.id,
-          visitedAt: new Date(
-            Math.max(new Date().getTime(), Date.parse(thread.updatedAt) || 0),
-          ).toISOString(),
-        },
-      });
-    } else {
-      void markThreadUnread({
-        environmentId: thread.environmentId,
-        input: { threadId: thread.id },
-      });
-    }
-  }, [isUnread, markThreadUnread, thread.environmentId, thread.id, thread.updatedAt, visitThread]);
   const leadingAction = useMemo(
     () =>
       PERSONAL_SHELL && canOperateThread
@@ -1567,15 +1567,29 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const canSwipe = PERSONAL_SHELL
     ? (canOperateThread || triageOnly) && (leadingAction !== undefined || primaryAction !== null)
     : canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
+  const opensThreadHint = gt("Opens the thread");
   const swipeAccessibilityHint = !canSwipe
-    ? gt("Opens the thread")
-    : leadingAction
-      ? gt("Opens the thread. Swipe right to archive.")
-      : primaryAction === null
-        ? gt("Opens the thread")
-        : secondaryAction === null
-          ? primaryAction.swipeHint
-          : primaryAction.swipeSnoozeHint;
+    ? opensThreadHint
+    : primaryAction === null
+      ? (leadingAction?.swipeHint ?? opensThreadHint)
+      : secondaryAction !== null && secondaryAction === snoozeSwipeAction
+        ? primaryAction.swipeSnoozeHint
+        : primaryAction.swipeHint;
+  const rowAccessibilityActions = useMemo(
+    () => [
+      ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
+      ...(showsWoke ? [{ name: "dismissWoke", label: gt("Dismiss Woke notification") }] : []),
+      ...(leadingAction ? [{ name: "toggleUnread", label: leadingAction.accessibilityLabel }] : []),
+    ],
+    [gt, leadingAction, prBadgeLabel, showsWoke],
+  );
+  const onRowAccessibilityAction: ComponentProps<typeof RowPressable>["onAccessibilityAction"] = ({
+    nativeEvent,
+  }) => {
+    if (nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
+    if (nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
+    if (nativeEvent.actionName === "toggleUnread") handleToggleUnread();
+  };
 
   const iconProject = PERSONAL_SHELL ? null : props.project;
   const titlePresentation = PERSONAL_SHELL ? resolveThreadTitlePresentation(thread.title) : null;
@@ -1905,10 +1919,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityActions={rowAccessibilityActions}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
-          if (event.nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
-        }}
+        onAccessibilityAction={onRowAccessibilityAction}
         onPress={() => {
           close();
           selectThread();
@@ -1951,6 +1962,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         accessibilityLabel={rowAccessibilityLabel}
         accessibilityRole="button"
         accessibilityState={{ selected }}
+        accessibilityActions={rowAccessibilityActions}
+        onAccessibilityAction={onRowAccessibilityAction}
         className={rowAppearance.className}
         onPress={() => {
           close();
@@ -1992,6 +2005,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 isRegeneratingTitle && "opacity-55",
               )}
               numberOfLines={1}
+              ellipsizeMode={PERSONAL_SHELL ? "middle" : "tail"}
             >
               {displayTitle}
             </Text>

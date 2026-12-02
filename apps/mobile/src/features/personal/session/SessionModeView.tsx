@@ -12,7 +12,11 @@ import {
   type HardwareKeyboardCommand,
 } from "../../keyboard/hardwareKeyboardCommands";
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  scopeThreadRef,
+  scopedProjectKey,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import {
   closedLaneUndo,
   isPageMounted,
@@ -56,6 +60,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { Button } from "../../../components/ui/Button";
 import { AppText as Text } from "../../../components/ui/AppText";
 import * as Dialog from "../../../components/ui/Dialog";
 import { IconButton } from "../../../components/ui/IconButton";
@@ -68,6 +73,8 @@ import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useQuietThreadShell } from "../../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
+import { environmentProjects } from "../../../state/projects";
+import { workspaceConnections } from "../../../state/workspace";
 import { useEnvironmentShellReadiness } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -86,6 +93,7 @@ interface Lane {
   readonly key: string;
   readonly ref: ScopedThreadRef;
   readonly title: string;
+  readonly detail: string | null;
   readonly status: "working" | "waiting" | "ready";
 }
 
@@ -104,27 +112,58 @@ function useSessionLanes(
   source: SessionLaneSource,
   visible: boolean,
 ) {
+  const gt = useGT();
   const shells = useAtomValueWhileVisible(environmentThreadShells.quietThreadShellsAtom, visible);
   const needsYouQueue = useAtomValueWhileVisible(needsYouQueueAtom, visible);
-  const toLane = (thread: (typeof shells)[number]): Lane => {
-    const ref = scopeThreadRef(thread.environmentId, thread.id);
-    const waiting =
-      thread.hasPendingApprovals ||
-      thread.hasPendingUserInput ||
-      thread.hasActionableProposedPlan ||
-      (thread.pendingSubagentRequest ?? null) !== null;
-    const status = waiting
-      ? "waiting"
-      : threadRuntimeIsActive(thread.runtime)
-        ? "working"
-        : "ready";
-    return { key: scopedThreadKey(ref), ref, title: thread.title, status };
+  const projects = useAtomValueWhileVisible(environmentProjects.projectsAtom, visible);
+  const hosts = useAtomValueWhileVisible(workspaceConnections.environmentsAtom, visible);
+  const projectTitles = new Map(
+    projects.map((project) => [
+      scopedProjectKey({ environmentId: project.environmentId, projectId: project.id }),
+      project.title,
+    ]),
+  );
+  const hostTitles = new Map(hosts.map((host) => [host.environmentId, host.environmentLabel]));
+  const toLanes = (threads: ReadonlyArray<EnvironmentThreadShell>): Lane[] => {
+    const labels = threads.map((thread) => ({
+      title: thread.title,
+      project: projectTitles.get(
+        scopedProjectKey({ environmentId: thread.environmentId, projectId: thread.projectId }),
+      ),
+      host: hostTitles.get(thread.environmentId),
+      branch: thread.branch,
+    }));
+    return threads.map((thread, index) => {
+      const ref = scopeThreadRef(thread.environmentId, thread.id);
+      const waiting =
+        thread.hasPendingApprovals ||
+        thread.hasPendingUserInput ||
+        thread.hasActionableProposedPlan ||
+        (thread.pendingSubagentRequest ?? null) !== null;
+      const status = waiting
+        ? "waiting"
+        : threadRuntimeIsActive(thread.runtime)
+          ? "working"
+          : "ready";
+      const label = labels[index]!;
+      const peers = labels.filter((other) => other !== label && other.title === label.title);
+      const distinct = (field: "project" | "host" | "branch") =>
+        label[field] && peers.every((other) => other[field] !== label[field]) ? label[field] : null;
+      const detail =
+        peers.length === 0
+          ? null
+          : (distinct("project") ??
+            distinct("host") ??
+            distinct("branch") ??
+            gt("Lane {number}", { number: index + 1 }));
+      return { key: scopedThreadKey(ref), ref, title: thread.title, detail, status };
+    });
   };
-  const sessionLanes = listSessionLaneThreads(shells, coordinator).map(toLane);
+  const sessionLanes = toLanes(listSessionLaneThreads(shells, coordinator));
   const lanes =
     source === "session"
       ? sessionLanes
-      : listNeedsYouLaneShells(shells, coordinator, needsYouQueue).map(toLane);
+      : toLanes(listNeedsYouLaneShells(shells, coordinator, needsYouQueue));
   return { sessionLanes, lanes };
 }
 
@@ -292,7 +331,13 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
         close?.();
       }}
     >
-      <SessionCoordinatorPane threadRef={coordinator} settled={shellsLive} compact={!sideBySide} />
+      <SessionCoordinatorPane
+        threadRef={coordinator}
+        settled={shellsLive}
+        compact={!sideBySide}
+        compactApproval={keyboardHeight > 0}
+        showApprovalEntry={!sideBySide || lanes.length === 0}
+      />
     </OpenPlateLaneContext>
   );
 
@@ -321,6 +366,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
               setPosition={setPosition}
               lanes={lanes}
               closingKeys={closingKeys}
+              compactApproval={keyboardHeight > 0}
               sessionMenu={
                 coordinatorShell ? (
                   <SessionContinuation
@@ -344,6 +390,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
               source={source}
               lanes={lanes}
               closingKeys={closingKeys}
+              compactApproval={keyboardHeight > 0}
               coordinatorShell={coordinatorShell}
               sourceToggle={sourceToggle}
               coordinatorPane={coordinatorPane}
@@ -435,6 +482,7 @@ function WideSession(props: {
   readonly setPosition: (position: LanePagerPosition) => void;
   readonly lanes: ReadonlyArray<Lane>;
   readonly closingKeys: ReadonlySet<string>;
+  readonly compactApproval: boolean;
   readonly sourceToggle: ReactNode;
   readonly sessionMenu: ReactNode;
   readonly coordinatorPane: (close?: () => void) => ReactNode;
@@ -514,6 +562,8 @@ function WideSession(props: {
                   key={lane.key}
                   threadRef={lane.ref}
                   compact={false}
+                  compactApproval={props.compactApproval}
+                  showApprovalEntry={lane.key === activeKey}
                   closing={props.closingKeys.has(lane.key)}
                   onDone={() => props.onDone(lane)}
                   className="border-e border-border"
@@ -525,7 +575,7 @@ function WideSession(props: {
   );
 }
 
-/** A phone: one lane per screen, merged 52pt bar, tappable lane switcher, and spring plate sheet. */
+/** A phone: one lane per screen, reachable lane actions, and spring plate sheet. */
 function PhoneSession(props: {
   readonly width: number;
   readonly source: SessionLaneSource;
@@ -533,6 +583,7 @@ function PhoneSession(props: {
   readonly setPosition: (position: LanePagerPosition) => void;
   readonly lanes: ReadonlyArray<Lane>;
   readonly closingKeys: ReadonlySet<string>;
+  readonly compactApproval: boolean;
   readonly sourceToggle: ReactNode;
   readonly coordinatorShell: EnvironmentThreadShell | null;
   readonly coordinatorPane: (close?: () => void) => ReactNode;
@@ -621,8 +672,7 @@ function PhoneSession(props: {
     <View
       className="min-h-0 flex-1"
       onLayout={(event) => {
-        // Leave one touch target below the plate for tapping outside, including with the keyboard up.
-        setSheetHeight(Math.max(0, Math.round(event.nativeEvent.layout.height) - 44));
+        setSheetHeight(Math.round(event.nativeEvent.layout.height));
       }}
     >
       <View
@@ -658,56 +708,28 @@ function PhoneSession(props: {
                     tintColorClassName="accent-icon-subtle"
                   />
                 </Pressable>
-                {activeLane !== null ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt("Switch lane ({current} of {count})", {
-                      current: index + 1,
-                      count: props.lanes.length,
-                    })}
-                    accessibilityValue={{ text: activeLane.title }}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setSwitcherOpen(true);
-                    }}
-                    className="min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1 px-1 active:opacity-70"
-                  >
-                    {activeLane.status === "working" ? (
-                      <View className="size-1.5 shrink-0 rounded-full bg-primary" />
-                    ) : activeLane.status === "waiting" ? (
-                      <View className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
-                    ) : null}
-                    <Text
-                      numberOfLines={1}
-                      textRole="footnote"
-                      className="min-w-0 shrink font-t3-bold text-foreground"
-                    >
-                      {activeLane.title}
-                    </Text>
-                    <Text textRole="caption" className="shrink-0 text-foreground-muted">
-                      {`${index + 1}/${props.lanes.length}`}
-                    </Text>
-                    <SymbolView
-                      name="chevron.down"
-                      size={11}
-                      tintColorClassName="accent-icon-subtle"
-                    />
-                  </Pressable>
-                ) : (
-                  <View className="min-w-0 flex-1 px-2">
+                <View className="min-w-0 flex-1 px-2">
+                  {activeLane === null ? (
                     <Text textRole="headline" className="font-t3-bold">
                       {gt("Session")}
                     </Text>
-                  </View>
-                )}
-                {activeLane !== null ? (
-                  <IconButton
-                    icon="checkmark"
-                    accessibilityLabel={gt("Mark lane done")}
-                    disabled={props.closingKeys.has(activeLane.key)}
-                    onPress={() => props.onDone(activeLane)}
-                  />
-                ) : null}
+                  ) : (
+                    <>
+                      <Text numberOfLines={1} textRole="headline" className="font-t3-bold">
+                        {activeLane.title}
+                      </Text>
+                      {activeLane.detail ? (
+                        <Text
+                          numberOfLines={1}
+                          textRole="caption"
+                          className="text-foreground-muted"
+                        >
+                          {activeLane.detail}
+                        </Text>
+                      ) : null}
+                    </>
+                  )}
+                </View>
                 {sessionMenu}
               </>
             )}
@@ -753,6 +775,8 @@ function PhoneSession(props: {
                       threadRef={lane.ref}
                       compact
                       hideHeader
+                      compactApproval={props.compactApproval}
+                      showApprovalEntry={laneIndex === index}
                       closing={props.closingKeys.has(lane.key)}
                       onDone={() => props.onDone(lane)}
                     />
@@ -762,22 +786,45 @@ function PhoneSession(props: {
             </ScrollView>
           </NativeScrollViewMarker>
         )}
+        {activeLane !== null ? (
+          <View className="min-h-11 flex-row items-center justify-between gap-1 border-t border-border px-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt("Switch lane ({current} of {count})", {
+                current: index + 1,
+                count: props.lanes.length,
+              })}
+              accessibilityValue={{
+                text: [activeLane.title, activeLane.detail].filter(Boolean).join(", "),
+              }}
+              onPress={() => {
+                Keyboard.dismiss();
+                setSwitcherOpen(true);
+              }}
+              className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 px-2 active:opacity-70"
+            >
+              {activeLane.status === "working" ? (
+                <View className="size-1.5 shrink-0 rounded-full bg-primary" />
+              ) : activeLane.status === "waiting" ? (
+                <View className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
+              ) : null}
+              <Text textRole="footnote" className="min-w-0 shrink font-t3-semibold text-foreground">
+                {gt("Open lanes ({count})", { count: props.lanes.length })}
+              </Text>
+              <SymbolView name="chevron.up" size={11} tintColorClassName="accent-icon-subtle" />
+            </Pressable>
+            <Button
+              tone="text"
+              icon="checkmark"
+              label={gt("Done")}
+              accessibilityLabel={gt("Mark lane done")}
+              disabled={props.closingKeys.has(activeLane.key)}
+              onPress={() => props.onDone(activeLane)}
+            />
+          </View>
+        ) : null}
       </View>
-      {plateCoversLane ? (
-        <GestureDetector gesture={pullUp}>
-          <Pressable
-            accessible={false}
-            importantForAccessibility="no"
-            accessibilityElementsHidden
-            onPress={() => togglePlate(false)}
-            className="absolute inset-0 justify-end bg-subtle"
-          >
-            <View className="h-11 items-center justify-center">
-              <View className="h-1.5 w-10 rounded-full bg-subtle-strong" />
-            </View>
-          </Pressable>
-        </GestureDetector>
-      ) : null}
+
       {!showInlineCoordinator ? (
         <SessionPlateViewport>
           <Animated.View
@@ -790,15 +837,23 @@ function PhoneSession(props: {
           >
             <View className="min-h-12 flex-row items-center justify-between border-b border-border px-2">
               {props.sourceToggle}
-              <IconButton
-                icon="xmark"
-                accessibilityLabel={gt("Close the plate")}
-                onPress={() => togglePlate(false)}
-              />
             </View>
             <View className="min-h-0 flex-1">
               {props.coordinatorPane(() => togglePlate(false))}
             </View>
+            <GestureDetector gesture={pullUp}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Close the plate")}
+                onPress={() => togglePlate(false)}
+                className="min-h-11 flex-row items-center justify-center gap-2 border-t border-border"
+              >
+                <SymbolView name="chevron.up" size={12} tintColorClassName="accent-icon-subtle" />
+                <Text textRole="footnote" className="font-t3-semibold">
+                  {gt("Close")}
+                </Text>
+              </Pressable>
+            </GestureDetector>
           </Animated.View>
         </SessionPlateViewport>
       ) : null}
@@ -845,7 +900,7 @@ function LaneChoice(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.lane.title}
+      accessibilityLabel={[props.lane.title, props.lane.detail].filter(Boolean).join(", ")}
       accessibilityValue={{ text: status }}
       accessibilityState={{ selected: props.selected }}
       onPress={() => {
@@ -868,13 +923,23 @@ function LaneChoice(props: {
               : "bg-adaptive-emerald-600-400",
         )}
       />
-      <Text
-        numberOfLines={2}
-        textRole="footnote"
-        className={cn("shrink", props.selected && "font-t3-semibold")}
-      >
-        {props.lane.title}
-      </Text>
+      <View className="min-w-0 flex-1 py-1">
+        <Text
+          numberOfLines={2}
+          textRole="footnote"
+          className={cn(props.selected && "font-t3-semibold")}
+        >
+          {props.lane.title}
+        </Text>
+        {props.lane.detail ? (
+          <Text numberOfLines={2} textRole="caption" className="text-foreground-muted">
+            {props.lane.detail}
+          </Text>
+        ) : null}
+      </View>
+      {props.selected ? (
+        <SymbolView name="checkmark" size={13} tintColorClassName="accent-primary" />
+      ) : null}
     </Pressable>
   );
 }

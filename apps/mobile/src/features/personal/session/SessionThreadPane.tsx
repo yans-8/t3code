@@ -448,6 +448,8 @@ export function SessionThreadBody(props: {
   readonly pinnedFooter?: ReactNode;
   readonly emptyPin: string | null;
   readonly composerPlaceholder: string;
+  readonly compactApproval?: boolean | undefined;
+  readonly showApprovalEntry?: boolean | undefined;
 }) {
   const registry = useContext(RegistryContext);
   const settings = usePersonalThreadSettings();
@@ -559,6 +561,8 @@ export function SessionThreadBody(props: {
               key={threadKey}
               origin={props.threadRef}
               originTitle={shell.title}
+              compact={props.compactApproval}
+              showEntry={props.showApprovalEntry}
               captureReturn={() => {
                 const input = inputRef.current;
                 const wasFocused = input?.isFocused();

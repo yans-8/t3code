@@ -6,6 +6,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 
+import { Atom } from "effect/reactivity";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import * as Dialog from "../components/ui/Dialog";
 import { msg } from "gt-react-native";
@@ -20,6 +21,16 @@ import {
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
+type ThreadModelChange = {
+  readonly selection: ModelSelection;
+  readonly field: "model" | "speed";
+  readonly status: "saving" | "failed" | "draft";
+};
+
+export const threadModelChangeAtom = Atom.make<
+  Readonly<Partial<Record<string, ThreadModelChange>>>
+>({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:thread-model-change"));
+
 /** Sets an existing thread's pick on the thread, so any next turn runs on it. */
 export function selectThreadModel(
   ref: {
@@ -28,6 +39,7 @@ export function selectThreadModel(
     readonly draftKey?: string;
   },
   value: ModelSelection,
+  field?: ThreadModelChange["field"],
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
   // Its own object, so an older reply for an equal pick cannot release this one.
@@ -40,8 +52,23 @@ export function selectThreadModel(
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
   updateComposerDraftSettings(draftKey, { modelSelection });
   if (draftKey !== threadKey) return;
+  const track = (status: ThreadModelChange["status"] | undefined) => {
+    if (!field) return;
+    const changes = appAtomRegistry.get(threadModelChangeAtom);
+    if (status === undefined) {
+      const next = { ...changes };
+      delete next[threadKey];
+      appAtomRegistry.set(threadModelChangeAtom, next);
+    } else {
+      appAtomRegistry.set(threadModelChangeAtom, {
+        ...changes,
+        [threadKey]: { selection: modelSelection, field, status },
+      });
+    }
+  };
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
   if (!thread || !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) {
+    track(undefined);
     return;
   }
   const config = appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId));
@@ -51,8 +78,10 @@ export function selectThreadModel(
     !supportsNextModelSelection &&
     thread.modelSelection.instanceId !== modelSelection.instanceId
   ) {
+    track("draft");
     return;
   }
+  track("saving");
   void runAtomCommand(
     appAtomRegistry,
     threadEnvironment.setModelSelection,
@@ -68,7 +97,10 @@ export function selectThreadModel(
   ).then((result) => {
     // Released on the reply, so a later change from another client shows.
     releaseComposerDraftModelSelection(threadKey, modelSelection);
-    if (result._tag !== "Success") {
+    if (field) {
+      if (appAtomRegistry.get(threadModelChangeAtom)[threadKey]?.selection === modelSelection)
+        track(result._tag === "Success" ? undefined : "failed");
+    } else if (result._tag !== "Success") {
       Dialog.alert(m(msg("Could not apply model selection")), m(msg("Try again.")));
     }
   });

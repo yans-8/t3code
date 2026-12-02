@@ -2749,9 +2749,15 @@ function renderFeedEntry(
                     : props.pendingMessageDeliveryBlock === "read-only"
                       ? m(msg("Read-only"))
                       : props.pendingMessageDeliveryBlock === "offline"
-                        ? m(msg("Waiting for connection…"))
-                        : m(msg("Pending", { $context: "message not yet sent" }))
-                  : timestampLabel}
+                        ? PERSONAL_SHELL
+                          ? m(msg("Queued to send when connected"))
+                          : m(msg("Waiting for connection…"))
+                        : PERSONAL_SHELL
+                          ? m(msg("Queued to send"))
+                          : m(msg("Pending", { $context: "message not yet sent" }))
+                  : PERSONAL_SHELL && entry.acknowledged && entry.id !== props.pendingFoldMessageId
+                    ? m(msg("Accepted by host"))
+                    : timestampLabel}
               </Text>
               {props.onEditPendingMessage !== null &&
               entry.pendingMessage &&

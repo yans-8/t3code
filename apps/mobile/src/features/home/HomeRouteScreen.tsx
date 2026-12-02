@@ -72,12 +72,14 @@ export function HomeRouteScreen() {
     else if (workspace) workspace.dispatch({ type: "query", query, tab: "threads" });
     else setLocalSearchQuery(query);
   };
-  // Split layouts keep the query; only the stacked layout opens the thread over the list.
-  // Android's search field keeps its own open state, which a cleared query would leave open.
-  const clearsSearchOnOpen = Platform.OS !== "android" && !layout.usesSplitView;
-  const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) => {
-    if (searchQuery !== "" && clearsSearchOnOpen && workspace)
-      runWhenHomeCovered(() => workspace.cancelSearch("threads"));
+  const selectThreadRoute = (
+    params: ReactNavigation.RootParamList["Thread"],
+    fromConversationSearch = false,
+  ) => {
+    if (searchQuery !== "" && Platform.OS === "ios" && !layout.usesSplitView && workspace) {
+      if (PERSONAL_SHELL) workspace.dispatch({ type: "expand", tab: "threads" });
+      else if (!fromConversationSearch) runWhenHomeCovered(() => workspace.cancelSearch("threads"));
+    }
     selectDetail({ name: "Thread", params });
   };
   const handleSelectThread = (thread: EnvironmentThreadShell) =>
@@ -211,6 +213,7 @@ export function HomeRouteScreen() {
           onOpenSettings={() => selectTab("settings")}
           onSearchQueryChange={setSearchQuery}
           onSelectThread={handleSelectThread}
+          onOpenConversationSearchResult={(params) => selectThreadRoute(params, true)}
           onSelectPendingTask={openPendingTask}
           onDeletePendingTask={confirmDeletePendingTask}
           onNewThreadOnBranch={handleNewThreadOnBranch}

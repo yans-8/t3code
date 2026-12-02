@@ -149,6 +149,7 @@ export function EmailCard(props: {
   /** Set while the reply streams: the card shows, its actions wait for the finished reply. */
   readonly actionsHidden?: boolean;
   readonly onConfirmed?: (draft: EmailDraft) => void;
+  readonly renderReviewLayout?: (body: ReactNode, actions: ReactNode) => ReactNode;
   /** Every Atlas draft in the message, on its last card when the message holds two or more. */
   readonly approveAllDrafts: ReadonlyArray<AtlasEmailDraft> | null;
 }) {
@@ -221,13 +222,15 @@ export function EmailCard(props: {
           ? gt("Send held")
           : outcome?.state === "uncertain"
             ? gt("Check Superhuman")
-            : state === "approved" || state === "sent" || hasExecution
-              ? gt("Awaiting send confirmation")
-              : state === "skipped"
-                ? gt("Skipped", { $context: "email draft state" })
-                : state === "edit-sent"
-                  ? gt("Edit sent", { $context: "email draft state" })
-                  : null;
+            : busyAction === "approve" || busyAction === "approve-all"
+              ? gt("Sending approval…")
+              : state === "approved" || state === "sent" || hasExecution
+                ? gt("Awaiting send confirmation")
+                : state === "skipped"
+                  ? gt("Skipped", { $context: "email draft state" })
+                  : state === "edit-sent"
+                    ? gt("Edit sent", { $context: "email draft state" })
+                    : null;
 
   const send = (action: EmailCardAction, kind: BusyAction) => {
     if (actions === null || busy || !canSend) return;
@@ -247,7 +250,7 @@ export function EmailCard(props: {
         setEditing(null);
         setExpandedReceipt(false);
         if (action.state === "approved" || action.state === "sent") {
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
           setFlash(true);
         }
         updateEmailCardStates(threadKey, (current) => {
@@ -327,7 +330,7 @@ export function EmailCard(props: {
     ) : null;
 
   if (collapsible && !expandedReceipt) {
-    return (
+    const receipt = (
       <>
         <View
           accessibilityLabel={receiptSummary}
@@ -376,9 +379,88 @@ export function EmailCard(props: {
         {approveAllBanner}
       </>
     );
+    return props.renderReviewLayout ? props.renderReviewLayout(receipt, null) : receipt;
   }
 
-  return (
+  const actionBar =
+    actions !== null && !confirmed && !outdated ? (
+      <View
+        accessibilityRole="toolbar"
+        accessibilityLabel={gt("Email actions")}
+        className={cn(
+          "flex-row flex-wrap items-center gap-2 border-t border-border-subtle px-3 py-2",
+          props.renderReviewLayout && "bg-sheet px-4",
+        )}
+        onTouchStart={() => setNow(Date.now())}
+      >
+        {props.renderReviewLayout ? (
+          <View className="w-full gap-0.5">
+            {draft.to.length > 0 ? (
+              <Field label={gt("To", { $context: "email recipients field" })}>
+                {draft.to.join(", ")}
+              </Field>
+            ) : null}
+            <Field label={gt("Subject", { $context: "email subject field" })}>
+              {draft.subject}
+            </Field>
+          </View>
+        ) : null}
+        {outcome?.state === "uncertain" && draft.threadUrl ? (
+          <CardButton
+            label={gt("Check send status")}
+            tone="secondary"
+            onPress={() => void Linking.openURL(draft.threadUrl!)}
+          />
+        ) : null}
+        {!actions.canOperate && (stateLabel === null || outcome?.state === "held") ? (
+          <EmailReconnectHint environmentId={actions.environmentId} />
+        ) : null}
+        <CardButton
+          label={
+            atlas
+              ? gt("Approve", { $context: "verb, approves an email draft" })
+              : quietHours
+                ? gt("Schedule for 8:00 AM ET")
+                : gt("Send in Superhuman")
+          }
+          tone="primary"
+          disabled={outcome?.state === "held" ? busy || !canSend : disabled}
+          loading={busyAction === "approve"}
+          onPress={() => send(approveAction(draft), "approve")}
+        />
+        <CardButton
+          label={gt("Edit", { $context: "verb, edits an email draft" })}
+          tone="secondary"
+          disabled={disabled}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setEditing({ subject: draft.subject, body: draft.body });
+          }}
+        />
+        {atlas ? (
+          <CardButton
+            label={gt("Skip", { $context: "verb, skips an email draft for now" })}
+            tone="quiet"
+            disabled={disabled}
+            loading={busyAction === "skip"}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              send(skipAction(atlas), "skip");
+            }}
+          />
+        ) : null}
+        {state !== undefined ? (
+          <View className="ml-auto">
+            <CardButton
+              label={gt("Reopen", { $context: "verb, re-enables an answered email draft" })}
+              tone="quiet"
+              onPress={reopen}
+            />
+          </View>
+        ) : null}
+      </View>
+    ) : null;
+  const card = (
     <>
       <View
         accessibilityLabel={draft.title ?? (draft.subject || gt("Email draft"))}
@@ -557,63 +639,15 @@ export function EmailCard(props: {
             ))}
           </View>
         ) : null}
-        {actions !== null && !confirmed && !outdated ? (
-          <View
-            accessibilityRole="toolbar"
-            accessibilityLabel={gt("Email actions")}
-            className="flex-row flex-wrap items-center gap-2 border-t border-border-subtle px-3 py-2"
-            onTouchStart={() => setNow(Date.now())}
-          >
-            {!actions.canOperate && (stateLabel === null || outcome?.state === "held") ? (
-              <EmailReconnectHint environmentId={actions.environmentId} />
-            ) : null}
-            <CardButton
-              label={
-                atlas
-                  ? gt("Approve", { $context: "verb, approves an email draft" })
-                  : quietHours
-                    ? gt("Schedule for 8:00 AM ET")
-                    : gt("Send in Superhuman")
-              }
-              tone="primary"
-              disabled={outcome?.state === "held" ? busy || !canSend : disabled}
-              loading={busyAction === "approve"}
-              onPress={() => send(approveAction(draft), "approve")}
-            />
-            <CardButton
-              label={gt("Edit", { $context: "verb, edits an email draft" })}
-              tone="secondary"
-              disabled={disabled}
-              onPress={() => {
-                void Haptics.selectionAsync();
-                setEditing({ subject: draft.subject, body: draft.body });
-              }}
-            />
-            {atlas ? (
-              <CardButton
-                label={gt("Skip", { $context: "verb, skips an email draft for now" })}
-                tone="quiet"
-                disabled={disabled}
-                loading={busyAction === "skip"}
-                onPress={() => {
-                  void Haptics.selectionAsync();
-                  send(skipAction(atlas), "skip");
-                }}
-              />
-            ) : null}
-            {state !== undefined ? (
-              <View className="ml-auto">
-                <CardButton
-                  label={gt("Reopen", { $context: "verb, re-enables an answered email draft" })}
-                  tone="quiet"
-                  onPress={reopen}
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
+        {props.renderReviewLayout ? null : actionBar}
       </View>
       {approveAllBanner}
+    </>
+  );
+
+  return (
+    <>
+      {props.renderReviewLayout ? props.renderReviewLayout(card, actionBar) : card}
       {editing !== null ? (
         <Sheet
           title={gt("Edit email draft")}

@@ -16,7 +16,7 @@ import {
   type OrchestrationMessageContext,
 } from "@t3tools/contracts";
 
-import { selectThreadModel } from "./thread-model-selection";
+import { selectThreadModel, threadModelChangeAtom } from "./thread-model-selection";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
 import {
@@ -385,6 +385,44 @@ it.each([false, true])("saves the speed with next-model support %s", async (supp
       },
     });
     await Promise.resolve();
+    expect(getComposerDraftSnapshot(threadKey).modelSelection).toBeUndefined();
+  } finally {
+    modelCommand.run.mockReset();
+    modelCommand.inScope = false;
+    modelCommand.supportsNextModelSelection = false;
+  }
+});
+
+it("keeps the newest model or speed feedback when an earlier request fails", async () => {
+  const ref = {
+    environmentId: EnvironmentId.make("env-model-feedback"),
+    threadId: ThreadId.make("thread"),
+  };
+  const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
+  const original = {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "sol",
+  };
+  const first = Promise.withResolvers<{ readonly _tag: "Failure" }>();
+  const second = Promise.withResolvers<{ readonly _tag: "Success" }>();
+  modelCommand.inScope = true;
+  modelCommand.supportsNextModelSelection = true;
+  modelCommand.run.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+
+  try {
+    selectThreadModel(ref, { ...original, model: "terra" }, "model");
+    selectThreadModel(ref, original, "speed");
+    first.resolve({ _tag: "Failure" });
+    await first.promise;
+    expect(appAtomRegistry.get(threadModelChangeAtom)[threadKey]).toMatchObject({
+      field: "speed",
+      status: "saving",
+    });
+    expect(getComposerDraftSnapshot(threadKey).modelSelection).toEqual(original);
+
+    second.resolve({ _tag: "Success" });
+    await second.promise;
+    expect(appAtomRegistry.get(threadModelChangeAtom)[threadKey]).toBeUndefined();
     expect(getComposerDraftSnapshot(threadKey).modelSelection).toBeUndefined();
   } finally {
     modelCommand.run.mockReset();

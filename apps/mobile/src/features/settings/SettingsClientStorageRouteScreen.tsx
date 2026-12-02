@@ -104,6 +104,25 @@ export function SettingsClientStorageRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <SettingsSection title={gt("Subway Mode")}>
+          {lastSync ? (
+            <View className="gap-1 border-b border-border-subtle px-4 py-3">
+              <Text className="text-sm font-medium text-foreground">
+                {gt("Last sync · {date}", { date: syncTimeFormat.format(lastSync.completedAt) })}
+              </Text>
+              <Text className="text-sm text-foreground-muted">
+                {gt("{updated} updated · {ready} ready for offline use · {missing} unavailable", {
+                  updated: lastSync.updated,
+                  ready: lastSync.ready,
+                  missing: lastSync.missing,
+                })}
+              </Text>
+              {lastSync.unavailableEnvironments > 0 ? (
+                <Text className="text-sm text-foreground-muted">
+                  {gt("Some environments could not be downloaded.")}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
           <SettingsActionRow
             icon="clock"
             label={gt("Download last 3 hours")}
@@ -131,25 +150,6 @@ export function SettingsClientStorageRouteScreen() {
             <Text className="px-4 pb-3 text-sm text-danger-foreground">
               {gt("Could not finish downloading threads. Try again while connected.")}
             </Text>
-          ) : null}
-          {lastSync ? (
-            <View className="gap-1 px-4 pb-3">
-              <Text className="text-sm font-medium text-foreground">
-                {gt("Last sync · {date}", { date: syncTimeFormat.format(lastSync.completedAt) })}
-              </Text>
-              <Text className="text-sm text-foreground-muted">
-                {gt("{updated} updated · {ready} ready for offline use · {missing} unavailable", {
-                  updated: lastSync.updated,
-                  ready: lastSync.ready,
-                  missing: lastSync.missing,
-                })}
-              </Text>
-              {lastSync.unavailableEnvironments > 0 ? (
-                <Text className="text-sm text-foreground-muted">
-                  {gt("Some environments could not be downloaded.")}
-                </Text>
-              ) : null}
-            </View>
           ) : null}
         </SettingsSection>
         <SettingsSection title={gt("Offline threads")}>

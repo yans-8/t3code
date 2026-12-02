@@ -65,7 +65,7 @@ import {
 } from "../../state/use-composer-drafts";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { activeComposerDraftKey, useQueuedRunEdit } from "../../state/queued-run-edit";
-import { selectThreadModel } from "../../state/thread-model-selection";
+import { selectThreadModel, threadModelChangeAtom } from "../../state/thread-model-selection";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { providerWorkspaceSnapshotRefresh } from "../../state/provider-workspace-snapshot-refresh";
@@ -99,9 +99,11 @@ import {
   modelSheetRows,
 } from "./model-sheet-models";
 import { useHiddenModelOptions } from "../personal/hidden-model-options";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 
 type ThreadSettingsSessionProps = {
+  readonly modelChangeStatus?: "saving" | "failed" | "draft" | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly projectId: ProjectId | null;
   readonly cwd: string | null;
@@ -628,7 +630,24 @@ export function ThreadSettingsPickerScreen(
             </>
           ) : null}
         </ScrollView>
-        <View className="px-4 pb-3 pt-3">
+        <View className="gap-2 px-4 pb-3 pt-3">
+          {props.modelChangeStatus ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              className={cn(
+                "text-sm",
+                props.modelChangeStatus === "failed"
+                  ? "text-danger-foreground"
+                  : "text-foreground-secondary",
+              )}
+            >
+              {props.modelChangeStatus === "saving"
+                ? gt("Saving model choice…")
+                : props.modelChangeStatus === "draft"
+                  ? gt("Applies to your next message.")
+                  : gt("Model change failed. Choose it again to retry.")}
+            </Text>
+          ) : null}
           <Button
             label={gt("Done", { $context: "button that closes the sheet" })}
             tone="primary"
@@ -658,6 +677,13 @@ export function ExistingThreadSettingsRouteScreen({
   const draftKey = activeComposerDraftKey(threadKey, route.params.draftKey, queuedRunEdit);
   const draftSettings = useComposerDraftSettings(draftKey);
   const threadDraftSettings = useComposerDraftSettings(threadKey);
+  const modelChange = useAtomValue(threadModelChangeAtom)[threadKey];
+  const modelChangeStatus =
+    draftKey === threadKey &&
+    modelChange?.field === "model" &&
+    (modelChange.status !== "draft" || draftSettings.modelSelection === modelChange.selection)
+      ? modelChange.status
+      : undefined;
   const prompt = useComposerDraft(draftKey).text;
 
   if (!selectedThread) {
@@ -691,7 +717,7 @@ export function ExistingThreadSettingsRouteScreen({
         option.selection.model === modelSelection.model,
     ) ?? null;
   const updateModelSelection = (selection: ModelSelection) =>
-    selectThreadModel(route.params, selection);
+    selectThreadModel(route.params, selection, PERSONAL_SHELL ? "model" : undefined);
 
   return (
     <ThreadSettingsPickerScreen
@@ -701,6 +727,7 @@ export function ExistingThreadSettingsRouteScreen({
       providerInstanceId={modelSelection.instanceId}
       providerGroups={groupByProvider(modelOptions)}
       selectedModel={modelSelection}
+      modelChangeStatus={modelChangeStatus}
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}

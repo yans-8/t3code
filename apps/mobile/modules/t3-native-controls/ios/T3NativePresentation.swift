@@ -438,6 +438,12 @@ struct T3DraftPhotoPicker: View {
         ProgressView("Preparing attachments")
           .frame(maxWidth: .infinity, minHeight: 44)
       } else if let sendLabel {
+        if !selected.isEmpty {
+          Text("Includes any existing composer text and attachments.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
         let layout = dynamicTypeSize.isAccessibilitySize
           ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         layout {

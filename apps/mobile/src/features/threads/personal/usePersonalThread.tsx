@@ -61,6 +61,7 @@ export function usePersonalThread(input: {
   readonly onOpenDone: (messageId: MessageId) => void;
   readonly onOpenQueue: () => void;
   readonly editingQueuedRun: boolean;
+  readonly keyboardVisible: boolean;
   readonly sendCommand: (text: string) => Promise<MessageId | null>;
   readonly setDraftText: (text: string) => void;
   readonly focusComposer: (cursor: number) => void;
@@ -187,6 +188,7 @@ export function usePersonalThread(input: {
         running={input.busy}
         queuedRuns={input.queuedRuns}
         contextContinue={contextContinue}
+        compactSuggestions={input.keyboardVisible}
         pendingRequest={input.approvals > 0 || input.questions > 0}
         onSend={send}
         onEdit={(text) => {

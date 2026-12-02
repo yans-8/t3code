@@ -17,7 +17,7 @@ import type {
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Haptics from "../../../lib/appHaptics";
 import { useGT, useMessages } from "gt-react-native";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -40,7 +40,7 @@ import { refreshArchivedThreadsForEnvironment } from "../../archive/useArchivedT
 import { resolveThreadListV2Status } from "../../threads/threadListV2";
 import { runWithConcurrency, toggledKey, type TodayToast } from "./today.logic";
 
-import { TodayWorkReview } from "./TodayWorkReview";
+import { useTodayWorkReview } from "./TodayWorkReview";
 
 const BATCH_CONCURRENCY = 5;
 
@@ -100,6 +100,7 @@ export function TodayTidySection(props: {
   readonly nowMs: number;
   readonly onOpenThread: (environmentId: string, threadId: string) => void;
   readonly onToast: (toast: TodayToast) => void;
+  readonly renderLayout?: (content: ReactNode, footer: ReactNode) => ReactNode;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -141,6 +142,15 @@ export function TodayTidySection(props: {
       .filter((part) => part !== null)
       .join(" · ");
   };
+
+  const workReview = useTodayWorkReview({
+    active: reviewWork,
+    threads,
+    busy,
+    setBusy,
+    describe: subtitleOf,
+    onOpen: (thread) => onOpenThread(thread.environmentId, thread.id),
+  });
 
   const retitleCandidates = sortByRecentActivity(
     threads.filter(
@@ -316,186 +326,189 @@ export function TodayTidySection(props: {
   const allArchiveSelected =
     suggestions.length > 0 && archiveSelected.length === suggestions.length;
 
-  if (!open && !reviewWork && threads.length === 0) return null;
-
   const summary = gt("{renames} to rename · {archives} to archive", {
     renames: retitleBatch.length,
     archives: suggestions.length,
   });
 
-  return (
-    <View className="gap-5">
-      <ListSection title={gt("Tidy threads")}>
-        <ListRow
-          icon="checkmark.circle"
-          label={reviewWork ? gt("Close work review") : gt("Review selected threads")}
-          disabled={busy}
-          onPress={() => {
-            setReviewedRetitleKeys(null);
-            setReviewWork(!reviewWork);
-          }}
-        />
-        <ListRow
-          icon="paintbrush"
-          label={open ? gt("Hide suggestions") : gt("Review suggestions")}
-          description={summary}
-          disabled={busy}
-          onPress={() => {
-            setReviewWork(false);
-            if (open) {
+  const content =
+    !open && !reviewWork && threads.length === 0 ? null : (
+      <View className="gap-5">
+        <ListSection title={gt("Tidy threads")}>
+          <ListRow
+            icon="checkmark.circle"
+            label={reviewWork ? gt("Close work review") : gt("Review selected threads")}
+            disabled={busy}
+            onPress={() => {
               setReviewedRetitleKeys(null);
-            } else {
-              const keys = new Set(retitleBatch.map(threadKey));
-              setReviewedRetitleKeys(keys);
-              setRetitlePicked(keys);
-            }
-          }}
-        />
-      </ListSection>
-      {reviewWork && (
-        <TodayWorkReview
-          threads={threads}
-          busy={busy}
-          setBusy={setBusy}
-          describe={subtitleOf}
-          onOpen={(thread) => onOpenThread(thread.environmentId, thread.id)}
-        />
-      )}
-      {open && !reviewWork ? (
-        <>
-          <ListSection
-            title={gt("Rename ({count})", { count: retitleBatch.length })}
-            trailing={
-              retitleBatch.length > 0 ? (
-                <Button
-                  tone="text"
-                  size="compact"
-                  disabled={busy}
-                  label={allRetitleSelected ? gt("Clear") : gt("Select all")}
-                  onPress={() => {
-                    if (allRetitleSelected) {
-                      setRetitlePicked(new Set());
-                    } else {
-                      const keys = retitleBatch.map(threadKey);
-                      setReviewedRetitleKeys((current) => new Set([...(current ?? []), ...keys]));
-                      setRetitlePicked(new Set(keys));
-                    }
-                  }}
-                />
-              ) : undefined
-            }
-            footer={gt(
-              "Titles T3 generated before the conversation moved on. Each rename is one title-model call.",
-            )}
-          >
-            {retitleBatch.length === 0 ? (
-              <View className="min-h-11 justify-center px-4 py-3">
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {gt("Every title is current")}
-                </Text>
-              </View>
-            ) : (
-              <>
-                {retitleBatch.map((thread) => (
-                  <TidySelectableRow
-                    key={threadKey(thread)}
-                    title={thread.title}
-                    subtitle={subtitleOf(thread)}
-                    selected={retitlePicked.has(threadKey(thread))}
+              if (reviewWork) workReview.reset();
+              setReviewWork(!reviewWork);
+            }}
+          />
+          <ListRow
+            icon="paintbrush"
+            label={open ? gt("Hide suggestions") : gt("Review suggestions")}
+            description={summary}
+            disabled={busy}
+            onPress={() => {
+              if (reviewWork) workReview.reset();
+              setReviewWork(false);
+              if (open) {
+                setReviewedRetitleKeys(null);
+              } else {
+                const keys = new Set(retitleBatch.map(threadKey));
+                setReviewedRetitleKeys(keys);
+                setRetitlePicked(keys);
+              }
+            }}
+          />
+        </ListSection>
+        {workReview.content}
+        {open && !reviewWork ? (
+          <>
+            <ListSection
+              title={gt("Rename ({count})", { count: retitleBatch.length })}
+              trailing={
+                retitleBatch.length > 0 ? (
+                  <Button
+                    tone="text"
+                    size="compact"
                     disabled={busy}
-                    onToggle={() => {
-                      const key = threadKey(thread);
-                      setReviewedRetitleKeys((current) =>
-                        current?.has(key) ? current : new Set([...(current ?? []), key]),
-                      );
-                      setRetitlePicked((current) => toggledKey(current, key));
+                    label={allRetitleSelected ? gt("Clear") : gt("Select all")}
+                    onPress={() => {
+                      if (allRetitleSelected) {
+                        setRetitlePicked(new Set());
+                      } else {
+                        const keys = retitleBatch.map(threadKey);
+                        setReviewedRetitleKeys((current) => new Set([...(current ?? []), ...keys]));
+                        setRetitlePicked(new Set(keys));
+                      }
                     }}
-                    onOpen={() => onOpenThread(thread.environmentId, thread.id)}
                   />
-                ))}
-                <ListActionRow
-                  icon="square.and.pencil"
-                  label={gt(
-                    "{count, plural, one {Rename {count} thread} other {Rename {count} threads}}",
-                    { count: retitleSelected.length },
-                  )}
-                  loading={busy}
-                  disabled={retitleSelected.length === 0}
-                  onPress={() => void runRetitle()}
-                />
-              </>
-            )}
-          </ListSection>
-          <View className="gap-2">
-            <Text textRole="footnote" className="px-2 font-t3-medium text-foreground-muted">
-              {gt("Suggest archiving threads idle for")}
-            </Text>
-            <SegmentedControl
-              options={TIDY_IDLE_DAY_CHOICES.map((days) => ({
-                value: days,
-                label: gt("{days} days", { days }),
-              }))}
-              selected={idleDays}
-              onSelect={setIdleDays}
-            />
-          </View>
-          <ListSection
-            title={gt("Archive ({count})", { count: suggestions.length })}
-            trailing={
-              suggestions.length > 0 ? (
-                <Button
-                  tone="text"
-                  size="compact"
-                  disabled={busy}
-                  label={allArchiveSelected ? gt("Clear") : gt("Select all")}
-                  onPress={() => {
-                    if (allArchiveSelected) {
-                      setArchivePicked(new Set());
-                    } else {
-                      setArchivePicked(new Set(suggestions.map(threadKey)));
-                    }
-                  }}
-                />
-              ) : undefined
-            }
-            footer={gt("Finished, seen, and idle. Pinned and snoozed threads are never suggested.")}
-          >
-            {suggestions.length === 0 ? (
-              <View className="min-h-11 justify-center px-4 py-3">
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {gt("Nothing to archive")}
-                </Text>
-              </View>
-            ) : (
-              <>
-                {suggestions.map((thread) => (
-                  <TidySelectableRow
-                    key={threadKey(thread)}
-                    title={thread.title}
-                    subtitle={subtitleOf(thread)}
-                    selected={archivePicked.has(threadKey(thread))}
+                ) : undefined
+              }
+              footer={gt(
+                "Titles T3 generated before the conversation moved on. Each rename is one title-model call.",
+              )}
+            >
+              {retitleBatch.length === 0 ? (
+                <View className="min-h-11 justify-center px-4 py-3">
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {gt("Every title is current")}
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  {retitleBatch.map((thread) => (
+                    <TidySelectableRow
+                      key={threadKey(thread)}
+                      title={thread.title}
+                      subtitle={subtitleOf(thread)}
+                      selected={retitlePicked.has(threadKey(thread))}
+                      disabled={busy}
+                      onToggle={() => {
+                        const key = threadKey(thread);
+                        setReviewedRetitleKeys((current) =>
+                          current?.has(key) ? current : new Set([...(current ?? []), key]),
+                        );
+                        setRetitlePicked((current) => toggledKey(current, key));
+                      }}
+                      onOpen={() => onOpenThread(thread.environmentId, thread.id)}
+                    />
+                  ))}
+                  <ListActionRow
+                    icon="square.and.pencil"
+                    label={gt(
+                      "{count, plural, one {Rename {count} thread} other {Rename {count} threads}}",
+                      { count: retitleSelected.length },
+                    )}
+                    loading={busy}
+                    disabled={retitleSelected.length === 0}
+                    onPress={() => void runRetitle()}
+                  />
+                </>
+              )}
+            </ListSection>
+            <View className="gap-2">
+              <Text textRole="footnote" className="px-2 font-t3-medium text-foreground-muted">
+                {gt("Suggest archiving threads idle for")}
+              </Text>
+              <SegmentedControl
+                options={TIDY_IDLE_DAY_CHOICES.map((days) => ({
+                  value: days,
+                  label: gt("{days} days", { days }),
+                }))}
+                selected={idleDays}
+                onSelect={setIdleDays}
+              />
+            </View>
+            <ListSection
+              title={gt("Archive ({count})", { count: suggestions.length })}
+              trailing={
+                suggestions.length > 0 ? (
+                  <Button
+                    tone="text"
+                    size="compact"
                     disabled={busy}
-                    onToggle={() =>
-                      setArchivePicked((current) => toggledKey(current, threadKey(thread)))
-                    }
-                    onOpen={() => onOpenThread(thread.environmentId, thread.id)}
+                    label={allArchiveSelected ? gt("Clear") : gt("Select all")}
+                    onPress={() => {
+                      if (allArchiveSelected) {
+                        setArchivePicked(new Set());
+                      } else {
+                        setArchivePicked(new Set(suggestions.map(threadKey)));
+                      }
+                    }}
                   />
-                ))}
-                <ListActionRow
-                  icon="archivebox"
-                  label={gt(
-                    "{count, plural, one {Archive {count} thread} other {Archive {count} threads}}",
-                    { count: archiveSelected.length },
-                  )}
-                  loading={busy}
-                  disabled={archiveSelected.length === 0}
-                  onPress={() => void runArchive()}
-                />
-              </>
-            )}
-          </ListSection>
-        </>
-      ) : null}
-    </View>
+                ) : undefined
+              }
+              footer={gt(
+                "Finished, seen, and idle. Pinned and snoozed threads are never suggested.",
+              )}
+            >
+              {suggestions.length === 0 ? (
+                <View className="min-h-11 justify-center px-4 py-3">
+                  <Text textRole="footnote" className="text-foreground-muted">
+                    {gt("Nothing to archive")}
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  {suggestions.map((thread) => (
+                    <TidySelectableRow
+                      key={threadKey(thread)}
+                      title={thread.title}
+                      subtitle={subtitleOf(thread)}
+                      selected={archivePicked.has(threadKey(thread))}
+                      disabled={busy}
+                      onToggle={() =>
+                        setArchivePicked((current) => toggledKey(current, threadKey(thread)))
+                      }
+                      onOpen={() => onOpenThread(thread.environmentId, thread.id)}
+                    />
+                  ))}
+                  <ListActionRow
+                    icon="archivebox"
+                    label={gt(
+                      "{count, plural, one {Archive {count} thread} other {Archive {count} threads}}",
+                      { count: archiveSelected.length },
+                    )}
+                    loading={busy}
+                    disabled={archiveSelected.length === 0}
+                    onPress={() => void runArchive()}
+                  />
+                </>
+              )}
+            </ListSection>
+          </>
+        ) : null}
+      </View>
+    );
+  return props.renderLayout ? (
+    props.renderLayout(content, workReview.footer)
+  ) : (
+    <>
+      {content}
+      {workReview.footer}
+    </>
   );
 }

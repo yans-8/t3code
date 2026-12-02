@@ -59,7 +59,7 @@ function partitionNeedsYouQueue(queue: ReadonlyArray<NeedsYouEntry>): {
 
 /**
  * Threads waiting on the user, oldest first, each with its one-line reason. Blocking items
- * sit above finished runs when both exist. Swiping right archives; swiping left snoozes.
+ * sit above finished runs when both exist.
  */
 export function NeedsYouList(props: {
   readonly queue: ReadonlyArray<NeedsYouEntry>;
@@ -96,6 +96,7 @@ export function NeedsYouList(props: {
   const approvals = useQueueMailApprovals();
   const [target, setTarget] = useState<FocusedApprovalTarget | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [reviewedMail, setReviewedMail] = useState<ReadonlySet<string>>(new Set());
   const entries = hasList ? visible : props.queue;
   const keys = new Set(entries.map((entry) => entry.key));
   const mail = approvals.filter((approval) => keys.has(scopedThreadKey(approval.ref)));
@@ -105,15 +106,20 @@ export function NeedsYouList(props: {
       (entry) => (!entry.reviewCompletion && !entry.heldReason) || !mailKeys.has(entry.key),
     ),
   );
+  const approvalKey = (approval: FocusedApprovalTarget) =>
+    JSON.stringify([scopedThreadKey(approval.ref), approval.draft.taskId]);
+  const review = (approval: FocusedApprovalTarget) => {
+    openSwipeable.current?.close();
+    setReviewedMail((previous) => new Set([...previous, approvalKey(approval)]));
+    setTarget(approval);
+    setSheetOpen(true);
+  };
   const renderMail = (approval: FocusedApprovalTarget) => (
     <Pressable
-      key={JSON.stringify([scopedThreadKey(approval.ref), approval.draft.taskId])}
+      key={approvalKey(approval)}
       accessibilityRole="button"
       className="min-h-[44px] justify-center gap-0.5 px-5 py-2 active:opacity-70"
-      onPress={() => {
-        setTarget(approval);
-        setSheetOpen(true);
-      }}
+      onPress={() => review(approval)}
     >
       <Text className="font-t3-semibold text-base text-foreground">
         {approval.reviewState === "pending"
@@ -139,20 +145,21 @@ export function NeedsYouList(props: {
     if (!oldest) return;
     void Haptics.selectionAsync();
     const first = decisions.find((item) => scopedThreadKey(item.ref) === oldest.key);
-    if (first) {
-      setTarget(first);
-      setSheetOpen(true);
-    } else props.onOpen(oldest);
+    if (first) review(first);
+    else props.onOpen(oldest);
   };
+  const next = decisions.find((approval) => !reviewedMail.has(approvalKey(approval)));
   const sheet = target ? (
     <FocusedApprovalSheet
       target={target}
       originTitle={gt("Needs you")}
       open={sheetOpen}
       onClose={() => setSheetOpen(false)}
+      onReviewNext={next ? () => review(next) : undefined}
       onFinished={() => {
         setSheetOpen(false);
         setTarget(null);
+        setReviewedMail(new Set());
       }}
     />
   ) : null;
@@ -229,20 +236,20 @@ export function NeedsYouList(props: {
   );
   return (
     <View>
-      {oldest && !props.compact ? (
-        <Pressable
-          accessibilityRole="button"
-          className="min-h-[44px] items-end justify-center px-5"
-          onPress={openOldest}
-        >
-          <Text textRole="footnote">{gt("Open oldest")}</Text>
-        </Pressable>
-      ) : null}
       {decisions.length + blocking.length > 0
         ? heading(gt("Waiting on you"), decisions.length + blocking.length)
         : null}
       {decisions.map(renderMail)}
       {renderGroup(blocking)}
+      {oldest && !props.compact ? (
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-[44px] items-center justify-center px-5"
+          onPress={openOldest}
+        >
+          <Text textRole="footnote">{gt("Open oldest")}</Text>
+        </Pressable>
+      ) : null}
       {pending.length > 0 ? heading(gt("Awaiting confirmation"), pending.length) : null}
       {pending.map(renderMail)}
       {completions.length > 0 ? heading(gt("Finished runs"), completions.length) : null}
@@ -406,7 +413,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         }
       : null;
 
-  const canSwipeRightToArchive = canOperateThread && threadCanArchive(thread.runtime);
+  const canArchive = canOperateThread && threadCanArchive(thread.runtime);
   const surfaceColor =
     props.surface === "drawer" ? colors["--color-drawer"] : colors["--color-screen"];
 
@@ -436,10 +443,10 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         accessibilityRole="button"
         accessibilityLabel={`${thread.title}, ${reasonText}`}
         accessibilityHint={
-          canSwipeRightToArchive
+          canArchive
             ? snoozable
-              ? gt("Opens the thread. Swipe right to archive, left to snooze.")
-              : gt("Opens the thread. Swipe right to archive.")
+              ? gt("Opens the thread. Swipe left to archive or snooze.")
+              : gt("Opens the thread. Swipe left to archive.")
             : snoozable
               ? gt("Opens the thread. Swipe left to snooze.")
               : gt("Opens the thread.")
@@ -447,15 +454,22 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         className="min-w-0 flex-1 flex-row items-center gap-3 py-1 active:opacity-70"
         style={{ minHeight: TOUCH_TARGET }}
         onLongPress={() => props.onPeek(props.entry)}
-        accessibilityActions={[{ name: "longpress", label: gt("Preview thread") }]}
+        accessibilityActions={[
+          { name: "longpress", label: gt("Preview thread") },
+          ...(canArchive ? [{ name: "archive", label: archiveAction.label }] : []),
+          ...(snoozable ? [{ name: "snooze", label: snoozeAction.label }] : []),
+        ]}
         onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "longpress") props.onPeek(props.entry);
+          const action = event.nativeEvent.actionName;
+          if (action === "longpress") props.onPeek(props.entry);
+          if (action === "archive" && canArchive) archiveAction.onPress();
+          if (action === "snooze" && snoozable) snoozeAction.onPress();
         }}
         onPress={() => props.onOpen(props.entry)}
       >
         <ThreadTitleMark mark={mark} />
         <View className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-t3-medium text-base text-foreground" numberOfLines={1}>
+          <Text className="font-t3-medium text-base text-foreground" numberOfLines={2}>
             {displayTitle}
           </Text>
           <View className="flex-row items-center gap-1.5">
@@ -534,7 +548,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
       }
     : undefined;
   const leftActions = [
-    canSwipeRightToArchive ? archiveAction : null,
+    canArchive ? archiveAction : null,
     snoozable ? snoozeAction : null,
     dismissStuckAction,
   ].filter((action): action is NonNullable<typeof action> => action !== null);

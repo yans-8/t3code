@@ -33,10 +33,6 @@ interface ActiveTodayToast {
   readonly toast: TodayToast;
 }
 
-/**
- * Today ordered by mobile urgency: recordings waiting for follow-up, waiting on you,
- * running/queued, finished today, tidy threads, and Settings.
- */
 export function TodayRouteScreen() {
   const gt = useGT();
   // A tab root has nothing to go back to; opened from Settings, it does.
@@ -120,86 +116,99 @@ export function TodayRouteScreen() {
           : undefined
       }
     >
-      <View className="flex-1">
-        <ScrollView
-          ref={scrollRef}
-          contentInsetAdjustmentBehavior={isTabRoot ? "never" : "automatic"}
-          contentInset={isTabRoot ? { top: contentTopInset } : undefined}
-          contentOffset={isTabRoot ? { x: 0, y: -contentTopInset } : undefined}
-          showsVerticalScrollIndicator={false}
-          className="flex-1"
-          contentContainerClassName="gap-6 px-5 pt-4"
-          contentContainerStyle={{ paddingBottom: Math.max(bottomClearance, 18) + 18 }}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
-          }
-        >
-          <TodayEndOfDaySection
-            threads={threads}
-            projects={projects}
-            nowMs={nowMs}
-            dayStartHour={dayStartHour}
-            onOpenThread={openThread}
-          />
-          <TodayRecordingsSection
-            threads={threads}
-            nowMs={nowMs}
-            onOpenThread={openThread}
-            onArchiveThread={archiveThread}
-            onToast={showToast}
-            onRegisterRefresh={(fn) => {
-              recordingsRefreshRef.current = fn;
-            }}
-          />
-          <TodayTidySection
-            threads={threads}
-            projects={projects}
-            nowMs={nowMs}
-            onOpenThread={openThread}
-            onToast={showToast}
-          />
-          {isTabRoot ? (
-            <View>
-              <ListSection>
-                <ListRow
-                  icon="gearshape"
-                  label={gt("Settings")}
-                  onPress={() => selectTab("settings")}
+      <TodayTidySection
+        threads={threads}
+        projects={projects}
+        nowMs={nowMs}
+        onOpenThread={openThread}
+        onToast={showToast}
+        renderLayout={(tidy, footer) => (
+          <View className="flex-1">
+            <View className="flex-1">
+              <ScrollView
+                ref={scrollRef}
+                contentInsetAdjustmentBehavior={isTabRoot ? "never" : "automatic"}
+                contentInset={isTabRoot ? { top: contentTopInset } : undefined}
+                contentOffset={isTabRoot ? { x: 0, y: -contentTopInset } : undefined}
+                showsVerticalScrollIndicator={false}
+                className="flex-1"
+                contentContainerClassName="gap-6 px-5 pt-4"
+                contentContainerStyle={{
+                  paddingBottom: footer ? 18 : Math.max(bottomClearance, 18) + 18,
+                }}
+                refreshControl={
+                  <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
+                }
+              >
+                <TodayRecordingsSection
+                  threads={threads}
+                  nowMs={nowMs}
+                  onOpenThread={openThread}
+                  onArchiveThread={archiveThread}
+                  onToast={showToast}
+                  onRegisterRefresh={(fn) => {
+                    recordingsRefreshRef.current = fn;
+                  }}
                 />
-              </ListSection>
+                {tidy}
+                <TodayEndOfDaySection
+                  threads={threads}
+                  projects={projects}
+                  nowMs={nowMs}
+                  dayStartHour={dayStartHour}
+                  onOpenThread={openThread}
+                />
+                {isTabRoot ? (
+                  <ListSection>
+                    <ListRow
+                      icon="gearshape"
+                      label={gt("Settings")}
+                      onPress={() => selectTab("settings")}
+                    />
+                  </ListSection>
+                ) : null}
+              </ScrollView>
+              {activeToast === null ? null : (
+                <View
+                  className="absolute left-4 right-4 z-[100]"
+                  style={{ bottom: footer ? 12 : bottomClearance + 12 }}
+                  pointerEvents="box-none"
+                >
+                  <Toast
+                    key={activeToast.id}
+                    message={activeToast.toast.message}
+                    tone={activeToast.toast.tone}
+                    {...(activeToast.toast.action
+                      ? {
+                          action: {
+                            label: activeToast.toast.action.label,
+                            onPress: () => {
+                              const action = activeToast.toast.action;
+                              setActiveToast(null);
+                              action?.onPress();
+                            },
+                          },
+                        }
+                      : {})}
+                    dismissMode="swipe"
+                    onDismiss={() =>
+                      setActiveToast((current) => (current?.id === activeToast.id ? null : current))
+                    }
+                  />
+                </View>
+              )}
             </View>
-          ) : null}
-        </ScrollView>
-        {activeToast === null ? null : (
-          <View
-            className="absolute left-4 right-4 z-[100]"
-            style={{ bottom: bottomClearance + 12 }}
-            pointerEvents="box-none"
-          >
-            <Toast
-              key={activeToast.id}
-              message={activeToast.toast.message}
-              tone={activeToast.toast.tone}
-              {...(activeToast.toast.action
-                ? {
-                    action: {
-                      label: activeToast.toast.action.label,
-                      onPress: () => {
-                        const action = activeToast.toast.action;
-                        setActiveToast(null);
-                        action?.onPress();
-                      },
-                    },
-                  }
-                : {})}
-              dismissMode="swipe"
-              onDismiss={() =>
-                setActiveToast((current) => (current?.id === activeToast.id ? null : current))
-              }
-            />
+            {footer ? (
+              <View
+                className="border-t border-border-subtle bg-screen px-5 pt-2"
+                style={{ paddingBottom: bottomClearance + 8 }}
+              >
+                {footer}
+              </View>
+            ) : null}
           </View>
         )}
-      </View>
+      />
     </SettingsScreen>
   );
 }

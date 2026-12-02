@@ -3,8 +3,8 @@ import { emailVersion, type EmailDraft } from "@t3tools/client-runtime/personal/
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { recordFocusedApprovalReceipt } from "./focused-approval-target";
 import { useGT } from "gt-react-native";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, type ScrollViewInstance } from "react-native";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -63,47 +63,45 @@ export function FocusedApprovalContent({ target }: { readonly target: FocusedApp
     );
   };
 
-  return (
-    <ScrollView
-      ref={scroll}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ padding: 16, gap: 8 }}
-    >
-      <AppText textRole="headline" accessibilityRole="header">
-        {target.threadTitle}
-      </AppText>
-      <Pressable
-        className="min-h-[44px] flex-row items-center gap-2"
-        accessibilityRole="button"
-        accessibilityState={{ expanded: showSource }}
-        onPress={() => setShowSource(!showSource)}
+  const layout = (body: ReactNode, actions: ReactNode) => (
+    <>
+      <ScrollView
+        ref={scroll}
+        className="min-h-0 flex-1"
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: 16, gap: 8 }}
       >
-        <SymbolView
-          name={showSource ? "chevron.down" : "chevron.right"}
-          size={13}
-          tintColorClassName="accent-foreground-muted"
-        />
-        <AppText textRole="body">{gt("Source message")}</AppText>
-      </Pressable>
-      {showSource ? <LaneMarkdown markdown={reviewed.sourceText} /> : null}
-      {status === "deleted" || (status === "live" && current === null) ? (
-        <AppText textRole="footnote">{gt("This approval is no longer available.")}</AppText>
-      ) : status !== "live" ? (
-        <AppText textRole="footnote">{gt("Waiting for the latest draft…")}</AppText>
-      ) : null}
-      {current && changed ? (
+        <AppText textRole="headline" accessibilityRole="header">
+          {target.threadTitle}
+        </AppText>
         <Pressable
-          className="min-h-[44px] justify-center rounded-xl bg-secondary px-3 py-2"
+          className="min-h-[44px] flex-row items-center gap-2"
           accessibilityRole="button"
-          onPress={() => {
-            setReviewed({ ...target, ...current });
-            scroll.current?.scrollTo({ y: 0, animated: false });
-          }}
+          accessibilityState={{ expanded: showSource }}
+          onPress={() => setShowSource(!showSource)}
         >
-          <AppText textRole="body">{gt("Review revised email")}</AppText>
+          <SymbolView
+            name={showSource ? "chevron.down" : "chevron.right"}
+            size={13}
+            tintColorClassName="accent-foreground-muted"
+          />
+          <AppText textRole="body">{gt("Source message")}</AppText>
         </Pressable>
-      ) : null}
+        {showSource ? <LaneMarkdown markdown={reviewed.sourceText} /> : null}
+        {status === "deleted" || (status === "live" && current === null) ? (
+          <AppText textRole="footnote">{gt("This approval is no longer available.")}</AppText>
+        ) : status !== "live" ? (
+          <AppText textRole="footnote">{gt("Waiting for the latest draft…")}</AppText>
+        ) : null}
+        {body}
+      </ScrollView>
+      {!changed && actions ? <View className="shrink-0">{actions}</View> : null}
+    </>
+  );
+
+  return (
+    <>
       <EmailSendEvidence threadRef={ref} localOnly>
         <PersonalThreadContext
           value={{
@@ -121,10 +119,23 @@ export function FocusedApprovalContent({ target }: { readonly target: FocusedApp
             key={version}
             draft={reviewed.draft}
             approveAllDrafts={null}
+            renderReviewLayout={layout}
             onConfirmed={onConfirmed}
           />
         </PersonalThreadContext>
       </EmailSendEvidence>
-    </ScrollView>
+      {current && changed ? (
+        <Pressable
+          className="mx-4 mb-2 min-h-[44px] justify-center rounded-xl bg-secondary px-3 py-2"
+          accessibilityRole="button"
+          onPress={() => {
+            setReviewed({ ...target, ...current });
+            scroll.current?.scrollTo({ y: 0, animated: false });
+          }}
+        >
+          <AppText textRole="body">{gt("Review revised email")}</AppText>
+        </Pressable>
+      ) : null}
+    </>
   );
 }

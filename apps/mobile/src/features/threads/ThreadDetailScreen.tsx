@@ -636,6 +636,7 @@ function ThreadDetailBody(
       requestThreadMessageJump(selectedThreadKey, messageId);
     },
     editingQueuedRun: props.queuedRunEdit !== null,
+    keyboardVisible: isKeyboardVisible,
     sendCommand: sendPersonalCommand,
     setDraftText: props.onChangeDraftMessage,
     focusComposer: (cursor) =>
@@ -1980,6 +1981,7 @@ function ThreadDetailBody(
                       origin={props.selectedThreadDetailRef}
                       originTitle={props.selectedThread.title}
                       captureReturn={captureReadingReturn}
+                      compact={isKeyboardVisible}
                     />
                   ) : null}
                   <ComposerPanels
@@ -2054,6 +2056,10 @@ function ThreadDetailBody(
                       >
                         <ComposerErrorNotice
                           message={composerError}
+                          draftKey={PERSONAL_SHELL ? props.composerDraftKey : null}
+                          onReviewDraft={
+                            PERSONAL_SHELL ? () => composerEditorRef.current?.focus() : undefined
+                          }
                           onDismiss={() => clearThreadComposerError(selectedThreadKey)}
                         />
                       </Animated.View>

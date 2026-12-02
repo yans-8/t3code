@@ -43,6 +43,7 @@ import {
 import { WorkspaceToolbar } from "./WorkspaceToolbar";
 import {
   WORKSPACE_DOCK,
+  WORKSPACE_PHONE_SEARCH_CLEARANCE,
   workspaceDockBottomClearance,
   workspaceUsesColumns,
 } from "./workspace-tabs-state";
@@ -205,7 +206,17 @@ function WorkspaceRootContent() {
                 ? 80
                 : 16
               : WORKSPACE_DOCK.height + WORKSPACE_DOCK.bottomGap + 16);
-  const context = { ...workspace, bottomClearance };
+  const hasDockSearch =
+    PERSONAL_SHELL &&
+    deviceType === "phone" &&
+    compactTabs &&
+    !settingsOpen &&
+    state.selectedTab === "threads" &&
+    tab.searchMode === "resting";
+  const context = {
+    ...workspace,
+    bottomClearance: bottomClearance + (hasDockSearch ? WORKSPACE_PHONE_SEARCH_CLEARANCE : 0),
+  };
 
   return (
     <WorkspaceTabsContext value={context}>

@@ -237,6 +237,12 @@ export function NeedsYouScreen() {
               label={gt("Environments")}
               onPress={() => openSettings(navigation, "SettingsEnvironments")}
             />
+            {isOfflineOrDisconnected ? (
+              <Button
+                label={gt("Subway Mode")}
+                onPress={() => openSettings(navigation, "SettingsClientStorage")}
+              />
+            ) : null}
           </View>
         ) : null}
       </View>

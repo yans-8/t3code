@@ -271,7 +271,10 @@ function ConversationPreviewSheet(props: {
  * Search the shared transcript index once and collect live matches from each connected host on submit.
  * T3 results open in-app; non-T3 results open a preview sheet to read or continue in T3.
  */
-export function ConversationSearchPanel(props: { readonly query: string }) {
+export function ConversationSearchPanel(props: {
+  readonly query: string;
+  readonly onOpenThread: (params: ReactNavigation.RootParamList["Thread"]) => void;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const allEnvironments = useWorkspaceEnvironments();
@@ -512,9 +515,9 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
           scopedThreadKey(action.environmentId, action.threadId),
           entry.result.messageId,
         );
-      selectDetail({
-        name: "Thread",
-        params: { environmentId: String(action.environmentId), threadId: String(action.threadId) },
+      props.onOpenThread({
+        environmentId: String(action.environmentId),
+        threadId: String(action.threadId),
       });
       return;
     }
@@ -607,7 +610,11 @@ export function ConversationSearchPanel(props: { readonly query: string }) {
                       type="monochrome"
                     />
                   ) : null}
-                  <Text className="flex-1 text-sm font-t3-medium text-foreground" numberOfLines={1}>
+                  <Text
+                    className="flex-1 text-sm font-t3-medium text-foreground"
+                    numberOfLines={1}
+                    ellipsizeMode="middle"
+                  >
                     {result.title}
                   </Text>
                   {when === null ? null : (

@@ -294,6 +294,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                   ) : null}
                   <Text
                     numberOfLines={1}
+                    ellipsizeMode="middle"
                     className={cn(
                       "min-w-0 shrink text-xs",
                       active ? "font-t3-semibold text-foreground" : "text-foreground-muted",

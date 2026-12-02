@@ -26,6 +26,7 @@ import { usePersonalTabBadges } from "../../personal/personal-tab-badges";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
+import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 
 const NativeSidebarTabBar = requireNativeView<
@@ -60,9 +61,23 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   const compose = useWorkspaceCompose();
+  const workspace = useWorkspaceTabs();
   const compact = useFloatingWorkspaceTabs();
   const onCompose = compact ? compose?.onPress : undefined;
   if (PERSONAL_SHELL && deviceType === "phone" && props.placement === "window") {
+    const showSearch =
+      workspace !== null &&
+      !workspace.settingsOpen &&
+      tabBar.selected === "threads" &&
+      workspace.state.tabs.threads.searchMode === "resting";
+    const openSearch = () => {
+      workspace?.dispatch({
+        type: "scroll",
+        tab: "threads",
+        offset: workspace.getScrollOffset("threads"),
+      });
+      workspace?.dispatch({ type: "search", tab: "threads" });
+    };
     return (
       <PersonalPhoneDock
         tabs={tabBar.visible}
@@ -70,6 +85,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         badges={badges}
         onSelect={selectTab}
         onCompose={onCompose}
+        onSearch={showSearch ? openSearch : undefined}
       />
     );
   }
@@ -128,6 +144,7 @@ function PersonalPhoneDock(props: {
   readonly badges: Readonly<Record<string, string>>;
   readonly onSelect: (tab: NavigationTab) => void;
   readonly onCompose?: (() => void) | undefined;
+  readonly onSearch?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -187,7 +204,25 @@ function PersonalPhoneDock(props: {
       className="absolute inset-x-0 items-center"
       style={{ bottom: bottom + 6 }}
     >
-      <View style={{ width: fullWidth }}>
+      <View pointerEvents="box-none" className="gap-2" style={{ width: fullWidth }}>
+        {props.onSearch ? (
+          <View className="self-end">
+            <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Search threads")}
+                onPress={props.onSearch}
+                className="size-11 items-center justify-center active:opacity-70"
+              >
+                <SymbolView
+                  name="magnifyingglass"
+                  size={20}
+                  tintColorClassName="accent-foreground"
+                />
+              </Pressable>
+            </GlassSurface>
+          </View>
+        ) : null}
         <GlassSurface
           tintColor={null}
           chrome="none"

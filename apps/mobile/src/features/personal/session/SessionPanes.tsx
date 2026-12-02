@@ -58,6 +58,8 @@ export function SessionCoordinatorPane(props: {
   /** False until its environment has synchronized, so a missing thread may still arrive. */
   readonly settled: boolean;
   readonly compact?: boolean;
+  readonly compactApproval?: boolean;
+  readonly showApprovalEntry?: boolean;
   readonly className?: string;
 }) {
   const shell = useQuietThreadShell(props.threadRef);
@@ -75,6 +77,8 @@ export function SessionCoordinatorPane(props: {
           key={key}
           threadRef={props.threadRef}
           compact={props.compact === true}
+          compactApproval={props.compactApproval}
+          showApprovalEntry={props.showApprovalEntry}
         />
       )}
     </View>
@@ -84,6 +88,8 @@ export function SessionCoordinatorPane(props: {
 function CoordinatorContent(props: {
   readonly threadRef: ScopedThreadRef;
   readonly compact: boolean;
+  readonly compactApproval?: boolean | undefined;
+  readonly showApprovalEntry?: boolean | undefined;
 }) {
   const gt = useGT();
   const { items, artifact } = useLaneArtifact(props.threadRef, "plate");
@@ -181,6 +187,8 @@ function CoordinatorContent(props: {
         prioritizePin={props.compact}
         emptyPin={gt("The plate shows here when the coordinator posts a table.")}
         composerPlaceholder={gt("Ask the coordinator")}
+        compactApproval={props.compactApproval}
+        showApprovalEntry={props.showApprovalEntry}
       />
     </>
   );
@@ -196,7 +204,9 @@ export function SessionLanePane(props: {
   readonly closing?: boolean;
   /** On a phone the pinned card folds into the header to give the conversation room. */
   readonly compact: boolean;
-  /** When true, phone chrome renders the main actions in its merged top bar. */
+  readonly compactApproval?: boolean;
+  readonly showApprovalEntry?: boolean;
+  /** On phones, SessionModeView hosts the lane actions. */
   readonly hideHeader?: boolean;
   readonly PinnedCard?: SessionPinnedCardComponent;
   readonly className?: string;
@@ -226,6 +236,8 @@ function LaneContent(props: {
   readonly closing?: boolean;
   readonly compact: boolean;
   readonly hideHeader?: boolean;
+  readonly compactApproval?: boolean;
+  readonly showApprovalEntry?: boolean;
   readonly PinnedCard?: SessionPinnedCardComponent;
 }) {
   const gt = useGT();
@@ -318,6 +330,8 @@ function LaneContent(props: {
         pinnedFooter={props.hideHeader && collapsible ? toggleConversation : null}
         emptyPin={null}
         composerPlaceholder={gt("Reply in this lane")}
+        compactApproval={props.compactApproval}
+        showApprovalEntry={props.showApprovalEntry}
       />
     </>
   );

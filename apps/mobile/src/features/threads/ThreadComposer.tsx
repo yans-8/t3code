@@ -46,7 +46,8 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { composerHoldPresets } from "./composer-hold-presets";
-import { selectThreadModel } from "../../state/thread-model-selection";
+import { selectThreadModel, threadModelChangeAtom } from "../../state/thread-model-selection";
+import { setThreadComposerError } from "../../state/thread-composer-error";
 import { rememberModelOptions } from "../../state/use-model-option-memory";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
@@ -346,7 +347,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     },
     [composerDraftKey],
   );
-  const pickAttachment = (pick: () => Promise<boolean | void>) => {
+  const pickAttachment = (
+    pick: () => Promise<boolean | void>,
+    photoAction?: ActiveTurnComposerAction | null,
+  ) => {
     const editor = inputRef.current;
     const picker = { draftKey: composerDraftKey };
     attachmentPickerRef.current = picker;
@@ -361,6 +365,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             key: composerDraftKey,
             text: draft.text,
             attachmentIds: draft.attachments.map((attachment) => attachment.id),
+            photoAction,
+            photoRunId: props.selectedThread.latestRun?.runId,
           });
         }
       })
@@ -393,7 +399,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     draftMessage.trim().length > 0 ||
     draftAttachments.length > 0 ||
     (queuedEdit?.existingAttachments.length ?? 0) > 0;
-  const showRunStatus = PERSONAL_SHELL && (props.activeThreadBusy || props.canStopThread);
+  const showRunStatus = PERSONAL_SHELL && props.activeThreadBusy && !props.canStopThread;
+  const showInlineStop = PERSONAL_SHELL && props.canStopThread;
   const showStopAction =
     !PERSONAL_SHELL && !hasContent && props.canStopThread && queuedEdit === null;
   const onResumeQueue = props.onResumeQueue;
@@ -402,6 +409,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     !hasContent &&
     !showRunStatus &&
     !showStopAction &&
+    !showInlineStop &&
     queuedEdit === null &&
     onResumeQueue !== null;
   const handleResumeQueue = async () => {
@@ -430,6 +438,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       states: uploadStates,
     });
   const currentModelSelection = props.selectedThread.modelSelection;
+  const modelChange = useAtomValue(threadModelChangeAtom)[composerOwnerKey];
   const modelUnavailable =
     props.connectionState === "connected" &&
     isModelSelectionUnavailable(
@@ -553,6 +562,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     key: string;
     text: string;
     attachmentIds?: ReadonlyArray<string>;
+    photoAction?: ActiveTurnComposerAction | null | undefined;
+    photoRunId?: string | undefined;
   } | null>(null);
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
@@ -767,6 +778,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           draft.attachments.length === attachmentIds.length &&
           draft.attachments.every((attachment, index) => attachment.id === attachmentIds[index])))
     ) {
+      if (
+        attachmentIds !== undefined &&
+        props.connectionState === "connected" &&
+        (sendPresentation.action === "steer" || sendPresentation.action === "restart") &&
+        (sendPresentation.action !== request.photoAction ||
+          props.selectedThread.latestRun?.runId !== request.photoRunId)
+      ) {
+        setThreadComposerError(
+          composerOwnerKey,
+          gt(
+            "The run changed while the picker was open. Your photos and caption are in the draft.",
+          ),
+        );
+        return;
+      }
       void handleSend();
     }
   });
@@ -775,18 +801,23 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     if (sendRequest && !voiceInput.blocksSubmission) sendCapturedDraft(sendRequest);
   }, [sendRequest, voiceInput.blocksSubmission]);
 
-  const pickPhotoLibrary = () => {
-    const sendLabel =
-      !props.redirectsApproval &&
-      queuedEdit === null &&
-      (props.canOperateThread || props.connectionState !== "connected") &&
-      !modelUnavailable
-        ? props.connectionState === "connected"
-          ? gt("Send")
-          : messages(FOLLOW_UP_ACTION_LABEL.queue)
-        : undefined;
-    return props.onPickDraftMedia(undefined, sendLabel);
-  };
+  const photoSendPresentation =
+    !props.redirectsApproval &&
+    queuedEdit === null &&
+    (props.canOperateThread || props.connectionState !== "connected") &&
+    !modelUnavailable
+      ? resolveComposerSendPresentation(
+          {
+            editingQueuedMessage: false,
+            running: props.connectionState === "connected" && props.activeThreadBusy,
+            canSteer: props.canSteerActiveTurn,
+            followUpBehavior: props.followUpBehavior,
+            deliveryDeferred:
+              props.connectionState !== "connected" || props.queueCount > 0 || attachmentsUploading,
+          },
+          messages,
+        )
+      : null;
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
@@ -917,6 +948,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               draftKey: composerDraftKey,
             },
             preset.selection,
+            PERSONAL_SHELL ? "model" : undefined,
           );
         }}
         onSpeedChange={(options) => {
@@ -936,6 +968,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               draftKey: composerDraftKey,
             },
             { ...currentModelSelection, options },
+            PERSONAL_SHELL ? "speed" : undefined,
           );
         }}
         onPress={openSettings}
@@ -946,6 +979,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const baseVoicePrimary =
     PERSONAL_SHELL && voiceInput.isAvailable && !hasContent && queuedEdit === null;
   const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
+
+  const stopControl = showInlineStop ? (
+    <ComposerActionButton
+      accessibilityLabel={gt("Stop run")}
+      icon="stop.fill"
+      disabled={!props.canOperateThread}
+      onPress={props.onStopThread}
+    />
+  ) : null;
 
   const compactBeforeSend =
     props.compactBeforeSend && !showResumeAction && queuedEdit === null
@@ -1018,11 +1060,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           </ScrollView>
         ) : null}
         {showRunStatus ? (
-          <ComposerRunStatus
-            status="working"
-            onAction={props.canStopThread ? props.onStopThread : undefined}
-            disabled={!props.canOperateThread}
-          />
+          <ComposerRunStatus status="working" />
         ) : PERSONAL_SHELL && showResumeAction ? (
           <ComposerRunStatus
             status="paused"
@@ -1149,7 +1187,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}
                 showsGallery={usesCompactMedia}
-                onPickMedia={() => pickAttachment(pickPhotoLibrary)}
+                onPickMedia={() =>
+                  pickAttachment(
+                    () => props.onPickDraftMedia(undefined, photoSendPresentation?.label),
+                    photoSendPresentation?.action,
+                  )
+                }
                 onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
                 onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
               />
@@ -1403,6 +1446,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     voiceInput.cancel();
                   }}
                 />
+                {stopControl}
                 {showStopAction ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
@@ -1474,6 +1518,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     keepAsDraft={PERSONAL_SHELL}
                     onCancel={voiceInput.cancel}
                   />
+                  {stopControl}
                   {showsDictationSendSlot ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
@@ -1523,12 +1568,37 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           </Animated.View>
         </ComposerSurface>
 
+        {PERSONAL_SHELL &&
+        (modelChange?.status === "failed" ||
+          (modelChange?.field === "speed" && modelChange.status === "saving")) ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            className={
+              modelChange.status === "failed"
+                ? "px-2 pt-1 text-xs text-danger-foreground"
+                : "px-2 pt-1 text-xs text-foreground-secondary"
+            }
+          >
+            {modelChange.field === "speed"
+              ? modelChange.status === "failed"
+                ? gt("Speed change failed. Tap the bolt to retry.")
+                : gt("Saving speed…")
+              : gt("Model change failed. Open Model to retry.")}
+          </Text>
+        ) : null}
         {canSend &&
         !draftRunsLocally &&
         queuedEdit === null &&
         props.connectionState !== "connected" ? (
           <Text className="pt-2 text-xs text-foreground-secondary">
-            {gt("Queue this message to send when reconnected.")}
+            {PERSONAL_SHELL
+              ? gt("Draft saved on this iPhone. Queue to send when reconnected.")
+              : gt("Queue this message to send when reconnected.")}
+          </Text>
+        ) : null}
+        {PERSONAL_SHELL && hasContent && !canSend && props.connectionState !== "connected" ? (
+          <Text className="px-2 pt-1 text-xs text-foreground-secondary">
+            {gt("Draft saved on this iPhone")}
           </Text>
         ) : null}
         {props.connectionState === "connected" && operateDenied ? (

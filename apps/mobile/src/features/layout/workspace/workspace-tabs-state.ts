@@ -144,6 +144,8 @@ export function shouldRestoreNativeSearch(tab: WorkspaceTabState, keepsEmptySear
 export const WORKSPACE_TOOLBAR = { height: 48, expandedGap: 10, edge: 16, gap: 8 };
 export const WORKSPACE_DOCK = { height: 48, tabsWidth: 176, gap: 12, bottomGap: 6 };
 
+export const WORKSPACE_PHONE_SEARCH_CLEARANCE = 52;
+
 export function workspaceDockBottomClearance(input: {
   readonly bottomInset: number;
   readonly keyboardHeight: number;

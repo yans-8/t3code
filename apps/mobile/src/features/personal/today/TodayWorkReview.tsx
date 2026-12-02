@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
+import { Button } from "../../../components/ui/Button";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -141,7 +142,8 @@ function WorkRow(props: {
   );
 }
 
-export function TodayWorkReview(props: {
+export function useTodayWorkReview(props: {
+  active: boolean;
   threads: readonly EnvironmentThreadShell[];
   busy: boolean;
   setBusy: (busy: boolean) => void;
@@ -162,7 +164,7 @@ export function TodayWorkReview(props: {
   const switchAccount = useAtomCommand(threadEnvironment.setModelSelection, {
     reportFailure: false,
   });
-  const candidates = props.threads
+  const candidates = (props.active ? props.threads : [])
     .filter(canReviewTidyWork)
     .sort(
       (a, b) =>
@@ -242,7 +244,27 @@ export function TodayWorkReview(props: {
       setBusy(false);
     });
   };
-  return (
+  const reset = () => {
+    setQuery("");
+    setPage(0);
+    setPicked(new Set());
+    setBatch(null);
+    setSelected(new Map());
+    setResults(new Map());
+  };
+  if (!props.active) return { content: null, footer: null, reset };
+
+  const footer = batch ? (
+    <Button
+      label={gt("Approve {count} selected", { count: selected.size })}
+      tone="primary"
+      fullWidth
+      loading={busy}
+      disabled={!selected.size}
+      onPress={() => void apply()}
+    />
+  ) : null;
+  const content = (
     <ListSection title={batch ? gt("Preview selected threads") : gt("Select threads")}>
       {!batch && (
         <TextInput
@@ -303,23 +325,16 @@ export function TodayWorkReview(props: {
         </>
       )}
       {batch ? (
-        <>
-          <ListActionRow
-            label={gt("Back to selection")}
-            disabled={busy}
-            onPress={() => {
-              setBatch(null);
-              setPage(0);
-              setSelected(new Map());
-              setResults(new Map());
-            }}
-          />
-          <ListActionRow
-            label={gt("Approve {count} selected", { count: selected.size })}
-            disabled={busy || !selected.size}
-            onPress={() => void apply()}
-          />
-        </>
+        <ListActionRow
+          label={gt("Back to selection")}
+          disabled={busy}
+          onPress={() => {
+            setBatch(null);
+            setPage(0);
+            setSelected(new Map());
+            setResults(new Map());
+          }}
+        />
       ) : (
         <ListActionRow
           label={gt("Preview selected threads ({count})", { count: chosen.length })}
@@ -333,4 +348,5 @@ export function TodayWorkReview(props: {
       )}
     </ListSection>
   );
+  return { content, footer, reset };
 }

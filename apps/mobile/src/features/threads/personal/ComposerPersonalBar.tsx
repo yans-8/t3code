@@ -192,6 +192,7 @@ export function ComposerPersonalBar(props: {
   readonly queuedRuns: number;
   readonly contextContinue: ReturnType<typeof useContextWindowContinue>;
   readonly pendingRequest: boolean;
+  readonly compactSuggestions?: boolean;
   readonly onSend: (
     text: string,
     options?: { readonly isAutoContinue?: boolean },
@@ -330,6 +331,11 @@ export function ComposerPersonalBar(props: {
   const showChips =
     autoContinueOffer === null && settings.quickRepliesEnabled && ready && chips.length > 0;
   const quickReplyChips = hasPredictionChip ? chips.slice(1) : chips;
+  const dismissPrediction = () => {
+    if (!predicted) return;
+    settleOffer();
+    dismissPromptSuggestion(props.environmentId, predicted.runId);
+  };
   if (previews.length === 0 && !showContextBanner && autoContinueOffer === null && !showChips) {
     return null;
   }
@@ -420,7 +426,56 @@ export function ComposerPersonalBar(props: {
           />
         </Animated.View>
       ) : null}
-      {showChips ? (
+      {showChips && props.compactSuggestions ? (
+        <Menu
+          accessibilityRole="button"
+          accessibilityLabel={gt("Quick replies")}
+          actions={chips.map((chip, index) => ({
+            id: `reply-${index}`,
+            title: chip,
+            subactions: [
+              {
+                id: `send-${index}`,
+                title: gt("Send"),
+                image: "arrow.up",
+                attributes: { disabled: sending },
+              },
+              {
+                id: `edit-${index}`,
+                title: gt("Edit suggestion"),
+                image: "pencil",
+                attributes: { disabled: sending },
+              },
+              ...(index === 0 && hasPredictionChip
+                ? [{ id: "dismiss", title: gt("Dismiss suggestion"), image: "xmark" }]
+                : []),
+            ],
+          }))}
+          onPressAction={({ nativeEvent: { event } }) => {
+            if (sending) return;
+            if (event === "dismiss") {
+              dismissPrediction();
+              return;
+            }
+            const [action, index] = event.split("-");
+            const chip = chips[Number(index)];
+            if (!chip) return;
+            if (action === "send") sendChip(chip);
+            if (action === "edit") editChip(chip);
+          }}
+        >
+          <View className="min-h-11 flex-row items-center gap-1.5 self-start px-2">
+            <SymbolView
+              name="bubble.left"
+              size={14}
+              tintColorClassName="accent-foreground-secondary"
+            />
+            <Text className="text-sm font-t3-medium text-foreground-secondary">
+              {gt("Quick replies")}
+            </Text>
+          </View>
+        </Menu>
+      ) : showChips ? (
         <Animated.View
           entering={FadeInDown.duration(160)}
           exiting={FadeOut.duration(100)}
@@ -458,10 +513,7 @@ export function ComposerPersonalBar(props: {
                   if (sending) return;
                   void Haptics.selectionAsync();
                   if (nativeEvent.event === "edit") editChip(predictionLabel);
-                  if (nativeEvent.event === "dismiss") {
-                    settleOffer();
-                    dismissPromptSuggestion(props.environmentId, predicted.runId);
-                  }
+                  if (nativeEvent.event === "dismiss") dismissPrediction();
                 }}
               >
                 <View accessibilityElementsHidden className="size-11 items-center justify-center">

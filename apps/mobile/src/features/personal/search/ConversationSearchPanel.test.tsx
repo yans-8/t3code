@@ -93,10 +93,13 @@ function mount(initialQuery: string) {
   const container = document.createElement("div");
   const root = createRoot(container);
   let query = initialQuery;
-  const render = () => act(() => root.render(<ConversationSearchPanel query={query} />));
+  const onOpenThread = vi.fn();
+  const render = () =>
+    act(() => root.render(<ConversationSearchPanel query={query} onOpenThread={onOpenThread} />));
   render();
   return {
     container,
+    onOpenThread,
     button: () => container.querySelector("button")!,
     submitFromKeyboard: () => {
       workspace.searchSubmitRevision += 1;
@@ -201,6 +204,16 @@ it("merges another host's live results without a second transcript index request
     expect(search).toHaveBeenCalledTimes(1);
     expect(panel.container.textContent).toContain("Fresh secondary thread");
     expect(panel.container.textContent).not.toContain("No conversations found");
+    const result = [...panel.container.querySelectorAll("button")].find((button) =>
+      button.textContent.includes("Fresh secondary thread"),
+    );
+    expect(result).toBeDefined();
+    act(() => result?.click());
+    expect(panel.onOpenThread).toHaveBeenCalledWith({
+      environmentId: "fallback",
+      threadId: "new",
+    });
+    expect(panel.container.textContent).toContain("Fresh secondary thread");
   } finally {
     panel.unmount();
   }

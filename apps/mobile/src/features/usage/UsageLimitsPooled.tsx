@@ -640,34 +640,46 @@ function CockpitQuotaRow(props: {
     : isLow
       ? { label: gt("Low"), className: "text-danger-foreground" }
       : isSurplus && props.paceDelta !== null
-        ? { label: `+${props.paceDelta}%`, className: "text-adaptive-emerald-700-300" }
+        ? {
+            label: gt("{percent}% spare", { percent: props.paceDelta }),
+            className: "text-adaptive-emerald-700-300",
+          }
         : isFast && props.paceDelta !== null
-          ? { label: `${props.paceDelta}%`, className: "text-warning-foreground" }
+          ? {
+              label: gt("{percent}% below pace", { percent: -props.paceDelta }),
+              className: "text-warning-foreground",
+            }
           : isUntouched
-            ? { label: gt("Spare"), className: "text-adaptive-emerald-700-300" }
+            ? { label: gt("Untouched"), className: "text-adaptive-emerald-700-300" }
             : null;
 
+  const remainingLabel = gt("{percent}% remaining", { percent: props.remaining });
+  const shortRemaining = props.subWindow
+    ? gt("{percent}% remaining", { percent: props.subWindow.remaining })
+    : null;
   const accessibilitySummary = [
     props.accessibilityTitle ?? props.title,
-    `${props.remaining}%`,
+    remainingLabel,
     badge?.label ?? null,
     props.resetCompact,
+    props.inlineSubNote ?? null,
+    props.subWindow?.label ?? null,
+    shortRemaining,
+    props.subWindow?.resetCompact ?? null,
   ]
     .filter((part): part is string => part !== null)
     .join(", ");
 
   const content = (
     <View className="gap-1.5">
-      <View className="flex-row items-baseline justify-between gap-2">
-        <Text numberOfLines={1} className="min-w-0 shrink text-sm font-t3-medium text-foreground">
-          {props.title}
-        </Text>
-        <View className="shrink-0 flex-row items-baseline gap-1.5">
-          <Text className="text-sm font-t3-semibold tabular-nums text-foreground">
-            {props.remaining}%
+      <View className="flex-row flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <Text className="shrink text-sm font-t3-medium text-foreground">{props.title}</Text>
+        <View className="shrink flex-row flex-wrap items-baseline gap-x-1.5 gap-y-1">
+          <Text className="shrink text-sm font-t3-semibold tabular-nums text-foreground">
+            {remainingLabel}
           </Text>
           {badge ? (
-            <Text className={`text-xs font-t3-semibold tabular-nums ${badge.className}`}>
+            <Text className={`shrink text-xs font-t3-semibold tabular-nums ${badge.className}`}>
               {badge.label}
             </Text>
           ) : null}
@@ -689,14 +701,10 @@ function CockpitQuotaRow(props: {
       />
       {props.subWindow ? (
         <View className="gap-1 pt-0.5">
-          <View className="flex-row items-baseline justify-between gap-2">
-            <Text numberOfLines={1} className="text-xs text-foreground-muted">
-              {props.subWindow.label}
-            </Text>
-            <Text numberOfLines={1} className="text-xs tabular-nums text-foreground-tertiary">
-              <Text className="font-t3-medium text-foreground-muted">
-                {props.subWindow.remaining}%
-              </Text>
+          <View className="flex-row flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+            <Text className="shrink text-xs text-foreground-muted">{props.subWindow.label}</Text>
+            <Text className="shrink text-xs tabular-nums text-foreground-tertiary">
+              <Text className="font-t3-medium text-foreground-muted">{shortRemaining}</Text>
               {props.subWindow.resetCompact ? ` · ${props.subWindow.resetCompact}` : ""}
             </Text>
           </View>
@@ -724,7 +732,7 @@ function CockpitQuotaRow(props: {
       accessibilityRole="button"
       accessibilityLabel={accessibilitySummary}
       onPress={props.onPress}
-      className="active:opacity-70"
+      className="min-h-11 justify-center active:opacity-70"
     >
       {content}
     </Pressable>
@@ -735,85 +743,54 @@ function CapacityVerdictBanner(props: { readonly items: ReadonlyArray<CockpitVer
   const gt = useGT();
   if (props.items.length === 0) return null;
   const verdict = buildCapacityVerdict(props.items);
-  const hasSparePools = verdict.sparePools.length > 0;
-  const hasWatch = verdict.watch.length > 0;
+  const [lead, ...otherSpare] = verdict.sparePools;
+
+  const detailOf = (item: CockpitVerdictItem) => {
+    const remaining = gt("{percent}% remaining", { percent: item.remaining });
+    const pace =
+      item.paceDelta !== null && item.paceDelta >= 15
+        ? gt("{percent}% spare", { percent: item.paceDelta })
+        : item.paceDelta !== null && item.paceDelta <= -15 && item.remaining > 15
+          ? gt("{percent}% below pace", { percent: -item.paceDelta })
+          : null;
+    return [pace, remaining, item.resetCompact].filter(Boolean).join(" · ");
+  };
 
   return (
-    <View className="gap-2 rounded-[18px] border-continuous bg-grouped-card px-3.5 py-2.5">
-      {hasSparePools ? (
-        <View className="gap-1.5">
-          <Text className="text-2xs font-t3-semibold uppercase tracking-wide text-foreground-tertiary">
+    <View className="gap-2.5 rounded-[18px] border-continuous bg-grouped-card px-4 py-3">
+      {lead ? (
+        <View className="gap-1">
+          <Text textRole="footnote" className="text-foreground-muted" accessibilityRole="header">
             {gt("Spare to use")}
           </Text>
-          <View className="flex-row flex-wrap gap-1.5">
-            {verdict.sparePools.map((item) => {
-              const detail =
-                item.paceDelta !== null && item.paceDelta >= 15
-                  ? item.resetCompact
-                    ? `+${item.paceDelta}% · ${item.resetCompact}`
-                    : `+${item.paceDelta}%`
-                  : `${item.remaining}%`;
-              return (
-                <View
-                  key={item.key}
-                  className="flex-row items-center gap-1.5 rounded-full bg-adaptive-emerald-500-a12-a16 px-2.5 py-1"
-                >
-                  <View className="size-1.5 rounded-full bg-adaptive-emerald-600-400" />
-                  <Text className="text-xs font-t3-semibold text-foreground">{item.label}</Text>
-                  <Text className="text-xs font-t3-medium tabular-nums text-adaptive-emerald-700-300">
-                    {detail}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
+          <Text className="text-sm tabular-nums text-foreground">
+            <Text className="font-t3-semibold">{lead.label}</Text>
+            {" · "}
+            {detailOf(lead)}
+          </Text>
+          {otherSpare.map((item) => (
+            <Text key={item.key} className="text-sm tabular-nums text-foreground-muted">
+              {item.label} · {detailOf(item)}
+            </Text>
+          ))}
         </View>
       ) : null}
-      {hasWatch ? (
-        <View className="flex-row flex-wrap items-center gap-x-2.5 gap-y-1">
-          <Text className="text-2xs font-t3-semibold uppercase tracking-wide text-foreground-tertiary">
+      {verdict.watch.length > 0 ? (
+        <View className="gap-1">
+          <Text textRole="footnote" className="text-foreground-muted" accessibilityRole="header">
             {gt("Watch")}
           </Text>
-          {verdict.watch.map((item) => {
-            const isLow = item.remaining <= 15;
-            const detail = isLow
-              ? item.resetCompact
-                ? `${item.remaining}% · ${item.resetCompact}`
-                : `${item.remaining}%`
-              : item.paceDelta !== null
-                ? `${item.paceDelta}%`
-                : `${item.remaining}%`;
-            return (
-              <View key={item.key} className="flex-row items-center gap-1">
-                <View
-                  className={
-                    isLow
-                      ? "size-1.5 rounded-full bg-danger-foreground"
-                      : "size-1.5 rounded-full bg-warning-foreground"
-                  }
-                />
-                <Text className="text-xs font-t3-medium text-foreground">{item.label}</Text>
-                <Text
-                  className={
-                    isLow
-                      ? "text-xs font-t3-semibold tabular-nums text-danger-foreground"
-                      : "text-xs font-t3-semibold tabular-nums text-warning-foreground"
-                  }
-                >
-                  {detail}
-                </Text>
-              </View>
-            );
-          })}
+          {verdict.watch.map((item) => (
+            <Text key={item.key} className="text-sm tabular-nums text-foreground-muted">
+              {item.label} · {detailOf(item)}
+            </Text>
+          ))}
         </View>
       ) : null}
-      {!hasSparePools && !hasWatch ? (
-        <View className="flex-row items-center gap-2">
-          <View className="size-1.5 rounded-full bg-adaptive-emerald-600-400" />
-          <Text className="text-xs font-t3-medium text-foreground-muted">
-            {gt("All visible pools are on pace.")}
-          </Text>
-        </View>
+      {!lead && verdict.watch.length === 0 ? (
+        <Text className="text-sm text-foreground-muted">
+          {gt("All visible pools are on pace.")}
+        </Text>
       ) : null}
     </View>
   );
@@ -891,6 +868,24 @@ function usagePaceWindow(
   now: number,
 ) {
   return providerPaceWindow(driver, limits, window, now, true);
+}
+
+function verdictResetLabel(
+  reset: ReturnType<typeof resetLabels>,
+  window: ServerProviderUsageWindow,
+  pacingWindow: ServerProviderUsageWindow,
+  account: LimitAccount,
+  resolve: MessageResolver,
+  format: "full" | "compact" = "full",
+) {
+  if (!reset) return null;
+  if (window === pacingWindow) return reset[format];
+  const isAnnouncedReset =
+    Date.parse(pacingWindow.resetsAt ?? "") ===
+    Date.parse(account.limits.announcedWeeklyResetAt ?? "");
+  return isAnnouncedReset
+    ? resolve(msg("Resets {time}", { time: reset.compact }))
+    : resolve(msg("Credit expires {time}", { time: reset.compact }));
 }
 
 function splitAccountWindows(windows: ReadonlyArray<ServerProviderUsageWindow>): {
@@ -987,11 +982,11 @@ export function UsageLimitsSection({
         if (!hiddenKeys.has(key)) {
           verdictItems.push({
             key,
-            label: shortPillLabel(account.label),
+            label: account.label,
             remaining,
             pacePercent,
             paceDelta,
-            resetCompact: reset?.compact ?? null,
+            resetCompact: reset?.full ?? null,
             resetsAtMs: windowResetMillis(primary),
           });
         }
@@ -1025,13 +1020,13 @@ export function UsageLimitsSection({
             const pacePercent = windowPacePercent(pacingWindow, now);
             const paceDelta = windowPaceDelta(remaining, pacePercent);
             const reset = resetLabels(pacingWindow, now, m);
-            const resetCompact =
-              reset && pacingWindow !== column.window
-                ? Date.parse(pacingWindow.resetsAt ?? "") ===
-                  Date.parse(column.account.limits.announcedWeeklyResetAt ?? "")
-                  ? gt("Resets {time}", { time: reset.compact })
-                  : gt("Credit expires {time}", { time: reset.compact })
-                : (reset?.compact ?? null);
+            const resetCompact = verdictResetLabel(
+              reset,
+              column.window,
+              pacingWindow,
+              column.account,
+              m,
+            );
             items.push({
               key,
               label,
@@ -1069,13 +1064,7 @@ export function UsageLimitsSection({
           const pacePercent = windowPacePercent(pacingWindow, now);
           const paceDelta = windowPaceDelta(remaining, pacePercent);
           const reset = resetLabels(pacingWindow, now, m);
-          const resetCompact =
-            reset && pacingWindow !== window
-              ? Date.parse(pacingWindow.resetsAt ?? "") ===
-                Date.parse(member.account.limits.announcedWeeklyResetAt ?? "")
-                ? gt("Resets {time}", { time: reset.compact })
-                : gt("Credit expires {time}", { time: reset.compact })
-              : (reset?.compact ?? null);
+          const resetCompact = verdictResetLabel(reset, window, pacingWindow, member.account, m);
           items.push({
             key,
             label: title,
@@ -1287,13 +1276,14 @@ export function UsageLimitsSection({
                     const pacePercent = windowPacePercent(pacingWindow, now);
                     const paceDelta = windowPaceDelta(remaining, pacePercent);
                     const reset = resetLabels(pacingWindow, now, m);
-                    const resetCompact =
-                      reset && pacingWindow !== member.window
-                        ? Date.parse(pacingWindow.resetsAt ?? "") ===
-                          Date.parse(member.account.limits.announcedWeeklyResetAt ?? "")
-                          ? gt("Resets {time}", { time: reset.compact })
-                          : gt("Credit expires {time}", { time: reset.compact })
-                        : (reset?.compact ?? null);
+                    const resetCompact = verdictResetLabel(
+                      reset,
+                      member.window,
+                      pacingWindow,
+                      member.account,
+                      m,
+                      "compact",
+                    );
                     const shortWindow = member.account.limits.windows.find(
                       (candidate) =>
                         candidate.id !== member.window.id &&
@@ -1406,13 +1396,14 @@ export function UsageLimitsSection({
                     const pacePercent = windowPacePercent(pacingWindow, now);
                     const paceDelta = windowPaceDelta(remaining, pacePercent);
                     const reset = resetLabels(pacingWindow, now, m);
-                    const resetCompact =
-                      reset && pacingWindow !== window
-                        ? Date.parse(pacingWindow.resetsAt ?? "") ===
-                          Date.parse(account.limits.announcedWeeklyResetAt ?? "")
-                          ? gt("Resets {time}", { time: reset.compact })
-                          : gt("Credit expires {time}", { time: reset.compact })
-                        : (reset?.compact ?? null);
+                    const resetCompact = verdictResetLabel(
+                      reset,
+                      window,
+                      pacingWindow,
+                      account,
+                      m,
+                      "compact",
+                    );
                     const segmentColor =
                       normalizeProviderAccentColor(account.accentColor) ?? poolColor;
                     return (
