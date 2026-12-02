@@ -41,6 +41,7 @@ export function readDeviceMark(key: string): unknown {
 }
 
 export function writeDeviceMark(key: string, value: unknown): void {
+  if (cache.has(key) && Object.is(cache.get(key), value)) return;
   cache.set(key, value);
   try {
     if (value === null) storage()?.removeItemSync(key);

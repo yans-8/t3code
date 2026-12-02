@@ -5,8 +5,10 @@ import {
   useEnabledNavigationTabs,
 } from "./navigation-tabs";
 import {
+  startTransition,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -23,7 +25,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
-import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
+import {
+  WorkspaceTabsContext,
+  useHostWorkspaceTabs,
+  useWorkspaceTabs,
+} from "./WorkspaceTabsContext";
 import type { NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
@@ -72,35 +78,93 @@ function AnimatedWindowTabDock(props: { readonly visible: boolean }) {
   );
 }
 
+function slotWorkspaceUnchanged(previous: SlotWorkspace, next: SlotWorkspace, tab: NavigationTab) {
+  return (
+    previous.settingsOpen === next.settingsOpen &&
+    previous.bottomClearance === next.bottomClearance &&
+    previous.state.selectedTab === next.state.selectedTab &&
+    previous.state.tabs[tab] === next.state.tabs[tab] &&
+    previous.state.tabs.settings === next.state.tabs.settings &&
+    previous.reselectRevision === next.reselectRevision &&
+    previous.searchSubmitRevision === next.searchSubmitRevision
+  );
+}
+
 /** Retain each native controller tree; removing its root can leave RNS's stack empty. */
 function RetainedWorkspaceTab(props: {
   readonly slot: string;
   readonly tab: NavigationTab;
   readonly active: boolean;
+  /** True while a pushed detail route is open on top of the tab's root list. */
+  readonly hasDetail: boolean;
+  readonly routeState: unknown;
+  readonly descriptors: unknown;
+  readonly usesSplitView: boolean;
   /** Render a slot that hasn't been shown yet: its header, and the page it opens with. */
   readonly prewarm: boolean;
   readonly setMountedSlots: Dispatch<SetStateAction<ReadonlySet<string>>>;
   readonly setPrewarmRequests: Dispatch<SetStateAction<ReadonlyMap<string, number>>>;
   readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
 }) {
-  const workspace = useWorkspaceTabs()!;
+  const workspace = useHostWorkspaceTabs()!;
   // Whether this slot is the visible one, read by cleanups after the switch has committed.
   const activeRef = useRef(props.active);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed active flag to a ref that header cleanups read after the tab switch commits
   useLayoutEffect(() => {
     activeRef.current = props.active;
   }, [props.active]);
-  const isActive = () => activeRef.current;
+  const isActive = useMemo(() => () => activeRef.current, []);
+  const [deferredActive, setDeferredActive] = useState(props.active);
   const [content, setContent] = useState(
     props.active
-      ? { source: workspace, workspace, children: props.children, headerOnly: false }
+      ? {
+          source: workspace,
+          workspace,
+          children: props.children,
+          headerOnly: false,
+          hasDetail: props.hasDetail,
+          routeState: props.routeState,
+          descriptors: props.descriptors,
+          usesSplitView: props.usesSplitView,
+        }
       : null,
   );
-  const stale = content?.source !== workspace || content?.children !== props.children;
-  if (props.active && (content?.headerOnly !== false || stale))
-    setContent({ source: workspace, workspace, children: props.children, headerOnly: false });
-  // A slot not shown yet follows the workspace, so the page it opens with stays current.
-  else if (!props.active && props.prewarm && (content === null || (content.headerOnly && stale)))
+  const slotDataChanged =
+    content === null ||
+    content.hasDetail !== props.hasDetail ||
+    content.routeState !== props.routeState ||
+    content.descriptors !== props.descriptors ||
+    content.usesSplitView !== props.usesSplitView ||
+    !slotWorkspaceUnchanged(content.workspace, workspace, props.tab);
+  const stale = content === null || content.headerOnly || slotDataChanged;
+  const mounted = content !== null && !content.headerOnly;
+  const deferReturnSwitch =
+    mounted && !props.hasDetail && !content.hasDetail && props.active !== deferredActive;
+  if (props.active && !deferReturnSwitch) {
+    if (!deferredActive) setDeferredActive(true);
+    if (content?.headerOnly !== false || stale)
+      setContent({
+        source: workspace,
+        workspace,
+        children: props.children,
+        headerOnly: false,
+        hasDetail: props.hasDetail,
+        routeState: props.routeState,
+        descriptors: props.descriptors,
+        usesSplitView: props.usesSplitView,
+      });
+  } else if (!props.active && !deferReturnSwitch && deferredActive) {
+    setDeferredActive(false);
+  }
+  // A slot not shown yet prewarms once, and updates only if its assigned tab or detail state changes.
+  else if (
+    !props.active &&
+    props.prewarm &&
+    (content === null ||
+      (content.headerOnly &&
+        (content.workspace.state.selectedTab !== props.tab ||
+          content.hasDetail !== props.hasDetail)))
+  )
     setContent({
       source: workspace,
       workspace: {
@@ -110,20 +174,64 @@ function RetainedWorkspaceTab(props: {
       },
       children: props.children,
       headerOnly: true,
+      hasDetail: props.hasDetail,
+      routeState: props.routeState,
+      descriptors: props.descriptors,
+      usesSplitView: props.usesSplitView,
     });
-  const activity = {
-    active: props.active,
-    isActive,
-    headerOnly: content?.headerOnly === true,
-  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets UIKit commit the native tab switch first before refreshing an already-mounted tab's activity and workspace context
+  useEffect(() => {
+    if (!deferReturnSwitch) return;
+    const frame = requestAnimationFrame(() => {
+      startTransition(() => {
+        setDeferredActive(props.active);
+        if (props.active && stale) {
+          setContent({
+            source: workspace,
+            workspace,
+            children: props.children,
+            headerOnly: false,
+            hasDetail: props.hasDetail,
+            routeState: props.routeState,
+            descriptors: props.descriptors,
+            usesSplitView: props.usesSplitView,
+          });
+        }
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [
+    deferReturnSwitch,
+    props.active,
+    props.children,
+    props.descriptors,
+    props.hasDetail,
+    props.routeState,
+    props.usesSplitView,
+    stale,
+    workspace,
+  ]);
+  const activity = useMemo(
+    () => ({
+      active: deferredActive,
+      isActive,
+      headerOnly: content?.headerOnly === true,
+    }),
+    [deferredActive, isActive, content?.headerOnly],
+  );
   const [optionsByRoute, setOptionsByRoute] = useState<ReadonlyMap<string, object>>(new Map());
   // Stable, so writers and the cleanups that depend on them don't re-run on every write.
-  const setRouteOptions = (routeKey: string, options: object) =>
-    setOptionsByRoute((current) =>
-      new Map(current).set(routeKey, { ...current.get(routeKey), ...options }),
-    );
-  const slotOptions = { byRoute: optionsByRoute, set: setRouteOptions };
-  const mounted = content !== null && !content.headerOnly;
+  const setRouteOptions = useMemo(
+    () => (routeKey: string, options: object) =>
+      setOptionsByRoute((current) =>
+        new Map(current).set(routeKey, { ...current.get(routeKey), ...options }),
+      ),
+    [],
+  );
+  const slotOptions = useMemo(
+    () => ({ byRoute: optionsByRoute, set: setRouteOptions }),
+    [optionsByRoute, setRouteOptions],
+  );
   const headerOnly = content?.headerOnly === true;
   const { slot, setMountedSlots, setPrewarmRequests } = props;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the slot's mount to the host, which uncovers the tab then
@@ -157,7 +265,10 @@ function RetainedWorkspaceTab(props: {
     return () => cancelAnimationFrame(frame);
   }, [headerOnly, optionsByRoute, slot, setPrewarmRequests]);
   // Built apart from the providers: a header option write re-renders their readers, not the tab.
-  const body = content ? content.children(content.workspace, content.headerOnly) : null;
+  const body = useMemo(
+    () => (content ? content.children(content.workspace, content.headerOnly) : null),
+    [content],
+  );
   return content ? (
     <NativeWorkspaceTabActivityContext value={activity}>
       <WorkspaceSlotOptionsContext value={slotOptions}>
@@ -173,6 +284,10 @@ export function WorkspaceNativeTabs(props: {
   /** Renders a slot's tree for its own tab, which can lay out differently from the shown one. */
   readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
   readonly hidden: boolean;
+  /** True while a pushed detail route is open on top of the tab's root list. */
+  readonly hasDetail?: boolean;
+  readonly routeState?: unknown;
+  readonly descriptors?: unknown;
   /** The sidebar column draws the tabs itself, so they leave with it. */
   readonly tabsInSidebarColumn?: boolean;
 }) {
@@ -183,7 +298,6 @@ export function WorkspaceNativeTabs(props: {
   const primaryTabs = order.slice(0, 4);
   const overflow = order[4];
   const selectTab = useSelectWorkspaceTab();
-  const [provenance, setProvenance] = useState(0);
   const systemTabBar = useSystemWorkspaceTabBar();
   const deviceType = useDeviceType();
   const compactTabs = useCompactWorkspaceTabs();
@@ -200,6 +314,20 @@ export function WorkspaceNativeTabs(props: {
   const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
   const selectedScreenKey =
     selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!;
+  // Keep navStateRequest.baseProvenance stable while selectedScreenKey is unchanged so native's
+  // confirmation provenance bump does not trigger a redundant request/rejection round-trip.
+  const [navSync, setNavSync] = useState({
+    selectedScreenKey,
+    baseProvenance: 0,
+    latestProvenance: 0,
+  });
+  if (navSync.selectedScreenKey !== selectedScreenKey) {
+    setNavSync({
+      selectedScreenKey,
+      baseProvenance: navSync.latestProvenance,
+      latestProvenance: navSync.latestProvenance,
+    });
+  }
   // A slot renders its body the first time it's selected. Until it has, UIKit keeps the last
   // tab's snapshot over it, so the switch never shows a half-built tab.
   const [mountedSlots, setMountedSlots] = useState<ReadonlySet<string>>(() => new Set());
@@ -209,15 +337,22 @@ export function WorkspaceNativeTabs(props: {
   const [columnMetrics, setColumnMetrics] = useState<ReadonlyMap<string, NativeLayoutMetrics>>(
     () => new Map(),
   );
-  const sharedColumnMetrics = {
-    byColumn: columnMetrics,
-    publish: (column: string, metrics: NativeLayoutMetrics) =>
+  const publishColumnMetrics = useMemo(
+    () => (column: string, metrics: NativeLayoutMetrics) =>
       setColumnMetrics((current) =>
         JSON.stringify(current.get(column)) === JSON.stringify(metrics)
           ? current
           : new Map(current).set(column, metrics),
       ),
-  };
+    [],
+  );
+  const sharedColumnMetrics = useMemo(
+    () => ({
+      byColumn: columnMetrics,
+      publish: publishColumnMetrics,
+    }),
+    [columnMetrics, publishColumnMetrics],
+  );
   const [prewarmRequests, setPrewarmRequests] = useState<ReadonlyMap<string, number>>(
     () => new Map(),
   );
@@ -228,7 +363,10 @@ export function WorkspaceNativeTabs(props: {
     const handle = requestIdleCallback(() => setPrewarm(true), { timeout: 2_000 });
     return () => cancelIdleCallback(handle);
   }, [prewarmReady, prewarm]);
-  const request = { selectedScreenKey, baseProvenance: provenance };
+  const request = {
+    selectedScreenKey: navSync.selectedScreenKey,
+    baseProvenance: navSync.baseProvenance,
+  };
   return (
     <View style={{ flex: 1 }}>
       <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
@@ -242,11 +380,27 @@ export function WorkspaceNativeTabs(props: {
           }}
           onTabSelectionRejected={({
             nativeEvent,
-          }: NativeSyntheticEvent<TabSelectionRejectedEvent>) =>
-            setProvenance(nativeEvent.provenance)
-          }
+          }: NativeSyntheticEvent<TabSelectionRejectedEvent>) => {
+            setNavSync((current) =>
+              nativeEvent.selectedScreenKey === current.selectedScreenKey
+                ? current.latestProvenance === nativeEvent.provenance
+                  ? current
+                  : { ...current, latestProvenance: nativeEvent.provenance }
+                : {
+                    ...current,
+                    baseProvenance: nativeEvent.provenance,
+                    latestProvenance: nativeEvent.provenance,
+                  },
+            );
+          }}
           onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
-            setProvenance(nativeEvent.provenance);
+            startTransition(() => {
+              setNavSync((current) =>
+                current.latestProvenance === nativeEvent.provenance
+                  ? current
+                  : { ...current, latestProvenance: nativeEvent.provenance },
+              );
+            });
             if (nativeEvent.actionOrigin === "programmaticJs") return;
             const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
             if (tab) selectTab(tab);
@@ -254,7 +408,7 @@ export function WorkspaceNativeTabs(props: {
         >
           {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
             const settings = slot === "settings";
-            const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
+            const tab = settings ? (overflow ?? primaryTabs[0] ?? selectedTab) : primaryTabs[index];
             if (!tab) return null;
             return (
               <Tabs.Screen
@@ -303,6 +457,10 @@ export function WorkspaceNativeTabs(props: {
                 <RetainedWorkspaceTab
                   slot={slot}
                   tab={tab}
+                  hasDetail={props.hasDetail === true}
+                  routeState={props.routeState}
+                  descriptors={props.descriptors}
+                  usesSplitView={layout.usesSplitView}
                   prewarm={prewarm}
                   setMountedSlots={setMountedSlots}
                   setPrewarmRequests={setPrewarmRequests}

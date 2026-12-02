@@ -16,7 +16,7 @@ import {
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useHostWorkspaceTabs, useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
@@ -87,7 +87,7 @@ export function useWorkspaceTabBar(): {
 } {
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
-  const workspace = useWorkspaceTabs();
+  const workspace = useHostWorkspaceTabs();
   const selectedTab = workspace?.state.selectedTab ?? "threads";
   const settingsOpen = workspace?.settingsOpen ?? false;
   if (PERSONAL_SHELL) {

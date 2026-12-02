@@ -189,6 +189,7 @@ export function NativeStackScreenOptions(props: {
   readonly name?: string;
 }) {
   const navigation = useNativeStackNavigation();
+  const hasSlotOptions = use(WorkspaceSlotOptionsContext) !== null;
   const setOptions = useScreenOptionsWriter();
   const tabActivity = use(NativeWorkspaceTabActivityContext);
   const tabActive = tabActivity ? tabActivity.active || tabActivity.headerOnly === true : true;
@@ -212,7 +213,7 @@ export function NativeStackScreenOptions(props: {
         )
       : undefined;
     if (!tabActive) {
-      lastAppliedOptionsSignatureRef.current = undefined;
+      if (!hasSlotOptions) lastAppliedOptionsSignatureRef.current = undefined;
       return;
     }
     if (!setOptions || !normalizedOptions) {
@@ -235,7 +236,7 @@ export function NativeStackScreenOptions(props: {
         optionFunctionWrappersRef.current,
       ) as NativeStackNavigationOptions,
     );
-  }, [setOptions, props.options, props.optionsVersion, tabActive]);
+  }, [setOptions, hasSlotOptions, props.options, props.optionsVersion, tabActive]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the given listeners to navigator events for the screen's lifetime
   useEffect(() => {

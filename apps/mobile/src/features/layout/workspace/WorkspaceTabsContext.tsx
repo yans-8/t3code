@@ -40,7 +40,7 @@ import { needsYouQueueAtom } from "../../personal/needs-you-state";
 /** Max time to wait after cached shells load before flipping an empty Needs you launch to Threads. */
 const STARTUP_LIVE_WAIT_MS = 600;
 
-export const WorkspaceTabsContext = createContext<{
+export type WorkspaceTabsContextValue = {
   readonly state: WorkspaceTabsState;
   readonly dispatch: Dispatch<WorkspaceTabsAction>;
   readonly isTabActive: (tab: WorkspaceTab) => boolean;
@@ -55,10 +55,28 @@ export const WorkspaceTabsContext = createContext<{
   readonly recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => void;
   /** Leaves search and returns the list to where it was when search began. */
   readonly cancelSearch: (tab: WorkspaceSearchTab) => void;
-} | null>(null);
+};
+
+/**
+ * Per-slot workspace context provided inside each retained native tab. Kept distinct from
+ * `HostWorkspaceTabsContext` so updating the selected tab on the host does not propagate a
+ * context invalidation through every retained hidden tab tree.
+ */
+export const WorkspaceTabsContext = createContext<WorkspaceTabsContextValue | null>(null);
+
+/** Live host-level workspace tabs context provided by `WorkspaceTabsProvider`. */
+export const HostWorkspaceTabsContext = createContext<WorkspaceTabsContextValue | null>(null);
+
+export function useHostWorkspaceTabs() {
+  const host = use(HostWorkspaceTabsContext);
+  if (host !== null) return host;
+  return use(WorkspaceTabsContext);
+}
 
 export function useWorkspaceTabs() {
-  return use(WorkspaceTabsContext);
+  const slot = use(WorkspaceTabsContext);
+  if (slot !== null) return slot;
+  return use(HostWorkspaceTabsContext);
 }
 
 type MobilePreferencesResult = Atom.Type<typeof mobilePreferencesAtom>;
@@ -243,5 +261,5 @@ export function WorkspaceTabsProvider(props: {
       dispatch({ type: "cancel", tab });
     },
   };
-  return <WorkspaceTabsContext value={context}>{props.children}</WorkspaceTabsContext>;
+  return <HostWorkspaceTabsContext value={context}>{props.children}</HostWorkspaceTabsContext>;
 }

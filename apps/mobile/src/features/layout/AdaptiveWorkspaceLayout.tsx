@@ -582,7 +582,19 @@ function AdaptiveWorkspaceLayoutContent(
       const opened = next.routes.at(-1 - overlays.length)?.key ?? null;
       setOverlaySidebar((current) => ({ ...current, visible: true, keepOpenFor: opened }));
     }
-    dispatchRootStackReset(navigation, state, next);
+    const sameStack =
+      next.index === state.index &&
+      next.routes.length === state.routes.length &&
+      next.routes.every((route, index) => {
+        const current = state.routes[index];
+        return (
+          current !== undefined &&
+          route.key === current.key &&
+          route.name === current.name &&
+          route.params === current.params
+        );
+      });
+    if (!sameStack) dispatchRootStackReset(navigation, state, next);
   };
   const handleOpenSettings = () => openWorkspaceTab("settings");
 

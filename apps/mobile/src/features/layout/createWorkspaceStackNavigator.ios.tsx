@@ -521,6 +521,9 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
     options: { headerShown: false, statusBarStyle: primaryDescriptor.options.statusBarStyle },
     render: () => (
       <WorkspaceNativeTabs
+        hasDetail={projection.detail.length > 0}
+        routeState={props.state}
+        descriptors={props.descriptors}
         tabsInSidebarColumn={props.nativeColumns && !workspacePage && deviceType === "pad"}
         hidden={
           projection.detail.length > 0 &&
