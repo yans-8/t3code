@@ -1,4 +1,3 @@
-import { markdownMathRanges } from "@t3tools/shared/markdownMath";
 import { createAssistantTextSelector } from "@t3tools/shared/assistantCitations";
 import {
   splitCodexArtifactTemplateMarkdown,
@@ -12,7 +11,7 @@ import {
   type MarkdownNode,
 } from "./markdownDocument";
 
-function renderedText(node: MarkdownNode, restoreMath: (value: string) => string): string {
+function renderedText(node: MarkdownNode): string {
   if (
     node.type === "definition" ||
     node.type === "image" ||
@@ -21,7 +20,7 @@ function renderedText(node: MarkdownNode, restoreMath: (value: string) => string
     (node.type === "code" && node.lang === "mermaid")
   )
     return "";
-  if ("value" in node) return restoreMath(node.value);
+  if ("value" in node) return node.value;
   if ("children" in node) {
     const inline =
       node.type === "paragraph" ||
@@ -33,7 +32,7 @@ function renderedText(node: MarkdownNode, restoreMath: (value: string) => string
       node.type === "delete" ||
       node.type === "tableCell";
     return node.children
-      .map((child) => renderedText(child, restoreMath))
+      .map((child) => renderedText(child))
       .filter((text) => text.length > 0)
       .join(inline ? "" : "\n");
   }
@@ -41,24 +40,7 @@ function renderedText(node: MarkdownNode, restoreMath: (value: string) => string
 }
 
 function citationText(markdown: string): string {
-  const formulas = markdownMathRanges(markdown);
-  let marker = "\ue000t3math";
-  while (markdown.includes(marker)) marker += "_";
-  const tokens = formulas.map((_, index) => `${marker}${index}\ue001`);
-  let cursor = 0;
-  let prose = "";
-  for (const [index, formula] of formulas.entries()) {
-    prose += markdown.slice(cursor, formula.start) + tokens[index];
-    cursor = formula.end;
-  }
-  prose += markdown.slice(cursor);
-  return renderedText(parseMarkdownDocument(prose), (value) =>
-    value.replace(new RegExp(`${marker}(\\d+)\ue001`, "g"), (_, index: string) => {
-      const formula = formulas[Number(index)]!;
-      const tex = formula.tex.trim();
-      return formula.display ? `\\[\n${tex}\n\\]` : `\\(${tex}\\)`;
-    }),
-  );
+  return renderedText(parseMarkdownDocument(markdown));
 }
 
 function citationSegments(
