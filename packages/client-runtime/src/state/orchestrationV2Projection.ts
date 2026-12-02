@@ -58,11 +58,10 @@ function upsertEntity<T extends { readonly id: unknown }>(
   items: ReadonlyArray<T>,
   item: T,
 ): ReadonlyArray<T> {
-  const index = items.findIndex((candidate) => candidate.id === item.id);
+  // Updates land on the newest entities (the streaming message), so search from the end.
+  const index = items.findLastIndex((candidate) => candidate.id === item.id);
   if (index === -1) return [...items, item];
-  const next = [...items];
-  next[index] = item;
-  return next;
+  return replaceProjectionArrayItem(items, index, item);
 }
 
 // A deduped item repeats a record the stream just sent, so search newest first.

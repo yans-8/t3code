@@ -1,6 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { useRoute } from "@react-navigation/native";
+import { useIsFocused, useRoute } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";
@@ -15,6 +14,7 @@ import { useContentTopInset } from "../../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useProjects } from "../../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../../state/threads";
+import { useAtomValueWhileVisible, useHomeRouteVisible } from "../../home/home-route-visibility";
 import { useThreadListActions } from "../../home/useThreadListActions";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
 import { useSelectWorkspaceTab } from "../../layout/workspace/useSelectWorkspaceTab";
@@ -48,11 +48,15 @@ export function TodayRouteScreen() {
   const reselectRevision = workspace?.reselectRevision;
   const canReselect =
     isTabRoot && workspace?.state.selectedTab === "today" && !workspace.settingsOpen;
-  const nowMs = useNowMinuteMs();
+  const homeVisible = useHomeRouteVisible();
+  const routeFocused = useIsFocused();
+  const visible = isTabRoot ? homeVisible : routeFocused;
+  const nowMs = useNowMinuteMs(visible);
   const { dayStartHour } = usePersonalClientSettings();
   const projects = useProjects();
-  const threads: ReadonlyArray<EnvironmentThreadShell> = useAtomValue(
+  const threads: ReadonlyArray<EnvironmentThreadShell> = useAtomValueWhileVisible(
     steadyNavigationThreadShellsAtom,
+    visible,
   );
   const openDetail = useOpenWorkspaceDetail();
   const selectTab = useSelectWorkspaceTab();

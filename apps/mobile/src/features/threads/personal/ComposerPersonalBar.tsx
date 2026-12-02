@@ -38,9 +38,10 @@ import { useAppActive } from "../../../lib/appState";
 import { cn } from "../../../lib/cn";
 import { useComposerDraft } from "../../../state/use-composer-drafts";
 import {
-  useSelectedThreadProjection,
-  useSelectedThreadVisibleTurnItems,
+  useQuietThreadStructure,
+  useTimelineVisibleTurnItems,
 } from "../../../state/use-thread-detail";
+import { useThreadSelection } from "../../../state/use-thread-selection";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { useEnvironmentQuery } from "../../../state/query";
 import type { useContextWindowContinue } from "./ContextRing";
@@ -202,8 +203,10 @@ export function ComposerPersonalBar(props: {
   const screenIsFocused = useIsFocused();
   const settings = usePersonalThreadSettings();
   const draft = useComposerDraft(props.draftKey);
-  const projection = useSelectedThreadProjection();
-  const items = useSelectedThreadVisibleTurnItems();
+  // Neither changes while a reply streams; the finished reply's text arrives with its status.
+  const { selectedThreadDetailRef } = useThreadSelection();
+  const projection = useQuietThreadStructure(selectedThreadDetailRef);
+  const items = useTimelineVisibleTurnItems(selectedThreadDetailRef);
   const previews = useDraftLinkPreviews(props.draftKey, draft.text);
   const sendingRef = useRef(false);
   const [sending, setSending] = useState(false);

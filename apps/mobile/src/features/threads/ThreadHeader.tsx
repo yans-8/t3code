@@ -8,6 +8,12 @@ import { useThreadListActions } from "../home/useThreadListActions";
 import { useThreadHeaderMenu } from "./useThreadHeaderMenu";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+} from "@t3tools/client-runtime/state/threads";
+import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import { resolveThreadTitleText } from "@t3tools/shared/threadTitleIcon";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
@@ -19,7 +25,7 @@ import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types"
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Toolbar } from "../../components/ui/Toolbar";
-import { useEnvironmentThread } from "../../state/threads";
+import { environmentThreadDetails } from "../../state/threads";
 import { useWorkspaceState } from "../../state/workspace";
 import {
   goToNextNeedsYou,
@@ -38,6 +44,11 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
+
+const NO_THREAD_STATE_ATOM = Atom.make(EMPTY_ENVIRONMENT_THREAD_STATE);
+// Selected, so streamed text replacing the thread state does not re-render the header.
+const selectSyncStatusShown = (state: EnvironmentThreadState) =>
+  state.status === "synchronizing" || Option.isSome(state.error);
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -75,9 +86,9 @@ export function ThreadHeader(props: {
   const routeEnvironment = threadRef
     ? environments.find((env) => env.environmentId === threadRef.environmentId)
     : undefined;
-  const envThread = useEnvironmentThread(
-    threadRef?.environmentId ?? null,
-    threadRef?.threadId ?? null,
+  const syncStatusShown = useAtomValue(
+    threadRef === null ? NO_THREAD_STATE_ATOM : environmentThreadDetails.stateAtom(threadRef),
+    selectSyncStatusShown,
   );
   // Don't clobber active connection or sync error subtitles with "Regenerating title…".
   const hasActiveConnectionOrSyncStatus =
@@ -85,8 +96,7 @@ export function ThreadHeader(props: {
     (routeEnvironment !== undefined &&
       (routeEnvironment.connectionState !== "connected" ||
         routeEnvironment.connectionError !== null)) ||
-    (threadRef !== null &&
-      (envThread.status === "synchronizing" || Option.isSome(envThread.error)));
+    syncStatusShown;
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] =
     props.hasThreadCwd && !hidesEntryPoint("files")

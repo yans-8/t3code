@@ -109,7 +109,9 @@ function UsageScreen(props: {
     accessibilityLabel: m(option.accessibilityLabel),
   }));
   const insets = useSafeAreaInsets();
-  const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const headerOnly = tabActivity?.headerOnly === true;
+  const tabActive = tabActivity?.active ?? true;
   const [selection, setSelection] = useState(() => ({
     params: props.tabParam,
     view: (props.tabParam === "usage" ? "cost" : "limits") as UsageView,
@@ -134,16 +136,14 @@ function UsageScreen(props: {
   const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
+  const isFocused = useIsFocused();
+  const visible = isFocused && tabActive && !headerOnly;
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
-    !headerOnly && view !== "limits",
+    visible && view !== "limits",
   );
-  const isFocused = useIsFocused();
-  const limits = useRefreshLimits(
-    selectedEnvironmentIds,
-    isFocused && view === "limits" && !headerOnly,
-  );
+  const limits = useRefreshLimits(selectedEnvironmentIds, visible && view === "limits");
   const sourceMessages = usageSourceMessages(
     selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
     m,

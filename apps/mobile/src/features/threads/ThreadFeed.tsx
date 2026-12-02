@@ -308,6 +308,7 @@ import { ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { useAssistantMessageText } from "../../state/use-thread-detail";
 import { readEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import {
@@ -1383,6 +1384,12 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
       ...selector,
     });
   };
+  // Email cards read the reply only once it finishes, so the renderer holds while text streams.
+  const emailMarkdown = props.streaming ? "" : liveMarkdown;
+  const renderCodeBlock = useMemo(
+    () => emailCodeBlockRenderer(emailMarkdown, props.streaming ?? false),
+    [emailMarkdown, props.streaming],
+  );
   const models = useModelMentions(props.environmentId, props.markdown);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
@@ -1402,7 +1409,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
       <AssistantMarkdownBlocks
         markdown={liveMarkdown}
         collapseLongCodeBlocks={!props.streaming}
-        renderCodeBlock={emailCodeBlockRenderer(liveMarkdown, props.streaming ?? false)}
+        renderCodeBlock={renderCodeBlock}
         onReplyText={
           personalActions?.canOperate
             ? (text) => {
@@ -2019,6 +2026,27 @@ function RunFoldButton({
         </View>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The feed holds a streaming reply's row while only its text grows, so the thread does not
+ * re-render per streamed line; the row reads that text here.
+ */
+function StreamingAssistantFeedEntry(props: {
+  readonly info: { item: Extract<ThreadFeedRow, { type: "message" }>; index: number };
+  readonly entryProps: Parameters<typeof renderFeedEntry>[1];
+}) {
+  const { info, entryProps } = props;
+  const text = useAssistantMessageText(
+    scopeThreadRef(entryProps.environmentId, entryProps.threadId),
+    info.item.message.projectedItem?.item.id,
+  );
+  return renderFeedEntry(
+    text === null
+      ? info
+      : { ...info, item: { ...info.item, message: { ...info.item.message, text } } },
+    entryProps,
   );
 }
 
@@ -4042,7 +4070,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     reportHeaderMaterialVisibility(
       event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
     );
-    handleMetricsChange();
+    // Once landed, the isAtEnd and isFollowingEnd listeners below report every end change.
+    if (settling) handleMetricsChange();
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
   useLayoutEffect(() => {
@@ -4180,6 +4209,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             ? [entry.message]
             : [],
         )[0] ?? null);
+  // A pinned reply still streaming reads its text; the feed holds that text until the reply settles.
+  const pinnedLiveText = useAssistantMessageText(
+    pinnedMessage?.streaming ? scopeThreadRef(props.environmentId, props.threadId) : null,
+    pinnedMessage?.projectedItem?.item.id,
+  );
+  const pinnedText = pinnedLiveText ?? pinnedMessage?.text ?? "";
   const scrubberMessages = scrubberMessagesOf(groupedFeed, starredMessages);
   const { contentInsetEndAdjustment } = props;
   const attachList = (list: LegendListRef | null) => {
@@ -4501,106 +4536,116 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     list.clearCaches({ mode: "sizes" });
   }, [textSizeKey, contentWidth, listRef]);
 
-  const renderItem = (info: { item: GroupedThreadFeedRow; index: number }) => (
-    <DisclosureRow
-      key={info.item.id}
-      itemKey={info.item.id}
-      index={info.index}
-      layout={disclosureLayout}
-    >
-      <MessageImageGalleryScope
-        entry={info.item}
-        environmentId={props.environmentId}
-        threadId={props.threadId}
-        workspaceRoot={props.workspaceRoot}
+  const renderItem = (info: { item: GroupedThreadFeedRow; index: number }) => {
+    const entryProps = {
+      m,
+      userMessageGrouping: info.item.userMessageGrouping,
+      formatMessageTime,
+      environmentId: props.environmentId,
+      dispatchingMessageId: props.dispatchingMessageId,
+      pendingMessageDeliveryBlock: props.pendingMessageDeliveryBlock,
+      pendingFoldMessageId,
+      setupFoldRowId,
+      worktreeSetup: props.worktreeSetup,
+      setupDetailsOpen,
+      onOpenSetupDetails: openSetupDetails,
+      onEditPendingMessage: props.onEditPendingMessage,
+      onUseArtifactTemplate: props.onUseArtifactTemplate,
+      onCiteAssistantText: props.onCiteAssistantText,
+      threadId: props.threadId,
+      copiedRowId,
+      expandedWorkRows,
+      workRowSizing,
+      workGroupScrollPositions,
+      terminalAssistantMessageIds,
+      evidenceRuns,
+      unsettledTurnId,
+      compactionLabelsByEntryId,
+      failedRunIds,
+      onCopyWorkRow,
+      onToggleWorkGroup,
+      onToggleWorkRow,
+      onToggleUserMessage,
+      onToggleTurnFold,
+      onPressPreview,
+      onPlaybackStart: onInlinePlaybackStart,
+      markdownLinkHandlers,
+      renderMarkdownImage,
+      renderViewedImage,
+      renderReasoning,
+      iconSubtleColor,
+      replyActionSize,
+      screenColor,
+      userBubbleColor,
+      markdownStyles,
+      reviewCommentColors,
+      reviewCommentBubbleWidth,
+      themeAppearance,
+      duoColumns,
+      userBubbleMaxWidth,
+      markdownContentWidth,
+      contentWidth,
+      threadTitle: props.threadTitle,
+      skills: props.skills,
+      workspaceRoot: props.workspaceRoot,
+      workflowOpening,
+    };
+    return (
+      <DisclosureRow
+        key={info.item.id}
+        itemKey={info.item.id}
+        index={info.index}
+        layout={disclosureLayout}
       >
-        <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
-          {info.item.type === "message" &&
-          info.item.message.projectedItem?.item.type === "user_message" &&
-          info.item.message.projectedItem.item.freshContext ? (
-            <ThreadContextDivider
-              label={gt("New session")}
-              icon="arrow.clockwise"
-              iconColor={iconSubtleColor}
-            />
-          ) : null}
-          {info.item.type === "message" &&
-          !isCompactionCommandFeedEntry(info.item) &&
-          info.item.message.projectedItem?.item.type === "user_message" &&
-          info.item.message.projectedItem.item.modelSwitch ? (
-            <ThreadModelSwitchDivider
-              environmentId={props.environmentId}
-              modelSwitch={info.item.message.projectedItem.item.modelSwitch}
-              iconColor={iconSubtleColor}
-            />
-          ) : null}
-          {renderFeedEntry(info, {
-            m,
-            userMessageGrouping: info.item.userMessageGrouping,
-            formatMessageTime,
-            environmentId: props.environmentId,
-            dispatchingMessageId: props.dispatchingMessageId,
-            pendingMessageDeliveryBlock: props.pendingMessageDeliveryBlock,
-            pendingFoldMessageId,
-            setupFoldRowId,
-            worktreeSetup: props.worktreeSetup,
-            setupDetailsOpen,
-            onOpenSetupDetails: openSetupDetails,
-            onEditPendingMessage: props.onEditPendingMessage,
-            onUseArtifactTemplate: props.onUseArtifactTemplate,
-            onCiteAssistantText: props.onCiteAssistantText,
-            threadId: props.threadId,
-            copiedRowId,
-            expandedWorkRows,
-            workRowSizing,
-            workGroupScrollPositions,
-            terminalAssistantMessageIds,
-            evidenceRuns,
-            unsettledTurnId,
-            compactionLabelsByEntryId,
-            failedRunIds,
-            onCopyWorkRow,
-            onToggleWorkGroup,
-            onToggleWorkRow,
-            onToggleUserMessage,
-            onToggleTurnFold,
-            onPressPreview,
-            onPlaybackStart: onInlinePlaybackStart,
-            markdownLinkHandlers,
-            renderMarkdownImage,
-            renderViewedImage,
-            renderReasoning,
-            iconSubtleColor,
-            replyActionSize,
-            screenColor,
-            userBubbleColor,
-            markdownStyles,
-            reviewCommentColors,
-            reviewCommentBubbleWidth,
-            themeAppearance,
-            duoColumns,
-            userBubbleMaxWidth,
-            markdownContentWidth,
-            contentWidth,
-            threadTitle: props.threadTitle,
-            skills: props.skills,
-            workspaceRoot: props.workspaceRoot,
-            workflowOpening,
-          })}
-          {props.worktreeSetup && info.index === setupAnchorIndex ? (
-            <WorktreeSetupCard
-              key={props.threadId}
-              {...props.worktreeSetup}
-              detailsOpen={setupDetailsOpen}
-              onOpenDetails={openSetupDetails}
-            />
-          ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
-            <WorktreePreparingHeader />
-          ) : null}
-        </ThreadMediaVisibility>
-      </MessageImageGalleryScope>
-    </DisclosureRow>
-  );
+        <MessageImageGalleryScope
+          entry={info.item}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          workspaceRoot={props.workspaceRoot}
+        >
+          <ThreadMediaVisibility rowId={info.item.id} setRetainedRowId={setRetainedMediaRowId}>
+            {info.item.type === "message" &&
+            info.item.message.projectedItem?.item.type === "user_message" &&
+            info.item.message.projectedItem.item.freshContext ? (
+              <ThreadContextDivider
+                label={gt("New session")}
+                icon="arrow.clockwise"
+                iconColor={iconSubtleColor}
+              />
+            ) : null}
+            {info.item.type === "message" &&
+            !isCompactionCommandFeedEntry(info.item) &&
+            info.item.message.projectedItem?.item.type === "user_message" &&
+            info.item.message.projectedItem.item.modelSwitch ? (
+              <ThreadModelSwitchDivider
+                environmentId={props.environmentId}
+                modelSwitch={info.item.message.projectedItem.item.modelSwitch}
+                iconColor={iconSubtleColor}
+              />
+            ) : null}
+            {info.item.type === "message" && info.item.message.streaming ? (
+              <StreamingAssistantFeedEntry
+                info={{ ...info, item: info.item }}
+                entryProps={entryProps}
+              />
+            ) : (
+              renderFeedEntry(info, entryProps)
+            )}
+            {props.worktreeSetup && info.index === setupAnchorIndex ? (
+              <WorktreeSetupCard
+                key={props.threadId}
+                {...props.worktreeSetup}
+                detailsOpen={setupDetailsOpen}
+                onOpenDetails={openSetupDetails}
+              />
+            ) : props.preparingWorktree && info.index === setupAnchorIndex ? (
+              <WorktreePreparingHeader />
+            ) : null}
+          </ThreadMediaVisibility>
+        </MessageImageGalleryScope>
+      </DisclosureRow>
+    );
+  };
 
   if (props.contentPresentation.kind === "unavailable" && props.queuedMessages.length === 0) {
     return (
@@ -4661,12 +4706,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               if (entry.type === "pending-fold") return "run-fold";
               if (entry.type !== "message") return entry.type;
               if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
-              if (
-                entry.message.role === "assistant" &&
-                !terminalAssistantMessageIds.has(entry.message.id)
-              ) {
-                return "message:assistant-progress";
-              }
+              // One type for every assistant reply: the row varies its own footer, so a reply that
+              // settles keeps its recycled container.
               const { attribution } = resolveUserMessagePresentation(entry.message);
               return attribution === "automation" || attribution === "agent"
                 ? `message:${attribution}`
@@ -4767,9 +4808,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           >
             <PinnedReplyCard
               threadKey={feedThreadKey}
-              summary={
-                pinnedMessage === null ? "" : markdownSpeechText(pinnedMessage.text).slice(0, 120)
-              }
+              summary={markdownSpeechText(pinnedText).slice(0, 120)}
               onJumpToMessage={
                 pinnedMessage === null
                   ? undefined
@@ -4791,7 +4830,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               {pinnedMessage === null ? null : (
                 <MarkdownImageAvailableWidthContext value={Math.max(0, markdownContentWidth - 48)}>
                   <AssistantMarkdownContent
-                    markdown={pinnedMessage.text}
+                    markdown={pinnedText}
                     environmentId={props.environmentId}
                     markdownStyles={markdownStyles.assistant}
                     linkHandlers={markdownLinkHandlers}

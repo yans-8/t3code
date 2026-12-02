@@ -124,7 +124,8 @@ export function TodayTidySection(props: {
   const archive = useAtomCommand(threadEnvironment.archive, { reportFailure: false });
   const unarchive = useAtomCommand(threadEnvironment.unarchive, { reportFailure: false });
 
-  const { nowMs } = props;
+  // Destructured so the compiler keys memoization on these, not on every new props object.
+  const { nowMs, onOpenThread, onToast } = props;
   const threads = props.threads.filter(
     (thread) => operable.has(thread.environmentId) && !handled.has(threadKey(thread)),
   );
@@ -214,7 +215,7 @@ export function TodayTidySection(props: {
     ]
       .filter((part) => part !== null)
       .join(" · ");
-    props.onToast({ message, tone: failed > 0 && renamed === 0 ? "danger" : "default" });
+    onToast({ message, tone: failed > 0 && renamed === 0 ? "danger" : "default" });
   };
 
   const undoArchive = async (archivedThreads: ReadonlyArray<EnvironmentThreadShell>) => {
@@ -242,9 +243,9 @@ export function TodayTidySection(props: {
     }
     setBusy(false);
     if (failed === 0) {
-      props.onToast({ message: gt("Archive undone"), tone: "success" });
+      onToast({ message: gt("Archive undone"), tone: "success" });
     } else if (restored.length > 0) {
-      props.onToast({
+      onToast({
         message: gt("Restored {restored} · {failed} failed", {
           restored: restored.length,
           failed,
@@ -252,7 +253,7 @@ export function TodayTidySection(props: {
         tone: "danger",
       });
     } else {
-      props.onToast({ message: gt("Could not undo archive"), tone: "danger" });
+      onToast({ message: gt("Could not undo archive"), tone: "danger" });
     }
   };
 
@@ -294,7 +295,7 @@ export function TodayTidySection(props: {
     ]
       .filter((part) => part !== null)
       .join(" · ");
-    props.onToast({
+    onToast({
       message,
       tone: failed > 0 && archived.length === 0 ? "danger" : "default",
       ...(archived.length > 0
@@ -357,7 +358,7 @@ export function TodayTidySection(props: {
           busy={busy}
           setBusy={setBusy}
           describe={subtitleOf}
-          onOpen={(thread) => props.onOpenThread(thread.environmentId, thread.id)}
+          onOpen={(thread) => onOpenThread(thread.environmentId, thread.id)}
         />
       )}
       {open && !reviewWork ? (
@@ -409,7 +410,7 @@ export function TodayTidySection(props: {
                       );
                       setRetitlePicked((current) => toggledKey(current, key));
                     }}
-                    onOpen={() => props.onOpenThread(thread.environmentId, thread.id)}
+                    onOpen={() => onOpenThread(thread.environmentId, thread.id)}
                   />
                 ))}
                 <ListActionRow
@@ -477,7 +478,7 @@ export function TodayTidySection(props: {
                     onToggle={() =>
                       setArchivePicked((current) => toggledKey(current, threadKey(thread)))
                     }
-                    onOpen={() => props.onOpenThread(thread.environmentId, thread.id)}
+                    onOpen={() => onOpenThread(thread.environmentId, thread.id)}
                   />
                 ))}
                 <ListActionRow

@@ -9,7 +9,6 @@ import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { use } from "react";
 import { View, useWindowDimensions } from "react-native";
-import { useKeyboardState } from "react-native-keyboard-controller";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CompactBrandTitle, PersonalSettingsLogo } from "../../../components/CompactBrandTitle";
@@ -28,9 +27,11 @@ import {
   useNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
+import { useAtomValueWhileVisible, useHomeRouteVisible } from "../../home/home-route-visibility";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 import { workspaceConnectionStatusPresentation } from "../../home/workspace-connection-status";
-import { useWorkspaceState } from "../../../state/workspace";
+import { useActiveKeyboardHeight } from "../../keyboard/useActiveKeyboardHeight";
+import { workspaceStateAtom } from "../../../state/workspace";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { IssuesScreen } from "../../issues/IssuesScreen";
@@ -141,7 +142,6 @@ function WorkspaceRootContent() {
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
   const { layout, startNewTask } = useAdaptiveWorkspaceLayout();
-  const { state: workspaceState } = useWorkspaceState();
   const primaryColumn = use(NativePrimaryColumnContext);
   const columnMetrics = useNativeColumnLayoutMetrics();
   const nativeMetrics = useNativeLayoutMetrics();
@@ -158,12 +158,22 @@ function WorkspaceRootContent() {
       (nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none"));
   const width = columnMetrics?.width ?? windowWidth;
   const insets = useSafeAreaInsets();
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const headerOnly = tabActivity?.headerOnly === true;
+  const tabVisible = useHomeRouteVisible() && !headerOnly;
+  const keyboardHeight = useActiveKeyboardHeight(tabVisible);
   const workspace = useWorkspaceTabs()!;
   const { state } = workspace;
   // Settings is a workspace tab too; its list takes the place of the selected tab's.
   const settingsOpen = workspace.settingsOpen;
-  const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
+  const needsSectionConnectionTitle =
+    tabVisible &&
+    !sidebarNavigation &&
+    !settingsOpen &&
+    !PERSONAL_SHELL &&
+    !workspaceUsesColumns(state.selectedTab) &&
+    (state.selectedTab === "session" || state.selectedTab === "today");
+  const workspaceState = useAtomValueWhileVisible(workspaceStateAtom, needsSectionConnectionTitle);
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
@@ -171,8 +181,7 @@ function WorkspaceRootContent() {
     />
   );
   const showSectionConnectionTitle =
-    !settingsOpen &&
-    (state.selectedTab === "session" || state.selectedTab === "today") &&
+    needsSectionConnectionTitle &&
     workspaceConnectionStatusPresentation(workspaceState, m) !== null;
   const renderSectionConnectionTitle = () => (
     <WorkspaceSectionConnectionTitle

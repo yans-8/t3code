@@ -48,7 +48,10 @@ import { uuidv4 } from "../../../lib/uuid";
 import { useEnvironmentScope } from "../../../state/session";
 import { threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
-import { useThreadProjection, useThreadVisibleTurnItems } from "../../../state/use-thread-detail";
+import {
+  useQuietThreadStructure,
+  useQuietThreadVisibleTurnItems,
+} from "../../../state/use-thread-detail";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { readDeviceMark, writeDeviceMark } from "./deviceMarks";
 import { waitForThreadShell } from "../threadForkNavigation";
@@ -89,8 +92,9 @@ export function useContextWindowContinue(input: {
   const gt = useGT();
   const messages = useMessages();
   const source = scopeThreadRef(input.environmentId, input.shell.id);
-  const projection = useThreadProjection(source);
-  const items = useThreadVisibleTurnItems(source);
+  // The structure holds through streamed text; token usage and runs still update it.
+  const projection = useQuietThreadStructure(source);
+  const items = useQuietThreadVisibleTurnItems(source);
   const continueInNewThread = useAtomCommand(threadEnvironment.continueInNewThread, {
     label: "continue in new thread",
     reportFailure: false,

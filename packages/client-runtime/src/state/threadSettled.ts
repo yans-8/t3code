@@ -222,8 +222,22 @@ export interface SnoozePresetOptions {
   readonly locale?: string | undefined;
 }
 
+// toLocale*String builds a new Intl formatter per call; snooze menus format several dates per row.
+let snoozeTimeFormat: Intl.DateTimeFormat | undefined;
+const snoozeWeekdayFormats = new Map<string | undefined, Intl.DateTimeFormat>();
+
 function snoozeTimeOfDayLabel(date: Date): string {
-  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  snoozeTimeFormat ??= new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  return snoozeTimeFormat.format(date);
+}
+
+function snoozeWeekdayLabel(date: Date, locale: string | undefined): string {
+  let format = snoozeWeekdayFormats.get(locale);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(locale, { weekday: "short" });
+    snoozeWeekdayFormats.set(locale, format);
+  }
+  return format.format(date);
 }
 
 // Calendar-day advance instead of adding DAY_MS: fixed millisecond offsets
@@ -340,7 +354,7 @@ export function resolveSnoozePreset(
     whenLabel:
       labelNamesDay || wake.toDateString() === now.toDateString()
         ? time
-        : `${wake.toLocaleDateString(locale, { weekday: "short" })} ${time}`,
+        : `${snoozeWeekdayLabel(wake, locale)} ${time}`,
     snoozedUntil: wake.toISOString(),
   };
 }

@@ -14,7 +14,7 @@ import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { useThreadShells } from "../../state/entities";
+import { environmentThreadShells } from "../../state/threads";
 import { composerDraftsAtom } from "../../state/use-composer-drafts";
 import { shellSnapshotTimeAtom } from "../../connection/shell-snapshot-time";
 import type { WorkspaceEnvironment } from "../../state/workspaceModel";
@@ -24,11 +24,12 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { shellCachesReadAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useWorkspaceState } from "../../state/workspace";
+import { workspaceConnections, workspaceStateAtom } from "../../state/workspace";
 import {
   holdLaunchSplashForHomeRows,
   settleLaunchSplashHomeRows,
 } from "../home/home-launch-splash";
+import { useAtomValueWhileVisible, useHomeRouteVisible } from "../home/home-route-visibility";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
@@ -38,9 +39,9 @@ import { NeedsYouAllClear } from "./NeedsYouAllClear";
 import { NeedsYouList } from "./NeedsYouList";
 import {
   bumpNeedsYouSnoozeClock,
+  needsYouQueueAtom,
   openNeedsYouEntry,
   openThreadDetail,
-  useNeedsYouQueue,
 } from "./needs-you-state";
 
 function HostAvailability({
@@ -94,11 +95,18 @@ function HostAvailability({
   );
 }
 
-function OfflineDrafts({ hosts }: { readonly hosts: ReadonlyArray<WorkspaceEnvironment> }) {
+function OfflineDrafts({
+  hosts,
+  visible,
+}: {
+  readonly hosts: ReadonlyArray<WorkspaceEnvironment>;
+  readonly visible: boolean;
+}) {
   const gt = useGT();
-  const drafts = useAtomValue(composerDraftsAtom);
+  const drafts = useAtomValueWhileVisible(composerDraftsAtom, visible);
+  const shells = useAtomValueWhileVisible(environmentThreadShells.quietThreadShellsAtom, visible);
   const hostIds = new Set(hosts.map((host) => host.environmentId));
-  const saved = useThreadShells().filter((shell) => {
+  const saved = shells.filter((shell) => {
     if (!hostIds.has(shell.environmentId)) return false;
     const draft = drafts[scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id))];
     return draft && (draft.text.trim() || draft.attachments.length);
@@ -127,7 +135,8 @@ function OfflineDrafts({ hosts }: { readonly hosts: ReadonlyArray<WorkspaceEnvir
 export function NeedsYouScreen() {
   const gt = useGT();
   const navigation = useNavigation();
-  const queue = useNeedsYouQueue();
+  const visible = useHomeRouteVisible();
+  const queue = useAtomValueWhileVisible(needsYouQueueAtom, visible);
   const m = useMessages();
   const [showHosts, setShowHosts] = useState(false);
   const contentTopInset = useContentTopInset();
@@ -136,7 +145,8 @@ export function NeedsYouScreen() {
   const reselectRevision = workspace?.reselectRevision ?? 0;
   const selectedTab = workspace?.state.selectedTab;
   const settingsOpen = workspace?.settingsOpen ?? false;
-  const { environments, state: workspaceState } = useWorkspaceState();
+  const environments = useAtomValueWhileVisible(workspaceConnections.environmentsAtom, visible);
+  const workspaceState = useAtomValueWhileVisible(workspaceStateAtom, visible);
   const retryNow = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
   const shellCachesRead = useAtomValue(shellCachesReadAtom);
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
@@ -281,10 +291,10 @@ export function NeedsYouScreen() {
           }}
         >
           {availability}
-          <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} />
+          <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} visible={visible} />
           {showStatus && statusHosts.length > 0 ? (
             <>
-              <OfflineDrafts hosts={statusHosts} />
+              <OfflineDrafts hosts={statusHosts} visible={visible} />
               <View className="px-5 py-2">
                 <Button
                   label={gt("Open saved threads and drafts")}
@@ -296,7 +306,7 @@ export function NeedsYouScreen() {
           {queue.length === 0 ? emptyContent : null}
         </View>
       </ScreenScrollView>
-      <ThreadUndoNotice visible />
+      <ThreadUndoNotice visible={visible} />
     </>
   );
 }

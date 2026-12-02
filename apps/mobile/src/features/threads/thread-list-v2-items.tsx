@@ -1287,6 +1287,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     threadMenuLayout,
     titleMenuItems,
   ]);
+  // Outside the swipeable's render callback, where the compiler can memoize it.
+  const rowMenuActions = triageOnly
+    ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
+    : menuActions;
   const moveToFolderActions = useMemo(
     () => buildMoveToFolderMenuActions(threadFolders, thread.source.tags, m),
     [m, thread.source.tags, threadFolders],
@@ -2097,11 +2101,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           ) : (
             <Menu
               accessibilityLabel={rowAccessibilityLabel}
-              actions={
-                triageOnly
-                  ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-                  : menuActions
-              }
+              actions={rowMenuActions}
               onPressAction={handleMenuAction}
               shouldOpenOnLongPress
             >
