@@ -880,6 +880,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const baseVoicePrimary =
     PERSONAL_SHELL && voiceInput.isAvailable && !hasContent && queuedEdit === null;
   const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
+  // While a run is working and the draft is empty, Stop takes the send slot unless dictation owns
+  // it (iPhone), where Stop run sits beside "Working…" instead.
+  const stopInSendSlot =
+    PERSONAL_SHELL &&
+    showRunStatus &&
+    props.canStopThread &&
+    !hasContent &&
+    queuedEdit === null &&
+    !baseVoicePrimary;
 
   const compactBeforeSend =
     props.compactBeforeSend && !showResumeAction && queuedEdit === null
@@ -954,7 +963,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         {showRunStatus ? (
           <ComposerRunStatus
             status="working"
-            onAction={props.canStopThread ? props.onStopThread : undefined}
+            onAction={props.canStopThread && !stopInSendSlot ? props.onStopThread : undefined}
             disabled={!props.canOperateThread}
           />
         ) : PERSONAL_SHELL && showResumeAction ? (
@@ -1344,7 +1353,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     voiceInput.cancel();
                   }}
                 />
-                {showStopAction ? (
+                {showStopAction || stopInSendSlot ? (
                   <ComposerActionButton
                     size={usesLargeControls ? "large" : "regular"}
                     accessibilityLabel={gt("Stop agent")}
@@ -1432,7 +1441,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         void finishAndSendVoice();
                       }}
                     />
-                  ) : showStopAction ? (
+                  ) : showStopAction || stopInSendSlot ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={gt("Stop agent")}
