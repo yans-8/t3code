@@ -167,17 +167,20 @@ export function contextualQuickReplies({
   threadState,
   predicted,
   fallback = "classic",
+  choicesOnly = false,
 }: {
   readonly lastAssistantText: string | null;
   readonly threadState: QuickReplyThreadState;
   readonly predicted: string | null;
   readonly fallback?: QuickRepliesFallback;
+  /** Offer chips only when the message poses real choices (options, yes/no); otherwise none. */
+  readonly choicesOnly?: boolean;
 }): ReadonlyArray<string> {
   const lead = predicted?.trim() ?? "";
   const text = (lastAssistantText ?? "").replace(/[‘’]/g, "'");
   const lower = text.toLowerCase();
   const leadOnly = lead.length > 0 ? [lead] : [];
-  if (threadState.pendingRequest || EMAIL_CARD.test(text)) return leadOnly;
+  if (threadState.pendingRequest || EMAIL_CARD.test(text)) return choicesOnly ? [] : leadOnly;
 
   const working =
     threadState.running ||
@@ -196,6 +199,7 @@ export function contextualQuickReplies({
     (trailingQuestion(finalParagraph) || EXPLICIT_ASK.test(finalParagraph)) &&
     !WH_QUESTION.test(sentence.trim());
   if (options) return options;
+  if (choicesOnly && !asks) return [];
   if (asks) {
     const choices = choicesFrom(sentence);
     if (choices === null) chips.push(yesLabel(sentence), "No");

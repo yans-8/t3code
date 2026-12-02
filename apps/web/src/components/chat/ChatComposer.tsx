@@ -2735,7 +2735,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
     predicted: quickReplySuggestion?.text ?? null,
     fallback: settings.quickRepliesFallback,
+    // The row appears only when the message poses real choices; a lone prediction is faded text.
+    choicesOnly: true,
   });
+  const quickRepliesOwnSuggestion =
+    settings.quickRepliesEnabled &&
+    quickRepliesReady &&
+    (autoContinueOffer !== null || quickReplyChips.length > 0);
   const predictedQuickReply = quickReplySuggestion?.text.trim() || null;
   const [dismissedQuickReplyTabKey, setDismissedQuickReplyTabKey] = useState<string | null>(null);
   const quickReplyTabRunKey = activeThread?.latestRun
@@ -4024,9 +4030,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {settings.quickRepliesEnabled && quickRepliesReady && autoContinueOffer === null ? (
+      {quickRepliesOwnSuggestion && autoContinueOffer === null ? (
         <ComposerQuickReplies
-          replies={predictedQuickReply === null ? quickReplyChips : [predictedQuickReply]}
+          replies={quickReplyChips}
           predicted={predictedQuickReply}
           canTabInsert={predictedQuickReply !== null || fallbackQuickReplyTabText !== null}
           onSend={sendQuickReplyStable}
@@ -4372,13 +4378,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt("Choose a project above to start a thread")
                             : showProviderUnavailable
                               ? gt("Enable a provider in Settings to send a message")
-                              : settings.quickRepliesEnabled && quickRepliesReady
+                              : quickRepliesOwnSuggestion
                                 ? m(DEFAULT_COMPOSER_PLACEHOLDER)
                                 : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null &&
-                      !(settings.quickRepliesEnabled && quickRepliesReady) ? (
+                      offeredPromptSuggestion !== null && !quickRepliesOwnSuggestion ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
                         <button
                           type="button"

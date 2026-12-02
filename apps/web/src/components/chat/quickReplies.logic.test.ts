@@ -199,6 +199,54 @@ describe("contextualQuickReplies", () => {
       fallback: options.fallback ?? "none",
     });
 
+  describe("choicesOnly", () => {
+    const choices = (text: string | null, predicted: string | null = null) =>
+      contextualQuickReplies({
+        lastAssistantText: text,
+        threadState: idle,
+        predicted,
+        fallback: "classic",
+        choicesOnly: true,
+      });
+
+    it("offers chips when the message asks a question", () => {
+      expect(choices("I found two failing tests. Should I fix them?")).toEqual([
+        "Yes, fix them",
+        "No",
+      ]);
+    });
+
+    it("keeps the prediction first when the message asks a question", () => {
+      expect(choices("Want me to run the full test suite?", "Yes, run it all")).toEqual([
+        "Yes, run it all",
+        "Yes, run the full test suite",
+        "No",
+      ]);
+    });
+
+    it("offers nothing for a numbered recommendation that is not a menu", () => {
+      expect(
+        choices(
+          "My pick:\n1. Show the suggestion as faded text.\n2. Keep the row for real choices.\n3. Drop the generic chips.\n\nReply yes and I'll build it.",
+        ),
+      ).toEqual([]);
+    });
+
+    it("still offers a numbered menu when the message asks you to pick", () => {
+      expect(
+        choices("A. ghost text\nB. trim the row\nC. fix the arrow\n\nWhich one do you want?"),
+      ).toEqual(["Ghost text", "Trim the row", "Fix the arrow"]);
+    });
+
+    it.each([
+      ["a finished task", "All done. The tests pass and the change is merged."],
+      ["a plan", "Here is the plan:\n\n1. Add the column\n2. Backfill it"],
+      ["no message", null],
+    ])("offers nothing for %s, so the prediction shows as faded text", (_name, text) => {
+      expect(choices(text, "Continue")).toEqual([]);
+    });
+  });
+
   const cases: ReadonlyArray<readonly [string, string | null, ReadonlyArray<string>]> = [
     ["yes/no question", "I found two failing tests. Should I fix them?", ["Yes, fix them", "No"]],
     [
