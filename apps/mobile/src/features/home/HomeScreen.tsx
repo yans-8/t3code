@@ -551,7 +551,9 @@ export function HomeScreen(props: HomeScreenProps) {
     if (swipeEnabled.get()) activateVisibleRows(homeItems);
   }, [activateVisibleRows, swipeEnabled, homeItems]);
 
-  const dragEnabled = PERSONAL_SHELL && Platform.OS === "ios" && props.visible && !hasSearchQuery;
+  // Row layout (the drag handles and folder row height) must not depend on `props.visible`:
+  // visibility settles after the first paint, and flipping it resized every folder row.
+  const dragEnabled = PERSONAL_SHELL && Platform.OS === "ios" && !hasSearchQuery;
   const folderRows = homeItems.filter((item) => item.type === "personal-folder");
   const canReorderFolders = dragEnabled && folderRows.length > 1;
   const [snoozeDrop, setSnoozeDrop] = useState<EnvironmentThreadShell | null>(null);
@@ -688,7 +690,7 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   const drag = useThreadListDrag({
     list: listRef,
-    enabled: dragEnabled,
+    enabled: dragEnabled && props.visible,
     canReorderActive: !workingShelfEnabled,
     topInset: contentTopInset,
     bottomInset: iosBottomClearance,
