@@ -160,6 +160,7 @@ export interface ThreadComposerProps {
   readonly onDraftModelOptionsChange?:
     | ((options: ReadonlyArray<ProviderOptionSelection>) => void)
     | undefined;
+  readonly onDraftModelSelect?: ((selection: ModelSelection) => void) | undefined;
   readonly bottomInset?: number;
   readonly connectionState: RemoteClientConnectionState;
   readonly environmentLabel: string | null;
@@ -859,7 +860,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         iconOnly={!compactEditor.isExpanded}
         speedDisabled={!props.canOperateThread || isSubmissionLocked || modelUnavailable}
         holdPresets={
-          props.isDraft || !props.canOperateThread || isSubmissionLocked
+          !props.canOperateThread || isSubmissionLocked
             ? undefined
             : composerHoldPresets({
                 config: serverConfigForCwd(props.serverConfig, props.projectCwd),
@@ -870,7 +871,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 modeLabels: { quick: gt("Quick"), work: gt("Work"), deep: gt("Deep") },
               })
         }
-        onHoldSelectPreset={(preset) =>
+        onHoldSelectPreset={(preset) => {
+          if (props.isDraft) {
+            props.onDraftModelSelect?.(preset.selection);
+            return;
+          }
           selectThreadModel(
             {
               environmentId: props.environmentId,
@@ -878,8 +883,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               draftKey: composerDraftKey,
             },
             preset.selection,
-          )
-        }
+          );
+        }}
         onSpeedChange={(options) => {
           if (props.isDraft) {
             props.onDraftModelOptionsChange?.(options);

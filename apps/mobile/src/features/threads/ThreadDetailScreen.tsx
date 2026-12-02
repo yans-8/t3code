@@ -55,6 +55,7 @@ import {
 import type {
   EnvironmentId,
   MessageId,
+  ModelSelection,
   ProviderOptionSelection,
   RuntimeRequestId,
   ScopedThreadRef,
@@ -254,6 +255,7 @@ export interface ThreadDetailScreenProps {
     ) => React.ReactNode;
     readonly controls: (viewportHeight: number) => React.ReactNode;
     readonly onModelOptionsChange: (options: ReadonlyArray<ProviderOptionSelection>) => void;
+    readonly onModelSelect: (selection: ModelSelection) => void;
     readonly editorRef: React.RefObject<ComposerEditorHandle | null>;
     readonly sendBlockedReason: string | null;
     readonly interactionLocked: boolean;
@@ -2207,6 +2209,7 @@ function ThreadDetailBody(
                         contentMaxWidth={contentMaxWidth}
                         draftControls={props.draftMode?.controls(draftViewportHeight)}
                         onDraftModelOptionsChange={props.draftMode?.onModelOptionsChange}
+                        onDraftModelSelect={props.draftMode?.onModelSelect}
                         connectionState={props.connectionStateLabel}
                         environmentLabel={props.environmentLabel}
                         selectedThread={props.selectedThread}

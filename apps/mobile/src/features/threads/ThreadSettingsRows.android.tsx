@@ -1,22 +1,5 @@
 import { RadioIndicator } from "../../components/ui/RadioIndicator";
-import {
-  ModelRowContent,
-  ChoiceRowContent,
-  type ModelRowProps,
-  type ChoiceRowProps,
-} from "./ThreadSettingsRows.shared";
-
-export function ModelRow(props: ModelRowProps) {
-  return (
-    <ModelRowContent
-      {...props}
-      labelNumberOfLines={2}
-      minimumHeight={56}
-      selectedClassName={props.selected ? "bg-secondary" : undefined}
-      leadingSelection={<RadioIndicator selected={props.selected} />}
-    />
-  );
-}
+import { ChoiceRowContent, type ChoiceRowProps } from "./ThreadSettingsRows.shared";
 
 export function ChoiceRow(props: ChoiceRowProps) {
   return (

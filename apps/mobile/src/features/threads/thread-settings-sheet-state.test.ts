@@ -1,23 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
-import { vi } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
 
 import { ProviderInstanceId, type ProviderOptionSelection } from "@t3tools/contracts";
-import { getProviderOptionDescriptors } from "@t3tools/shared/model";
 
-import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { modelOptionMemoryAtom } from "../../state/use-composer-drafts";
-import {
-  rememberModelOptions,
-  withRememberedModelOptions,
-} from "../../state/use-model-option-memory";
-import {
-  canCommitPendingModel,
-  pendingModelAfterPress,
-  providerGroupsAppliedFirst,
-  tightestProviderQuota,
-  visibleCatalogModels,
-} from "./thread-settings-sheet-state";
+import type { ModelOption } from "../../lib/modelOptions";
+import { canCommitModel, tightestProviderQuota } from "./thread-settings-sheet-state";
 
 function modelOption(
   model: string,
@@ -64,86 +50,12 @@ function modelOption(
   };
 }
 
-beforeEach(() => {
-  vi.useFakeTimers();
-});
-
-afterEach(() => {
-  vi.clearAllTimers();
-  vi.useRealTimers();
-  appAtomRegistry.set(modelOptionMemoryAtom, {});
-});
-
 describe("thread settings sheet state", () => {
-  it("preserves in-progress edits when the staged model is pressed again", () => {
-    rememberModelOptions("codex", "gpt-next", [{ id: "effort", value: "medium" }]);
-    const pending = modelOption("gpt-next", [{ id: "effort", value: "high" }]);
-
-    expect(
-      pendingModelAfterPress({
-        current: pending,
-        pressed: modelOption("gpt-next"),
-        pressedIsApplied: false,
-        restoreSelection: withRememberedModelOptions,
-      })?.selection.options,
-    ).toEqual([{ id: "effort", value: "high" }]);
-  });
-
-  it("previews remembered options before Save when switching models", () => {
-    const remembered = [
-      { id: "effort", value: "high" },
-      { id: "serviceTier", value: "priority" },
-    ];
-    rememberModelOptions("codex", "gpt-other", remembered);
-    const pressed = modelOption("gpt-other");
-
-    const pending = pendingModelAfterPress({
-      current: modelOption("gpt-next"),
-      pressed,
-      pressedIsApplied: false,
-      restoreSelection: withRememberedModelOptions,
-    });
-
-    expect(pending?.selection).toEqual({ ...pressed.selection, options: remembered });
-    const preview = getProviderOptionDescriptors({
-      caps: pressed.capabilities!,
-      selections: pending?.selection.options,
-    });
-    expect(preview.map(({ id, currentValue }) => ({ id, value: currentValue }))).toEqual(
-      remembered,
-    );
-    expect(pending?.selection).toEqual(withRememberedModelOptions(pressed.selection));
-  });
-
-  it("keeps catalog defaults for scheduled-task picks even when options are remembered", () => {
-    rememberModelOptions("codex", "gpt-other", [
-      { id: "effort", value: "high" },
-      { id: "serviceTier", value: "priority" },
-    ]);
-    const pressed = modelOption("gpt-other");
-
-    const pending = pendingModelAfterPress({
-      current: modelOption("gpt-next"),
-      pressed,
-      pressedIsApplied: false,
-    });
-
-    expect(pending?.selection).toEqual(pressed.selection);
-    const preview = getProviderOptionDescriptors({
-      caps: pressed.capabilities!,
-      selections: pending?.selection.options,
-    });
-    expect(preview.map(({ id, currentValue }) => ({ id, value: currentValue }))).toEqual([
-      { id: "effort", value: "medium" },
-      { id: "serviceTier", value: "default" },
-    ]);
-  });
-
   // regression: #16816 sync model favorites and visibility across clients
   it("cannot select a hidden model exposed only for visibility management", () => {
     const pending = modelOption("gpt-next");
     expect(
-      canCommitPendingModel(pending, [
+      canCommitModel(pending, [
         { providerKey: "codex", providerLabel: "Codex", models: [{ ...pending, isHidden: true }] },
       ]),
     ).toBe(false);
@@ -153,52 +65,16 @@ describe("thread settings sheet state", () => {
     const pending = modelOption("gemini-native");
     const group = { providerKey: "codex", providerLabel: "Codex", models: [pending] };
 
-    expect(canCommitPendingModel(pending, [group])).toBe(true);
-    expect(canCommitPendingModel(pending, [])).toBe(false);
+    expect(canCommitModel(pending, [group])).toBe(true);
+    expect(canCommitModel(pending, [])).toBe(false);
     expect(
-      canCommitPendingModel(pending, [
+      canCommitModel(pending, [
         {
           ...group,
           models: [{ ...pending, isUnavailable: true }],
         },
       ]),
     ).toBe(false);
-  });
-
-  it("finds legacy models by search without enabling Show legacy models", () => {
-    const current = modelOption("gpt-next");
-    const legacy = { ...modelOption("claude-opus-4-8"), label: "Claude Opus 4.8", isLegacy: true };
-    const visible = (query: string) =>
-      visibleCatalogModels({
-        models: [current, legacy],
-        providerLabel: "Codex",
-        query,
-        favoriteKeys: new Set(),
-        favoritesOnly: false,
-        showLegacy: false,
-        isDisplayed: () => false,
-      }).map((model) => model.label);
-
-    expect(visible("")).toEqual(["gpt-next"]);
-    expect(visible("   ")).toEqual(["gpt-next"]);
-    expect(visible("Claude Opus 4.8")).toEqual(["Claude Opus 4.8"]);
-  });
-
-  it("leads with the account that holds the applied model and keeps the rest in order", () => {
-    const group = (providerKey: string): ProviderGroup => ({
-      providerKey,
-      providerLabel: providerKey,
-      models: [{ ...modelOption(providerKey), key: `${providerKey}:m` }],
-    });
-    const groups = [group("sonam"), group("yan"), group("claude")];
-    const applied = (model: ModelOption) => model.key === "claude:m";
-
-    expect(providerGroupsAppliedFirst(groups, applied).map((g) => g.providerKey)).toEqual([
-      "claude",
-      "sonam",
-      "yan",
-    ]);
-    expect(providerGroupsAppliedFirst(groups, () => false)).toBe(groups);
   });
 
   it("reports the tightest limit that applies, ignoring windows that already reset", () => {

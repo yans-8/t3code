@@ -3,10 +3,10 @@ import type { ModelPreset, ModelSelection, ProjectId, ServerConfig } from "@t3to
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import { modelPresetReadiness } from "../personal/playbooks/playbookLaunch";
-import { sameSelection } from "../personal/presets/ModelPresetChips";
 import {
   preservePresetSpeed,
   resolveRecommendedModelPresets,
+  sameSelection,
 } from "../personal/presets/recommendedModelPresets";
 
 export type HoldPreset = {

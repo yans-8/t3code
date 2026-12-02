@@ -15,6 +15,23 @@ import {
   resolveSelectableModelSelection,
 } from "../../../lib/modelOptions";
 
+function normalizeOptions(options: ModelSelection["options"]) {
+  return [...(options ?? [])].sort((left, right) => left.id.localeCompare(right.id));
+}
+
+export function sameSelection(left: ModelSelection, right: ModelSelection | null): boolean {
+  if (right === null || left.instanceId !== right.instanceId || left.model !== right.model) {
+    return false;
+  }
+  const leftOptions = normalizeOptions(left.options);
+  const rightOptions = normalizeOptions(right.options);
+  if (leftOptions.length !== rightOptions.length) return false;
+  return leftOptions.every(
+    (option, index) =>
+      option.id === rightOptions[index]!.id && option.value === rightOptions[index]!.value,
+  );
+}
+
 const MODES = ["quick", "work", "deep"] as const;
 type Mode = (typeof MODES)[number];
 

@@ -1130,6 +1130,16 @@ export function NewTaskDraftScreen(props: {
           content: heroViewport,
           controls: draftControls,
           onModelOptionsChange: flow.setSelectedModelOptions,
+          onModelSelect: (selection) => {
+            const option = flow.providerGroups
+              .flatMap((group) => group.models)
+              .find(
+                (candidate) =>
+                  candidate.selection.instanceId === selection.instanceId &&
+                  candidate.selection.model === selection.model,
+              );
+            if (option) flow.setSelectedModelKey(option.key, selection.options);
+          },
           editorRef: promptInputRef,
           sendBlockedReason: setupBlockReason,
           interactionLocked: isComposerInteractionLocked,

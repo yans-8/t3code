@@ -1,10 +1,5 @@
 import { SymbolView } from "../../components/ui/AppSymbol";
-import {
-  ModelRowContent,
-  ChoiceRowContent,
-  type ModelRowProps,
-  type ChoiceRowProps,
-} from "./ThreadSettingsRows.shared";
+import { ChoiceRowContent, type ChoiceRowProps } from "./ThreadSettingsRows.shared";
 
 function SelectedCheckmark(props: { readonly selected: boolean }) {
   return props.selected ? (
@@ -16,16 +11,6 @@ function SelectedCheckmark(props: { readonly selected: boolean }) {
       weight="semibold"
     />
   ) : null;
-}
-
-export function ModelRow(props: ModelRowProps) {
-  return (
-    <ModelRowContent
-      {...props}
-      labelNumberOfLines={1}
-      trailingSelection={<SelectedCheckmark selected={props.selected} />}
-    />
-  );
 }
 
 export function ChoiceRow(props: ChoiceRowProps) {

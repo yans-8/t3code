@@ -73,6 +73,7 @@ export function ScheduledTaskModelPickerRouteScreen() {
       environmentId={editor.environmentId}
       projectId={projectId}
       cwd={null}
+      showSpeed
       providerGroups={providerGroups}
       selectedModel={selectedModel}
       prompt={editor.draft.prompt}
