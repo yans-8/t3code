@@ -369,7 +369,7 @@ struct T3DraftPhotoPicker: View {
         if dictationPhase == .idle || micTouch != nil {
           // One compose capsule: the caption on the left and a hold-to-dictate zone across its
           // right side. The mic stays small; the whole zone takes the touch.
-          HStack(spacing: 0) {
+          Group {
             if dictationPhase == .idle {
               TextField("Message (optional)", text: $caption, axis: .vertical)
                 .focused($captionFocused)
@@ -381,11 +381,16 @@ struct T3DraftPhotoPicker: View {
             } else {
               liveTranscript
             }
+          }
+          // Reserve the trailing side for the dictation zone. The zone is an overlay, so it
+          // takes the capsule's height and never grows it.
+          .padding(.trailing, micAvailable ? 132 : 0)
+          .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+          .overlay(alignment: .trailing) {
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
               dictationZone(speech)
             }
           }
-          .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
           .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
               .strokeBorder(micTouch != nil ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
@@ -502,8 +507,6 @@ struct T3DraftPhotoPicker: View {
         .padding(.trailing, 6)
     }
     .frame(width: 132)
-    .frame(maxHeight: .infinity)
-    .frame(minHeight: 48)
     .background(pressed ? Color.accentColor.opacity(0.14) : Color.clear)
     .animation(.spring(duration: 0.18, bounce: 0.3), value: pressed)
     .contentShape(Rectangle())
@@ -552,6 +555,11 @@ struct T3DraftPhotoPicker: View {
       startDictation(speech)
     }
     .disabled(exporting)
+  }
+
+  private var micAvailable: Bool {
+    if #available(iOS 26, *), let speech, speech.supportsCaptionDictation { return true }
+    return false
   }
 
   private func micPressFeedback(down: Bool) {
