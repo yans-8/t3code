@@ -152,6 +152,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
   const [catalogMode, setCatalogMode] = useState<"columns" | "steps" | "advanced" | null>(null);
+  const [cascadeScope, setCascadeScope] = useState<ProviderInstanceId | null>(null);
   const [pickedPresetId, setPickedPresetId] = useState<string | null>(null);
   const [previousPreset, setPreviousPreset] = useState<{
     id: string;
@@ -312,17 +313,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
     }
   };
-  const openCascade = (source: "hover" | "activate") => {
+  const openCascade = (source: "hover" | "activate", scope: ProviderInstanceId | null) => {
+    setCascadeScope(scope);
+    // With the account named in the preset menu, the first column is Model (panel 1).
+    const firstPanel = scope ? 1 : 0;
     if (catalogMode === "columns") {
-      if (source === "activate") focusCascadePanel(popupRef.current, 0);
+      if (source === "activate") focusCascadePanel(popupRef.current, firstPanel);
       return;
     }
     const rightSpace = window.innerWidth - (popupRef.current?.getBoundingClientRect().left ?? 0);
-    const stacked = isCoarsePointer || rightSpace < 844;
+    const stacked = isCoarsePointer || rightSpace < 720;
     if (stacked && source === "hover") return;
     if (stacked) popupRef.current?.focus({ preventScroll: true });
     setCatalogMode(stacked ? "steps" : "columns");
-    if (source === "activate") focusCascadePanel(popupRef.current, 0);
+    if (source === "activate") focusCascadePanel(popupRef.current, firstPanel);
   };
   const applyPreset = (preset: ModelPreset, usePresetSpeed?: true) => {
     if (props.disabled) return;
@@ -686,12 +690,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   onApply={applyPreset}
                   catalogOpen={catalogMode === "columns"}
                   onShowAll={openCascade}
+                  onScopeChange={setCascadeScope}
                   onAdvanced={openAdvanced}
                 />
               </div>
             ) : null}
             {catalogMode === "columns" || catalogMode === "steps" ? (
               <ModelPickerCascade
+                key={cascadeScope ?? "all"}
+                scope={cascadeScope}
                 entries={props.instanceEntries}
                 models={props.modelOptionsByInstance}
                 current={props.modelPresets.current}

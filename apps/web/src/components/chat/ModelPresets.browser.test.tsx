@@ -167,14 +167,15 @@ it("hovers from account through model and reasoning and applies only on the fina
   expect(Math.abs(left - trigger.element().getBoundingClientRect().left)).toBeLessThan(3);
 
   await allModels.hover();
-  const account = page.getByRole("button", { name: "Work Codex", exact: true });
-  await expect.element(account).toBeVisible();
-  expect(account.element().getBoundingClientRect().left).toBeGreaterThan(
+  // The preset menu already names the account, so the columns start at Model.
+  const terra = page.getByRole("button", { name: "Terra", exact: true });
+  await expect.element(terra).toBeVisible();
+  expect(page.getByRole("region", { name: "Account", exact: true }).elements()).toHaveLength(0);
+  expect(terra.element().getBoundingClientRect().left).toBeGreaterThan(
     allModels.element().getBoundingClientRect().right,
   );
-  await account.hover();
   const getColumnBounds = () =>
-    ["Account", "Model", "Reasoning", "Speed"].map((name) => {
+    ["Model", "Reasoning", "Speed"].map((name) => {
       const { offsetTop, offsetLeft, offsetWidth } = page
         .getByRole("region", { name, exact: true })
         .element() as HTMLElement;
@@ -182,7 +183,7 @@ it("hovers from account through model and reasoning and applies only on the fina
     });
   const bounds = getColumnBounds();
   expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
-  await page.getByRole("button", { name: "Terra", exact: true }).hover();
+  await terra.hover();
   await page.getByRole("button", { name: "High", exact: true }).hover();
   const fast = page.getByRole("button", { name: "Fast", exact: true });
   await expect.element(fast).toBeVisible();
@@ -204,9 +205,10 @@ it("hovers from account through model and reasoning and applies only on the fina
   await page.viewport(760, 800);
   await trigger.click();
   await allModels.click();
-  await expect.element(account).toHaveFocus();
-  await account.click();
-  await page.getByRole("button", { name: "Sol", exact: true }).click();
+  const sol = page.getByRole("button", { name: "Sol", exact: true });
+  await expect.element(sol).toBeVisible();
+  expect(document.activeElement?.closest('[aria-label="Model"]')).toBeTruthy();
+  await sol.click();
   await page.getByRole("button", { name: "Medium", exact: true }).click();
   expect(onApply).toHaveBeenCalledTimes(1);
   await page.getByRole("button", { name: "Standard", exact: true }).click();
@@ -402,7 +404,9 @@ it("persists quick preset order and applies the saved first slot from the compos
   const allModels = page.getByRole("button", { name: "All models…" });
   (allModels.element() as HTMLElement).focus();
   await userEvent.keyboard("{ArrowRight}");
-  await expect.element(page.getByRole("button", { name: "Work Codex", exact: true })).toHaveFocus();
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest('[aria-label="Model"]')).toBeTruthy(),
+  );
   await page.getByRole("button", { name: "Search models..." }).click();
   await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
   await userEvent.keyboard("{Escape}");
@@ -410,7 +414,7 @@ it("persists quick preset order and applies the saved first slot from the compos
   await expect.element(page.getByText("My presets")).toBeVisible();
 });
 
-it("remembers accounts by provider and applies the same named slot to the chosen account", async () => {
+it("lists every account in one menu and applies the same named slot to the chosen account", async () => {
   const environmentId = EnvironmentId.make("preset-switches-test");
   const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
   removeLocalStorageItem(preferenceKey);
@@ -495,24 +499,33 @@ it("remembers accounts by provider and applies the same named slot to the chosen
     trigger.element().querySelector("[data-chat-provider-model-picker-label]")?.textContent,
   ).toBe("Quick");
   expect(trigger.element().querySelector(".lucide-zap")).toBeNull();
-  const provider = page.getByRole("combobox", { name: "Preset provider" });
   const account = page.getByRole("combobox", { name: "Preset account" });
-  const choose = async (control: typeof provider, name: string) => {
+  const choose = async (control: typeof account, name: string) => {
     await control.click();
     await page.getByRole("option", { name, exact: true }).click();
   };
   await trigger.click();
+  await account.click();
+  // Accounts are grouped by provider, alphabetical within each, after Recommended.
+  expect(
+    page
+      .getByRole("option")
+      .elements()
+      .map((option) => option.textContent),
+  ).toEqual(["AMS", "Work Codex", "Claude Other", "Claude Primary"]);
+  await userEvent.keyboard("{Escape}");
+  expect(page.getByRole("combobox", { name: "Preset provider" }).elements()).toHaveLength(0);
   await choose(account, "AMS");
   await expect.element(page.getByRole("button", { name: /^Quick/ })).not.toMatchTextContent(/Fast/);
   await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
   const standaloneRow = page.getByRole("button", { name: /^Sonam GPT - Build/ });
   await expect.element(standaloneRow).toBeVisible();
-  await choose(provider, "Claude");
+  await choose(account, "Claude Primary");
   await expect.element(standaloneRow).not.toBeInTheDocument();
   await choose(account, "Claude Other");
   await expect.element(page.getByRole("button", { name: /^Quick/ })).toMatchTextContent(/Sonnet/);
   await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
-  await choose(provider, "Codex");
+  await choose(account, "AMS");
   await expect.element(account).toHaveTextContent("AMS");
   expect(apply).not.toHaveBeenCalled();
   await userEvent.keyboard("{Alt>}1{/Alt}");
@@ -522,9 +535,8 @@ it("remembers accounts by provider and applies the same named slot to the chosen
   });
 
   await trigger.click();
-  await expect.element(provider).toHaveTextContent("Codex");
   await expect.element(account).toHaveTextContent("AMS");
-  await choose(provider, "Claude");
+  await choose(account, "Claude Other");
   await expect.element(account).toHaveTextContent("Claude Other");
   await userEvent.keyboard("{Alt>}1{/Alt}");
   expect(apply).toHaveBeenLastCalledWith({
@@ -672,15 +684,17 @@ it.each([
     await userEvent.keyboard("{Alt>}4{/Alt}");
     expect(apply).not.toHaveBeenCalled();
 
-    const provider = page.getByRole("combobox", { name: "Preset provider" });
+    const provider = page.getByRole("combobox", { name: "Preset account" });
     await provider.click();
+    // The only Claude account is listed by its provider name.
     await page.getByRole("option", { name: "Claude", exact: true }).click();
     await expect.element(pinnedRow).not.toBeInTheDocument();
     await userEvent.keyboard("{Alt>}4{/Alt}");
     expect(apply).not.toHaveBeenCalled();
 
     await provider.click();
-    await page.getByRole("option", { name: "Codex", exact: true }).click();
+    await page.getByRole("option", { name: "Yan", exact: true }).click();
+    // Saved on Sonam while the menu shows Yan, so the row keeps the account name.
     await expect
       .element(pinnedRow.getByText("Sonam · Sol · Medium", { exact: true }))
       .toBeVisible();
