@@ -500,7 +500,7 @@ struct T3DraftPhotoPicker: View {
 
   /// The mic is a small 36-point circle, but the whole trailing side of the compose capsule is
   /// the hold-to-dictate target, so a thumb lands on it without aiming. Touch-down fires a firm
-  /// impact and the zone tints; lifting gives a lighter click, like pressing a physical key.
+  /// impact and enlarges the mic; lifting gives a lighter click.
   @available(iOS 26, *)
   private func dictationZone(_ speech: T3VoiceTranscriptionModule) -> some View {
     let pressed = micTouch != nil
@@ -515,7 +515,6 @@ struct T3DraftPhotoPicker: View {
         .padding(.trailing, 6)
     }
     .frame(width: 132)
-    .background(pressed ? Color.accentColor.opacity(0.14) : Color.clear)
     .animation(.spring(duration: 0.18, bounce: 0.3), value: pressed)
     .contentShape(Rectangle())
     .gesture(

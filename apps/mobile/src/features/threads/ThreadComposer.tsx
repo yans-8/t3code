@@ -79,7 +79,6 @@ import {
   COMPOSER_BOTTOM_GUTTER,
   COMPOSER_TRANSITION_DURATION_MS,
   ComposerSurface,
-  INLINE_EDITOR_MIN_WIDTH,
   useComposerChrome,
   useCompactComposerEditor,
 } from "../../components/ComposerSurface";
@@ -1119,18 +1118,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
                 onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
               />
+              {/* The editor expands when its text outgrows the space left by the controls. */}
               <Animated.View
                 className="min-w-0 flex-1"
                 onLayout={compactEditor.onEditorLayout}
                 style={[
-                  {
-                    minWidth:
-                      compactEditor.isExpanded ||
-                      (stripAttachments.length > 0 && !usesCompactMedia) ||
-                      compactControl !== null
-                        ? 0
-                        : INLINE_EDITOR_MIN_WIDTH,
-                  },
                   compactEditor.containerStyle,
                   compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
                 ]}
