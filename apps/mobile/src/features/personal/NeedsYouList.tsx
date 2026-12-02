@@ -67,9 +67,12 @@ export function NeedsYouList(props: {
   readonly selectedKey?: string | null;
   readonly compact?: boolean;
   readonly surface?: "screen" | "drawer";
+  readonly visible?: boolean;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const { width: windowWidth } = useWindowDimensions();
+  const listVisible = props.visible ?? true;
   const [listed, setListed] = useState(() => props.queue.map((entry) => entry.key));
   const visible = listed.flatMap((key) => props.queue.find((entry) => entry.key === key) ?? []);
   const hasList = visible.length > 0;
@@ -175,6 +178,8 @@ export function NeedsYouList(props: {
           surface={surface}
           selected={props.selectedKey === entry.key}
           restarting={restartingKeys.has(entry.key)}
+          windowWidth={windowWidth}
+          visible={listVisible}
           onPeek={() =>
             navigation.navigate("ThreadInspectorFullscreen", {
               environmentId: entry.ref.environmentId,
@@ -246,6 +251,8 @@ function NeedsYouRow(props: {
   readonly surface: "screen" | "drawer";
   readonly selected: boolean;
   readonly restarting: boolean;
+  readonly windowWidth: number;
+  readonly visible: boolean;
   readonly onOpen: () => void;
   readonly onPeek: () => void;
   readonly onArchive: (thread: EnvironmentThreadShell) => void;
@@ -260,7 +267,7 @@ function NeedsYouRow(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { width } = useWindowDimensions();
+  const width = props.windowWidth;
   const { colors } = useControlTheme();
   const thread = useQuietThreadShell(props.entry.ref);
   const project = useProject(
@@ -271,7 +278,7 @@ function NeedsYouRow(props: {
     AuthOrchestrationOperateScope,
   );
   const stuck = useStuckThread(props.entry.key);
-  const minuteNowMs = useNowMinuteMs();
+  const minuteNowMs = useNowMinuteMs(props.visible && stuck !== null);
   const listEnvironments = useAtomValue(threadListEnvironmentsAtom);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
   const rightOnlySwipeRef = useRef<SwipeableMethods | null>(null);

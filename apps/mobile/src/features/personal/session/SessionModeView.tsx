@@ -44,7 +44,7 @@ import {
 } from "react";
 import { Keyboard, Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import Animated, {
   ReduceMotion,
   runOnJS,
@@ -66,14 +66,16 @@ import { MOBILE_MOTION } from "../../../lib/designTokens";
 import { NativeScrollViewMarker } from "../../../native/NativeScrollViewMarker";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { useQuietThreadShell, useThreadShells } from "../../../state/entities";
+import { useQuietThreadShell } from "../../../state/entities";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
 import { useEnvironmentShellReadiness } from "../../../state/shell";
 import { environmentThreadShells, threadEnvironment } from "../../../state/threads";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { refreshArchivedThreadsForEnvironment } from "../../archive/useArchivedThreadSnapshots";
+import { useAtomValueWhileVisible, useHomeRouteVisible } from "../../home/home-route-visibility";
+import { useActiveKeyboardHeight } from "../../keyboard/useActiveKeyboardHeight";
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
-import { useNeedsYouQueue } from "../needs-you-state";
+import { needsYouQueueAtom } from "../needs-you-state";
 import { listNeedsYouLaneShells } from "./needsYouLanes";
 import { SessionCoordinatorPane, SessionLanePane } from "./SessionPanes";
 import { useOpenLaneThread } from "./SessionThreadPane";
@@ -97,9 +99,13 @@ const CLOSED_NOTICE_MS = 5_000;
 const SHEET_SPRING = { damping: 24, stiffness: 260, mass: 0.9, reduceMotion: ReduceMotion.System };
 const SHEET_TIMING = { duration: MOBILE_MOTION.enter, reduceMotion: ReduceMotion.System };
 
-function useSessionLanes(coordinator: ScopedThreadRef, source: SessionLaneSource) {
-  const shells = useThreadShells();
-  const needsYouQueue = useNeedsYouQueue();
+function useSessionLanes(
+  coordinator: ScopedThreadRef,
+  source: SessionLaneSource,
+  visible: boolean,
+) {
+  const shells = useAtomValueWhileVisible(environmentThreadShells.quietThreadShellsAtom, visible);
+  const needsYouQueue = useAtomValueWhileVisible(needsYouQueueAtom, visible);
   const toLane = (thread: (typeof shells)[number]): Lane => {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     const waiting =
@@ -132,11 +138,13 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const workspace = useWorkspaceTabs();
+  const visible = useHomeRouteVisible();
   const focused =
     useIsFocused() &&
+    visible &&
     (workspace?.isTabActive("session") ?? true) &&
     workspace?.settingsOpen !== true;
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  const keyboardHeight = useActiveKeyboardHeight(focused);
   // The keyboard lifts the composers itself; the tab bar's room returns when it hides.
   const bottomInset =
     keyboardHeight > 0 ? 0 : Math.max(insets.bottom, workspace?.bottomClearance ?? 0);
@@ -149,7 +157,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const coordinatorShell = useQuietThreadShell(coordinator);
   const readiness = useEnvironmentShellReadiness(coordinator.environmentId);
   const shellsLive = readiness.status === "live";
-  const { sessionLanes, lanes } = useSessionLanes(coordinator, source);
+  const { sessionLanes, lanes } = useSessionLanes(coordinator, source, visible);
   const [width, setWidth] = useState<number | null>(null);
   const sideBySide = width !== null && width >= SIDE_BY_SIDE_MIN_WIDTH;
   const coordinatorKey = scopedThreadKey(coordinator);

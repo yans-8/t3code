@@ -2,7 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 
 import { environmentShell, environmentShellSummaryAtom } from "./shell";
-import { isEnvironmentShellPending, projectWorkspaceState } from "./workspaceModel";
+import {
+  isEnvironmentShellPending,
+  projectWorkspaceState,
+  type WorkspaceState,
+} from "./workspaceModel";
 import { environmentCatalog } from "../connection/catalog";
 import { environmentPresentations } from "./presentation";
 import { createWorkspaceConnectionAtoms } from "./workspace-connection-atoms";
@@ -35,15 +39,43 @@ export function useConnectionsReady() {
   return useAtomValue(workspaceConnections.isReadyAtom);
 }
 
-export const workspaceStateAtom = Atom.make((get) =>
-  projectWorkspaceState({
+function sameWorkspaceState(left: WorkspaceState, right: WorkspaceState): boolean {
+  return (
+    left.isLoadingConnections === right.isLoadingConnections &&
+    left.hasConnections === right.hasConnections &&
+    left.hasReadyEnvironment === right.hasReadyEnvironment &&
+    left.hasConnectingEnvironment === right.hasConnectingEnvironment &&
+    left.connectionState === right.connectionState &&
+    left.connectionError === right.connectionError &&
+    left.i18nConnectionError === right.i18nConnectionError &&
+    left.networkStatus === right.networkStatus &&
+    left.hasLoadedShellSnapshot === right.hasLoadedShellSnapshot &&
+    left.hasPendingShellSnapshot === right.hasPendingShellSnapshot &&
+    left.hasSyncingConnectedEnvironment === right.hasSyncingConnectedEnvironment &&
+    left.shellSnapshotError === right.shellSnapshotError &&
+    left.connectingEnvironments.length === right.connectingEnvironments.length &&
+    left.connectingEnvironments.every(
+      (environment, index) => environment === right.connectingEnvironments[index],
+    )
+  );
+}
+
+let previousWorkspaceState: WorkspaceState | null = null;
+
+export const workspaceStateAtom = Atom.make((get) => {
+  const next = projectWorkspaceState({
     isReady: get(workspaceConnections.isReadyAtom),
     networkStatus: get(environmentCatalog.networkStatusValueAtom),
     environments: get(workspaceConnections.environmentsAtom),
     shellSummary: get(environmentShellSummaryAtom),
     hasSyncingConnectedEnvironment: get(hasSyncingConnectedEnvironmentAtom),
-  }),
-).pipe(Atom.withLabel("mobile:workspace-state"));
+  });
+  if (previousWorkspaceState !== null && sameWorkspaceState(previousWorkspaceState, next)) {
+    return previousWorkspaceState;
+  }
+  previousWorkspaceState = next;
+  return next;
+}).pipe(Atom.withLabel("mobile:workspace-state"));
 
 export function useWorkspaceState() {
   return {

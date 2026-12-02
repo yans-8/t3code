@@ -1,10 +1,10 @@
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { useState } from "react";
-import { useKeyboardState } from "react-native-keyboard-controller";
 import { Platform, View } from "react-native";
 import { useGT } from "gt-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toast } from "../../components/ui/Toast";
+import { useActiveKeyboardHeight } from "../keyboard/useActiveKeyboardHeight";
 import {
   useDeviceType,
   useDuoBottomBarInset,
@@ -28,7 +28,7 @@ export function ThreadUndoNotice(props: { readonly visible: boolean }) {
   const rootMetrics = useNativeLayoutMetrics();
   const workspace = useWorkspaceTabs();
   const deviceType = useDeviceType();
-  const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
+  const keyboardHeight = useActiveKeyboardHeight(props.visible && notice !== null);
   const horizontalInsets =
     Platform.OS === "ios"
       ? deviceType === "phone"

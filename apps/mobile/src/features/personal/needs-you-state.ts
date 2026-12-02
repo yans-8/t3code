@@ -12,6 +12,10 @@ import {
   createStuckThreadWatch,
   type StuckThread,
 } from "@t3tools/client-runtime/personal/stuck-threads";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/shell";
 import type { NavigationState } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Haptics from "../../lib/appHaptics";
@@ -84,9 +88,49 @@ export function useShowNextNeedsYouButton(): boolean {
   return typeof hostValue === "boolean" ? hostValue : PERSONAL_SHELL;
 }
 
+const EMPTY_ACTIVE_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
+let previousActiveVisibleShells: ReadonlyArray<EnvironmentThreadShell> = EMPTY_ACTIVE_SHELLS;
+
+/**
+ * Only threads with an active runtime can be stuck or keep a parent busy; filtering once keeps
+ * `stuckWatch` scanning 0-5 active runs instead of every visible thread on each streaming delta.
+ */
+const activeVisibleThreadShellsAtom = Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
+  const next: EnvironmentThreadShell[] = [];
+  for (const thread of get(environmentThreadShells.visibleThreadShellsAtom)) {
+    if (threadRuntimeIsActive(thread.runtime)) next.push(thread);
+  }
+  if (
+    next.length === previousActiveVisibleShells.length &&
+    next.every((thread, index) => thread === previousActiveVisibleShells[index])
+  ) {
+    return previousActiveVisibleShells;
+  }
+  previousActiveVisibleShells = next.length === 0 ? EMPTY_ACTIVE_SHELLS : next;
+  return previousActiveVisibleShells;
+}).pipe(Atom.withLabel("mobile:personal:active-visible-thread-shells"));
+
+const EMPTY_NEEDS_YOU_KEYS: ReadonlySet<string> = new Set();
+let previousNeedsYouKeys: ReadonlySet<string> = EMPTY_NEEDS_YOU_KEYS;
+
+const needsYouKeysAtom = Atom.make((get): ReadonlySet<string> => {
+  const queue = get(needsYouQueueAtom);
+  if (queue.length === 0) {
+    previousNeedsYouKeys = EMPTY_NEEDS_YOU_KEYS;
+    return EMPTY_NEEDS_YOU_KEYS;
+  }
+  if (
+    queue.length === previousNeedsYouKeys.size &&
+    queue.every((entry) => previousNeedsYouKeys.has(entry.key))
+  ) {
+    return previousNeedsYouKeys;
+  }
+  previousNeedsYouKeys = new Set(queue.map((entry) => entry.key));
+  return previousNeedsYouKeys;
+}).pipe(Atom.withLabel("mobile:personal:needs-you-keys"));
+
 export function useNeedsYouKeys(): ReadonlySet<string> {
-  const queue = useNeedsYouQueue();
-  return new Set(queue.map((entry) => entry.key));
+  return useAtomValue(needsYouKeysAtom);
 }
 
 export function useStuckThread(threadKey: string | null): StuckThread | null {
@@ -193,7 +237,7 @@ export function recordNeedsYouNavigationState(state: NavigationState | undefined
 export function installNeedsYou(): () => void {
   const stopStuckWatch = stuckWatch.start({
     registry: appAtomRegistry,
-    threadShellsAtom: environmentThreadShells.visibleThreadShellsAtom,
+    threadShellsAtom: activeVisibleThreadShellsAtom,
     thresholdMinutes: () => readPersonalClientSettings().stuckThreadMinutes,
     subscribeThreshold: (onChange) =>
       appAtomRegistry.subscribe(personalClientSettingsAtom, onChange),
