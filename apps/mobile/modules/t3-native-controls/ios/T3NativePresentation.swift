@@ -273,6 +273,8 @@ struct T3DraftPhotoPicker: View {
   @GestureState private var micGestureActive = false
   @State private var micCancelArmed = false
   @State private var addAfterStarting = false
+  private let micDownFeedback = UIImpactFeedbackGenerator(style: .heavy)
+  private let micUpFeedback = UIImpactFeedbackGenerator(style: .rigid)
   @Environment(\.scenePhase) private var scenePhase
 
   private enum DictationPhase {
@@ -296,7 +298,7 @@ struct T3DraftPhotoPicker: View {
     self.limitedAccess = limitedAccess
     self.actions = actions
     let options = PHFetchOptions()
-    options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+    options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
     let types: [Int] = allowsVideos
       ? [PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue]
       : [PHAssetMediaType.image.rawValue]
@@ -306,12 +308,13 @@ struct T3DraftPhotoPicker: View {
 
   var body: some View {
     NavigationStack {
-      Group {
-        if let preview {
-          previewBody(preview.asset)
-        } else if media.count == 0 {
+      ZStack {
+        if media.count == 0 {
           ContentUnavailableView("No photos or videos", systemImage: "photo.on.rectangle")
         } else {
+          // Oldest first, opening at the bottom so the newest photos sit next to the thumb
+          // and scrolling up goes further back, as in Photos and Messages. The grid stays
+          // mounted under the preview so Back returns to the same place.
           ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)], spacing: 6) {
               ForEach(0..<media.count, id: \.self) { index in
@@ -320,7 +323,14 @@ struct T3DraftPhotoPicker: View {
             }
             .padding(10)
           }
+          .defaultScrollAnchor(.bottom)
           .scrollDismissesKeyboard(.interactively)
+          .opacity(preview == nil ? 1 : 0)
+          .allowsHitTesting(preview == nil)
+          .accessibilityHidden(preview != nil)
+        }
+        if let preview {
+          previewBody(preview.asset)
         }
       }
       .navigationTitle(preview == nil ? "Photo library" : "Preview")
@@ -354,25 +364,36 @@ struct T3DraftPhotoPicker: View {
   }
 
   private var footer: some View {
-    VStack(alignment: .leading, spacing: 8) {
+    VStack(spacing: 10) {
       if preview != nil || !selected.isEmpty || dictationPhase != .idle {
         if dictationPhase == .idle || micTouch != nil {
-          HStack(spacing: 8) {
+          // One compose capsule: the caption on the left and a hold-to-dictate zone across its
+          // right side. The mic stays small; the whole zone takes the touch.
+          HStack(spacing: 0) {
             if dictationPhase == .idle {
               TextField("Message (optional)", text: $caption, axis: .vertical)
                 .focused($captionFocused)
                 .lineLimit(1...3)
-                .textFieldStyle(.roundedBorder)
+                .padding(.leading, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .disabled(exporting)
             } else {
               liveTranscript
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
-              dictationButton(speech)
+              dictationZone(speech)
             }
           }
+          .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+          .overlay {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+              .strokeBorder(micTouch != nil ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
+          }
+          .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         } else if #available(iOS 26, *), let speech {
           liveTranscript
+            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
           HStack {
             Button("Cancel dictation", systemImage: "xmark") { cancelDictation() }
               .labelStyle(.iconOnly)
@@ -400,36 +421,38 @@ struct T3DraftPhotoPicker: View {
           Text(dictationError).font(.footnote).foregroundStyle(.secondary)
         }
       }
-      HStack {
-        if exporting {
-          ProgressView("Preparing attachments")
-        } else if !selected.isEmpty {
-          Text("\(selected.count) selected").foregroundStyle(.secondary)
+      Button {
+        if #available(iOS 26, *), let speech, dictationPhase == .recording {
+          finishDictation(speech, addToDraft: true)
+        } else {
+          addAttachmentsToDraft()
         }
-        Spacer()
-        Button {
-          if #available(iOS 26, *), let speech, dictationPhase == .recording {
-            finishDictation(speech, addToDraft: true)
-          } else {
-            addAttachmentsToDraft()
-          }
-        } label: {
-          if selected.isEmpty {
-            Text("Add to draft")
-          } else {
+      } label: {
+        Group {
+          if exporting {
+            HStack(spacing: 8) {
+              ProgressView()
+              Text("Preparing attachments")
+            }
+          } else if selected.count > 1 {
             Text("Add \(selected.count) to draft")
+          } else {
+            Text("Add to draft")
           }
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(
-          exporting || (dictationPhase != .idle && dictationPhase != .recording)
-            || micTouch != nil || (selected.isEmpty && preview == nil)
-        )
-        .controlSize(.large)
+        .font(.headline)
+        .frame(maxWidth: .infinity, minHeight: 28)
       }
+      .buttonStyle(.borderedProminent)
+      .controlSize(.large)
+      .disabled(
+        exporting || (dictationPhase != .idle && dictationPhase != .recording)
+          || micTouch != nil || (selected.isEmpty && preview == nil)
+      )
     }
     .padding(.horizontal, 16)
-    .padding(.vertical, 10)
+    .padding(.top, 10)
+    .padding(.bottom, 8)
     .background(.regularMaterial)
   }
 
@@ -448,7 +471,6 @@ struct T3DraftPhotoPicker: View {
     }
     .defaultScrollAnchor(.bottom)
     .frame(height: 80)
-    .background(.background, in: RoundedRectangle(cornerRadius: 8))
   }
 
   private func addAttachmentsToDraft() {
@@ -463,61 +485,88 @@ struct T3DraftPhotoPicker: View {
     }
   }
 
+  /// The mic is a small 36-point circle, but the whole trailing side of the compose capsule is
+  /// the hold-to-dictate target, so a thumb lands on it without aiming. Touch-down fires a firm
+  /// impact and the zone tints; lifting gives a lighter click, like pressing a physical key.
   @available(iOS 26, *)
-  private func dictationButton(_ speech: T3VoiceTranscriptionModule) -> some View {
-    Image(systemName: "mic")
-      .font(.system(size: 20, weight: .semibold))
-      .foregroundStyle(.white)
-      .frame(width: 44, height: 44)
-      .background(micCancelArmed ? Color.red : Color.accentColor, in: Circle())
-      .contentShape(Rectangle())
-      .gesture(
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-          .updating($micGestureActive) { _, active, _ in active = true }
-          .onChanged { value in
-            if micTouch == nil {
-              guard dictationPhase == .idle else { return }
-              micTouch = value.time
-              startDictation(speech)
-            }
-            let x = value.translation.width
-            micCancelArmed = x <= (micCancelArmed ? -48 : -64)
-            if !micCancelArmed, value.translation.height <= -48 {
-              micTouch = nil
-            }
+  private func dictationZone(_ speech: T3VoiceTranscriptionModule) -> some View {
+    let pressed = micTouch != nil
+    return ZStack(alignment: .trailing) {
+      Color.clear
+      Image(systemName: "mic.fill")
+        .font(.system(size: 16, weight: .semibold))
+        .foregroundStyle(.white)
+        .frame(width: 36, height: 36)
+        .background(micCancelArmed ? Color.red : Color.accentColor, in: Circle())
+        .scaleEffect(pressed ? 1.18 : 1)
+        .padding(.trailing, 6)
+    }
+    .frame(width: 132)
+    .frame(maxHeight: .infinity)
+    .frame(minHeight: 48)
+    .background(pressed ? Color.accentColor.opacity(0.14) : Color.clear)
+    .animation(.spring(duration: 0.18, bounce: 0.3), value: pressed)
+    .contentShape(Rectangle())
+    .gesture(
+      DragGesture(minimumDistance: 0, coordinateSpace: .global)
+        .updating($micGestureActive) { _, active, _ in active = true }
+        .onChanged { value in
+          if micTouch == nil {
+            guard dictationPhase == .idle else { return }
+            micTouch = value.time
+            micPressFeedback(down: true)
+            startDictation(speech)
           }
-          .onEnded { value in
-            guard let started = micTouch else { return }
+          let x = value.translation.width
+          micCancelArmed = x <= (micCancelArmed ? -48 : -64)
+          if !micCancelArmed, value.translation.height <= -48 {
             micTouch = nil
-            if micCancelArmed {
-              cancelDictation()
-            } else if value.time.timeIntervalSince(started) >= 0.17 {
-              if dictationPhase == .recording {
-                finishDictation(speech, addToDraft: true)
-              } else if dictationPhase == .starting {
-                addAfterStarting = true
-              }
+          }
+        }
+        .onEnded { value in
+          guard let started = micTouch else { return }
+          micTouch = nil
+          micPressFeedback(down: false)
+          if micCancelArmed {
+            cancelDictation()
+          } else if value.time.timeIntervalSince(started) >= 0.17 {
+            if dictationPhase == .recording {
+              finishDictation(speech, addToDraft: true)
+            } else if dictationPhase == .starting {
+              addAfterStarting = true
             }
           }
-      )
-      .onChange(of: micGestureActive) { _, active in
-        if !active && micTouch != nil {
-          micTouch = nil
-          if micCancelArmed { cancelDictation() }
         }
+    )
+    .onChange(of: micGestureActive) { _, active in
+      if !active && micTouch != nil {
+        micTouch = nil
+        if micCancelArmed { cancelDictation() }
       }
-      .accessibilityAddTraits(.isButton)
-      .accessibilityLabel("Start dictation")
-      .accessibilityAction {
-        guard dictationPhase == .idle else { return }
-        startDictation(speech)
-      }
-      .disabled(exporting)
+    }
+    .onAppear { micDownFeedback.prepare(); micUpFeedback.prepare() }
+    .accessibilityAddTraits(.isButton)
+    .accessibilityLabel("Start dictation")
+    .accessibilityAction {
+      guard dictationPhase == .idle else { return }
+      startDictation(speech)
+    }
+    .disabled(exporting)
+  }
+
+  private func micPressFeedback(down: Bool) {
+    guard T3AppHaptics.enabled else { return }
+    if down {
+      micDownFeedback.impactOccurred(intensity: 1)
+      micDownFeedback.prepare()
+    } else {
+      micUpFeedback.impactOccurred(intensity: 0.7)
+      micUpFeedback.prepare()
+    }
   }
 
   @available(iOS 26, *)
   private func startDictation(_ speech: T3VoiceTranscriptionModule) {
-    if T3AppHaptics.enabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     captionFocused = false
     dictationError = nil
     addAfterStarting = false
