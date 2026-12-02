@@ -142,7 +142,7 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetItems";
-import { openTidyDialog } from "./tidy/TidyDialog";
+import { useStartTidyReview } from "./tidy/startTidyReview";
 import { PLAYBOOKS_GROUP, useCommandPalettePlaybookItems } from "./CommandPalettePlaybookItems";
 import { useCommandPaletteCompareItem } from "./CommandPaletteCompareItem";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -483,6 +483,7 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
+  const startTidyReview = useStartTidyReview();
   const router = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
   const sessionEnvironmentId = useParams({
@@ -1989,7 +1990,7 @@ function OpenCommandPaletteDialog(props: {
     title: gt("Tidy threads"),
     icon: <BrushCleaningIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
-      openTidyDialog();
+      await startTidyReview();
     },
   });
 
