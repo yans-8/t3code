@@ -45,11 +45,9 @@ import Animated, { FadeIn, FadeOut, ReduceMotion, useSharedValue } from "react-n
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
+import { composerHoldPresets } from "./composer-hold-presets";
 import { selectThreadModel } from "../../state/thread-model-selection";
-import {
-  rememberModelOptions,
-  withRememberedModelOptions,
-} from "../../state/use-model-option-memory";
+import { rememberModelOptions } from "../../state/use-model-option-memory";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   captureComposerDraftInsertion,
@@ -103,7 +101,6 @@ import {
   buildModelOptions,
   isModelSelectionUnavailable,
   serverConfigForCwd,
-  withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 import type { RemoteClientConnectionState } from "../../lib/connection";
@@ -758,6 +755,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
     : currentModelSelection.instanceId;
+  // Quota only decides whether this account still offers a recommended pick, so the time the
+  // composer opened is close enough; no timer keeps it fresh.
+  const [holdMenuNow] = useState(() => Date.now());
   const modelOptions = buildModelOptions(
     serverConfigForCwd(props.serverConfig, props.projectCwd),
     currentModelSelection,
@@ -857,24 +857,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
         speedDisabled={!props.canOperateThread || isSubmissionLocked || modelUnavailable}
-        holdModels={
+        holdPresets={
           props.isDraft || !props.canOperateThread || isSubmissionLocked
             ? undefined
-            : modelOptions.filter(
-                (option) => option.selection.instanceId === currentModelSelection.instanceId,
-              )
+            : composerHoldPresets({
+                config: serverConfigForCwd(props.serverConfig, props.projectCwd),
+                projectId: props.selectedThread.projectId,
+                current: currentModelSelection,
+                now: holdMenuNow,
+                lockedProviderInstanceId: currentModelSelection.instanceId,
+                modeLabels: { quick: gt("Quick"), work: gt("Work"), deep: gt("Deep") },
+              })
         }
-        onHoldSelectModel={(option) =>
+        onHoldSelectPreset={(preset) =>
           selectThreadModel(
             {
               environmentId: props.environmentId,
               threadId: props.selectedThread.id,
               draftKey: composerDraftKey,
             },
-            withStoredThreadModelOptions(
-              withRememberedModelOptions(option.selection),
-              props.selectedThread.modelSelection,
-            ),
+            preset.selection,
           )
         }
         onSpeedChange={(options) => {

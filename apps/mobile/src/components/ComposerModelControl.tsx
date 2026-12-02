@@ -11,6 +11,7 @@ import {
   getPromptControlledTraits,
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
+import type { HoldPreset } from "../features/threads/composer-hold-presets";
 import {
   applyProviderOptionSelection,
   resolveProviderOptionDescriptors,
@@ -34,9 +35,9 @@ export function ComposerModelControl(props: {
   readonly iconOnly?: boolean;
   readonly speedDisabled: boolean;
   readonly onSpeedChange: (options: ReadonlyArray<ProviderOptionSelection>) => void;
-  /** Same-account models listed when the button is held; omitted where the model cannot change. */
-  readonly holdModels?: ReadonlyArray<ModelOption> | undefined;
-  readonly onHoldSelectModel?: ((option: ModelOption) => void) | undefined;
+  /** Whole picks (model and reasoning together) listed when the button is held. */
+  readonly holdPresets?: ReadonlyArray<HoldPreset> | undefined;
+  readonly onHoldSelectPreset?: ((preset: HoldPreset) => void) | undefined;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -88,22 +89,19 @@ export function ComposerModelControl(props: {
           selected: option.id === primarySelect.currentValue,
         }))
       : [];
-  const holdModels = (props.holdModels ?? []).filter(
-    (option) =>
-      option.key === props.modelOption?.key ||
-      (!option.isUnavailable && !option.isHidden && !option.isLegacy),
-  );
+  const holdPresets = props.holdPresets ?? [];
   const holdActions: MenuAction[] = [
-    ...(holdModels.length > 1 && props.onHoldSelectModel
+    ...(holdPresets.length > 0 && props.onHoldSelectPreset
       ? [
           {
-            id: "section:model",
-            title: props.modelOption?.providerLabel ?? "",
+            id: "section:presets",
+            title: gt("Presets"),
             displayInline: true,
-            subactions: holdModels.map((option): MenuAction => ({
-              id: `model:${option.key}`,
-              title: option.label,
-              state: option.key === props.modelOption?.key ? "on" : "off",
+            subactions: holdPresets.map((preset): MenuAction => ({
+              id: `preset:${preset.id}`,
+              title: preset.title,
+              subtitle: preset.subtitle,
+              state: preset.selected ? "on" : "off",
             })),
           } satisfies MenuAction,
         ]
@@ -132,8 +130,8 @@ export function ComposerModelControl(props: {
       if (next) props.onSpeedChange(next);
       return;
     }
-    const option = holdModels.find((candidate) => `model:${candidate.key}` === id);
-    if (option) props.onHoldSelectModel?.(option);
+    const preset = holdPresets.find((candidate) => `preset:${candidate.id}` === id);
+    if (preset) props.onHoldSelectPreset?.(preset);
   };
   const speedControl = speed ? (
     <ComposerSpeedControl

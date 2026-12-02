@@ -1,0 +1,89 @@
+import { modelPresetOptionLabels } from "@t3tools/client-runtime/personal/model-presets";
+import type { ModelPreset, ModelSelection, ProjectId, ServerConfig } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+
+import { modelPresetReadiness } from "../personal/playbooks/playbookLaunch";
+import { sameSelection } from "../personal/presets/ModelPresetChips";
+import {
+  preservePresetSpeed,
+  resolveRecommendedModelPresets,
+} from "../personal/presets/recommendedModelPresets";
+
+export type HoldPreset = {
+  readonly id: string;
+  readonly title: string;
+  /** The model and reasoning level the row sets, so a name is never the only clue. */
+  readonly subtitle: string;
+  readonly selected: boolean;
+  readonly selection: ModelSelection;
+};
+
+function summary(config: ServerConfig, selection: ModelSelection): string {
+  const model = config.providers
+    .find((provider) => provider.instanceId === selection.instanceId)
+    ?.models.find((candidate) => candidate.slug === selection.model);
+  return [
+    model?.name ?? selection.model,
+    ...modelPresetOptionLabels(selection, model?.capabilities?.optionDescriptors ?? []),
+  ].join(" · ");
+}
+
+/**
+ * Every pick is a model and a reasoning level together, so the hold menu lists whole picks:
+ * the Quick, Work and Deep recommendations, then the saved presets. One release sets both.
+ */
+export function composerHoldPresets(input: {
+  readonly config: ServerConfig | null | undefined;
+  readonly projectId: ProjectId | null;
+  readonly current: ModelSelection;
+  readonly now: number;
+  /** A thread cannot change accounts, so only this account's picks are listed. */
+  readonly lockedProviderInstanceId?: ModelSelection["instanceId"] | undefined;
+  readonly modeLabels: { readonly quick: string; readonly work: string; readonly deep: string };
+}): ReadonlyArray<HoldPreset> {
+  const { config, current } = input;
+  if (!config) return [];
+  const recommended = resolveRecommendedModelPresets(
+    config,
+    input.projectId,
+    resolveProjectSettings(config.settings, input.projectId).settings.defaultModelSelection,
+    input.now,
+    input.lockedProviderInstanceId,
+  ).map((recommendation): HoldPreset => {
+    const selection = recommendation.usesSavedDefault
+      ? recommendation.selection
+      : preservePresetSpeed(recommendation.selection, current, config.providers);
+    const account = recommendation.provider.displayName ?? recommendation.provider.instanceId;
+    return {
+      id: `recommended:${recommendation.mode}`,
+      title: `${input.modeLabels[recommendation.mode]} · ${account}`,
+      subtitle: summary(config, selection),
+      selected: sameSelection(selection, current),
+      selection,
+    };
+  });
+  const saved = (config.settings.modelPresets ?? []).flatMap(
+    (preset: ModelPreset): HoldPreset[] => {
+      if (
+        input.lockedProviderInstanceId !== undefined &&
+        preset.modelSelection.instanceId !== input.lockedProviderInstanceId
+      ) {
+        return [];
+      }
+      if (recommended.some((entry) => sameSelection(entry.selection, preset.modelSelection))) {
+        return [];
+      }
+      if (!modelPresetReadiness(config, preset, input.projectId).ready) return [];
+      return [
+        {
+          id: `saved:${preset.id}`,
+          title: preset.name,
+          subtitle: summary(config, preset.modelSelection),
+          selected: sameSelection(preset.modelSelection, current),
+          selection: preset.modelSelection,
+        },
+      ];
+    },
+  );
+  return [...recommended, ...saved];
+}

@@ -33,7 +33,7 @@ function normalizeOptions(options: ModelSelection["options"]) {
   return [...(options ?? [])].sort((left, right) => left.id.localeCompare(right.id));
 }
 
-function sameSelection(left: ModelSelection, right: ModelSelection | null): boolean {
+export function sameSelection(left: ModelSelection, right: ModelSelection | null): boolean {
   if (right === null || left.instanceId !== right.instanceId || left.model !== right.model) {
     return false;
   }
