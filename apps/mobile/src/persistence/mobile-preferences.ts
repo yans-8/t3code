@@ -227,6 +227,9 @@ export interface Preferences {
   readonly nextNeedsYouAutoAdvance?: boolean;
   readonly readAloudButton?: boolean;
   readonly hapticsEnabled?: boolean;
+  /** Ultracode and Ultrafast stay out of the model controls unless set to false. */
+  readonly hideUltracode?: boolean;
+  readonly hideUltrafast?: boolean;
   /** Personal folders shown open in the thread list; the rest stay closed. */
   readonly collapsedThreadFolders?: readonly string[];
   /** Individual quota rows/pools hidden in the iPhone Usage Limits cockpit. */
@@ -342,6 +345,8 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     nextNeedsYouAutoAdvance?: boolean;
     readAloudButton?: boolean;
     hapticsEnabled?: boolean;
+    hideUltracode?: boolean;
+    hideUltrafast?: boolean;
     collapsedThreadFolders?: readonly string[];
     hiddenUsageLimitKeys?: readonly string[];
   } = {};
@@ -573,6 +578,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.hapticsEnabled === "boolean") {
     preferences.hapticsEnabled = parsed.hapticsEnabled;
+  }
+  if (typeof parsed.hideUltracode === "boolean") {
+    preferences.hideUltracode = parsed.hideUltracode;
+  }
+  if (typeof parsed.hideUltrafast === "boolean") {
+    preferences.hideUltrafast = parsed.hideUltrafast;
   }
   if (Array.isArray(parsed.collapsedThreadFolders)) {
     preferences.collapsedThreadFolders = parsed.collapsedThreadFolders.filter(

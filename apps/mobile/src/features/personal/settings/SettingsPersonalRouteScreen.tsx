@@ -223,6 +223,24 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
         }}
       />
       <RowDivider />
+      <SettingsSwitchRow
+        tapRow
+        label={gt("Hide Ultracode")}
+        value={!AsyncResult.isSuccess(preferences) || preferences.value.hideUltracode !== false}
+        onValueChange={(hideUltracode) => {
+          void runAtomCommand(appAtomRegistry, saveMobilePreferences, { hideUltracode });
+        }}
+      />
+      <RowDivider />
+      <SettingsSwitchRow
+        tapRow
+        label={gt("Hide Ultrafast")}
+        value={!AsyncResult.isSuccess(preferences) || preferences.value.hideUltrafast !== false}
+        onValueChange={(hideUltrafast) => {
+          void runAtomCommand(appAtomRegistry, saveMobilePreferences, { hideUltrafast });
+        }}
+      />
+      <RowDivider />
       <View className="gap-2 bg-grouped-card px-4 py-3">
         <Text textRole="body" className="font-t3-medium text-foreground">
           {gt("Read aloud speed")}

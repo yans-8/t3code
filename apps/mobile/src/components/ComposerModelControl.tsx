@@ -16,6 +16,7 @@ import { Menu } from "./ui/Menu";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
+import { useHiddenModelOptions } from "../features/personal/hidden-model-options";
 
 export function ComposerModelControl(props: {
   readonly modelOption: ModelOption | null;
@@ -37,7 +38,8 @@ export function ComposerModelControl(props: {
     capabilities: props.modelOption?.capabilities,
     selections: props.selection?.options,
   });
-  const speed = composerSpeed(descriptors);
+  const { hideUltrafast } = useHiddenModelOptions();
+  const speed = composerSpeed(descriptors, { hideUltrafast });
   const modelDescriptors = speed
     ? descriptors.filter((descriptor) => descriptor.id !== speed.id)
     : descriptors;

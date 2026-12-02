@@ -36,6 +36,20 @@ describe("composer speed", () => {
     expect(composerSpeed(descriptors)?.current).toEqual({ id: "ultrafast", kind: "ultrafast" });
   });
 
+  it("drops a hidden Ultrafast unless it is the tier in use", () => {
+    const withTier = (value: string) =>
+      resolveProviderOptionDescriptors({
+        capabilities: { optionDescriptors: [serviceTier] },
+        selections: [{ id: "serviceTier", value }],
+      });
+    expect(composerSpeed(withTier("default"), { hideUltrafast: true })?.choices).toEqual([
+      { id: "default", kind: "standard" },
+      { id: "priority", kind: "fast" },
+    ]);
+    expect(composerSpeed(withTier("ultrafast"), { hideUltrafast: true })?.choices).toHaveLength(3);
+    expect(composerSpeed(withTier("default"))?.choices).toHaveLength(3);
+  });
+
   it("has Standard and Fast for providers that expose a boolean", () => {
     const descriptors = resolveProviderOptionDescriptors({
       capabilities: {

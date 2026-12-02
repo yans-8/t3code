@@ -126,6 +126,7 @@ import {
   visibleCatalogModels,
   type ProviderQuota,
 } from "./thread-settings-sheet-state";
+import { useHiddenModelOptions } from "../personal/hidden-model-options";
 import { ModelSelectionDock, type ModelDockChip } from "./ModelSelectionDock";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
@@ -1219,6 +1220,7 @@ function ThreadSettingsDock(props: {
   const session = useThreadSettingsSession();
   const configs = useAtomValue(environmentServerConfigsAtom);
   const now = useNowMinuteMs();
+  const { hideUltracode, hideUltrafast } = useHiddenModelOptions();
   const model = session.displayedModel;
   const selection = session.displayedModelSelection;
   if (!model || !selection) return null;
@@ -1234,42 +1236,58 @@ function ThreadSettingsDock(props: {
   });
   const quota = quotaSummary ? formatSectionQuota(quotaSummary, gt, locale) : null;
 
-  const chips: ModelDockChip[] = session.displayedDescriptors.map((descriptor) => {
-    if (descriptor.type !== "select") {
-      return {
-        kind: "toggle",
-        id: descriptor.id,
-        label: descriptor.label,
-        value: descriptor.currentValue ?? false,
-        onToggle: () =>
-          session.applyOptionChange(descriptor.id, !(descriptor.currentValue ?? false)),
-      };
-    }
-    const rows = descriptorChoiceRows(session, descriptor, gt);
-    const value =
-      session.promptTraits.ultrathinkPromptControlled &&
-      descriptor.id === session.promptTraits.primarySelectDescriptor?.id
-        ? "Ultrathink"
-        : getProviderOptionCurrentLabel(
-            descriptor,
-            session.displayedModelSelection,
-            session.reportedModelSelection,
-          );
-    return {
-      kind: "menu",
-      id: descriptor.id,
-      title: descriptor.label,
-      label: value ? `${descriptor.label} · ${value}` : descriptor.label,
-      accessibilityLabel: gt("{option}: {value}", { option: descriptor.label, value: value ?? "" }),
-      actions: rows.map((row): MenuAction => ({
-        id: row.id,
-        title: row.label,
-        ...(row.description ? { subtitle: row.description } : {}),
-        state: row.selected ? "on" : "off",
-      })),
-      onAction: (id) => rows.find((row) => row.id === id)?.onPress(),
-    };
-  });
+  const chips: ModelDockChip[] = session.displayedDescriptors.flatMap(
+    (descriptor): ModelDockChip[] => {
+      if (descriptor.type !== "select") {
+        // A hidden Ultracode still shows while it is on, so it can be turned off.
+        if (hideUltracode && descriptor.id === "ultracode" && descriptor.currentValue !== true) {
+          return [];
+        }
+        return [
+          {
+            kind: "toggle",
+            id: descriptor.id,
+            label: descriptor.label,
+            value: descriptor.currentValue ?? false,
+            onToggle: () =>
+              session.applyOptionChange(descriptor.id, !(descriptor.currentValue ?? false)),
+          },
+        ];
+      }
+      // A hidden Ultrafast stays listed only while it is the tier in use.
+      const rows = descriptorChoiceRows(session, descriptor, gt).filter(
+        (row) => !(hideUltrafast && row.label === "Ultrafast" && !row.selected),
+      );
+      const value =
+        session.promptTraits.ultrathinkPromptControlled &&
+        descriptor.id === session.promptTraits.primarySelectDescriptor?.id
+          ? "Ultrathink"
+          : getProviderOptionCurrentLabel(
+              descriptor,
+              session.displayedModelSelection,
+              session.reportedModelSelection,
+            );
+      return [
+        {
+          kind: "menu",
+          id: descriptor.id,
+          title: descriptor.label,
+          label: value ? `${descriptor.label} · ${value}` : descriptor.label,
+          accessibilityLabel: gt("{option}: {value}", {
+            option: descriptor.label,
+            value: value ?? "",
+          }),
+          actions: rows.map((row): MenuAction => ({
+            id: row.id,
+            title: row.label,
+            ...(row.description ? { subtitle: row.description } : {}),
+            state: row.selected ? "on" : "off",
+          })),
+          onAction: (id) => rows.find((row) => row.id === id)?.onPress(),
+        },
+      ];
+    },
+  );
   const runtimeLabel = gt("Runtime", { $context: "agent permission mode setting" });
   const runtimeValue = session.runtimeModeChoices.find(
     (choice) => choice.mode === session.runtimeMode,
@@ -1295,10 +1313,35 @@ function ThreadSettingsDock(props: {
     },
   });
 
+  // Press and hold the card: the pick's own account lists its models, slide and release to choose.
+  const familyModels = (
+    session.providerGroups.find((group) => group.models.some((option) => option.key === model.key))
+      ?.models ?? []
+  ).filter(
+    (option) =>
+      option.key === model.key || (!option.isUnavailable && !option.isHidden && !option.isLegacy),
+  );
+  const familyMenu =
+    familyModels.length > 1
+      ? {
+          title: model.providerLabel,
+          actions: familyModels.map((option): MenuAction => ({
+            id: option.key,
+            title: option.label,
+            state: option.key === model.key ? "on" : "off",
+          })),
+          onAction: (id: string) => {
+            const option = familyModels.find((candidate) => candidate.key === id);
+            if (option) session.pressModel(option);
+          },
+        }
+      : undefined;
+
   const changed = session.pendingModel !== null;
   return (
     <ModelSelectionDock
       model={model}
+      familyMenu={familyMenu}
       quota={quota}
       chips={chips}
       changed={changed}

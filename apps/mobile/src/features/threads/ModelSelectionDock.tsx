@@ -1,4 +1,5 @@
 import type { MenuAction } from "@react-native-menu/menu";
+import type { ComponentProps, ReactNode } from "react";
 import { Pressable, ScrollView, View, type LayoutChangeEvent } from "react-native";
 
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
@@ -42,6 +43,14 @@ export function ModelSelectionDock(props: {
     readonly resets: string | null;
   } | null;
   readonly chips: ReadonlyArray<ModelDockChip>;
+  /** The pick's account models, opened by pressing and holding the card. */
+  readonly familyMenu?:
+    | {
+        readonly title: string;
+        readonly actions: MenuAction[];
+        readonly onAction: (actionId: string) => void;
+      }
+    | undefined;
   readonly changed: boolean;
   readonly compact: boolean;
   readonly bottom: number;
@@ -67,46 +76,48 @@ export function ModelSelectionDock(props: {
       onLayout={props.onLayout}
     >
       <View className="min-h-9 flex-row items-center gap-2">
-        {model ? (
-          model.providerBadge?.showBadge ? (
-            <ProviderInstanceIcon
-              provider={model.providerDriver}
-              iconUrl={model.providerIconUrl}
-              displayName={model.providerBadge.displayName}
-              accentColor={model.providerBadge.accentColor}
-              badgeText={model.providerBadge.badgeText}
-              showBadge
-              size={18}
-            />
-          ) : (
-            <ProviderIcon
-              iconUrl={model.providerIconUrl}
-              provider={model.providerDriver}
-              size={18}
-            />
-          )
-        ) : null}
-        <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
-          <Text className="shrink text-base font-t3-semibold text-foreground" numberOfLines={1}>
-            {model?.label ?? ""}
-          </Text>
+        <FamilyMenu familyMenu={props.familyMenu} label={props.summaryLabel}>
           {model ? (
-            <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
-              {model.providerLabel}
+            model.providerBadge?.showBadge ? (
+              <ProviderInstanceIcon
+                provider={model.providerDriver}
+                iconUrl={model.providerIconUrl}
+                displayName={model.providerBadge.displayName}
+                accentColor={model.providerBadge.accentColor}
+                badgeText={model.providerBadge.badgeText}
+                showBadge
+                size={18}
+              />
+            ) : (
+              <ProviderIcon
+                iconUrl={model.providerIconUrl}
+                provider={model.providerDriver}
+                size={18}
+              />
+            )
+          ) : null}
+          <View className="min-w-0 flex-1 flex-row items-baseline gap-1.5">
+            <Text className="shrink text-base font-t3-semibold text-foreground" numberOfLines={1}>
+              {model?.label ?? ""}
+            </Text>
+            {model ? (
+              <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
+                {model.providerLabel}
+              </Text>
+            ) : null}
+          </View>
+          {props.quota && !props.compact ? (
+            <Text
+              className={cn(
+                "text-xs font-t3-medium",
+                props.quota.low ? "text-danger-foreground" : "text-foreground-muted",
+              )}
+              numberOfLines={1}
+            >
+              {props.quota.text}
             </Text>
           ) : null}
-        </View>
-        {props.quota && !props.compact ? (
-          <Text
-            className={cn(
-              "text-xs font-t3-medium",
-              props.quota.low ? "text-danger-foreground" : "text-foreground-muted",
-            )}
-            numberOfLines={1}
-          >
-            {props.quota.text}
-          </Text>
-        ) : null}
+        </FamilyMenu>
         {props.compact ? <ConfirmButton {...props} /> : null}
       </View>
       {props.quota?.resets && !props.compact ? (
@@ -183,5 +194,33 @@ function ConfirmButton(props: {
         weight="semibold"
       />
     </Pressable>
+  );
+}
+
+/** Press and hold opens the menu under the finger; sliding to a model and lifting picks it. */
+function FamilyMenu(props: {
+  readonly familyMenu: ComponentProps<typeof ModelSelectionDock>["familyMenu"];
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  const row = <View className="min-w-0 flex-1 flex-row items-center gap-2">{props.children}</View>;
+  if (!props.familyMenu) return row;
+  const { familyMenu } = props;
+  return (
+    <Menu
+      title={familyMenu.title}
+      actions={familyMenu.actions}
+      shouldOpenOnLongPress
+      style={{ flex: 1, minWidth: 0 }}
+      onPressAction={({ nativeEvent }) => familyMenu.onAction(nativeEvent.event)}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.label}
+        className="min-h-11 justify-center"
+      >
+        {row}
+      </Pressable>
+    </Menu>
   );
 }

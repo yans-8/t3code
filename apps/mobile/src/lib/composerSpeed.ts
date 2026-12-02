@@ -10,7 +10,10 @@ type SpeedChoice = {
   readonly kind: "standard" | "fast" | "ultrafast";
 };
 
-export function composerSpeed(descriptors: ReadonlyArray<ProviderOptionDescriptor>): {
+export function composerSpeed(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+  options: { readonly hideUltrafast?: boolean } = {},
+): {
   readonly id: string;
   readonly choices: ReadonlyArray<SpeedChoice>;
   readonly current: SpeedChoice;
@@ -29,7 +32,11 @@ export function composerSpeed(descriptors: ReadonlyArray<ProviderOptionDescripto
     if (standard && choices.length > 1 && choices.length === serviceTier.options.length) {
       const value = getProviderOptionCurrentValue(serviceTier);
       const current = choices.find((choice) => choice.id === value) ?? standard;
-      return { id: serviceTier.id, choices, current };
+      // A hidden Ultrafast stays listed only while it is the tier already in use.
+      const visible = options.hideUltrafast
+        ? choices.filter((choice) => choice.kind !== "ultrafast" || choice.id === current.id)
+        : choices;
+      return { id: serviceTier.id, choices: visible, current };
     }
   }
 
