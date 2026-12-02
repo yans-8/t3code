@@ -264,6 +264,9 @@ struct T3DraftPhotoPicker: View {
   private let speech: T3VoiceTranscriptionModule?
   @State private var selected = [PHAsset]()
   @State private var preview: Preview?
+  // Starts at the bottom edge; onAppear then lands exactly on the newest item, since a lazy
+  // grid's estimated height alone leaves a large library short of the bottom.
+  @State private var gridPosition = ScrollPosition(edge: .bottom)
   @State private var caption = ""
   @State private var dictatedText = ""
   @State private var dictationPhase = DictationPhase.idle
@@ -323,7 +326,12 @@ struct T3DraftPhotoPicker: View {
             }
             .padding(10)
           }
-          .defaultScrollAnchor(.bottom)
+          .scrollPosition($gridPosition)
+          .defaultScrollAnchor(.bottom, for: .initialOffset)
+          .onAppear {
+            guard media.count > 0 else { return }
+            gridPosition.scrollTo(id: media.count - 1, anchor: .bottom)
+          }
           .scrollDismissesKeyboard(.interactively)
           .opacity(preview == nil ? 1 : 0)
           .allowsHitTesting(preview == nil)
