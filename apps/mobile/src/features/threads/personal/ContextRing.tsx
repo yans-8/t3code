@@ -217,15 +217,21 @@ export function useContextWindowContinue(input: {
       return state?.routes[state.index];
     };
     const requestingRoute = activeRoute();
-    const visible = () =>
-      activeRoute()?.key === requestingRoute?.key &&
-      activeRoute()?.params === requestingRoute?.params &&
-      !left &&
-      !signal?.aborted &&
-      navigation.isFocused() &&
-      (!input.inSession ||
-        (tabs?.isTabActive("session") === true &&
-          appAtomRegistry.get(sessionCoordinatorAtom)?.threadId === source.threadId));
+    const visible = () => {
+      if (left || !navigation.isFocused()) return false;
+      if (signal && signal.aborted) return false;
+      const current = activeRoute();
+      if (!current || !requestingRoute) return false;
+      if (current.key !== requestingRoute.key || current.params !== requestingRoute.params)
+        return false;
+      if (!input.inSession) return true;
+      if (!tabs || !tabs.isTabActive("session")) return false;
+      const selectedCoordinator = appAtomRegistry.get(sessionCoordinatorAtom);
+      return (
+        selectedCoordinator?.threadId === source.threadId &&
+        selectedCoordinator.environmentId === source.environmentId
+      );
+    };
     let waitingForContext = mode === "review";
     const open = () => {
       if (session) {

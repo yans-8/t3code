@@ -187,7 +187,8 @@ export function TodayWorkReview(props: {
   const size = batch ? 10 : 24;
   const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / size) - 1));
   const applySelection = async () => {
-    for (const [key, { thread, action }] of selected) {
+    for (const entry of selected) {
+      const [key, { thread, action }] = entry;
       const ref = { environmentId: thread.environmentId, threadId: thread.id };
       const live = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
       let status = gt("Thread changed. Open a new preview.");
@@ -199,7 +200,7 @@ export function TodayWorkReview(props: {
         live.latestRun?.runId === thread.latestRun?.runId &&
         !tidyWorkBlocker(live, Date.now())
       ) {
-        try {
+        const applyAction = async () => {
           if (action.kind === "switch") {
             const target = switchTarget(
               appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
@@ -208,10 +209,7 @@ export function TodayWorkReview(props: {
               Date.now(),
             );
             if (!target || !modelSelectionsEqual(target.selection, action.selection)) {
-              setResults((previous) =>
-                new Map(previous).set(key, gt("Account availability changed. Open a new preview.")),
-              );
-              continue;
+              return gt("Account availability changed. Open a new preview.");
             }
           }
           const result =
@@ -224,17 +222,14 @@ export function TodayWorkReview(props: {
                   environmentId: ref.environmentId,
                   input: { threadId: ref.threadId, modelSelection: action.selection },
                 });
-          status =
-            result._tag !== "Success"
-              ? gt("Could not apply this change")
-              : action.kind === "archive"
-                ? gt("Archived")
-                : gt("Account switched");
-          if (result._tag === "Success" && action.kind === "archive")
+          if (result._tag !== "Success") return gt("Could not apply this change");
+          if (action.kind === "archive") {
             refreshArchivedThreadsForEnvironment(ref.environmentId);
-        } catch {
-          status = gt("Could not apply this change");
-        }
+            return gt("Archived");
+          }
+          return gt("Account switched");
+        };
+        status = await applyAction().catch(() => gt("Could not apply this change"));
       }
       setResults((prev) => new Map(prev).set(key, status));
     }
