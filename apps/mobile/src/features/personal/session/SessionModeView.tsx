@@ -450,7 +450,9 @@ function WideSession(props: {
         horizontal={!rail}
         accessibilityLabel={gt("Open lanes ({count})", { count: props.lanes.length })}
         className={
-          rail ? "w-40 shrink-0 border-e border-border bg-subtle" : "grow-0 border-b border-border"
+          rail
+            ? "w-40 shrink-0 grow-0 border-e border-border bg-subtle"
+            : "grow-0 border-b border-border"
         }
         contentContainerClassName={rail ? "gap-1 px-2 py-2" : "gap-1 px-2"}
       >
