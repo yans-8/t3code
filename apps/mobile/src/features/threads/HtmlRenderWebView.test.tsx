@@ -17,7 +17,9 @@ type Children = { children?: ReactNode };
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
-  View: ({ children }: Children) => <div>{children}</div>,
+  View: ({ children, style }: Children & { style?: Record<string, unknown> }) => (
+    <div style={style as React.CSSProperties}>{children}</div>
+  ),
   Pressable: ({
     children,
     onPress,
@@ -145,6 +147,73 @@ it("keeps the web view mounted when a thread preview is collapsed and reopened",
     await act(async () => disclosure.click());
     expect(disclosure.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector("[data-webview]")).toBe(webView);
+  } finally {
+    harness.asset = { _tag: "Initial" };
+    await act(async () => root.unmount());
+  }
+});
+
+it("wraps unwrapped tables in a horizontal scroll container without double-wrapping existing scrollers", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(
+      <HtmlRenderWebView uri="https://assets.test/render.html" title="Tracker" nested={false} />,
+    ),
+  );
+
+  const stage = document.createElement("div");
+  stage.innerHTML =
+    '<div class="sec"><table id="raw"><tbody><tr><td>A</td></tr></tbody></table></div>' +
+    '<div style="overflow-x:auto"><table id="wrapped"><tbody><tr><td>B</td></tr></tbody></table></div>';
+  document.body.appendChild(stage);
+  try {
+    new Function(harness.injectedJavaScript)();
+    expect(document.getElementById("t3-mobile-fit")).not.toBeNull();
+    const rawTable = stage.querySelector("#raw")!;
+    expect(rawTable.parentElement?.getAttribute("data-t3-table-scroll")).toBe("1");
+    const wrappedTable = stage.querySelector("#wrapped")!;
+    expect(wrappedTable.parentElement?.getAttribute("data-t3-table-scroll")).toBeNull();
+  } finally {
+    stage.remove();
+    document.getElementById("t3-mobile-fit")?.remove();
+    await act(async () => root.unmount());
+  }
+});
+
+it("resizes ThreadHtmlRender to the live content height reported by the WebView", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  harness.asset = { _tag: "Success", url: "https://assets.test/render.html" };
+  try {
+    await act(async () =>
+      root.render(
+        <ThreadHtmlRender
+          environmentId={EnvironmentId.make("env")}
+          threadId={ThreadId.make("thread")}
+          render={{ attachmentId: "html-tall", title: "Tracker", height: 320 }}
+          frameWidth={375}
+          iconColor="#222222"
+        />,
+      ),
+    );
+    const webView = container.querySelector("[data-webview]")!;
+    const frame = webView.parentElement!.parentElement!;
+    expect(frame.style.height).toBe("320px");
+    await act(async () =>
+      harness.message?.({
+        nativeEvent: {
+          data: JSON.stringify({
+            type: "t3-html-render-overflow",
+            x: false,
+            y: false,
+            height: 842,
+          }),
+        },
+      }),
+    );
+    expect(frame.style.height).toBe("842px");
   } finally {
     harness.asset = { _tag: "Initial" };
     await act(async () => root.unmount());

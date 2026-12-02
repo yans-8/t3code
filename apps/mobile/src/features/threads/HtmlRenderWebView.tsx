@@ -27,6 +27,19 @@ import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 
 const ROW_BOTTOM_MARGIN = 8;
 const FULL_SCREEN_GUTTER = 16;
+const MAX_MEASURED_CONTENT_HEIGHTS = 200;
+
+// The height each render's page last reported, so a remounted frame opens at it before its page loads.
+const measuredContentHeights = new Map<string, number>();
+
+function rememberContentHeight(attachmentId: string, height: number) {
+  measuredContentHeights.delete(attachmentId);
+  measuredContentHeights.set(attachmentId, height);
+  if (measuredContentHeights.size > MAX_MEASURED_CONTENT_HEIGHTS) {
+    const oldest = measuredContentHeights.keys().next().value;
+    if (oldest !== undefined) measuredContentHeights.delete(oldest);
+  }
+}
 
 function useHtmlRenderTheme() {
   const { themeId, themeAppearance, themeVariables, systemColorsActive } =
@@ -48,23 +61,44 @@ function postTheme(view: WebView<object> | null, theme: HtmlRenderTheme) {
 
 const OVERFLOW_MESSAGE_TYPE = "t3-html-render-overflow";
 
-const OVERFLOW_SCRIPT = `(function(){var last;function report(){var d=document.documentElement,b=document.body;var x=Math.max(d.scrollWidth,b?b.scrollWidth:0)>window.innerWidth+1,y=Math.max(d.scrollHeight,b?b.scrollHeight:0)>window.innerHeight+1,o=x+","+y;if(o===last)return;last=o;window.ReactNativeWebView.postMessage(JSON.stringify({type:${JSON.stringify(OVERFLOW_MESSAGE_TYPE)},x:x,y:y}));}report();if(window.ResizeObserver){var r=new ResizeObserver(report);r.observe(document.documentElement);if(document.body)r.observe(document.body);}window.addEventListener("resize",report);})();true;`;
+const MOBILE_FIT_CSS =
+  "[data-t3-table-scroll]{display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}" +
+  "[data-t3-table-scroll]>table{min-width:100%}" +
+  ":where(pre){max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}";
 
-type Overflow = { readonly x: boolean; readonly y: boolean };
+// Keep wide tables scrollable inside their own card on narrow mobile viewports so they do not
+// punch through card borders or force the whole page to drift horizontally off-screen.
+const MOBILE_FIT_SCRIPT = `(function(){var id="t3-mobile-fit";if(!document.getElementById(id)){var s=document.createElement("style");s.id=id;s.textContent=${JSON.stringify(MOBILE_FIT_CSS)};(document.head||document.documentElement).appendChild(s);}function hasScroller(el){for(var a=el.parentElement;a&&a!==document.body&&a!==document.documentElement;a=a.parentElement){var ox=getComputedStyle(a).overflowX;if(ox==="auto"||ox==="scroll")return true;}return false;}function wrap(){var tables=document.querySelectorAll("table");for(var i=0;i<tables.length;i++){var t=tables[i],p=t.parentElement;if(!p||t.closest("[data-t3-table-scroll]")||p.closest("table")||hasScroller(t))continue;var w=document.createElement("div");w.setAttribute("data-t3-table-scroll","1");p.insertBefore(w,t);w.appendChild(t);}}wrap();if(document.body&&window.MutationObserver){var m=new MutationObserver(wrap);m.observe(document.body,{childList:true,subtree:true});}})();true;`;
+
+const OVERFLOW_SCRIPT = `(function(){var last;function report(){var d=document.documentElement,b=document.body;var hs=getComputedStyle(d);var padY=(parseFloat(hs.paddingTop)||0)+(parseFloat(hs.paddingBottom)||0);var h=b?Math.ceil(Math.max(b.scrollHeight,b.getBoundingClientRect().height)+padY):Math.ceil(d.scrollHeight);var x=Math.max(d.scrollWidth,b?b.scrollWidth:0)>window.innerWidth+1,y=Math.max(d.scrollHeight,b?b.scrollHeight:0)>window.innerHeight+1,o=x+","+y+","+h;if(o===last)return;last=o;window.ReactNativeWebView.postMessage(JSON.stringify({type:${JSON.stringify(OVERFLOW_MESSAGE_TYPE)},x:x,y:y,height:h}));}report();if(window.ResizeObserver){var r=new ResizeObserver(report);r.observe(document.documentElement);if(document.body)r.observe(document.body);}window.addEventListener("resize",report);})();true;`;
+
+type Overflow = { readonly x: boolean; readonly y: boolean; readonly height?: number };
 
 const NO_OVERFLOW: Overflow = { x: false, y: false };
 
 function readOverflowMessage(message: unknown): Overflow | null {
-  return typeof message === "object" &&
-    message !== null &&
-    "type" in message &&
-    message.type === OVERFLOW_MESSAGE_TYPE &&
-    "x" in message &&
-    typeof message.x === "boolean" &&
-    "y" in message &&
-    typeof message.y === "boolean"
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("type" in message) ||
+    message.type !== OVERFLOW_MESSAGE_TYPE ||
+    !("x" in message) ||
+    typeof message.x !== "boolean" ||
+    !("y" in message) ||
+    typeof message.y !== "boolean"
+  ) {
+    return null;
+  }
+  const height =
+    "height" in message &&
+    typeof message.height === "number" &&
+    Number.isFinite(message.height) &&
+    message.height > 0
+      ? message.height
+      : undefined;
+  return height === undefined
     ? { x: message.x, y: message.y }
-    : null;
+    : { x: message.x, y: message.y, height };
 }
 
 function parseMessage(data: string): unknown {
@@ -93,6 +127,7 @@ export function HtmlRenderWebView(props: {
   readonly uri: string;
   readonly title: string;
   readonly nested: boolean;
+  readonly onContentHeight?: (height: number) => void;
   readonly onLoadError?: () => void;
 }) {
   const theme = useHtmlRenderTheme();
@@ -146,7 +181,7 @@ export function HtmlRenderWebView(props: {
         contentInsetAdjustmentBehavior={props.nested ? "never" : "automatic"}
         bounces={!props.nested}
         showsVerticalScrollIndicator={!props.nested}
-        showsHorizontalScrollIndicator={!props.nested}
+        showsHorizontalScrollIndicator={!props.nested || overflow.x}
         scrollEnabled={scrollable}
         decelerationRate={webViewDecelerationRate}
         // Android's patched WebView always keeps horizontal drags. Only pages
@@ -172,8 +207,8 @@ export function HtmlRenderWebView(props: {
         onRenderProcessGone={restart}
         injectedJavaScript={
           props.nested
-            ? OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
-            : HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
+            ? MOBILE_FIT_SCRIPT + OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
+            : MOBILE_FIT_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
         }
         onMessage={(event: WebViewMessageEvent) => {
           const message = parseMessage(event.nativeEvent.data);
@@ -183,7 +218,12 @@ export function HtmlRenderWebView(props: {
             return;
           }
           const next = props.nested ? readOverflowMessage(message) : null;
-          if (next !== null) setOverflow(next);
+          if (next !== null) {
+            setOverflow((current) =>
+              current.x === next.x && current.y === next.y ? current : { x: next.x, y: next.y },
+            );
+            if (next.height !== undefined) props.onContentHeight?.(next.height);
+          }
         }}
       />
       <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />
@@ -207,7 +247,18 @@ export function ThreadHtmlRender(props: {
   const navigation = useNavigation();
   const { attachmentId, title } = props.render;
   const [expanded, setExpanded] = useState(true);
-  const height = htmlRenderFrameHeight(props.render, props.frameWidth);
+  const [measured, setMeasured] = useState<{
+    readonly attachmentId: string;
+    readonly height: number;
+  } | null>(() => {
+    const remembered = measuredContentHeights.get(attachmentId);
+    return remembered === undefined ? null : { attachmentId, height: remembered };
+  });
+  const contentHeight =
+    measured?.attachmentId === attachmentId
+      ? measured.height
+      : measuredContentHeights.get(attachmentId);
+  const height = htmlRenderFrameHeight(props.render, props.frameWidth, contentHeight);
   const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
@@ -295,6 +346,10 @@ export function ThreadHtmlRender(props: {
               uri={uri}
               title={title}
               nested
+              onContentHeight={(next) => {
+                rememberContentHeight(attachmentId, next);
+                setMeasured({ attachmentId, height: next });
+              }}
               onLoadError={handleLoadError}
             />
           ) : failed || asset._tag === "Failure" ? (
