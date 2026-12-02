@@ -9,6 +9,7 @@ import { useGT, useMessages } from "gt-react-native";
 import {
   buildTraitsTriggerDisplay,
   getPromptControlledTraits,
+  isReasoningControl,
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import type { HoldPreset } from "../features/threads/composer-hold-presets";
@@ -49,18 +50,20 @@ export function ComposerModelControl(props: {
     ? descriptors.filter((descriptor) => descriptor.id !== speed.id)
     : descriptors;
   const promptTraits = getPromptControlledTraits(modelDescriptors, props.prompt);
-  const summary = props.provider
-    ? buildTraitsTriggerDisplay(
-        {
-          descriptors: modelDescriptors,
-          primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
-          ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
-          modelSelection: props.selection,
-          reportedModelSelection: props.reportedSelection,
-        },
-        m,
-      ).label
-    : "";
+  const traitSummary = (options: typeof modelDescriptors) =>
+    props.provider
+      ? buildTraitsTriggerDisplay(
+          {
+            descriptors: options,
+            primarySelectDescriptorId: promptTraits.primarySelectDescriptor?.id ?? null,
+            ultrathinkPromptControlled: promptTraits.ultrathinkPromptControlled,
+            modelSelection: props.selection,
+            reportedModelSelection: props.reportedSelection,
+          },
+          m,
+        ).label
+      : "";
+  const summary = traitSummary(modelDescriptors);
   const badge = props.modelOption?.providerBadge;
   const label = props.modelOption?.label ?? props.selection?.model ?? gt("Choose model");
   const providerNameLabel = badge
@@ -101,7 +104,7 @@ export function ComposerModelControl(props: {
         gt("Model and reasoning settings"),
         label,
         badge?.showBadge ? badge.displayName : null,
-        summary,
+        traitSummary(modelDescriptors.filter(isReasoningControl)),
       ]
         .filter(Boolean)
         .join(", ")}
