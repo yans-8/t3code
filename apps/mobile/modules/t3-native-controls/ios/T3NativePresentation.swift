@@ -210,21 +210,22 @@ final class T3AttachmentGallery: NSObject, PHPickerViewControllerDelegate, UIShe
 
 @MainActor
 final class T3DraftPhotoPickerController: UIHostingController<T3DraftPhotoPicker>, UISheetPresentationControllerDelegate {
-  private var onFinish: (([[String: Any]], Int, String) -> Void)?
+  private var onFinish: (([[String: Any]], Int, String, Bool) -> Void)?
 
   init(
-    limit: Int, allowsVideos: Bool, limitedAccess: Bool, speech: T3VoiceTranscriptionModule?,
-    onFinish: @escaping ([[String: Any]], Int, String) -> Void,
+    limit: Int, allowsVideos: Bool, limitedAccess: Bool, sendLabel: String?, speech: T3VoiceTranscriptionModule?,
+    onFinish: @escaping ([[String: Any]], Int, String, Bool) -> Void,
     onUseSystemPicker: @escaping () -> Void
   ) {
     self.onFinish = onFinish
     let actions = T3DraftPhotoPickerActions()
     super.init(rootView: T3DraftPhotoPicker(
-      limit: limit, allowsVideos: allowsVideos, limitedAccess: limitedAccess, speech: speech, actions: actions
+      limit: limit, allowsVideos: allowsVideos, limitedAccess: limitedAccess, sendLabel: sendLabel,
+      speech: speech, actions: actions
     ))
-    actions.finish = { [weak self] assets, failed, caption in
+    actions.finish = { [weak self] assets, failed, caption, send in
       guard let self else { return }
-      dismiss(animated: true) { self.complete(assets, failed, caption) }
+      dismiss(animated: true) { self.complete(assets, failed, caption, send) }
     }
     actions.useSystemPicker = { [weak self] in
       guard let self else { return }
@@ -240,19 +241,19 @@ final class T3DraftPhotoPickerController: UIHostingController<T3DraftPhotoPicker
   @MainActor required dynamic init?(coder: NSCoder) { nil }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-    complete([], 0, "")
+    complete([], 0, "", false)
   }
 
-  private func complete(_ assets: [[String: Any]], _ failed: Int, _ caption: String) {
+  private func complete(_ assets: [[String: Any]], _ failed: Int, _ caption: String, _ send: Bool) {
     let callback = onFinish
     onFinish = nil
-    callback?(assets, failed, caption)
+    callback?(assets, failed, caption, send)
   }
 }
 
 @MainActor
 final class T3DraftPhotoPickerActions {
-  var finish: ([[String: Any]], Int, String) -> Void = { _, _, _ in }
+  var finish: ([[String: Any]], Int, String, Bool) -> Void = { _, _, _, _ in }
   var useSystemPicker: () -> Void = {}
 }
 
@@ -260,6 +261,7 @@ final class T3DraftPhotoPickerActions {
 struct T3DraftPhotoPicker: View {
   let limit: Int
   let limitedAccess: Bool
+  let sendLabel: String?
   let actions: T3DraftPhotoPickerActions
   private let speech: T3VoiceTranscriptionModule?
   @State private var selected = [PHAsset]()
@@ -279,6 +281,7 @@ struct T3DraftPhotoPicker: View {
   private let micDownFeedback = UIImpactFeedbackGenerator(style: .heavy)
   private let micUpFeedback = UIImpactFeedbackGenerator(style: .rigid)
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   private enum DictationPhase {
     case idle, starting, recording, finishing, cancelling
@@ -293,12 +296,13 @@ struct T3DraftPhotoPicker: View {
   }
 
   init(
-    limit: Int, allowsVideos: Bool, limitedAccess: Bool,
+    limit: Int, allowsVideos: Bool, limitedAccess: Bool, sendLabel: String?,
     speech: T3VoiceTranscriptionModule?, actions: T3DraftPhotoPickerActions
   ) {
     self.speech = speech
     self.limit = limit
     self.limitedAccess = limitedAccess
+    self.sendLabel = sendLabel
     self.actions = actions
     let options = PHFetchOptions()
     options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
@@ -352,7 +356,7 @@ struct T3DraftPhotoPicker: View {
             }
             .disabled(exporting)
           } else {
-            Button("Cancel") { actions.finish([], 0, "") }.disabled(exporting)
+            Button("Cancel") { actions.finish([], 0, "", false) }.disabled(exporting)
           }
         }
         if limitedAccess {
@@ -430,39 +434,60 @@ struct T3DraftPhotoPicker: View {
           Text(dictationError).font(.footnote).foregroundStyle(.secondary)
         }
       }
-      Button {
-        if #available(iOS 26, *), let speech, dictationPhase == .recording {
-          finishDictation(speech, addToDraft: true)
-        } else {
-          addAttachmentsToDraft()
-        }
-      } label: {
-        Group {
-          if exporting {
-            HStack(spacing: 8) {
-              ProgressView()
-              Text("Preparing attachments")
-            }
-          } else if selected.count > 1 {
-            Text("Add \(selected.count) to draft")
-          } else {
-            Text("Add to draft")
+      if exporting {
+        ProgressView("Preparing attachments")
+          .frame(maxWidth: .infinity, minHeight: 44)
+      } else if let sendLabel {
+        let layout = dynamicTypeSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+          Button { completeSelection(send: false) } label: { draftButtonLabel }
+            .buttonStyle(.bordered)
+          Button { completeSelection(send: true) } label: {
+            Text(sendLabel)
+              .font(.headline)
+              .frame(maxWidth: .infinity, minHeight: 28)
           }
+          .buttonStyle(.borderedProminent)
         }
-        .font(.headline)
-        .frame(maxWidth: .infinity, minHeight: 28)
+        .controlSize(.large)
+        .disabled(selectionActionsDisabled)
+      } else {
+        Button { completeSelection(send: false) } label: { draftButtonLabel }
+          .buttonStyle(.borderedProminent)
+          .controlSize(.large)
+          .disabled(selectionActionsDisabled)
       }
-      .buttonStyle(.borderedProminent)
-      .controlSize(.large)
-      .disabled(
-        exporting || (dictationPhase != .idle && dictationPhase != .recording)
-          || micTouch != nil || (selected.isEmpty && preview == nil)
-      )
     }
     .padding(.horizontal, 16)
     .padding(.top, 10)
     .padding(.bottom, 8)
     .background(.regularMaterial)
+  }
+
+  private var draftButtonLabel: some View {
+    Group {
+      if selected.count > 1 && sendLabel == nil {
+        Text("Add \(selected.count) to draft")
+      } else {
+        Text("Add to draft")
+      }
+    }
+    .font(.headline)
+    .frame(maxWidth: .infinity, minHeight: 28)
+  }
+
+  private var selectionActionsDisabled: Bool {
+    (dictationPhase != .idle && dictationPhase != .recording)
+      || micTouch != nil || (selected.isEmpty && preview == nil)
+  }
+
+  private func completeSelection(send: Bool) {
+    if #available(iOS 26, *), let speech, dictationPhase == .recording {
+      finishDictation(speech, addToDraft: true, send: send)
+    } else {
+      addAttachmentsToDraft(send: send)
+    }
   }
 
   private func combinedCaption(_ transcript: String) -> String {
@@ -483,7 +508,7 @@ struct T3DraftPhotoPicker: View {
     .frame(height: 80)
   }
 
-  private func addAttachmentsToDraft() {
+  private func addAttachmentsToDraft(send: Bool = false) {
     let assets = selected.isEmpty ? preview.map { [$0.asset] } ?? [] : selected
     guard !assets.isEmpty else { return }
     captionFocused = false
@@ -491,7 +516,7 @@ struct T3DraftPhotoPicker: View {
     Task {
       let exported = await T3DraftPhotoExport.run(assets)
       exporting = false
-      actions.finish(exported.assets, exported.failed, caption)
+      actions.finish(exported.assets, exported.failed, caption, send)
     }
   }
 
@@ -611,7 +636,9 @@ struct T3DraftPhotoPicker: View {
   }
 
   @available(iOS 26, *)
-  private func finishDictation(_ speech: T3VoiceTranscriptionModule, addToDraft: Bool = false) {
+  private func finishDictation(
+    _ speech: T3VoiceTranscriptionModule, addToDraft: Bool = false, send: Bool? = nil
+  ) {
     dictationPhase = .finishing
     dictationTask = Task {
       do {
@@ -621,10 +648,11 @@ struct T3DraftPhotoPicker: View {
         caption = combinedCaption(words)
         dictatedText = ""
         dictationPhase = .idle
-        if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let hasWords = !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasWords {
           if T3AppHaptics.enabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-          if addToDraft { addAttachmentsToDraft() }
         }
+        if addToDraft && (hasWords || send != nil) { addAttachmentsToDraft(send: send ?? false) }
         return
       } catch {
         guard !Task.isCancelled else { return }

@@ -196,7 +196,7 @@ export interface ThreadComposerProps {
   readonly hidden: boolean;
   readonly editorRef?: RefObject<ComposerEditorHandle | null>;
   readonly onChangeDraftMessage: (value: string) => void;
-  readonly onPickDraftMedia: (source?: "camera") => Promise<void>;
+  readonly onPickDraftMedia: (source?: "camera", sendLabel?: string) => Promise<boolean | void>;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
@@ -346,27 +346,41 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     },
     [composerDraftKey],
   );
-  const pickAttachment = (pick: () => Promise<void>) => {
+  const pickAttachment = (pick: () => Promise<boolean | void>) => {
     const editor = inputRef.current;
     const picker = { draftKey: composerDraftKey };
     attachmentPickerRef.current = picker;
-    if (!isFocused || !editor) return pick();
-    const before = captureComposerDraftInsertion(composerDraftKey);
-    return pick().finally(() => {
-      requestAnimationFrame(() => {
-        if (
-          attachmentPickerRef.current !== picker ||
-          editor !== inputRef.current ||
-          !navigation.isFocused()
-        )
-          return;
-        attachmentPickerRef.current = null;
-        const after = captureComposerDraftInsertion(composerDraftKey);
-        const { start, end } = after.text === before.text ? before : after;
-        editor.focus();
-        editor.setSelection({ start, end });
+    const before = isFocused && editor ? captureComposerDraftInsertion(composerDraftKey) : null;
+    let send = false;
+    return pick()
+      .then((requestedSend) => {
+        send = requestedSend === true;
+        if (send && attachmentPickerRef.current === picker) {
+          const draft = getComposerDraftSnapshot(composerDraftKey);
+          setSendRequest({
+            key: composerDraftKey,
+            text: draft.text,
+            attachmentIds: draft.attachments.map((attachment) => attachment.id),
+          });
+        }
+      })
+      .finally(() => {
+        if (!send && before && editor) {
+          requestAnimationFrame(() => {
+            if (
+              attachmentPickerRef.current !== picker ||
+              editor !== inputRef.current ||
+              !navigation.isFocused()
+            )
+              return;
+            attachmentPickerRef.current = null;
+            const after = captureComposerDraftInsertion(composerDraftKey);
+            const { start, end } = after.text === before.text ? before : after;
+            editor.focus();
+            editor.setSelection({ start, end });
+          });
+        }
       });
-    });
   };
   const readResetGeneration = useComposerDraftResetGeneration(composerDraftKey);
   const {
@@ -535,9 +549,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [voiceHoldStartedAsPrimary, setVoiceHoldStartedAsPrimary] = useState(false);
   const holdTranslationX = useSharedValue(0);
   const dictationPreview = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [voiceSendRequest, setVoiceSendRequest] = useState<{ key: string; text: string } | null>(
-    null,
-  );
+  const [sendRequest, setSendRequest] = useState<{
+    key: string;
+    text: string;
+    attachmentIds?: ReadonlyArray<string>;
+  } | null>(null);
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
     label: props.selectedThread.title || gt("Untitled thread"),
@@ -730,28 +746,47 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const finishAndSendVoice = async () => {
     const text = await voiceInput.finishForSend();
-    if (text !== null) setVoiceSendRequest({ key: composerDraftKey, text });
+    if (text !== null) setSendRequest({ key: composerDraftKey, text });
   };
-  const handledVoiceSendRequest = useRef<typeof voiceSendRequest>(null);
-  const sendFinishedVoice = useEffectEvent((request: NonNullable<typeof voiceSendRequest>) => {
-    if (handledVoiceSendRequest.current === request) return;
-    handledVoiceSendRequest.current = request;
-    setVoiceSendRequest(null);
-    const { key, text } = request;
+  const handledSendRequest = useRef<typeof sendRequest>(null);
+  const sendCapturedDraft = useEffectEvent((request: NonNullable<typeof sendRequest>) => {
+    if (handledSendRequest.current === request) return;
+    handledSendRequest.current = request;
+    setSendRequest(null);
+    const { key, text, attachmentIds } = request;
+    const draft = getComposerDraftSnapshot(key);
     if (
       key === composerDraftKey &&
       navigation.isFocused() &&
       !props.hidden &&
       canSend &&
-      getComposerDraftSnapshot(key).text === text
+      draft.text === text &&
+      (attachmentIds === undefined ||
+        (!props.redirectsApproval &&
+          queuedEdit === null &&
+          draft.attachments.length === attachmentIds.length &&
+          draft.attachments.every((attachment, index) => attachment.id === attachmentIds[index])))
     ) {
       void handleSend();
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the captured transcript after the async recorder releases the composer
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the captured draft after the recorder or native picker releases the composer
   useEffect(() => {
-    if (voiceSendRequest && !voiceInput.blocksSubmission) sendFinishedVoice(voiceSendRequest);
-  }, [voiceSendRequest, voiceInput.blocksSubmission]);
+    if (sendRequest && !voiceInput.blocksSubmission) sendCapturedDraft(sendRequest);
+  }, [sendRequest, voiceInput.blocksSubmission]);
+
+  const pickPhotoLibrary = () => {
+    const sendLabel =
+      !props.redirectsApproval &&
+      queuedEdit === null &&
+      (props.canOperateThread || props.connectionState !== "connected") &&
+      !modelUnavailable
+        ? props.connectionState === "connected"
+          ? gt("Send")
+          : messages(FOLLOW_UP_ACTION_LABEL.queue)
+        : undefined;
+    return props.onPickDraftMedia(undefined, sendLabel);
+  };
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
@@ -1114,7 +1149,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 disabled={isSubmissionLocked}
                 supportsFiles={props.serverConfig !== null}
                 showsGallery={usesCompactMedia}
-                onPickMedia={() => pickAttachment(props.onPickDraftMedia)}
+                onPickMedia={() => pickAttachment(pickPhotoLibrary)}
                 onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
                 onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
               />

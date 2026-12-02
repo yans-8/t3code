@@ -443,12 +443,14 @@ export async function pickComposerMedia(input: {
   readonly source?: "camera";
   readonly maxVideoBytes?: number;
   readonly showGallery?: boolean;
+  readonly sendLabel?: string;
   readonly acceptSelection?: () => boolean;
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly error: string | null;
   readonly cameraPermissionDenied?: true;
   readonly caption?: string;
+  readonly send?: boolean;
 }> {
   const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
   if (remainingSlots <= 0) {
@@ -470,12 +472,18 @@ export async function pickComposerMedia(input: {
   let assets: readonly GalleryAsset[];
   let failed = 0;
   let caption: string | undefined;
+  let send = false;
   try {
     if (gallery?.pickAttachmentGallery) {
-      const result = await gallery.pickAttachmentGallery(remainingSlots, allowsVideos, null);
+      const result = await gallery.pickAttachmentGallery(
+        remainingSlots,
+        allowsVideos,
+        input.sendLabel ?? null,
+      );
       assets = result.assets;
       failed = result.failed ?? 0;
       caption = result.caption?.trim();
+      send = Boolean(input.sendLabel && result.send);
     } else {
       const imagePicker = await loadImagePicker();
       if (input.source === "camera") {
@@ -529,7 +537,7 @@ export async function pickComposerMedia(input: {
       maxVideoBytes: input.maxVideoBytes,
       failed,
     });
-    return caption ? { ...picked, caption } : picked;
+    return { ...picked, ...(caption ? { caption } : {}), ...(send ? { send } : {}) };
   } finally {
     if (usingGallery && assets.length > 0) {
       const { File } = await import("expo-file-system");

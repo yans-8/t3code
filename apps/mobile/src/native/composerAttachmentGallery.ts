@@ -9,11 +9,12 @@ export interface ComposerAttachmentGallery {
   readonly pickAttachmentGallery: (
     limit: number,
     allowsVideos: boolean,
-    filesLabel: null,
+    sendLabel: string | null,
   ) => Promise<{
     readonly assets: readonly GalleryAsset[];
     readonly failed?: number;
     readonly caption?: string;
+    readonly send?: boolean;
   }>;
 }
 

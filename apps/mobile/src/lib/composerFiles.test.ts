@@ -449,6 +449,21 @@ describe("composer file attachments", () => {
       });
     });
 
+    it.each([true, false])("carries an explicit gallery send choice of %s", async (send) => {
+      mocks.pickGallery.mockResolvedValue({ assets: [image], caption: "Review this", send });
+
+      const result = await pickComposerMedia({
+        existingCount: 0,
+        showGallery: true,
+        sendLabel: "Queue",
+      });
+
+      expect(mocks.pickGallery).toHaveBeenCalledWith(expect.any(Number), false, "Queue");
+      expect(result.attachments).toHaveLength(1);
+      expect(result.caption).toBe("Review this");
+      expect(result.send === true).toBe(send);
+    });
+
     it("returns an empty selection when the gallery is dismissed", async () => {
       mocks.pickGallery.mockResolvedValue({ assets: [] });
 

@@ -70,11 +70,11 @@ export function useComposerAttachmentActions(props: {
     ];
     if (problems.length) Dialog.alert(title, problems.join("\n\n"));
   };
-  const onPickDraftMedia = async (source?: "camera") => {
+  const onPickDraftMedia = async (source?: "camera", sendLabel?: string) => {
     const key = props.draftKey;
     if (!key || props.locked) return;
     const insertion = captureComposerDraftInsertion(key);
-    await withDraftOperation(key, async (signal) => {
+    return withDraftOperation(key, async (signal) => {
       const result = await pickComposerMedia({
         existingCount: compactMedia
           ? getComposerDraftSnapshot(key).attachments.length
@@ -82,6 +82,7 @@ export function useComposerAttachmentActions(props: {
         maxVideoBytes: capabilities?.fileAttachments?.maxUploadBytes,
         showGallery: PERSONAL_SHELL,
         ...(source ? { source } : {}),
+        ...(sendLabel ? { sendLabel } : {}),
         acceptSelection: () => !signal.aborted,
       });
       if (result.cameraPermissionDenied) {
@@ -100,14 +101,21 @@ export function useComposerAttachmentActions(props: {
         }
         return;
       }
-      report(
-        m(msg("Could not attach photo or video")),
-        result.error,
-        await append(key, signal, result.attachments, {
-          appendReference: !compactMedia,
-          insertion,
-          ...(result.caption ? { caption: result.caption } : {}),
-        }),
+      const previousCount = getComposerDraftSnapshot(key).attachments.length;
+      const rejected = await append(key, signal, result.attachments, {
+        appendReference: !compactMedia,
+        insertion,
+        ...(result.caption ? { caption: result.caption } : {}),
+      });
+      report(m(msg("Could not attach photo or video")), result.error, rejected);
+      return (
+        result.send === true &&
+        !signal.aborted &&
+        !result.error &&
+        rejected === 0 &&
+        getComposerDraftSnapshot(key).attachments.length ===
+          previousCount + result.attachments.length &&
+        result.attachments.length > 0
       );
     });
   };

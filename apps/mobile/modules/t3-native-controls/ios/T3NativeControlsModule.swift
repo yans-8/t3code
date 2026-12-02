@@ -86,7 +86,7 @@ public final class T3NativeControlsModule: Module {
     }
 
     AsyncFunction("pickAttachmentGallery") {
-      (limit: Int, allowsVideos: Bool, _: String?, promise: Promise) in
+      (limit: Int, allowsVideos: Bool, sendLabel: String?, promise: Promise) in
       Task { @MainActor in
         guard limit > 0, !self.attachmentPickerPending,
           let presenter = self.appContext?.utilities?.currentViewController(),
@@ -97,10 +97,10 @@ public final class T3NativeControlsModule: Module {
           return
         }
         self.attachmentPickerPending = true
-        @MainActor func complete(_ assets: [[String: Any]], failed: Int = 0, caption: String = "") {
+        @MainActor func complete(_ assets: [[String: Any]], failed: Int = 0, caption: String = "", send: Bool = false) {
           self.attachmentGallery = nil
           self.attachmentPickerPending = false
-          promise.resolve(["assets": assets, "failed": failed, "caption": caption])
+          promise.resolve(["assets": assets, "failed": failed, "caption": caption, "send": send])
         }
         @MainActor func showSystemPicker() {
           guard presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil else {
@@ -133,9 +133,11 @@ public final class T3NativeControlsModule: Module {
           return
         }
         let gallery = T3DraftPhotoPickerController(
-          limit: limit, allowsVideos: allowsVideos, limitedAccess: access == .limited,
+          limit: limit, allowsVideos: allowsVideos, limitedAccess: access == .limited, sendLabel: sendLabel,
           speech: self.appContext?.moduleRegistry.get(moduleWithName: "T3VoiceTranscription") as? T3VoiceTranscriptionModule,
-          onFinish: { assets, failed, caption in complete(assets, failed: failed, caption: caption) },
+          onFinish: { assets, failed, caption, send in
+            complete(assets, failed: failed, caption: caption, send: send)
+          },
           onUseSystemPicker: showSystemPicker
         )
         presenter.present(gallery, animated: true)
