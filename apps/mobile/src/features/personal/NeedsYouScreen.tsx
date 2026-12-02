@@ -34,6 +34,7 @@ import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { openSettings } from "../settings/settings-navigation";
 import { distinguishHost } from "../connection/environmentStatusText";
 import { workspaceConnectionStatusPresentation } from "../home/workspace-connection-status";
+import { NeedsYouAllClear } from "./NeedsYouAllClear";
 import { NeedsYouList } from "./NeedsYouList";
 import {
   bumpNeedsYouSnoozeClock,
@@ -254,11 +255,7 @@ export function NeedsYouScreen() {
     ) : isSyncingOrConnecting ? (
       <AppActivityIndicator />
     ) : (
-      <EmptyState
-        variant="plain"
-        title={gt("Nothing needs you")}
-        detail={gt("Threads that wait on an approval, an answer or a restart show up here.")}
-      />
+      <NeedsYouAllClear />
     );
 
   return (
