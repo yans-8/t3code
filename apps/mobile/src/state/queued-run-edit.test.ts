@@ -39,9 +39,33 @@ import {
 } from "./use-composer-drafts";
 
 vi.mock("../components/ui/Dialog", () => ({ alert: vi.fn() }));
-vi.mock("./session", () => ({ readEnvironmentScope: () => false }));
+const modelCommand = vi.hoisted(() => ({
+  run: vi.fn(),
+  inScope: false,
+  supportsNextModelSelection: false,
+}));
+vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>()),
+  runAtomCommand: modelCommand.run,
+}));
+vi.mock("./session", () => ({ readEnvironmentScope: () => modelCommand.inScope }));
+vi.mock("./server", () => ({
+  serverEnvironment: {
+    configValueAtom: () =>
+      Atom.make({
+        environment: {
+          capabilities: modelCommand.supportsNextModelSelection
+            ? { threadNextModelSelection: true }
+            : {},
+        },
+      }),
+  },
+}));
 vi.mock("./threads", () => ({
-  environmentThreadShells: { threadShellAtom: () => Atom.make(null) },
+  environmentThreadShells: {
+    threadShellAtom: () =>
+      Atom.make({ modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "sol" } }),
+  },
   threadEnvironment: { setModelSelection: {} },
 }));
 
@@ -331,4 +355,40 @@ it("blocks model and option picks while a queued edit save is in flight", () => 
   finishSave(false);
   selectThreadModel({ ...ref, draftKey }, changed);
   expect(getComposerDraftSnapshot(draftKey).modelSelection).toEqual(changed);
+});
+
+it.each([false, true])("saves the speed with next-model support %s", async (supported) => {
+  const ref = {
+    environmentId: EnvironmentId.make(`env-speed-${supported}`),
+    threadId: ThreadId.make("thread"),
+  };
+  const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
+  const modelSelection = {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "sol",
+    options: [
+      { id: "effort", value: "medium" },
+      { id: "serviceTier", value: "priority" },
+    ],
+  };
+  modelCommand.inScope = true;
+  modelCommand.supportsNextModelSelection = supported;
+  modelCommand.run.mockResolvedValue({ _tag: "Success" });
+  try {
+    selectThreadModel(ref, modelSelection);
+    expect(modelCommand.run.mock.calls[0]?.[2]).toEqual({
+      environmentId: ref.environmentId,
+      input: {
+        threadId: ref.threadId,
+        modelSelection,
+        ...(supported ? { nextMessage: true } : {}),
+      },
+    });
+    await Promise.resolve();
+    expect(getComposerDraftSnapshot(threadKey).modelSelection).toBeUndefined();
+  } finally {
+    modelCommand.run.mockReset();
+    modelCommand.inScope = false;
+    modelCommand.supportsNextModelSelection = false;
+  }
 });

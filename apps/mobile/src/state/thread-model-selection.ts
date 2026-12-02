@@ -1,5 +1,4 @@
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -13,6 +12,7 @@ import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "./atom-registry";
 import { activeComposerDraftKey, getQueuedRunEdit, isQueuedRunEditSaving } from "./queued-run-edit";
+import { serverEnvironment } from "./server";
 import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
 import {
@@ -44,28 +44,32 @@ export function selectThreadModel(
   if (!thread || !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) {
     return;
   }
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId));
+  const supportsNextModelSelection = config?.environment.capabilities.threadNextModelSelection;
+  // Older hosts can save same-account picks. An account switch stays in the draft until send.
+  if (
+    !supportsNextModelSelection &&
+    thread.modelSelection.instanceId !== modelSelection.instanceId
+  ) {
+    return;
+  }
   void runAtomCommand(
     appAtomRegistry,
     threadEnvironment.setModelSelection,
     {
       environmentId: ref.environmentId,
-      input: { threadId: ref.threadId, modelSelection, nextMessage: true },
+      input: {
+        threadId: ref.threadId,
+        modelSelection,
+        ...(supportsNextModelSelection ? { nextMessage: true } : {}),
+      },
     },
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
     // Released on the reply, so a later change from another client shows.
-    if (result._tag === "Success") {
-      releaseComposerDraftModelSelection(threadKey, modelSelection);
-    } else {
-      const error = squashAtomCommandFailure(result);
-      Dialog.alert(
-        m(msg("Could not apply model selection")),
-        m(
-          msg("This model pick was not saved. {detail}", {
-            detail: errorDisplayMessage(error, m) ?? m(msg("Try again.")),
-          }),
-        ),
-      );
+    releaseComposerDraftModelSelection(threadKey, modelSelection);
+    if (result._tag !== "Success") {
+      Dialog.alert(m(msg("Could not apply model selection")), m(msg("Try again.")));
     }
   });
 }
