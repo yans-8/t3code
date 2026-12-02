@@ -237,11 +237,7 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
-import {
-  CollapsedComposerStopAction,
-  ComposerPrimaryActions,
-  ComposerStopAction,
-} from "./ComposerPrimaryActions";
+import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import {
   ComposerRecoveryNotice,
   restoreRecoverableComposerDraft,
@@ -4082,19 +4078,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </Button>
         ) : null}
       </div>
-      {hasMessageToSend || isEditingQueuedMessage || composerSendHeld ? (
-        // Stop sits in the send slot while the draft is empty; with text in the draft that slot
-        // sends, so Stop moves to this small row instead of disappearing.
-        <div className="flex items-center justify-end">
-          <ComposerStopAction
-            key={`${environmentId}:${activeThreadId ?? "new"}`}
-            canOperateThread={canOperateThread}
-            canInterrupt={canInterrupt}
-            runId={activeThread?.runtime?.activeRunId ?? null}
-            onInterrupt={handleInterruptPrimaryActionStable}
-          />
-        </div>
-      ) : null}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
