@@ -4,6 +4,8 @@ import { PERSONAL_SHELL } from "../personal-shell";
 import { PersonalThreadContext } from "../../threads/personal/PersonalThreadContext";
 import { MessageMoreButton } from "../../threads/personal/MessageMoreButton";
 import {
+  readPinnedOffset,
+  savePinnedOffset,
   readSessionPassage,
   restoredSessionOffset,
   saveSessionPassage,
@@ -26,7 +28,15 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   AppState,
   type NativeScrollEvent,
@@ -147,6 +157,280 @@ function AssistantReply(props: {
   );
 }
 
+type CapturePassage = () => () => void;
+
+function usePassageFlush(saveReading: () => void) {
+  const saveReadingRef = useRef(saveReading);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush the current passage when the OS backgrounds or unmounts the pane.
+  useEffect(() => {
+    saveReadingRef.current = saveReading;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- backgrounding and unmounting flush the latest native offset.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") saveReadingRef.current();
+    });
+    return () => {
+      subscription.remove();
+      saveReadingRef.current();
+    };
+  }, []);
+}
+
+function PinnedReader(props: {
+  readonly threadKey: string;
+  readonly messageId: string;
+  readonly focusPin: boolean;
+  readonly pinMaxHeight: `${number}%`;
+  readonly readerRef?: Ref<CapturePassage>;
+  readonly children: ReactNode;
+}) {
+  const { focusPin } = props;
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const [initialOffset] = useState(() => readPinnedOffset(props.threadKey, props.messageId));
+  const offset = useRef(initialOffset);
+  const dragged = useRef(false);
+  const save = () => {
+    if (dragged.current) savePinnedOffset(props.threadKey, props.messageId, offset.current);
+  };
+  usePassageFlush(save);
+  useImperativeHandle(props.readerRef, () => () => {
+    const y = offset.current;
+    return () => scrollRef.current?.scrollTo({ y, animated: false });
+  });
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (dragged.current) offset.current = Math.max(0, event.nativeEvent.contentOffset.y);
+  };
+  return (
+    <ScrollView
+      ref={scrollRef}
+      style={focusPin ? undefined : { maxHeight: props.pinMaxHeight }}
+      className={focusPin ? "min-h-0 flex-1" : "shrink-0 border-b border-border"}
+      keyboardDismissMode="interactive"
+      contentContainerClassName="px-4 py-3"
+      keyboardShouldPersistTaps="handled"
+      scrollEventThrottle={100}
+      onScrollBeginDrag={() => {
+        dragged.current = true;
+      }}
+      onScroll={handleScroll}
+      onScrollEndDrag={(event) => {
+        handleScroll(event);
+        save();
+      }}
+      onMomentumScrollEnd={(event) => {
+        handleScroll(event);
+        save();
+      }}
+      onContentSizeChange={() => {
+        if (!dragged.current && initialOffset > 0)
+          scrollRef.current?.scrollTo({ y: initialOffset, animated: false });
+      }}
+    >
+      {props.children}
+    </ScrollView>
+  );
+}
+
+function ConversationReader(props: {
+  readonly threadKey: string;
+  readonly readerRef: Ref<CapturePassage>;
+  readonly threadRef: ScopedThreadRef;
+  readonly items: ReadonlyArray<TurnItem>;
+  readonly artifact: AssistantMessageItem | null;
+  readonly working: boolean;
+  readonly send: ReturnType<typeof useLaneSend>;
+  readonly focusComposer: () => void;
+  readonly setActionTarget: (target: MessageActionTarget) => void;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const { threadKey, working, send, focusComposer, setActionTarget } = props;
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const [initialPosition] = useState(() => readSessionPassage(threadKey));
+  const rowLayouts = useRef(new Map<string, { y: number; height: number }>());
+  const restoreAnchor = useRef(initialPosition?.followingEnd ? undefined : initialPosition?.anchor);
+  const dragged = useRef(false);
+
+  const nearBottomRef = useRef(initialPosition?.followingEnd ?? true);
+  const offsetRef = useRef(initialPosition?.offset ?? 0);
+  const [expanded, setExpanded] = useState(
+    initialPosition?.expanded === true ||
+      (!!initialPosition?.anchor && !initialPosition.followingEnd),
+  );
+
+  const hiddenIds = new Set(props.artifact === null ? [] : [props.artifact.id]);
+  const window = windowLastExchange(props.items.filter(isMessageItem), {
+    id: (entry) => entry.item.id,
+    isMessage: () => true,
+    isUserMessage: (entry) => entry.item.type === "user_message",
+    hiddenIds,
+    expanded,
+  });
+  const totalMessages = props.items.filter(
+    (entry) => isMessageItem(entry) && !hiddenIds.has(entry.item.id),
+  ).length;
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (event.nativeEvent.layoutMeasurement.height <= 0) return;
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    if (dragged.current) nearBottomRef.current = distanceFromBottom <= 64;
+    offsetRef.current = Math.max(0, contentOffset.y);
+  };
+
+  const saveReading = () => {
+    if (!dragged.current) return;
+    saveSessionPassage(threadKey, {
+      offset: offsetRef.current,
+      followingEnd: nearBottomRef.current,
+      expanded,
+      anchor: visibleSessionAnchor(rowLayouts.current, offsetRef.current),
+    });
+  };
+  usePassageFlush(saveReading);
+  const showEarlier = (next: boolean) => {
+    if (next) nearBottomRef.current = false;
+    else rowLayouts.current.clear();
+    restoreAnchor.current = undefined;
+    dragged.current = true;
+    setExpanded(next);
+    saveSessionPassage(threadKey, {
+      offset: offsetRef.current,
+      followingEnd: nearBottomRef.current,
+      expanded: next,
+    });
+  };
+
+  useImperativeHandle(props.readerRef, () => () => {
+    const offset = offsetRef.current;
+    const anchor = visibleSessionAnchor(rowLayouts.current, offset);
+    return () => {
+      const row = anchor && rowLayouts.current.get(anchor.id);
+      scrollRef.current?.scrollTo({
+        y: row && anchor ? restoredSessionOffset(row, anchor.inset) : offset,
+        animated: false,
+      });
+    };
+  });
+  return (
+    <ScrollView
+      ref={scrollRef}
+      className="min-h-0 flex-1"
+      contentContainerClassName="gap-3 px-4 py-3"
+      keyboardDismissMode="interactive"
+      keyboardShouldPersistTaps="handled"
+      contentOffset={initialPosition == null ? undefined : { x: 0, y: initialPosition.offset }}
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+      scrollEventThrottle={100}
+      onScrollBeginDrag={() => {
+        dragged.current = true;
+        restoreAnchor.current = undefined;
+      }}
+      onScrollEndDrag={(e) => {
+        handleScroll(e);
+        saveReading();
+      }}
+      onMomentumScrollEnd={(e) => {
+        handleScroll(e);
+        saveReading();
+      }}
+      onScroll={handleScroll}
+      onContentSizeChange={() => {
+        if (!dragged.current && initialPosition && !initialPosition.followingEnd) {
+          const anchor = restoreAnchor.current;
+          const row = anchor && rowLayouts.current.get(anchor.id);
+          scrollRef.current?.scrollTo({
+            y: row && anchor ? restoredSessionOffset(row, anchor.inset) : initialPosition.offset,
+            animated: false,
+          });
+        } else if (nearBottomRef.current) {
+          scrollRef.current?.scrollToEnd({ animated: false });
+        }
+      }}
+    >
+      {window.earlierCount > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => showEarlier(true)}
+          className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
+        >
+          <Text textRole="footnote" className="text-foreground-muted">
+            {gt("Show earlier ({count})", { count: window.earlierCount })}
+          </Text>
+        </Pressable>
+      ) : expanded && totalMessages > 2 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => showEarlier(false)}
+          className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
+        >
+          <Text textRole="footnote" className="text-foreground-muted">
+            {gt("Hide earlier")}
+          </Text>
+        </Pressable>
+      ) : null}
+      {window.entries.map((entry) => (
+        <View
+          key={entry.item.id}
+          onLayout={(event) => {
+            const { y, height } = event.nativeEvent.layout;
+            rowLayouts.current.set(entry.item.id, { y, height });
+            const anchor = restoreAnchor.current;
+            if (anchor?.id === entry.item.id) {
+              scrollRef.current?.scrollTo({
+                y: restoredSessionOffset({ y, height }, anchor.inset),
+                animated: false,
+              });
+            }
+          }}
+        >
+          {entry.item.type === "user_message" ? (
+            <View
+              key={entry.item.id}
+              className="max-w-[88%] self-end rounded-2xl bg-secondary px-3 py-2"
+            >
+              <Text selectable textRole="body" className="text-foreground">
+                {entry.item.text}
+              </Text>
+              <View className="self-end">
+                <MessageMoreButton
+                  target={{
+                    messageId: entry.item.id,
+                    itemId: entry.item.id,
+                    role: "user",
+                    text: entry.item.text,
+                    streaming: false,
+                  }}
+                  iconSize={16}
+                />
+              </View>
+            </View>
+          ) : (
+            <AssistantReply
+              key={entry.item.id}
+              threadRef={props.threadRef}
+              item={entry.item}
+              evidenceReply={entry}
+              send={send}
+              onQuoteIntoComposer={focusComposer}
+              onOpenMessageActions={setActionTarget}
+            />
+          )}
+        </View>
+      ))}
+      {working && !PERSONAL_SHELL ? (
+        <View className="flex-row items-center gap-2" accessibilityRole="progressbar">
+          <AppActivityIndicator size="small" />
+          <Text textRole="footnote" className="text-foreground-muted">
+            {gt("Working")}
+          </Text>
+        </View>
+      ) : null}
+      {props.children}
+    </ScrollView>
+  );
+}
+
 /**
  * A lane's or the plate's content: the pinned reply over the last exchange ("Show earlier"
  * reveals the rest) and a voice-capable composer. Messages follow the thread's own event stream.
@@ -165,7 +449,6 @@ export function SessionThreadBody(props: {
   readonly emptyPin: string | null;
   readonly composerPlaceholder: string;
 }) {
-  const gt = useGT();
   const registry = useContext(RegistryContext);
   const settings = usePersonalThreadSettings();
   const readingKey = useReadingKey();
@@ -173,33 +456,10 @@ export function SessionThreadBody(props: {
   const config = useAtomValue(serverEnvironment.configValueAtom(props.threadRef.environmentId));
   const send = useLaneSend(props.threadRef);
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const readerRef = useRef<CapturePassage>(null);
   const inputRef = useRef<TextInputInstance>(null);
   const threadKey = scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId);
-  const [initialPosition] = useState(() => readSessionPassage(threadKey));
-  const rowLayouts = useRef(new Map<string, { y: number; height: number }>());
-  const restoreAnchor = useRef(initialPosition?.followingEnd ? undefined : initialPosition?.anchor);
-  const dragged = useRef(false);
-
-  const nearBottomRef = useRef(initialPosition?.followingEnd ?? true);
-  const offsetRef = useRef(initialPosition?.offset ?? 0);
-  const [expanded, setExpanded] = useState(
-    initialPosition?.expanded === true ||
-      (!!initialPosition?.anchor && !initialPosition.followingEnd),
-  );
   const [actionTarget, setActionTarget] = useState<MessageActionTarget | null>(null);
-
-  const hiddenIds = new Set(props.artifact === null ? [] : [props.artifact.id]);
-  const window = windowLastExchange(props.items.filter(isMessageItem), {
-    id: (entry) => entry.item.id,
-    isMessage: () => true,
-    isUserMessage: (entry) => entry.item.type === "user_message",
-    hiddenIds,
-    expanded,
-  });
-  const totalMessages = props.items.filter(
-    (entry) => isMessageItem(entry) && !hiddenIds.has(entry.item.id),
-  ).length;
   const working = shell !== null && threadRuntimeIsActive(shell.runtime);
   const waitingOnRequest =
     shell !== null &&
@@ -208,42 +468,6 @@ export function SessionThreadBody(props: {
       shell.hasActionableProposedPlan ||
       (shell.pendingSubagentRequest ?? null) !== null);
   const focusComposer = () => inputRef.current?.focus();
-
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-    nearBottomRef.current = distanceFromBottom <= 64;
-    offsetRef.current = Math.max(0, contentOffset.y);
-  };
-
-  const saveReading = () => {
-    if (!dragged.current) return;
-    saveSessionPassage(threadKey, {
-      offset: offsetRef.current,
-      followingEnd: nearBottomRef.current,
-      expanded,
-      anchor: visibleSessionAnchor(rowLayouts.current, offsetRef.current),
-    });
-  };
-  const saveReadingRef = useRef(saveReading);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush the current passage when the OS backgrounds or unmounts the pane.
-  useEffect(() => {
-    saveReadingRef.current = saveReading;
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state !== "active") saveReadingRef.current();
-    });
-    return () => subscription.remove();
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a lane unmounted by the pager keeps its last reading position.
-  useEffect(() => () => saveReadingRef.current(), []);
-  const showEarlier = (next: boolean) => {
-    setExpanded(next);
-    saveSessionPassage(threadKey, {
-      offset: offsetRef.current,
-      followingEnd: nearBottomRef.current,
-      expanded: next,
-    });
-  };
 
   const handleStop = () => {
     void interrupt({
@@ -281,13 +505,13 @@ export function SessionThreadBody(props: {
   let pin: ReactNode = null;
   if (props.artifact !== null && !props.pinCollapsed) {
     pin = (
-      <ScrollView
-        key={focusPin ? props.artifact.id : undefined}
-        style={focusPin ? undefined : { maxHeight: props.pinMaxHeight }}
-        className={focusPin ? "min-h-0 flex-1" : "shrink-0 border-b border-border"}
-        keyboardDismissMode="interactive"
-        contentContainerClassName="px-4 py-3"
-        keyboardShouldPersistTaps="handled"
+      <PinnedReader
+        key={props.artifact.id}
+        threadKey={threadKey}
+        messageId={props.artifact.id}
+        focusPin={focusPin}
+        pinMaxHeight={props.pinMaxHeight}
+        readerRef={focusPin ? readerRef : undefined}
       >
         <PinnedReply
           threadRef={props.threadRef}
@@ -300,7 +524,7 @@ export function SessionThreadBody(props: {
         />
         {focusPin && waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
         {focusPin ? props.pinnedFooter : null}
-      </ScrollView>
+      </PinnedReader>
     );
   } else if (props.artifact === null && props.emptyPin !== null) {
     pin = (
@@ -315,118 +539,21 @@ export function SessionThreadBody(props: {
       <PersonalThreadContext value={sheetActions}>
         <View className="min-h-0 flex-1">
           {pin}
-          <ScrollView
-            ref={scrollRef}
-            className={focusPin ? "hidden" : "min-h-0 flex-1"}
-            accessibilityElementsHidden={focusPin}
-            importantForAccessibility={focusPin ? "no-hide-descendants" : "auto"}
-            contentContainerClassName="gap-3 px-4 py-3"
-            keyboardDismissMode="interactive"
-            keyboardShouldPersistTaps="handled"
-            contentOffset={
-              initialPosition == null ? undefined : { x: 0, y: initialPosition.offset }
-            }
-            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-            scrollEventThrottle={100}
-            onScrollBeginDrag={() => {
-              dragged.current = true;
-              restoreAnchor.current = undefined;
-            }}
-            onScrollEndDrag={(e) => {
-              handleScroll(e);
-              saveReading();
-            }}
-            onMomentumScrollEnd={(e) => {
-              handleScroll(e);
-              saveReading();
-            }}
-            onScroll={handleScroll}
-            onContentSizeChange={() => {
-              if (!focusPin && !expanded && nearBottomRef.current) {
-                scrollRef.current?.scrollToEnd({ animated: false });
-              }
-            }}
-          >
-            {window.earlierCount > 0 ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => showEarlier(true)}
-                className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
-              >
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {gt("Show earlier ({count})", { count: window.earlierCount })}
-                </Text>
-              </Pressable>
-            ) : expanded && totalMessages > 2 ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => showEarlier(false)}
-                className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
-              >
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {gt("Hide earlier")}
-                </Text>
-              </Pressable>
-            ) : null}
-            {window.entries.map((entry) => (
-              <View
-                key={entry.item.id}
-                onLayout={(event) => {
-                  const { y, height } = event.nativeEvent.layout;
-                  rowLayouts.current.set(entry.item.id, { y, height });
-                  const anchor = restoreAnchor.current;
-                  if (anchor?.id === entry.item.id) {
-                    scrollRef.current?.scrollTo({
-                      y: restoredSessionOffset({ y, height }, anchor.inset),
-                      animated: false,
-                    });
-                  }
-                }}
-              >
-                {entry.item.type === "user_message" ? (
-                  <View
-                    key={entry.item.id}
-                    className="max-w-[88%] self-end rounded-2xl bg-secondary px-3 py-2"
-                  >
-                    <Text selectable textRole="body" className="text-foreground">
-                      {entry.item.text}
-                    </Text>
-                    <View className="self-end">
-                      <MessageMoreButton
-                        target={{
-                          messageId: entry.item.id,
-                          itemId: entry.item.id,
-                          role: "user",
-                          text: entry.item.text,
-                          streaming: false,
-                        }}
-                        iconSize={16}
-                      />
-                    </View>
-                  </View>
-                ) : (
-                  <AssistantReply
-                    key={entry.item.id}
-                    threadRef={props.threadRef}
-                    item={entry.item}
-                    evidenceReply={entry}
-                    send={send}
-                    onQuoteIntoComposer={focusComposer}
-                    onOpenMessageActions={setActionTarget}
-                  />
-                )}
-              </View>
-            ))}
-            {working && !PERSONAL_SHELL ? (
-              <View className="flex-row items-center gap-2" accessibilityRole="progressbar">
-                <AppActivityIndicator size="small" />
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {gt("Working")}
-                </Text>
-              </View>
-            ) : null}
-            {!focusPin && waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
-          </ScrollView>
+          {!focusPin ? (
+            <ConversationReader
+              threadKey={threadKey}
+              items={props.items}
+              artifact={props.artifact}
+              threadRef={props.threadRef}
+              send={send}
+              focusComposer={focusComposer}
+              setActionTarget={setActionTarget}
+              working={working}
+              readerRef={readerRef}
+            >
+              {waitingOnRequest && shell ? <SessionRequests shell={shell} /> : null}
+            </ConversationReader>
+          ) : null}
           {PERSONAL_SHELL && shell ? (
             <FocusedApprovalEntry
               key={threadKey}
@@ -435,15 +562,10 @@ export function SessionThreadBody(props: {
               captureReturn={() => {
                 const input = inputRef.current;
                 const wasFocused = input?.isFocused();
-                const reader = scrollRef.current;
-                const offset = offsetRef.current;
-                const anchor = visibleSessionAnchor(rowLayouts.current, offset);
+                const restore = readerRef.current?.();
                 return () => {
-                  if (!reader || scrollRef.current !== reader) return;
                   if (wasFocused) input?.focus();
-                  const row = anchor && rowLayouts.current.get(anchor.id);
-                  const y = row && anchor ? restoredSessionOffset(row, anchor.inset) : offset;
-                  reader.scrollTo({ y, animated: false });
+                  restore?.();
                 };
               }}
             />

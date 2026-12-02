@@ -11,6 +11,33 @@ export interface SessionReadingPosition {
   readonly anchor?: { readonly id: string; readonly inset: number };
 }
 
+export type SessionView = "pinned" | "conversation";
+
+export function readSessionView(key: string): SessionView {
+  return readDeviceMark("session.view:" + key) === "conversation" ? "conversation" : "pinned";
+}
+
+export function saveSessionView(key: string, view: SessionView) {
+  writeDeviceMark("session.view:" + key, view);
+}
+
+export function readPinnedOffset(key: string, messageId: string): number {
+  const mark = readDeviceMark("session.pin:" + key);
+  return mark &&
+    typeof mark === "object" &&
+    "id" in mark &&
+    mark.id === messageId &&
+    "offset" in mark &&
+    typeof mark.offset === "number" &&
+    Number.isFinite(mark.offset)
+    ? Math.max(0, mark.offset)
+    : 0;
+}
+
+export function savePinnedOffset(key: string, messageId: string, offset: number) {
+  writeDeviceMark("session.pin:" + key, { id: messageId, offset });
+}
+
 export function lanePosition(coordinator: string, source: SessionLaneSource): LanePagerPosition {
   const value = readDeviceMark("session.lane:" + JSON.stringify([coordinator, source]));
   return value &&

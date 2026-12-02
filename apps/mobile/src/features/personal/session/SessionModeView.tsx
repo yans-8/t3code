@@ -1,4 +1,5 @@
-import { SessionContinuation } from "./SessionContinuation";
+import { createClosedLaneNotices, type ClosedLaneNotice, type LaneUndo } from "./closedLaneNotice";
+import { SessionContinuation, SessionActionsMenu } from "./SessionContinuation";
 import { ContinuationStatus } from "../../threads/personal/ContinuationStatus";
 import { OpenPlateLaneContext } from "./SessionPlateCard";
 import { ReadingStopButton } from "../../threads/personal/ReadingStopButton";
@@ -25,7 +26,10 @@ import {
   type SessionLaneSource,
   splitLanes,
 } from "@t3tools/client-runtime/personal/session-mode";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "../../../lib/appHaptics";
@@ -81,12 +85,6 @@ interface Lane {
   readonly ref: ScopedThreadRef;
   readonly title: string;
   readonly status: "working" | "waiting" | "ready";
-}
-
-interface ClosedNotice {
-  readonly id: number;
-  readonly lane: Lane;
-  readonly undo: "unarchive" | "unsettle" | null;
 }
 
 /** Narrower than this, the lanes page one per screen and the plate comes down as a sheet. */
@@ -147,6 +145,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const source: SessionLaneSource = AsyncResult.isSuccess(preferences)
     ? (preferences.value.sessionLaneSource ?? "session")
     : "session";
+  const openLaneDetail = useOpenLaneThread();
   const coordinatorShell = useQuietThreadShell(coordinator);
   const readiness = useEnvironmentShellReadiness(coordinator.environmentId);
   const shellsLive = readiness.status === "live";
@@ -187,13 +186,12 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const [closingKeys, setClosingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const recentlyAnnouncedRef = useRef<string | null>(null);
 
-  const [notice, setNotice] = useState<ClosedNotice | null>(null);
-  const nextNoticeId = useRef(0);
+  const [notice, setNotice] = useState<ClosedLaneNotice<Lane> | null>(null);
+  const [notices] = useState(() => createClosedLaneNotices<Lane>(setNotice));
 
-  const showClosedNotice = (lane: Lane, undo: "unarchive" | "unsettle" | null) => {
-    nextNoticeId.current += 1;
+  const showClosedNotice = (lane: Lane, undo: LaneUndo) => {
     recentlyAnnouncedRef.current = lane.key;
-    setNotice({ id: nextNoticeId.current, lane, undo });
+    notices.show(lane, undo);
   };
 
   const closeLane = async (lane: Lane) => {
@@ -219,29 +217,20 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the Closed notice offers Undo for five seconds, then goes
   useEffect(() => {
-    if (notice === null) return;
-    const timer = setTimeout(
-      () => setNotice((current) => (current?.id === notice.id ? null : current)),
-      CLOSED_NOTICE_MS,
-    );
+    if (notice?.phase !== "closed") return;
+    const timer = setTimeout(() => notices.dismiss(notice), CLOSED_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [notice]);
+  }, [notice, notices]);
 
-  const undoClose = async (closed: ClosedNotice) => {
-    setNotice(null);
-    const input = { environmentId: closed.lane.ref.environmentId };
+  const reopenLane = async (lane: Lane, undo: NonNullable<LaneUndo>) => {
+    const { environmentId, threadId } = lane.ref;
     const result =
-      closed.undo === "unsettle"
-        ? await unsettle({
-            ...input,
-            input: { threadId: closed.lane.ref.threadId, reason: "user" },
-          })
-        : await unarchive({ ...input, input: { threadId: closed.lane.ref.threadId } });
-    if (result._tag === "Failure") {
-      Dialog.alert(gt("Could not reopen the lane"), gt("The thread could not be reopened."));
-      return;
-    }
-    if (closed.undo === "unarchive") refreshArchivedThreadsForEnvironment(input.environmentId);
+      undo === "unsettle"
+        ? await unsettle({ environmentId, input: { threadId, reason: "user" } })
+        : await unarchive({ environmentId, input: { threadId } });
+    if (result._tag === "Failure") return false;
+    if (undo === "unarchive") refreshArchivedThreadsForEnvironment(environmentId);
+    return true;
   };
 
   // Also notice lanes closed externally (agent settling itself or coordinator refresh).
@@ -289,16 +278,9 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
     <OpenPlateLaneContext
       value={(ref) => {
         const key = scopedThreadKey(ref);
-        const next = {
-          key,
-          index: Math.max(
-            0,
-            sessionLanes.findIndex((lane) => lane.key === key),
-          ),
-        };
-        saveLanePosition(coordinatorKey, "session", next);
-        setPositions((current) => ({ ...current, session: next }));
-        if (source !== "session") setSource("session");
+        const index = lanes.findIndex((lane) => lane.key === key);
+        if (source === "session" && index >= 0) setPosition({ key, index });
+        else openLaneDetail(ref);
         close?.();
       }}
     >
@@ -319,7 +301,10 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
           style={{ paddingTop: insets.top, paddingBottom: bottomInset }}
         >
           <ReadingStopButton />
-          <ContinuationStatus environmentId={coordinator.environmentId} target={coordinator.threadId} />
+          <ContinuationStatus
+            environmentId={coordinator.environmentId}
+            target={coordinator.threadId}
+          />
           {width === null ? null : sideBySide ? (
             <WideSession
               title={coordinatorShell?.title ?? null}
@@ -328,7 +313,14 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
               setPosition={setPosition}
               lanes={lanes}
               closingKeys={closingKeys}
-              sessionMenu={coordinatorShell ? <SessionContinuation key={JSON.stringify([source, position.key])} shell={coordinatorShell} /> : null}
+              sessionMenu={
+                coordinatorShell ? (
+                  <SessionContinuation
+                    key={JSON.stringify([source, position.key])}
+                    shell={coordinatorShell}
+                  />
+                ) : null
+              }
               sourceToggle={sourceToggle}
               coordinatorPane={coordinatorPane}
               emptyLanes={emptyLanes}
@@ -344,7 +336,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
               source={source}
               lanes={lanes}
               closingKeys={closingKeys}
-              sessionMenu={coordinatorShell ? <SessionContinuation key={JSON.stringify([source, position.key])} shell={coordinatorShell} /> : null}
+              coordinatorShell={coordinatorShell}
               sourceToggle={sourceToggle}
               coordinatorPane={coordinatorPane}
               emptyLanes={emptyLanes}
@@ -362,19 +354,26 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
         >
           <Toast
             key={notice.id}
-            message={gt("Closed {title}", { title: notice.lane.title })}
-            {...(notice.undo === null
-              ? {}
-              : {
+            message={
+              notice.phase === "reopening"
+                ? gt("Reopening…")
+                : notice.phase === "failed"
+                  ? gt("Could not reopen {title}", { title: notice.lane.title })
+                  : gt("Closed {title}", { title: notice.lane.title })
+            }
+            busy={notice.phase === "reopening"}
+            tone={notice.phase === "failed" ? "danger" : "default"}
+            {...(notice.phase === "reopening"
+              ? { dismissMode: "button" as const }
+              : { dismissMode: "swipe" as const, onDismiss: () => notices.dismiss(notice) })}
+            {...(notice.undo !== null && notice.phase !== "reopening"
+              ? {
                   action: {
-                    label: gt("Undo"),
-                    onPress: () => {
-                      void undoClose(notice);
-                    },
+                    label: notice.phase === "failed" ? gt("Try again") : gt("Undo"),
+                    onPress: () => void notices.reopen(notice, reopenLane),
                   },
-                })}
-            dismissMode="swipe"
-            onDismiss={() => setNotice((current) => (current?.id === notice.id ? null : current))}
+                }
+              : {})}
           />
         </View>
       )}
@@ -527,7 +526,7 @@ function PhoneSession(props: {
   readonly lanes: ReadonlyArray<Lane>;
   readonly closingKeys: ReadonlySet<string>;
   readonly sourceToggle: ReactNode;
-  readonly sessionMenu: ReactNode;
+  readonly coordinatorShell: EnvironmentThreadShell | null;
   readonly coordinatorPane: (close?: () => void) => ReactNode;
   readonly emptyLanes: ReactNode;
   readonly onDone: (lane: Lane) => void;
@@ -544,6 +543,16 @@ function PhoneSession(props: {
   const { position, setPosition } = props;
   const index = resolvePagerIndex(keys, position);
   const activeLane = props.lanes[index] ?? null;
+
+  const menuActions = {
+    onExit: props.onExit,
+    onOpenThread: activeLane ? () => openLaneThread(activeLane.ref) : undefined,
+  };
+  const sessionMenu = props.coordinatorShell ? (
+    <SessionContinuation key={activeLane?.key} shell={props.coordinatorShell} {...menuActions} />
+  ) : (
+    <SessionActionsMenu {...menuActions} />
+  );
 
   const pagerRef = useRef<ScrollViewInstance>(null);
 
@@ -622,12 +631,7 @@ function PhoneSession(props: {
                 <View className="min-w-0 flex-1 flex-row items-center gap-2 pl-2">
                   {props.sourceToggle}
                 </View>
-                {props.sessionMenu}
-                <IconButton
-                  icon="xmark"
-                  accessibilityLabel={gt("Exit session mode")}
-                  onPress={props.onExit}
-                />
+                {sessionMenu}
               </>
             ) : (
               <>
@@ -689,26 +693,14 @@ function PhoneSession(props: {
                   </View>
                 )}
                 {activeLane !== null ? (
-                  <>
-                    <IconButton
-                      icon="checkmark"
-                      accessibilityLabel={gt("Mark lane done")}
-                      disabled={props.closingKeys.has(activeLane.key)}
-                      onPress={() => props.onDone(activeLane)}
-                    />
-                    <IconButton
-                      icon="arrow.up.right"
-                      accessibilityLabel={gt("Open thread")}
-                      onPress={() => openLaneThread(activeLane.ref)}
-                    />
-                  </>
+                  <IconButton
+                    icon="checkmark"
+                    accessibilityLabel={gt("Mark lane done")}
+                    disabled={props.closingKeys.has(activeLane.key)}
+                    onPress={() => props.onDone(activeLane)}
+                  />
                 ) : null}
-                {props.sessionMenu}
-                <IconButton
-                  icon="xmark"
-                  accessibilityLabel={gt("Exit session mode")}
-                  onPress={props.onExit}
-                />
+                {sessionMenu}
               </>
             )}
           </View>

@@ -1,3 +1,4 @@
+import { readSessionView, saveSessionView } from "./sessionReadingPosition";
 import { SessionPlateCard } from "./SessionPlateCard";
 import { useAtomValue } from "@effect/atom-react";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
@@ -23,6 +24,18 @@ import {
   useLaneArtifact,
   useOpenLaneThread,
 } from "./SessionThreadPane";
+
+function useConversationView(threadRef: ScopedThreadRef) {
+  const key = scopedThreadKey(threadRef.environmentId, threadRef.threadId);
+  const [open, setOpen] = useState(() => readSessionView(key) === "conversation");
+  return [
+    open,
+    (next: boolean) => {
+      saveSessionView(key, next ? "conversation" : "pinned");
+      setOpen(next);
+    },
+  ] as const;
+}
 
 function MissingThread(props: { readonly state: "starting" | "loading" | "gone" }) {
   const gt = useGT();
@@ -58,7 +71,11 @@ export function SessionCoordinatorPane(props: {
       {shell === null ? (
         <MissingThread state={creating ? "starting" : props.settled ? "gone" : "loading"} />
       ) : (
-        <CoordinatorContent threadRef={props.threadRef} compact={props.compact === true} />
+        <CoordinatorContent
+          key={key}
+          threadRef={props.threadRef}
+          compact={props.compact === true}
+        />
       )}
     </View>
   );
@@ -70,7 +87,7 @@ function CoordinatorContent(props: {
 }) {
   const gt = useGT();
   const { items, artifact } = useLaneArtifact(props.threadRef, "plate");
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useConversationView(props.threadRef);
   const canToggle = artifact !== null;
   const latestResponse =
     props.compact && canToggle
@@ -132,7 +149,7 @@ function CoordinatorContent(props: {
           accessibilityRole={canToggle ? "button" : undefined}
           accessibilityState={canToggle ? { expanded: !collapsed } : undefined}
           disabled={!canToggle}
-          onPress={() => setCollapsed((value) => !value)}
+          onPress={() => setCollapsed(!collapsed)}
           className="h-11 flex-row items-center gap-2 border-b border-border px-4"
         >
           {canToggle ? (
@@ -191,6 +208,7 @@ export function SessionLanePane(props: {
         <MissingThread state="gone" />
       ) : (
         <LaneContent
+          key={scopedThreadKey(props.threadRef.environmentId, props.threadRef.threadId)}
           {...props}
           title={shell.title}
           working={threadRuntimeIsActive(shell.runtime)}
@@ -213,7 +231,7 @@ function LaneContent(props: {
   const gt = useGT();
   const openLaneThread = useOpenLaneThread();
   const { items, artifact } = useLaneArtifact(props.threadRef, "item");
-  const [conversationOpen, setConversationOpen] = useState(false);
+  const [conversationOpen, setConversationOpen] = useConversationView(props.threadRef);
   const collapsible = props.compact && artifact !== null;
   const collapsed = collapsible && conversationOpen;
   const summary = collapsed ? laneArtifactSummary(artifact) : null;
@@ -234,7 +252,7 @@ function LaneContent(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Conversation")}
-      onPress={() => setConversationOpen((value) => !value)}
+      onPress={() => setConversationOpen(!conversationOpen)}
       className="min-h-11 flex-row items-center gap-1.5 px-4 active:opacity-70"
     >
       <SymbolView
@@ -262,7 +280,7 @@ function LaneContent(props: {
               accessibilityLabel={
                 collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")
               }
-              onPress={() => setConversationOpen((value) => !value)}
+              onPress={() => setConversationOpen(!conversationOpen)}
               className="min-h-12 min-w-0 flex-1 flex-row items-center gap-1.5 ps-3"
             >
               <SymbolView

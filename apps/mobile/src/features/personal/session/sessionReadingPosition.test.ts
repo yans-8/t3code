@@ -36,3 +36,23 @@ describe("reopening a session after new events", () => {
     expect(rows.get(saved.anchor!.id)!.y + saved.anchor!.inset).toBe(244);
   });
 });
+
+it("restores each lane's chosen view and keeps its pin passage separate from Conversation", async () => {
+  const lane = "host:restored-lane";
+  const other = "second-host:restored-lane";
+  const first = await import("./sessionReadingPosition");
+  expect(first.readSessionView(lane)).toBe("pinned");
+  first.savePinnedOffset(lane, "card-v1", 187);
+  first.saveSessionView(lane, "conversation");
+  first.saveSessionPassage(lane, { offset: 93, followingEnd: false, expanded: false });
+  vi.resetModules();
+  const fresh = await import("./sessionReadingPosition");
+  expect(fresh.readSessionView(lane)).toBe("conversation");
+  expect(fresh.readSessionView(other)).toBe("pinned");
+  fresh.saveSessionView(lane, "pinned");
+  expect(fresh.readSessionView(lane)).toBe("pinned");
+  expect(fresh.readPinnedOffset(lane, "card-v1")).toBe(187);
+  expect(fresh.readSessionPassage(lane)?.offset).toBe(93);
+  expect(fresh.readPinnedOffset(lane, "card-v2")).toBe(0);
+  expect(fresh.readPinnedOffset(other, "card-v1")).toBe(0);
+});
