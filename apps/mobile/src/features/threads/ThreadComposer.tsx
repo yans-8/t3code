@@ -46,7 +46,10 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { selectThreadModel } from "../../state/thread-model-selection";
-import { rememberModelOptions } from "../../state/use-model-option-memory";
+import {
+  rememberModelOptions,
+  withRememberedModelOptions,
+} from "../../state/use-model-option-memory";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   captureComposerDraftInsertion,
@@ -100,6 +103,7 @@ import {
   buildModelOptions,
   isModelSelectionUnavailable,
   serverConfigForCwd,
+  withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 import type { RemoteClientConnectionState } from "../../lib/connection";
@@ -853,6 +857,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
         speedDisabled={!props.canOperateThread || isSubmissionLocked || modelUnavailable}
+        holdModels={
+          props.isDraft || !props.canOperateThread || isSubmissionLocked
+            ? undefined
+            : modelOptions.filter(
+                (option) => option.selection.instanceId === currentModelSelection.instanceId,
+              )
+        }
+        onHoldSelectModel={(option) =>
+          selectThreadModel(
+            {
+              environmentId: props.environmentId,
+              threadId: props.selectedThread.id,
+              draftKey: composerDraftKey,
+            },
+            withStoredThreadModelOptions(
+              withRememberedModelOptions(option.selection),
+              props.selectedThread.modelSelection,
+            ),
+          )
+        }
         onSpeedChange={(options) => {
           if (props.isDraft) {
             props.onDraftModelOptionsChange?.(options);

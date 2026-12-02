@@ -42,7 +42,9 @@ export function ComposerInlineControl(props: {
   /** Show only the icon and chevron; the label still names the control for accessibility. */
   readonly iconOnly?: boolean;
   readonly maxWidth?: ViewStyle["maxWidth"];
-  readonly onPress?: () => void;
+  readonly onPress?: PressableProps["onPress"];
+  /** Lets a long-press Menu watch the touch that wraps this control. */
+  readonly onTouchStart?: PressableProps["onTouchStart"];
   readonly selected?: boolean;
   readonly static?: boolean;
   readonly chevronDirection?: "down" | "right";
@@ -73,6 +75,7 @@ export function ComposerInlineControl(props: {
         )}
         disabled={props.disabled || props.static}
         onPress={props.onPress}
+        onTouchStart={props.onTouchStart}
         style={{ opacity: props.disabled ? 0.45 : 1 }}
       >
         {props.renderIcon ? (
