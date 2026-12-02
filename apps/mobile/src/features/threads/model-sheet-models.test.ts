@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ModelOption } from "../../lib/modelOptions";
-import { modelSheetAccountName, modelSheetAccounts, modelSheetRows } from "./model-sheet-models";
+import {
+  modelSheetAccountName,
+  modelSheetAccounts,
+  modelSheetLabel,
+  modelSheetRows,
+} from "./model-sheet-models";
 
 const options = (driver: string, slugs: readonly string[]) =>
   slugs.map(
@@ -83,5 +88,18 @@ describe("account tabs", () => {
         group("Sonam's Codex", "codex"),
       ]).map((entry) => modelSheetAccountName(entry.providerLabel)),
     ).toEqual(["Claude", "Sonam", "Yan", "Gemini"]);
+  });
+});
+
+describe("modelSheetLabel", () => {
+  it("drops the provider from the name", () => {
+    const [claude] = options("claudeAgent", ["claude-opus-5-5"]);
+    const [codex] = options("codex", ["gpt-6.1-terra"]);
+    const [gemini] = options("antigravity", ["gemini-4-neon"]);
+    expect([claude!, codex!, gemini!].map(modelSheetLabel)).toEqual([
+      "Opus 5.5",
+      "Terra 6.1",
+      "Neon 4",
+    ]);
   });
 });

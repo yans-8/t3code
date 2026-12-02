@@ -26,7 +26,7 @@ import {
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "../../lib/appHaptics";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -94,7 +94,13 @@ import {
   tightestProviderQuota,
   type ProviderQuota,
 } from "./thread-settings-sheet-state";
-import { modelSheetAccountName, modelSheetAccounts, modelSheetRows } from "./model-sheet-models";
+import { ProviderIcon } from "../../components/ProviderIcon";
+import {
+  modelSheetAccountName,
+  modelSheetAccounts,
+  modelSheetLabel,
+  modelSheetRows,
+} from "./model-sheet-models";
 import { useHiddenModelOptions } from "../personal/hidden-model-options";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 
@@ -166,6 +172,7 @@ function Segments(props: {
   readonly items: ReadonlyArray<{
     readonly id: string;
     readonly label: string;
+    readonly icon?: ReactNode;
     readonly detail?: string | undefined;
     readonly low?: boolean | undefined;
     readonly selected: boolean;
@@ -190,16 +197,19 @@ function Segments(props: {
             )}
             onPress={item.onPress}
           >
-            <Text
-              className={cn(
-                "text-sm font-t3-semibold",
-                item.selected ? "text-primary-foreground" : "text-foreground-muted",
-              )}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {item.label}
-            </Text>
+            <View className="max-w-full flex-row items-center gap-1">
+              {item.icon}
+              <Text
+                className={cn(
+                  "shrink text-sm font-t3-semibold",
+                  item.selected ? "text-primary-foreground" : "text-foreground-muted",
+                )}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {item.label}
+              </Text>
+            </View>
             {item.detail ? (
               <Text
                 className={cn(
@@ -460,143 +470,154 @@ function ThreadSettingsContent(props: ThreadSettingsSessionProps) {
           cwd={workspaceScan.cwd}
         />
       ) : null}
-      <ScrollView
-        className="flex-1 bg-sheet"
-        style={READABLE_WIDTH_STYLE}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
-        refreshControl={
-          props.environmentId ? (
-            <RefreshControl refreshing={isRefreshing} onRefresh={refreshProviders} />
-          ) : undefined
-        }
-      >
-        {accounts.length > 1 ? (
-          <>
-            <SectionTitle title={gt("Account")} />
-            <Segments
-              items={accounts.map((group) => {
-                const quota = quotaFor(group.providerKey);
-                return {
-                  id: group.providerKey,
-                  label: modelSheetAccountName(group.providerLabel),
-                  detail: quota?.text,
-                  low: quota?.low,
-                  selected: group === account,
-                  onPress: () => {
-                    void Haptics.selectionAsync();
-                    setBrowsedKey(group.providerKey);
-                  },
-                };
-              })}
-            />
-          </>
-        ) : null}
-        {resets ? (
-          <Text className="mx-5 mt-1.5 text-xs text-danger-foreground">{resets}</Text>
-        ) : null}
-        <SectionTitle title={gt("Model")} />
-        <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
-          {rows.map((option, index) => (
-            <ChoiceRow
-              key={option.key}
-              label={option.label}
-              {...(option.isUnavailable
-                ? { description: gt("Unavailable", { $context: "model cannot be used" }) }
-                : {})}
-              disabled={option.isUnavailable === true}
-              selected={isApplied(option)}
-              isLast={index === rows.length - 1}
-              onPress={() => pressModel(option)}
-            />
-          ))}
-          {rows.length === 0 ? (
-            <Text className="px-4 py-3 text-sm text-foreground-muted">
-              {gt("No available models")}
-            </Text>
+      {/* Anchored to the bottom: rarely changed settings on top, the thumb reaches the rest. */}
+      <View className="flex-1 justify-end bg-sheet">
+        <ScrollView
+          style={[READABLE_WIDTH_STYLE, { flexGrow: 0 }]}
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+          refreshControl={
+            props.environmentId ? (
+              <RefreshControl refreshing={isRefreshing} onRefresh={refreshProviders} />
+            ) : undefined
+          }
+        >
+          <ChatGptSharingStatus provider={selectedProvider} />
+          {viewingApplied ? (
+            <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+              {otherDescriptors.map((descriptor) =>
+                descriptor.type === "select" ? (
+                  <MenuRow
+                    key={descriptor.id}
+                    label={descriptor.label}
+                    value={
+                      getProviderOptionCurrentLabel(
+                        descriptor,
+                        props.selectedModel,
+                        reportedModelSelection,
+                      ) ?? ""
+                    }
+                    actions={selectRows(descriptor).map((row): MenuAction => ({
+                      id: row.id,
+                      title: row.label,
+                      state: row.selected ? "on" : "off",
+                    }))}
+                    onAction={(id) => applyOption(descriptor.id, id)}
+                  />
+                ) : (
+                  <MenuRow
+                    key={descriptor.id}
+                    label={descriptor.label}
+                    value={
+                      descriptor.currentValue
+                        ? gt("On", { $context: "a model option is switched on" })
+                        : gt("Off", { $context: "a model option is switched off" })
+                    }
+                    actions={[
+                      {
+                        id: "on",
+                        title: gt("On", { $context: "a model option is switched on" }),
+                        state: descriptor.currentValue ? "on" : "off",
+                      },
+                      {
+                        id: "off",
+                        title: gt("Off", { $context: "a model option is switched off" }),
+                        state: descriptor.currentValue ? "off" : "on",
+                      },
+                    ]}
+                    onAction={(id) => applyOption(descriptor.id, id === "on")}
+                  />
+                ),
+              )}
+              <MenuRow
+                label={gt("Access", { $context: "agent permission mode setting" })}
+                value={runtimeLabel === undefined ? "" : m(runtimeLabel)}
+                actions={runtimeModeChoices.map((choice): MenuAction => ({
+                  id: choice.mode,
+                  title: m(choice.label),
+                  subtitle: choice.disabledReason ?? m(choice.description),
+                  state: choice.mode === runtimeMode ? "on" : "off",
+                  ...(choice.disabledReason !== undefined
+                    ? { attributes: { disabled: true } }
+                    : {}),
+                }))}
+                onAction={(id) => {
+                  const choice = runtimeModeChoices.find((candidate) => candidate.mode === id);
+                  if (!choice || choice.disabledReason !== undefined) return;
+                  void Haptics.selectionAsync();
+                  props.onUpdateRuntimeMode(choice.mode);
+                }}
+              />
+            </View>
           ) : null}
-        </View>
-        {updateNotice ? (
-          <Text className="mx-8 mt-2 text-xs text-foreground-muted">{updateNotice}</Text>
-        ) : null}
-        {viewingApplied && reasoning ? (
-          <>
-            <SectionTitle title={reasoning.label} />
-            <Segments
-              items={selectRows(reasoning).map((row) => ({
-                ...row,
-                onPress: () => applyOption(reasoning.id, row.id),
-              }))}
-            />
-          </>
-        ) : null}
-        {viewingApplied ? (
-          <View className="mx-4 mt-4 overflow-hidden rounded-2xl bg-grouped-card">
-            {otherDescriptors.map((descriptor) =>
-              descriptor.type === "select" ? (
-                <MenuRow
-                  key={descriptor.id}
-                  label={descriptor.label}
-                  value={
-                    getProviderOptionCurrentLabel(
-                      descriptor,
-                      props.selectedModel,
-                      reportedModelSelection,
-                    ) ?? ""
-                  }
-                  actions={selectRows(descriptor).map((row): MenuAction => ({
-                    id: row.id,
-                    title: row.label,
-                    state: row.selected ? "on" : "off",
-                  }))}
-                  onAction={(id) => applyOption(descriptor.id, id)}
-                />
-              ) : (
-                <MenuRow
-                  key={descriptor.id}
-                  label={descriptor.label}
-                  value={
-                    descriptor.currentValue
-                      ? gt("On", { $context: "a model option is switched on" })
-                      : gt("Off", { $context: "a model option is switched off" })
-                  }
-                  actions={[
-                    {
-                      id: "on",
-                      title: gt("On", { $context: "a model option is switched on" }),
-                      state: descriptor.currentValue ? "on" : "off",
-                    },
-                    {
-                      id: "off",
-                      title: gt("Off", { $context: "a model option is switched off" }),
-                      state: descriptor.currentValue ? "off" : "on",
-                    },
-                  ]}
-                  onAction={(id) => applyOption(descriptor.id, id === "on")}
-                />
-              ),
-            )}
-            <MenuRow
-              label={gt("Access", { $context: "agent permission mode setting" })}
-              value={runtimeLabel === undefined ? "" : m(runtimeLabel)}
-              actions={runtimeModeChoices.map((choice): MenuAction => ({
-                id: choice.mode,
-                title: m(choice.label),
-                subtitle: choice.disabledReason ?? m(choice.description),
-                state: choice.mode === runtimeMode ? "on" : "off",
-                ...(choice.disabledReason !== undefined ? { attributes: { disabled: true } } : {}),
-              }))}
-              onAction={(id) => {
-                const choice = runtimeModeChoices.find((candidate) => candidate.mode === id);
-                if (!choice || choice.disabledReason !== undefined) return;
-                void Haptics.selectionAsync();
-                props.onUpdateRuntimeMode(choice.mode);
-              }}
-            />
+          <SectionTitle title={gt("Model")} />
+          <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+            {rows.map((option, index) => (
+              <ChoiceRow
+                key={option.key}
+                label={modelSheetLabel(option)}
+                {...(option.isUnavailable
+                  ? { description: gt("Unavailable", { $context: "model cannot be used" }) }
+                  : {})}
+                disabled={option.isUnavailable === true}
+                selected={isApplied(option)}
+                isLast={index === rows.length - 1}
+                onPress={() => pressModel(option)}
+              />
+            ))}
+            {rows.length === 0 ? (
+              <Text className="px-4 py-3 text-sm text-foreground-muted">
+                {gt("No available models")}
+              </Text>
+            ) : null}
           </View>
-        ) : null}
-        <ChatGptSharingStatus provider={selectedProvider} />
-      </ScrollView>
+          {updateNotice ? (
+            <Text className="mx-8 mt-2 text-xs text-foreground-muted">{updateNotice}</Text>
+          ) : null}
+          {resets ? (
+            <Text className="mx-5 mt-1.5 text-xs text-danger-foreground">{resets}</Text>
+          ) : null}
+          {viewingApplied && reasoning ? (
+            <>
+              <SectionTitle title={reasoning.label} />
+              <Segments
+                items={selectRows(reasoning).map((row) => ({
+                  ...row,
+                  onPress: () => applyOption(reasoning.id, row.id),
+                }))}
+              />
+            </>
+          ) : null}
+          {accounts.length > 1 ? (
+            <>
+              <SectionTitle title={gt("Account")} />
+              <Segments
+                items={accounts.map((group) => {
+                  const quota = quotaFor(group.providerKey);
+                  return {
+                    id: group.providerKey,
+                    label: modelSheetAccountName(group.providerLabel),
+                    icon: (
+                      <ProviderIcon
+                        provider={group.models[0]?.providerDriver}
+                        iconUrl={group.models[0]?.providerIconUrl}
+                        size={14}
+                      />
+                    ),
+                    detail: quota?.text,
+                    low: quota?.low,
+                    selected: group === account,
+                    onPress: () => {
+                      void Haptics.selectionAsync();
+                      setBrowsedKey(group.providerKey);
+                    },
+                  };
+                })}
+              />
+            </>
+          ) : null}
+        </ScrollView>
+      </View>
     </>
   );
 }

@@ -75,3 +75,12 @@ export function modelSheetAccounts<
 export function modelSheetAccountName(providerLabel: string): string {
   return providerLabel.replace(/['’]s Codex$/u, "");
 }
+
+/** "Claude Opus 5.5" reads as "Opus 5.5": the account tab already names the provider. */
+export function modelSheetLabel(option: ModelOption): string {
+  const families = FAMILIES[option.providerDriver];
+  const match = families?.pattern.exec(option.selection.model)?.groups;
+  if (!match?.family || !match.version) return option.label;
+  const family = match.family.charAt(0).toUpperCase() + match.family.slice(1);
+  return `${family} ${match.version.replace(/-/gu, ".")}`;
+}
