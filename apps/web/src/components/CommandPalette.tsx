@@ -1625,7 +1625,8 @@ function OpenCommandPaletteDialog(props: {
             (promptLinkProjectRef
               ? providersByEnvironment.get(promptLinkProjectRef.environmentId)
               : undefined) ?? [],
-          threadModelSelection: activeThread?.modelSelection ?? null,
+          threadModelSelection:
+            activeThread?.nextModelSelection ?? activeThread?.modelSelection ?? null,
           threadStarted: threadHasStarted(activeThread),
         };
   const plainPromptLink = promptLinkInput

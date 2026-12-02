@@ -73,6 +73,7 @@ const state = vi.hoisted(() => ({
     lineage: { rootThreadId: "thread", parentThreadId: null, relationshipToParent: null },
     projectId: "project",
     modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+    nextModelSelection: undefined as ModelSelection | undefined,
     runtimeMode: "full-access",
     interactionMode: "default",
     runtime: null,
@@ -144,7 +145,7 @@ vi.mock("./preferences", async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
   return { mobilePreferencesAtom: Atom.make(AsyncResult.success({})) };
 });
-vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("react-native", () => ({ Alert: { alert: vi.fn() }, Platform: { OS: "android" } }));
 vi.mock("@effect/atom-react", async () => {
   const { appAtomRegistry } = await import("./atom-registry");
   return { useAtomValue: <A>(atom: Atom.Atom<A>) => appAtomRegistry.get(atom) };
@@ -267,6 +268,7 @@ beforeEach(() => {
   state.compactModel = null;
   state.compactDueAt = "";
   state.thread.latestRun = null;
+  state.thread.nextModelSelection = undefined;
   state.projection = null;
   state.serverConfig = {
     providers: [{ instanceId: "codex", driver: "codex", enabled: true }],
@@ -559,6 +561,22 @@ describe("mobile task permissions", () => {
         threadId: "thread",
         text: "Keep my draft",
       }),
+    );
+  });
+
+  it("sends with the synced model and reasoning when there is no local pick", async () => {
+    state.grantedEnvironments.add("secondary");
+    const selection: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-opus-5-5",
+      options: [{ id: "effort", value: "high" }],
+    };
+    state.thread.nextModelSelection = selection;
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    expect(composer.modelSelection).toEqual(selection);
+    expect(await composer.onSendMessage()).toBe("message");
+    expect(state.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ modelSelection: selection }),
     );
   });
 

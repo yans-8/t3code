@@ -202,6 +202,7 @@ it("saves a re-picked model again when its first save failed", async () => {
   const autoSave = expect.objectContaining({
     input: {
       threadId: thread.id,
+      nextMessage: true,
       modelSelection: expect.objectContaining({ instanceId: cursor, model: "auto-smart" }),
     },
   });
@@ -231,6 +232,7 @@ it("saves a pick of a seeded model the started thread does not show", async () =
       expect.objectContaining({
         input: {
           threadId: thread.id,
+          nextMessage: true,
           modelSelection: expect.objectContaining({ instanceId: cursor, model: "auto-smart" }),
         },
       }),

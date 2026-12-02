@@ -699,7 +699,9 @@ export function createThreadEnvironmentAtoms<R, E>(
     // Shown at once, so a composer that releases its accepted pick keeps showing it.
     setModelSelection: optimistic.wrap(commands.setModelSelection, (thread, input) => ({
       ...thread,
-      modelSelection: input.modelSelection,
+      ...(input.nextMessage === true
+        ? { nextModelSelection: input.modelSelection }
+        : { modelSelection: input.modelSelection, nextModelSelection: null }),
     })),
   };
 }

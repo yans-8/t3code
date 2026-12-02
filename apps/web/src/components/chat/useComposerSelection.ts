@@ -185,10 +185,13 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       : null;
     const shownInstanceId =
       draft?.activeProvider ??
+      activeThread.nextModelSelection?.instanceId ??
       activeRuntime?.providerInstanceId ??
       activeThread.modelSelection.instanceId;
     const shownSelection =
-      draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
+      draft?.modelSelectionByProvider[shownInstanceId] ??
+      activeThread.nextModelSelection ??
+      activeThread.modelSelection;
     const presetOptions = options?.modelOptions;
     if (
       !resolvedModel ||
@@ -208,22 +211,18 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     }
     const rememberedOptions =
       useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[resolvedModel];
-    const threadSelection = activeThread.modelSelection;
-    // This pick replaces the stored options, so the thread's own model carries them over.
+    const threadSelection = [activeThread.nextModelSelection, activeThread.modelSelection].find(
+      (selection) =>
+        selection?.instanceId === instanceId &&
+        entry !== undefined &&
+        isSameModel(
+          { providers: providerStatuses, selectedProvider: entry.driver, settings },
+          selection,
+          { instanceId, model: resolvedModel },
+        ),
+    );
     const pickOptions =
-      presetOptions !== undefined
-        ? presetOptions
-        : rememberedOptions !== undefined && rememberedOptions.length > 0
-          ? rememberedOptions
-          : threadSelection.instanceId === instanceId &&
-              entry !== undefined &&
-              isSameModel(
-                { providers: providerStatuses, selectedProvider: entry.driver, settings },
-                threadSelection,
-                { instanceId, model: resolvedModel },
-              )
-            ? threadSelection.options
-            : undefined;
+      presetOptions ?? (rememberedOptions?.length ? rememberedOptions : threadSelection?.options);
     const nextModelSelection: ModelSelection =
       pickOptions !== undefined && pickOptions.length > 0
         ? { instanceId, model: resolvedModel, options: [...pickOptions] }

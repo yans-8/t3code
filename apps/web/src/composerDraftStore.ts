@@ -4625,7 +4625,11 @@ export function subscribeComposerDraftModelReconciliation(input: {
       const pick = draft.modelSelectionByProvider[draft.activeProvider];
       if (!ref || !pick || !threadKeys.has(key)) continue;
       const thread = get(input.threadShellAtom(ref));
-      if (!thread || !draftModelPickMatchesThread(pick, thread.modelSelection)) continue;
+      if (
+        !thread ||
+        !draftModelPickMatchesThread(pick, thread.nextModelSelection ?? thread.modelSelection)
+      )
+        continue;
       // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
       // Status and selection must come from the same emission; derived atoms can update apart.
@@ -4636,7 +4640,10 @@ export function subscribeComposerDraftModelReconciliation(input: {
       );
       if (
         authoritativeThread &&
-        draftModelPickMatchesThread(pick, authoritativeThread.modelSelection)
+        draftModelPickMatchesThread(
+          pick,
+          authoritativeThread.nextModelSelection ?? authoritativeThread.modelSelection,
+        )
       ) {
         matches.push([key, draft]);
       }

@@ -1488,6 +1488,7 @@ export default function ChatView(props: ChatViewProps) {
     entries: providerInstanceEntries,
     candidateInstanceIds: [
       selectedProviderByThreadId,
+      activeThread?.nextModelSelection?.instanceId,
       activeRuntime?.providerInstanceId,
       activeThreadModelInstanceId,
       activeProjectDefaultModelSelection?.instanceId,
@@ -1501,7 +1502,7 @@ export default function ChatView(props: ChatViewProps) {
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
-      activeThread?.modelSelection,
+      activeThread?.nextModelSelection ?? activeThread?.modelSelection,
     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
@@ -2731,6 +2732,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const pendingHandoffSelection =
     (composerModelSelectionApplies ? composerSelectedModelSelection : null) ??
+    activeThread?.nextModelSelection ??
     activeThread?.modelSelection;
   const pendingHandoffSelectionUsable = providerInstanceEntries.some(
     (entry) =>
@@ -4298,7 +4300,9 @@ export default function ChatView(props: ChatViewProps) {
                                 activeProjectDefaultModelSelection={
                                   activeProjectDefaultModelSelection
                                 }
-                                activeThreadModelSelection={activeThread?.modelSelection}
+                                activeThreadModelSelection={
+                                  activeThread?.nextModelSelection ?? activeThread?.modelSelection
+                                }
                                 activeProjectId={activeProject?.id ?? null}
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}

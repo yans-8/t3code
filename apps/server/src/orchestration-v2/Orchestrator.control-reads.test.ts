@@ -82,8 +82,8 @@ const layerTest = Layer.mergeAll(
   ),
 );
 
-it.effect.each(
-  (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
+it.effect.each([
+  ...(["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
     [
       { active: true, selectionChange: "instance" },
       { active: false, selectionChange: "instance" },
@@ -91,7 +91,12 @@ it.effect.each(
       { active: true, selectionChange: "restart" },
     ].map((scenario) => ({ type, ...scenario })),
   ),
-)("$type $selectionChange ($active)", ({ type, active, selectionChange }) =>
+  ...[true, false].map((active) => ({
+    type: "thread.next-model-selection.set" as const,
+    active,
+    selectionChange: "instance",
+  })),
+])("$type $selectionChange ($active)", ({ type, active, selectionChange }) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -212,6 +217,9 @@ it.effect.each(
       instanceId:
         selectionChange === "instance" ? ProviderInstanceId.make("codex-other") : instanceId,
       model: selectionChange === "instance" ? modelSelection.model : "gpt-6",
+      ...(type === "thread.next-model-selection.set"
+        ? { options: [{ id: "reasoningEffort", value: "high" }] }
+        : {}),
     };
     const outcome = yield* orchestrator
       .dispatch({
@@ -222,7 +230,61 @@ it.effect.each(
       })
       .pipe(Effect.result);
     const after = yield* projections.getThreadProjection(threadId);
-    if (active && selectionChange !== "next-turn") {
+    if (type === "thread.next-model-selection.set") {
+      assert.ok(Result.isSuccess(outcome));
+      assert.deepEqual(after.thread.nextModelSelection, target);
+      assert.deepEqual(after.thread.modelSelection, modelSelection);
+      assert.equal(after.thread.providerInstanceId, instanceId);
+      assert.deepEqual(after.runs, before.runs);
+      assert.deepEqual(after.providerSessions, before.providerSessions);
+      assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+      assert.deepEqual((yield* projections.getThreadShell(threadId))?.nextModelSelection, target);
+
+      const messageId = MessageId.make("message:use-next-model");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("use-next-model"),
+        threadId,
+        messageId,
+        text: "Use the selection from the other device",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "mobile",
+        deliveryIntent: "auto",
+        dispatchMode: active
+          ? { type: "steer_active", targetRunId: runId }
+          : { type: "start_immediately" },
+      });
+      const sent = yield* projections.getThreadProjection(threadId);
+      const run = sent.runs.find((run) => run.userMessageId === messageId);
+      assert.deepEqual(run?.modelSelection, target);
+      if (active) {
+        assert.equal(run?.status, "queued");
+        assert.deepEqual(
+          sent.runs.find((run) => run.id === runId),
+          before.runs[0],
+        );
+        assert.deepEqual(sent.thread.modelSelection, modelSelection);
+        assert.deepEqual(sent.thread.nextModelSelection, target);
+
+        yield* projections.apply({
+          id: EventId.make("instance-switch:finished"),
+          type: "run.updated",
+          threadId,
+          runId,
+          occurredAt: now,
+          payload: { ...before.runs[0]!, status: "completed", completedAt: now },
+        });
+        yield* orchestrator.resumeQueuedRuns;
+        const resumed = yield* projections.getThreadProjection(threadId);
+        assert.equal(resumed.runs.find((item) => item.id === run?.id)?.status, "starting");
+        assert.deepEqual(resumed.thread.modelSelection, target);
+        assert.isNull(resumed.thread.nextModelSelection);
+      } else {
+        assert.deepEqual(sent.thread.modelSelection, target);
+        assert.isNull(sent.thread.nextModelSelection);
+      }
+    } else if (active && selectionChange !== "next-turn") {
       assert.deepEqual(
         after,
         before,

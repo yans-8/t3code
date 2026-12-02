@@ -85,7 +85,7 @@ import {
   managedRuntimeModeCeilingMessage,
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { draftModelPickMatchesThread, modelSelectionsEqual } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
@@ -682,6 +682,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.runtime-mode.set":
     case "thread.interaction-mode.set":
     case "thread.model-selection.set":
+    case "thread.next-model-selection.set":
     case "provider-session.detach":
     case "message.dispatch":
     case "notification.delivery.accept":
@@ -2848,6 +2849,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.thread.modelSelection,
         queuedRun.modelSelection,
       );
+      const usesNextModelSelection =
+        projection.thread.nextModelSelection != null &&
+        queuedMessage.createdBy === "user" &&
+        (queuedMessage.creationSource === "web" || queuedMessage.creationSource === "mobile") &&
+        queuedMessage.scheduledTaskId === undefined &&
+        queuedMessage.notification === undefined &&
+        queuedMessage.idleCompaction === undefined &&
+        queuedMessage.followsThreadSelection !== true &&
+        draftModelPickMatchesThread(projection.thread.nextModelSelection, queuedRun.modelSelection);
       // The picker may already have moved ahead of the native conversation.
       const switchFromActiveProvider =
         followsCurrent &&
@@ -3314,7 +3324,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : "Provider or model selection changed.";
       yield* writeSystemEvents(
         [
-          ...(selectionChanged
+          ...(selectionChanged || usesNextModelSelection
             ? [
                 {
                   type:
@@ -3328,6 +3338,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     ...projection.thread,
                     providerInstanceId: queuedRun.providerInstanceId,
                     modelSelection: queuedRun.modelSelection,
+                    ...(usesNextModelSelection ? { nextModelSelection: null } : {}),
                     updatedAt: now,
                   },
                 },
@@ -4537,6 +4548,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.runtime-mode.set"
           | "thread.interaction-mode.set"
           | "thread.model-selection.set"
+          | "thread.next-model-selection.set"
           | "provider.switch";
       }
     >,
@@ -4859,6 +4871,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           "cohort",
         );
       }
+    }
+
+    if (command.type === "thread.next-model-selection.set") {
+      yield* providerAdapters
+        .get(command.modelSelection.instanceId)
+        .pipe(mapDispatchError(command));
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.model-selection-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, nextModelSelection: command.modelSelection, updatedAt: now },
+      });
+      return;
     }
 
     const needsProviderState =
@@ -5654,6 +5684,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             providerInstanceId: command.modelSelection.instanceId,
             modelSelection: command.modelSelection,
+            ...(thread.nextModelSelection == null ? {} : { nextModelSelection: null }),
             updatedAt: now,
           };
       }
@@ -7419,6 +7450,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
+    const nextModelSelection =
+      command.createdBy === "user" &&
+      (command.creationSource === "web" || command.creationSource === "mobile") &&
+      command.notification === undefined &&
+      command.scheduledTaskId === undefined &&
+      command.manualContinuationOfRunId === undefined &&
+      command.restartContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      command.steerFollowUpOfRunId === undefined &&
+      command.idleCompaction === undefined
+        ? projection.thread.nextModelSelection
+        : undefined;
+    const requestedModelSelection = command.modelSelection ?? nextModelSelection ?? undefined;
+    const usesNextModelSelection =
+      nextModelSelection != null &&
+      requestedModelSelection !== undefined &&
+      draftModelPickMatchesThread(nextModelSelection, requestedModelSelection);
     const activeProviderInstanceId = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     )?.providerInstanceId;
@@ -7427,7 +7475,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       activeProviderInstanceId !== undefined &&
       activeProviderInstanceId !==
-        (command.modelSelection ?? projection.thread.modelSelection).instanceId
+        (requestedModelSelection ?? projection.thread.modelSelection).instanceId
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
@@ -7695,7 +7743,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    let modelSelection = requestedModelSelection ?? projection.thread.modelSelection;
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -7729,6 +7777,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 turn.status !== "running"))))
       ) {
         dispatchMode = { type: "start_immediately" };
+      }
+    }
+    if (
+      usesNextModelSelection &&
+      (dispatchMode.type === "steer_active" ||
+        (dispatchMode.type === "restart_active" && command.deliveryIntent === "auto"))
+    ) {
+      const targetRunId = dispatchMode.targetRunId;
+      const target = projection.runs.find((run) => run.id === targetRunId);
+      if (target && !draftModelPickMatchesThread(modelSelection, target.modelSelection)) {
+        dispatchMode = { type: "queue_after_active" };
       }
     }
     // Stop leaves the run reading as running until its provider stops. A plain
@@ -7900,13 +7959,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // A steer that switches provider needs a new turn. A provider that cannot restart its
     // turn for new input takes it after the turn, like a provider that cannot steer at all.
     // An explicit steer that Stop reached still fails below.
-    if (dispatchMode.type === "steer_active" && command.modelSelection !== undefined) {
+    if (dispatchMode.type === "steer_active" && requestedModelSelection !== undefined) {
       const targetRunId = dispatchMode.targetRunId;
       const target = projection.runs.find((run) => run.id === targetRunId);
       if (
         target !== undefined &&
         isActiveRun(target) &&
-        target.providerInstanceId !== command.modelSelection.instanceId &&
+        target.providerInstanceId !== requestedModelSelection.instanceId &&
         !(yield* stopReachedRun(command, command.threadId, target.id))
       ) {
         // Before the provider session starts, the adapter's capabilities stand in for its own.
@@ -8182,7 +8241,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const incomingMessage = { ...command, delegatedCompletion };
     // A message that names no model runs on the thread's pick when it starts, not a copy from now.
     const followsThreadSelection =
-      command.modelSelection === undefined &&
+      requestedModelSelection === undefined &&
       (command.scheduledTaskId !== undefined ||
         (shouldQueue &&
           !followsCurrentConversation(incomingMessage) &&
@@ -8192,7 +8251,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A steer whose run ended keeps the thread's selection, as it did before it queued.
       queueBehindRun !== steerFollowUpSource &&
       steerWhenReadyRunId === undefined &&
-      command.modelSelection === undefined &&
+      requestedModelSelection === undefined &&
       queuedRunStop === undefined &&
       !followsCurrentConversation(incomingMessage) &&
       !isBufferedProviderNotification(incomingMessage)
@@ -8606,6 +8665,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const now = yield* DateTime.now;
     if (
+      usesNextModelSelection ||
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
       projection.thread.providerInstanceId !== modelSelection.instanceId
     ) {
@@ -8624,6 +8684,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...projection.thread,
           providerInstanceId: modelSelection.instanceId,
           modelSelection,
+          ...(usesNextModelSelection ? { nextModelSelection: null } : {}),
           updatedAt: now,
         },
       });
@@ -16343,6 +16404,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
+      case "thread.next-model-selection.set":
       case "provider.switch":
         yield* dispatchThreadMutation(command, events, effects);
         break;

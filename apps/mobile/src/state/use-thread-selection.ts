@@ -73,6 +73,7 @@ function threadDetailToShell(
     title: thread.title,
     providerInstanceId: thread.providerInstanceId,
     modelSelection: thread.modelSelection,
+    ...(thread.nextModelSelection == null ? {} : { nextModelSelection: thread.nextModelSelection }),
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     branch: thread.branch,

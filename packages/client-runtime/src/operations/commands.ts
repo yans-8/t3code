@@ -157,6 +157,7 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
+  readonly nextMessage?: true;
   readonly branch?: string | null;
   readonly worktreePath?: string | null;
   readonly regenerateTitle?: boolean;
@@ -766,7 +767,10 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     }
     if (input.modelSelection !== undefined) {
       result = yield* dispatch({
-        type: "thread.model-selection.set",
+        type:
+          input.nextMessage === true
+            ? "thread.next-model-selection.set"
+            : "thread.model-selection.set",
         commandId: result === null ? commandId : CommandId.make(`${commandId}:model-selection`),
         threadId: input.threadId,
         modelSelection: input.modelSelection,

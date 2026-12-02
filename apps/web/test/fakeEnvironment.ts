@@ -717,6 +717,23 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
   };
 }
 
+export async function emitThreadShell(
+  thread: FakeThread,
+  nextModelSelection: ModelSelection,
+): Promise<void> {
+  const queue = shellSubscriber;
+  if (!queue) throw new Error("No live shell subscription");
+  sequence += 1;
+  await Effect.runPromise(
+    Queue.offer(queue, {
+      kind: "thread.updated",
+      sequence,
+      location: "active",
+      thread: { ...shellOf(thread), nextModelSelection },
+    }),
+  );
+}
+
 /** Delivers one domain event, such as a run or turn-item update, to the thread's subscription. */
 export async function emitThreadEvent(
   threadId: ThreadId,

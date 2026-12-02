@@ -690,13 +690,16 @@ export function ExistingThreadSettingsRouteScreen({
     selectedEnvironmentRuntime?.serverConfig ?? null,
     selectedThreadCwd,
   );
-  const modelSelection = draftSettings.modelSelection ?? selectedThread.modelSelection;
+  const modelSelection =
+    draftSettings.modelSelection ??
+    selectedThread.nextModelSelection ??
+    selectedThread.modelSelection;
   const lockedProviderInstanceId = threadAllowsProviderSwitch({
     thread: selectedThread,
     projection: structure?.projection,
   })
     ? undefined
-    : modelSelection.instanceId;
+    : selectedThread.modelSelection.instanceId;
   const modelOptions = buildModelOptions(
     serverConfig,
     modelSelection,
@@ -723,14 +726,17 @@ export function ExistingThreadSettingsRouteScreen({
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
-      onSelectModel={(option) =>
+      onSelectModel={(option) => {
+        const pending = selectedThread.nextModelSelection;
+        const stored =
+          pending?.instanceId === option.selection.instanceId &&
+          pending.model === option.selection.model
+            ? pending
+            : selectedThread.modelSelection;
         updateModelSelection(
-          withStoredThreadModelOptions(
-            withRememberedModelOptions(option.selection),
-            selectedThread.modelSelection,
-          ),
-        )
-      }
+          withStoredThreadModelOptions(withRememberedModelOptions(option.selection), stored),
+        );
+      }}
       restoreSelection={withRememberedModelOptions}
       optionDescriptors={resolveProviderOptionDescriptors({
         capabilities: currentModelOption?.capabilities,
