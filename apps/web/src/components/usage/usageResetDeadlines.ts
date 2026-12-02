@@ -15,7 +15,7 @@ export const RESET_WARNING_WINDOW = 38 * RESET_MINUTE;
 
 export interface UsageResetDeadline {
   readonly key: string;
-  readonly kind: "expiry" | "refill";
+  readonly kind: "expiry" | "global" | "refill";
   readonly at: number;
   readonly label: string;
 }
@@ -42,6 +42,18 @@ export function upcomingBankedResetExpiry(
     .map(({ at }) => (at === undefined ? NaN : Date.parse(at)))
     .reduce((next, at) => (at > now && at <= cutoff ? Math.min(next, at) : next), Infinity);
   return Number.isFinite(earliest) ? earliest : null;
+}
+
+/** An announced global reset that comes before this window's own refill. */
+export function upcomingGlobalReset(
+  announcedAt: string | undefined,
+  windowResetsAt: string | undefined,
+  now: number,
+): number | null {
+  const at = Date.parse(announcedAt ?? "");
+  if (!Number.isFinite(at) || at <= now) return null;
+  const refill = Date.parse(windowResetsAt ?? "");
+  return Number.isFinite(refill) && refill <= at ? null : at;
 }
 
 export function collectUsageResetDeadlines(
@@ -75,6 +87,9 @@ export function collectUsageResetDeadlines(
         add(`${account.key}:${window.id}`, "refill", window.resetsAt, `${label} · ${window.label}`);
       }
     }
+    if (account.limits.announcedWeeklyResetAt) {
+      add(`${account.key}:global`, "global", account.limits.announcedWeeklyResetAt, label);
+    }
     for (const { at, option } of bankedResetExpirations(account.limits.resetCredits)) {
       add(
         option ? `${account.key}:${option.creditId}` : account.key,
@@ -105,7 +120,9 @@ export function usageResetMessage(
   resolve: MessageResolver,
 ) {
   const minutes = Math.ceil((deadline.at - now) / RESET_MINUTE);
-  return deadline.kind === "expiry"
-    ? resolve(msg("Banked reset expires in {minutes} min", { minutes }))
-    : resolve(msg("Quota refills in {minutes} min", { minutes }));
+  if (deadline.kind === "expiry") {
+    return resolve(msg("Banked reset expires in {minutes} min", { minutes }));
+  }
+  if (deadline.kind === "global") return resolve(msg("Global reset in {minutes} min", { minutes }));
+  return resolve(msg("Quota refills in {minutes} min", { minutes }));
 }

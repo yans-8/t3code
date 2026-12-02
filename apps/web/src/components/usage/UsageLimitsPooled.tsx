@@ -23,6 +23,7 @@ import {
   ExternalLinkIcon,
   SlidersHorizontalIcon,
   TicketIcon,
+  AlarmClockIcon,
 } from "lucide-react";
 import {
   createContext,
@@ -79,7 +80,11 @@ import {
   type LimitVisibilityItem,
 } from "./usageLimitVisibility";
 
-import { collectUsageResetDeadlines, upcomingBankedResetExpiry } from "./usageResetDeadlines";
+import {
+  collectUsageResetDeadlines,
+  upcomingBankedResetExpiry,
+  upcomingGlobalReset,
+} from "./usageResetDeadlines";
 import { UsageResetWarnings } from "./UsageResetWarnings";
 
 function accountInitials(email: string): string {
@@ -430,12 +435,39 @@ function SegmentTriggers({
     expiry === null
       ? null
       : gt("Reset expires in {duration}", { duration: formatDuration(expiry - now, m) });
-  const expiryTag = expiryLabel ? (
-    <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
-      <TicketIcon className="size-3" aria-hidden />
-      {expiryLabel}
-    </span>
-  ) : null;
+  const globalReset =
+    window.kind === "weekly"
+      ? upcomingGlobalReset(account.limits.announcedWeeklyResetAt, window.resetsAt, now)
+      : null;
+  const globalLabel =
+    globalReset === null
+      ? null
+      : gt("Global reset {when} · {duration} left", {
+          when: new Date(globalReset).toLocaleString(undefined, {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+          duration: formatDuration(globalReset - now, m),
+        });
+  const expiryTag =
+    expiryLabel || globalLabel ? (
+      <>
+        {globalLabel ? (
+          <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
+            <AlarmClockIcon className="size-3" aria-hidden />
+            {globalLabel}
+          </span>
+        ) : null}
+        {expiryLabel ? (
+          <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
+            <TicketIcon className="size-3" aria-hidden />
+            {expiryLabel}
+          </span>
+        ) : null}
+      </>
+    ) : null;
   const segmentLabel = [
     gt("{name}: {remaining}% left", {
       name:
