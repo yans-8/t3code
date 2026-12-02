@@ -3551,6 +3551,8 @@
   "386123b7c6cc34e7": "Cela supprime les données hors ligne de chaque environnement. Les connexions, identifiants, données du compte et préférences de l’app restent intacts.",
   "951b3078d76bbaa6": "Vider tous les caches",
   "c7dc5f1f4b0c2b7f": "Mode métro",
+  "aa3638b4588e0808": "Télécharger les fils des 3 dernières heures",
+  "3a7fbe5d0975d6f7": "Enregistre les messages récents des fils mis à jour au cours des 3 dernières heures.",
   "04633d977549dd85": "Télécharger les fils récents",
   "a2c8d851e5544091": "Enregistre les messages récents des fils mis à jour au cours des 7 derniers jours.",
   "9c62aa03a7ecf115": "Download all threads",

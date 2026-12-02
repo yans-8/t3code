@@ -96,6 +96,13 @@ export function SettingsClientStorageRouteScreen() {
         <SettingsSection title={gt("Subway Mode")}>
           <SettingsActionRow
             icon="clock"
+            label={gt("Download last 3 hours")}
+            description={gt("Save recent messages from threads updated in the last 3 hours.")}
+            disabled={!connected || isClearing || downloading}
+            onPress={() => downloadOfflineThreads({ scope: "last-3-hours" })}
+          />
+          <SettingsActionRow
+            icon="clock"
             label={gt("Download recent threads")}
             description={gt("Save recent messages from threads updated in the last 7 days.")}
             disabled={!connected || isClearing || downloading}

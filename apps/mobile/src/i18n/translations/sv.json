@@ -3557,6 +3557,8 @@
   "386123b7c6cc34e7": "Detta tar bort offlinedata för alla miljöer. Anslutningar, autentiseringsuppgifter, kontodata och appinställningar påverkas inte.",
   "951b3078d76bbaa6": "Rensa alla cacher",
   "c7dc5f1f4b0c2b7f": "Tunnelbaneläge",
+  "aa3638b4588e0808": "Ladda ner trådar från de senaste 3 timmarna",
+  "3a7fbe5d0975d6f7": "Sparar de senaste meddelandena från trådar som uppdaterats de senaste 3 timmarna.",
   "04633d977549dd85": "Ladda ner senaste trådarna",
   "a2c8d851e5544091": "Sparar de senaste meddelandena från trådar som uppdaterats de senaste 7 dagarna.",
   "9c62aa03a7ecf115": "Download all threads",

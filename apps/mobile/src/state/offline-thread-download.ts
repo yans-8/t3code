@@ -29,14 +29,17 @@ import {
 import { connectedEnvironmentIdsAtom } from "./presentation";
 import { environmentSession } from "./session";
 
-export type OfflineThreadDownloadScope = "recent" | "all";
+export type OfflineThreadDownloadScope = "last-3-hours" | "recent" | "all";
 
 interface OfflineThreadDownloadRequest {
   readonly scope: OfflineThreadDownloadScope;
   readonly signal?: AbortSignal;
 }
 
-const RECENT_THREAD_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
+const THREAD_WINDOW_MS = {
+  "last-3-hours": 3 * 60 * 60 * 1_000,
+  recent: 7 * 24 * 60 * 60 * 1_000,
+} as const;
 const encodeIndex = makeStoredShellSnapshotEncoder();
 const loadArchivedShell = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "mobile:offline-thread-download:archive",
@@ -75,7 +78,7 @@ export const downloadOfflineThreadsAtom = connectionAtomRuntime
       const shells = yield* ShellSnapshotLoader.ShellSnapshotLoader;
       const threads = yield* ThreadSnapshotLoader;
       const updatedSince =
-        scope === "recent" ? (yield* Clock.currentTimeMillis) - RECENT_THREAD_WINDOW_MS : undefined;
+        scope === "all" ? undefined : (yield* Clock.currentTimeMillis) - THREAD_WINDOW_MS[scope];
       let ready = 0;
       let missing = 0;
       const connected = new Set(get(connectedEnvironmentIdsAtom));

@@ -3558,6 +3558,8 @@
   "386123b7c6cc34e7": "This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.",
   "951b3078d76bbaa6": "Clear All Caches",
   "c7dc5f1f4b0c2b7f": "Subway Mode",
+  "aa3638b4588e0808": "Download last 3 hours",
+  "3a7fbe5d0975d6f7": "Save recent messages from threads updated in the last 3 hours.",
   "04633d977549dd85": "Download recent threads",
   "a2c8d851e5544091": "Save recent messages from threads updated in the last 7 days.",
   "9c62aa03a7ecf115": "Download all threads",

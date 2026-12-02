@@ -3556,6 +3556,8 @@
   "386123b7c6cc34e7": "Dadurch werden Offline-Daten aller Umgebungen entfernt. Verbindungen, Anmeldedaten, Kontodaten und App-Einstellungen bleiben erhalten.",
   "951b3078d76bbaa6": "Alle Caches leeren",
   "c7dc5f1f4b0c2b7f": "U-Bahn-Modus",
+  "aa3638b4588e0808": "Threads der letzten 3 Stunden herunterladen",
+  "3a7fbe5d0975d6f7": "Speichert aktuelle Nachrichten aus Threads, die in den letzten 3 Stunden aktualisiert wurden.",
   "04633d977549dd85": "Letzte Threads herunterladen",
   "a2c8d851e5544091": "Speichert aktuelle Nachrichten aus Threads, die in den letzten 7 Tagen aktualisiert wurden.",
   "9c62aa03a7ecf115": "Download all threads",
