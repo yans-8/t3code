@@ -12,6 +12,7 @@ import {
   modelSelectionsEqual,
   pickModelSelection,
 } from "@t3tools/shared/model";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -21,8 +22,12 @@ import {
   useEnvironmentModelPresets,
   useUpdateEnvironmentModelPresets,
 } from "../../hooks/useSettings";
+import { resolveNewChatDefault } from "../../lib/newChatDefault";
 import { resolveModelPresetState } from "../../modelPresets";
-import { getCustomModelOptionsByInstance } from "../../modelSelection";
+import {
+  getCustomModelOptionsByInstance,
+  resolveEffectiveDefaultModelSelection,
+} from "../../modelSelection";
 import { providerInstanceEntriesFor, isProviderInstancePickerReady } from "../../providerInstances";
 import { useEnvironmentScope } from "../../state/session";
 import { ModelPresetFooter } from "../chat/ModelPresetRow";
@@ -70,11 +75,23 @@ function DefaultModelControls({
   const updateSettings = useUpdateScopedSettings();
   const writable = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const entries = providerInstanceEntriesFor(providers, settings, null);
-  const { selection, providerNote } = resolveDefaultModelSettingsPresentation(
+  const presets = useEnvironmentModelPresets(environmentId);
+  const { selection: fallbackSelection, providerNote } = resolveDefaultModelSettingsPresentation(
     { entries, providers, settings, projectId: null },
     m,
   );
-  const presets = useEnvironmentModelPresets(environmentId);
+  const automaticSelection =
+    settings.defaultModelSelection === null && now !== undefined
+      ? resolveNewChatDefault(
+          resolveProjectSettings({ ...settings, modelPresets: presets }, null),
+          providers,
+          null,
+          now,
+        )
+      : null;
+  const selection = automaticSelection
+    ? resolveEffectiveDefaultModelSelection(settings, providers, automaticSelection)
+    : fallbackSelection;
   const updatePresets = useUpdateEnvironmentModelPresets(environmentId);
   const [presetId, setPresetId] = useState<string | null>(null);
   const [presetName, setPresetName] = useState<string | null>(null);

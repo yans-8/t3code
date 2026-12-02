@@ -476,3 +476,150 @@ it("places both accounts with an announced reset above Claude in spendable order
   await expect.element(recommendations.nth(1)).toHaveTextContent("Personal Codex · Terra9% spare");
   await expect.element(recommendations.nth(2)).toHaveTextContent("Claude · Opus32% spare");
 });
+
+it("displays the quota-ranked automatic default when no explicit default is saved", async () => {
+  const checkedAt = "2026-12-02T00:55:00.000Z";
+  const observedAt = Date.parse(checkedAt);
+  const yanCodex: ServerProvider = {
+    ...provider("codex", "Yan", "6.2 Sol"),
+    usageLimits: {
+      checkedAt,
+      announcedWeeklyResetAt: "2026-12-02T00:00:00.000Z",
+      windows: [
+        {
+          id: "weekly",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 100,
+          resetsAt: "2026-12-02T17:28:00.000Z",
+          windowDurationMins: 10_080,
+        },
+      ],
+    },
+  };
+  const sonamCodex: ServerProvider = {
+    ...provider("codex_codex_sonam", "Sonam", "6.2 Sol"),
+    usageLimits: {
+      checkedAt,
+      announcedWeeklyResetAt: "2026-12-02T00:00:00.000Z",
+      windows: [
+        {
+          id: "weekly",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 100,
+          resetsAt: "2026-12-08T19:00:00.000Z",
+          windowDurationMins: 10_080,
+        },
+      ],
+    },
+  };
+  const claude: ServerProvider = {
+    ...provider("claudeAgent", "Yan’s Claude", "Claude Opus 5.5"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    models: [
+      {
+        slug: "claude-opus-5-5",
+        name: "Claude Opus 5.5",
+        isCustom: false,
+        capabilities: {
+          optionDescriptors: [
+            {
+              id: "effort",
+              label: "Effort",
+              type: "select",
+              role: "reasoning",
+              currentValue: "high",
+              options: [
+                { id: "medium", label: "Medium" },
+                { id: "high", label: "High" },
+              ],
+            },
+            { id: "fastMode", label: "Fast", type: "boolean", currentValue: false },
+          ],
+        },
+      },
+    ],
+    usageLimits: {
+      checkedAt,
+      windows: [
+        { id: "five_hour", kind: "session", label: "Session", usedPercent: 0 },
+        {
+          id: "seven_day",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 2,
+          resetsAt: "2026-12-06T18:00:00.000Z",
+          windowDurationMins: 10_080,
+        },
+      ],
+    },
+  };
+  const snapshots = [yanCodex, sonamCodex, claude];
+  const workPresets: ModelPreset[] = [
+    {
+      id: "work-codex",
+      name: "Work",
+      modelSelection: {
+        instanceId: yanCodex.instanceId,
+        model: "6.2 sol",
+        options: [{ id: "fastMode", value: true }],
+      },
+    },
+    {
+      id: "work-claude",
+      name: "Work",
+      modelSelection: {
+        instanceId: claude.instanceId,
+        model: "claude-opus-5-5",
+        options: [{ id: "effort", value: "medium" }],
+      },
+    },
+  ];
+  const previousEnvironments = environments;
+  const previousProviders = providerMap.get(remoteId)!;
+  providerMap.set(remoteId, snapshots);
+  environments = environments.map((entry) =>
+    entry.environmentId === remoteId
+      ? {
+          ...entry,
+          serverConfig: {
+            settings: {
+              ...DEFAULT_SERVER_SETTINGS,
+              providerInstances: Object.fromEntries(
+                snapshots.map(({ instanceId, driver, displayName }) => [
+                  instanceId,
+                  { driver, displayName, enabled: true },
+                ]),
+              ),
+              defaultModelSelection: null,
+              modelPresets: workPresets,
+            } as ServerSettings,
+          },
+        }
+      : entry,
+  );
+  using restore = new DisposableStack();
+  restore.defer(() => {
+    environments = previousEnvironments;
+    providerMap.set(remoteId, previousProviders);
+  });
+
+  await using screen = await render(
+    <UsageDefaultModel environmentId={remoteId} providers={snapshots} now={observedAt} />,
+  );
+
+  await expect
+    .element(screen.getByRole("combobox", { name: "Provider account" }))
+    .toHaveTextContent("Yan’s Claude");
+  await expect
+    .element(screen.getByRole("button", { name: "Model", exact: true }))
+    .toHaveTextContent("Opus 5.5");
+  await expect
+    .element(screen.getByRole("combobox", { name: "Effort" }))
+    .toHaveTextContent("Medium");
+  await expect
+    .element(screen.getByRole("combobox", { name: "Speed" }))
+    .toHaveTextContent("Standard");
+  await expect.element(screen.getByText("Automatic default", { exact: true })).toBeVisible();
+});
