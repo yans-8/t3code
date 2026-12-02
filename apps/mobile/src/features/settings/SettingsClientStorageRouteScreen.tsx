@@ -18,7 +18,11 @@ import {
   type EnvironmentClientCacheSummary,
 } from "../../state/client-cache-state";
 import { useServerConfigs } from "../../state/entities";
-import { downloadOfflineThreadsAtom } from "../../state/offline-thread-download";
+import {
+  decodeOfflineSyncSummary,
+  downloadOfflineThreadsAtom,
+  LAST_OFFLINE_SYNC_KEY,
+} from "../../state/offline-thread-download";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
@@ -28,6 +32,12 @@ import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { formatBytes } from "../../lib/formatBytes";
+import { useStoredValue } from "../threads/personal/deviceMarks";
+
+const syncTimeFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 export function SettingsClientStorageRouteScreen() {
   const gt = useGT();
@@ -41,7 +51,7 @@ export function SettingsClientStorageRouteScreen() {
   const downloadOfflineThreads = useAtomSet(downloadOfflineThreadsAtom);
   const connected = useAtomValue(connectedEnvironmentIdsAtom).length > 0;
   const downloading = downloadResult.waiting;
-  const downloaded = AsyncResult.isSuccess(downloadResult) ? downloadResult.value : null;
+  const lastSync = useStoredValue(LAST_OFFLINE_SYNC_KEY, decodeOfflineSyncSummary, null);
   const { savedConnectionsById } = useSavedRemoteConnections();
   const serverConfigs = useServerConfigs();
   const isClearing = clearResult.waiting;
@@ -117,20 +127,29 @@ export function SettingsClientStorageRouteScreen() {
           />
           {downloading ? (
             <Text className="px-4 pb-3 text-sm text-foreground-muted">{gt("Downloading…")}</Text>
-          ) : downloaded ? (
-            <Text className="px-4 pb-3 text-sm text-foreground-muted">
-              {gt("{ready} ready for offline use · {missing} unavailable", {
-                ready: downloaded.ready,
-                missing: downloaded.missing,
-              })}
-              {downloaded.unavailableEnvironments > 0
-                ? " " + gt("Some environments could not be downloaded.")
-                : ""}
-            </Text>
           ) : AsyncResult.isFailure(downloadResult) ? (
             <Text className="px-4 pb-3 text-sm text-danger-foreground">
               {gt("Could not finish downloading threads. Try again while connected.")}
             </Text>
+          ) : null}
+          {lastSync ? (
+            <View className="gap-1 px-4 pb-3">
+              <Text className="text-sm font-medium text-foreground">
+                {gt("Last sync · {date}", { date: syncTimeFormat.format(lastSync.completedAt) })}
+              </Text>
+              <Text className="text-sm text-foreground-muted">
+                {gt("{updated} updated · {ready} ready for offline use · {missing} unavailable", {
+                  updated: lastSync.updated,
+                  ready: lastSync.ready,
+                  missing: lastSync.missing,
+                })}
+              </Text>
+              {lastSync.unavailableEnvironments > 0 ? (
+                <Text className="text-sm text-foreground-muted">
+                  {gt("Some environments could not be downloaded.")}
+                </Text>
+              ) : null}
+            </View>
           ) : null}
         </SettingsSection>
         <SettingsSection title={gt("Offline threads")}>

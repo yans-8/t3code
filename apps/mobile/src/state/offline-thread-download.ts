@@ -16,11 +16,13 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { MobileDatabase } from "../persistence/mobile-database";
+import { writeDeviceMark } from "../features/threads/personal/deviceMarks";
 import {
   OFFLINE_INDEX_CACHE_KEY,
   clientCacheSummaryAtom,
@@ -40,6 +42,19 @@ const THREAD_WINDOW_MS = {
   "last-3-hours": 3 * 60 * 60 * 1_000,
   recent: 7 * 24 * 60 * 60 * 1_000,
 } as const;
+export const LAST_OFFLINE_SYNC_KEY = "client-storage.last-offline-sync";
+const OfflineSyncSummary = Schema.Struct({
+  completedAt: Schema.Number,
+  updated: Schema.Int,
+  ready: Schema.Int,
+  missing: Schema.Int,
+  unavailableEnvironments: Schema.Int,
+});
+const isOfflineSyncSummary = Schema.is(OfflineSyncSummary);
+export function decodeOfflineSyncSummary(value: unknown) {
+  return isOfflineSyncSummary(value) ? value : null;
+}
+
 const encodeIndex = makeStoredShellSnapshotEncoder();
 const loadArchivedShell = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "mobile:offline-thread-download:archive",
@@ -81,6 +96,7 @@ export const downloadOfflineThreadsAtom = connectionAtomRuntime
         scope === "all" ? undefined : (yield* Clock.currentTimeMillis) - THREAD_WINDOW_MS[scope];
       let ready = 0;
       let missing = 0;
+      let updated = 0;
       const connected = new Set(get(connectedEnvironmentIdsAtom));
       let unavailableEnvironments = [
         ...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom)),
@@ -151,29 +167,41 @@ export const downloadOfflineThreadsAtom = connectionAtomRuntime
                 DateTime.toEpochMillis(stored.value.projection.thread.updatedAt) >=
                   DateTime.toEpochMillis(row.updatedAt)
               ) {
-                return true;
+                return "cached";
               }
               if (!get.registry.get(connectedEnvironmentIdsAtom).includes(environmentId))
-                return false;
+                return "missing";
               const result = yield* threads.load(prepared, row.id);
-              if (result._tag !== "present") return false;
+              if (result._tag !== "present") return "missing";
               const newer = yield* cache.loadThread(environmentId, row.id);
               if (
                 Option.isSome(newer) &&
                 newer.value.snapshotSequence > result.snapshot.snapshotSequence
               ) {
-                return true;
+                return "cached";
               }
               yield* cache.saveThread(environmentId, { ...result.snapshot, ...result.history });
-              return Option.isSome(yield* cache.loadThread(environmentId, row.id));
-            }).pipe(Effect.orElseSucceed(() => false)),
+              return Option.isSome(yield* cache.loadThread(environmentId, row.id))
+                ? "updated"
+                : "missing";
+            }).pipe(Effect.orElseSucceed(() => "missing" as const)),
           { concurrency: 2 },
         );
-        ready += counts.filter(Boolean).length;
-        missing += counts.length - counts.filter(Boolean).length;
+        for (const status of counts) {
+          if (status === "missing") missing++;
+          else ready++;
+          if (status === "updated") updated++;
+        }
       }
 
-      return { ready, missing, unavailableEnvironments };
+      const completedAt = yield* Clock.currentTimeMillis;
+      writeDeviceMark(LAST_OFFLINE_SYNC_KEY, {
+        completedAt,
+        updated,
+        ready,
+        missing,
+        unavailableEnvironments,
+      });
     });
     const refreshSummary = Effect.sync(() => get.refresh(clientCacheSummaryAtom));
     if (!signal) return download.pipe(Effect.ensuring(refreshSummary));
