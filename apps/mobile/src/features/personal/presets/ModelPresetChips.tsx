@@ -119,6 +119,41 @@ export function ModelPresetChips(props: {
       props.lockedProviderInstanceId,
     );
 
+  // The recommended row already offers each mode on its best account: a saved preset that picks
+  // the same model would only repeat it, and one that shares a name needs its account to tell apart.
+  const recommended = (config && recommendations ? recommendations : []).map((recommendation) => {
+    const modeName =
+      recommendation.mode === "quick"
+        ? gt("Quick")
+        : recommendation.mode === "work"
+          ? gt("Work")
+          : gt("Deep");
+    const selection =
+      recommendation.usesSavedDefault || !config
+        ? recommendation.selection
+        : preservePresetSpeed(recommendation.selection, currentSelection, config.providers);
+    return { recommendation, modeName, selection };
+  });
+  const savedPresets = presets.flatMap((preset, index) =>
+    recommended.some((entry) => sameSelection(entry.selection, preset.modelSelection))
+      ? []
+      : [{ preset, index }],
+  );
+  const savedPresetLabel = (preset: ModelPreset) => {
+    const name = preset.name.trim().toLocaleLowerCase();
+    const shared =
+      recommended.some((entry) => entry.modeName.toLocaleLowerCase() === name) ||
+      presets.some(
+        (other) => other.id !== preset.id && other.name.trim().toLocaleLowerCase() === name,
+      );
+    if (!shared) return preset.name;
+    const instanceId = preset.modelSelection.instanceId;
+    const account =
+      config?.providers.find((provider) => provider.instanceId === instanceId)?.displayName ??
+      instanceId;
+    return gt("{name} · {account}", { name: preset.name, account });
+  };
+
   const saveCurrent = () => {
     if (currentSelection === null) return;
     promptPresetName({
@@ -195,15 +230,10 @@ export function ModelPresetChips(props: {
               gap: 8,
             }}
           >
-            {recommendations.map((recommendation) => {
+            {recommended.map(({ recommendation, modeName, selection }) => {
               const { mode, provider } = recommendation;
-              const modeName =
-                mode === "quick" ? gt("Quick") : mode === "work" ? gt("Work") : gt("Deep");
               const account = provider.displayName ?? provider.instanceId;
               const name = gt("{name} · {account}", { name: modeName, account });
-              const selection = recommendation.usesSavedDefault
-                ? recommendation.selection
-                : preservePresetSpeed(recommendation.selection, currentSelection, config.providers);
               const selected = sameSelection(selection, currentSelection);
               return (
                 <Pressable
@@ -229,7 +259,7 @@ export function ModelPresetChips(props: {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 8 }}
       >
-        {presets.map((preset, index) => {
+        {savedPresets.map(({ preset, index }) => {
           const readiness = modelPresetReadiness(config, preset, props.projectId);
           return (
             <Menu
@@ -261,7 +291,7 @@ export function ModelPresetChips(props: {
                 style={{ opacity: readiness.ready ? 1 : 0.45 }}
               >
                 <Chip
-                  label={preset.name}
+                  label={savedPresetLabel(preset)}
                   icon="slider.horizontal.3"
                   selected={sameSelection(preset.modelSelection, currentSelection)}
                 />

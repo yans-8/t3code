@@ -1,5 +1,9 @@
 import type { ModelOption, ProviderGroup } from "../../lib/modelOptions";
-import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProviderInstanceId,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts";
 
 export function modelFavoriteKey(provider: ProviderInstanceId, model: string): string {
   return `${provider}:${model}`;
@@ -102,4 +106,53 @@ export function providerSectionIsCollapsed(input: {
     return false;
   }
   return input.defaultExpanded ? input.hasExpansionOverride : !input.hasExpansionOverride;
+}
+
+export type ProviderQuota = {
+  readonly percentLeft: number;
+  /** The tightest window's name, such as "Weekly". */
+  readonly label: string;
+  readonly resetsAt: string | undefined;
+};
+
+/**
+ * The most used limit that applies to `model`, or, with no model, to the whole account. A window
+ * whose reset time has passed no longer counts.
+ */
+export function tightestProviderQuota(input: {
+  readonly windows: ReadonlyArray<ServerProviderUsageWindow> | undefined;
+  readonly model: string | null;
+  readonly now: number;
+}): ProviderQuota | null {
+  let tightest: ServerProviderUsageWindow | null = null;
+  for (const window of input.windows ?? []) {
+    const applies =
+      input.model === null
+        ? !window.modelIds && !window.providerIds
+        : (!window.modelIds || window.modelIds.includes(input.model)) &&
+          (!window.providerIds || window.providerIds.includes(input.model.split("/")[0] ?? ""));
+    if (!applies || (window.resetsAt && Date.parse(window.resetsAt) <= input.now)) continue;
+    if (tightest === null || window.usedPercent > tightest.usedPercent) tightest = window;
+  }
+  return tightest === null
+    ? null
+    : {
+        percentLeft: Math.min(100, Math.max(0, Math.round(100 - tightest.usedPercent))),
+        label: tightest.label,
+        resetsAt: tightest.resetsAt,
+      };
+}
+
+/** Accounts at or below this much quota get their reset time spelled out. */
+export const LOW_QUOTA_PERCENT_LEFT = 15;
+
+/** The account holding the applied model leads, so its checkmark is visible without scrolling. */
+export function providerGroupsAppliedFirst(
+  groups: ReadonlyArray<ProviderGroup>,
+  isApplied: (model: ModelOption) => boolean,
+): ReadonlyArray<ProviderGroup> {
+  const applied = groups.filter((group) => group.models.some(isApplied));
+  return applied.length === 0
+    ? groups
+    : [...applied, ...groups.filter((g) => !applied.includes(g))];
 }
