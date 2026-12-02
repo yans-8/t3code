@@ -1321,17 +1321,56 @@ function ThreadSettingsDock(props: {
     (option) =>
       option.key === model.key || (!option.isUnavailable && !option.isHidden && !option.isLegacy),
   );
+  // One menu for both axes: the account's models, then the reasoning levels of the model shown.
+  // Picking a model keeps its remembered options; picking a level changes only the level.
+  const reasoning = session.displayedDescriptors.find(
+    (descriptor): descriptor is SelectDescriptor =>
+      descriptor.type === "select" &&
+      descriptor.id === session.promptTraits.primarySelectDescriptor?.id,
+  );
+  const reasoningRows = reasoning ? descriptorChoiceRows(session, reasoning, gt) : [];
+  const modelActions = familyModels.map((option): MenuAction => ({
+    id: `model:${option.key}`,
+    title: option.label,
+    state: option.key === model.key ? "on" : "off",
+  }));
   const familyMenu =
-    familyModels.length > 1
+    familyModels.length > 1 || reasoningRows.length > 1
       ? {
-          title: model.providerLabel,
-          actions: familyModels.map((option): MenuAction => ({
-            id: option.key,
-            title: option.label,
-            state: option.key === model.key ? "on" : "off",
-          })),
+          title: model.label,
+          actions: [
+            ...(familyModels.length > 1
+              ? [
+                  {
+                    id: "section:model",
+                    title: model.providerLabel,
+                    displayInline: true,
+                    subactions: modelActions,
+                  } satisfies MenuAction,
+                ]
+              : []),
+            ...(reasoning && reasoningRows.length > 1
+              ? [
+                  {
+                    id: "section:reasoning",
+                    title: reasoning.label,
+                    displayInline: true,
+                    subactions: reasoningRows.map((row): MenuAction => ({
+                      id: `option:${row.id}`,
+                      title: row.label,
+                      state: row.selected ? "on" : "off",
+                    })),
+                  } satisfies MenuAction,
+                ]
+              : []),
+          ],
           onAction: (id: string) => {
-            const option = familyModels.find((candidate) => candidate.key === id);
+            if (id.startsWith("option:")) {
+              reasoningRows.find((row) => `option:${row.id}` === id)?.onPress();
+              return;
+            }
+            const key = id.replace(/^model:/, "");
+            const option = familyModels.find((candidate) => candidate.key === key);
             if (option) session.pressModel(option);
           },
         }
