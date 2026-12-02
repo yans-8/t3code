@@ -1383,6 +1383,12 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
       ...selector,
     });
   };
+  // Email cards read the reply only once it finishes, so the renderer holds while text streams.
+  const emailMarkdown = props.streaming ? "" : liveMarkdown;
+  const renderCodeBlock = useMemo(
+    () => emailCodeBlockRenderer(emailMarkdown, props.streaming ?? false),
+    [emailMarkdown, props.streaming],
+  );
   const models = useModelMentions(props.environmentId, props.markdown);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
@@ -1402,7 +1408,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
       <AssistantMarkdownBlocks
         markdown={liveMarkdown}
         collapseLongCodeBlocks={!props.streaming}
-        renderCodeBlock={emailCodeBlockRenderer(liveMarkdown, props.streaming ?? false)}
+        renderCodeBlock={renderCodeBlock}
         onReplyText={
           personalActions?.canOperate
             ? (text) => {
@@ -4042,7 +4048,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     reportHeaderMaterialVisibility(
       event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
     );
-    handleMetricsChange();
+    // Once landed, the isAtEnd and isFollowingEnd listeners below report every end change.
+    if (settling) handleMetricsChange();
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
   useLayoutEffect(() => {
@@ -4661,12 +4668,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               if (entry.type === "pending-fold") return "run-fold";
               if (entry.type !== "message") return entry.type;
               if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
-              if (
-                entry.message.role === "assistant" &&
-                !terminalAssistantMessageIds.has(entry.message.id)
-              ) {
-                return "message:assistant-progress";
-              }
+              // One type for every assistant reply: the row varies its own footer, so a reply that
+              // settles keeps its recycled container.
               const { attribution } = resolveUserMessagePresentation(entry.message);
               return attribution === "automation" || attribution === "agent"
                 ? `message:${attribution}`

@@ -164,7 +164,9 @@ export function applyShellStreamEvent(
         return { ...snapshot, snapshotSequence: event.sequence };
       }
       const withoutThread = (threads: OrchestrationV2ShellSnapshot["threads"]) =>
-        threads.filter((thread) => thread.id !== event.thread.id);
+        threads.some((thread) => thread.id === event.thread.id)
+          ? threads.filter((thread) => thread.id !== event.thread.id)
+          : threads;
       return {
         ...snapshot,
         threads:

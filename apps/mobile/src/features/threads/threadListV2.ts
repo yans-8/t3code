@@ -67,6 +67,18 @@ export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooz
  * clock: the compiler keys a row's memo on its inputs, so a clock read inside
  * it would keep the times from the row's first render.
  */
+const NO_SNOOZE_PRESETS: ReadonlyArray<SnoozePreset> = [];
+const DEFAULT_SNOOZE_PRESETS_KEY = {};
+// Rows stamped with the same minute share one menu, so it is formatted once and row memos hold.
+const resolvedSnoozePresets = new WeakMap<
+  object,
+  {
+    readonly now: string;
+    readonly resolve: MessageResolver;
+    readonly presets: ReadonlyArray<SnoozePreset>;
+  }
+>();
+
 export function resolveThreadListV2SnoozePresets(
   input: {
     readonly secondary: "snooze" | null;
@@ -75,9 +87,13 @@ export function resolveThreadListV2SnoozePresets(
   },
   resolve: MessageResolver = m,
 ): ReadonlyArray<SnoozePreset> {
-  return input.secondary === "snooze"
-    ? resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve)
-    : [];
+  if (input.secondary !== "snooze") return NO_SNOOZE_PRESETS;
+  const key = input.presets ?? DEFAULT_SNOOZE_PRESETS_KEY;
+  const cached = resolvedSnoozePresets.get(key);
+  if (cached?.now === input.now && cached.resolve === resolve) return cached.presets;
+  const presets = resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve);
+  resolvedSnoozePresets.set(key, { now: input.now, resolve, presets });
+  return presets;
 }
 
 function presetOptions(presets: ReadonlyArray<SnoozePresetSetting> | undefined) {

@@ -28,6 +28,7 @@ import { connectedEnvironmentIdsAtom } from "../../../state/presentation";
 import { serverEnvironment } from "../../../state/server";
 import {
   endOfDayRowDetail,
+  formatClockTime,
   formatUpcomingTime,
   isDayStartOnPreviousCalendarDay,
   isUpcomingEndOfDayRow,
@@ -79,7 +80,7 @@ export function TodayEndOfDaySection(props: {
   const [copied, setCopied] = useState(false);
   const [showAllFinished, setShowAllFinished] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { nowMs, dayStartHour } = props;
+  const { nowMs, dayStartHour, onOpenThread } = props;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the copied feedback timer on unmount
   useEffect(() => {
@@ -134,10 +135,7 @@ export function TodayEndOfDaySection(props: {
   ];
   const nonEmptySections = sections.filter((section) => section.rows.length > 0);
   const heading = gt("End-of-day summary");
-  const since = new Date(dayStartAt(nowMs, dayStartHour)).toLocaleTimeString(locale, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  const since = formatClockTime(new Date(dayStartAt(nowMs, dayStartHour)), locale);
   const sinceLabel = isDayStartOnPreviousCalendarDay(nowMs, dayStartHour)
     ? gt("Since yesterday, {time}", { time: since })
     : gt("Since {time}", { time: since });
@@ -229,7 +227,7 @@ export function TodayEndOfDaySection(props: {
                         label={row.title}
                         description={description === "" ? undefined : description}
                         detail={whenOf(row) ?? undefined}
-                        onPress={() => props.onOpenThread(row.environmentId, threadId)}
+                        onPress={() => onOpenThread(row.environmentId, threadId)}
                       />
                     ) : (
                       <View className="bg-grouped-card">

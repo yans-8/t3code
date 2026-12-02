@@ -80,15 +80,39 @@ export function isDayStartOnPreviousCalendarDay(nowMs: number, dayStartHour: num
   return start.toDateString() !== now.toDateString();
 }
 
+// toLocale*String builds a new Intl formatter per call; summary rows format one each.
+const clockTimeFormats = new Map<string, Intl.DateTimeFormat>();
+const weekdayFormats = new Map<string, Intl.DateTimeFormat>();
+
+function cachedFormat(
+  cache: Map<string, Intl.DateTimeFormat>,
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  let format = cache.get(locale);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(locale, options);
+    cache.set(locale, format);
+  }
+  return format;
+}
+
+/** "3:45 PM" in `locale`. */
+export function formatClockTime(date: Date, locale: string): string {
+  return cachedFormat(clockTimeFormats, locale, { hour: "numeric", minute: "2-digit" }).format(
+    date,
+  );
+}
+
 /** A time ahead of now: the clock time today, else the weekday or date with it. */
 export function formatUpcomingTime(at: string, nowMs: number, locale: string): string {
   const atMs = Date.parse(at);
   if (Number.isNaN(atMs)) return at;
   const date = new Date(atMs);
   const now = new Date(nowMs);
-  const time = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const time = formatClockTime(date, locale);
   if (date.toDateString() === now.toDateString()) return time;
-  const day = date.toLocaleDateString(locale, { weekday: "short" });
+  const day = cachedFormat(weekdayFormats, locale, { weekday: "short" }).format(date);
   return `${day} ${time}`;
 }
 

@@ -2,6 +2,15 @@ import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
+export function isZipFile(file: { readonly name: string; readonly mimeType: string }) {
+  const mime = file.mimeType.split(";", 1)[0]?.trim().toLowerCase();
+  return (
+    mime === "application/zip" ||
+    mime === "application/x-zip-compressed" ||
+    file.name.toLowerCase().endsWith(".zip")
+  );
+}
+
 export interface ZipEntry {
   readonly path: string;
   readonly name: string;

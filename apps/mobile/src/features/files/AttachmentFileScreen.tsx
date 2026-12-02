@@ -6,7 +6,7 @@ import {
   formatAttachmentSize,
 } from "@t3tools/client-runtime/state/attachments";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
@@ -21,7 +21,7 @@ import { useEnvironmentServerConfig } from "../../state/entities";
 import { useRefreshAssetUrl } from "../../state/assets";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
+import { isZipFile } from "./zipTree";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 
 export type AttachmentFileRouteParams = {
@@ -36,6 +36,11 @@ export type AttachmentFileRouteParams = {
 };
 
 type AttachmentFileScreenProps = StaticScreenProps<AttachmentFileRouteParams>;
+
+// zip.js and its readers load with the first archive opened, not at launch.
+const ZipArchiveView = lazy(() =>
+  import("./ZipArchiveView").then((module) => ({ default: module.ZipArchiveView })),
+);
 
 export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   const navigation = useNavigation();
@@ -233,24 +238,26 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
         ? scopedThreadKey(environmentId, ThreadId.make(params.threadId))
         : null;
     return (
-      <ZipArchiveView
-        name={params.name}
-        subtitle={subtitle}
-        sizeBytes={sizeBytes}
-        uri={uri}
-        isLocal={localAttachment !== null}
-        refresh={refresh}
-        environmentId={environmentId}
-        // Entries go to the thread's chat composer, also from a question-answer draft.
-        draftKey={threadDraftKey ?? draftKey}
-        maxAttachmentBytes={
-          capabilities?.attachmentUploads && capabilities.fileAttachments
-            ? clampFileAttachmentUploadBytes(capabilities.fileAttachments.maxUploadBytes)
-            : undefined
-        }
-        onSave={() => void share()}
-        onRemove={draftKey ? removeFromDraft : null}
-      />
+      <Suspense fallback={<View className="flex-1 bg-sheet" />}>
+        <ZipArchiveView
+          name={params.name}
+          subtitle={subtitle}
+          sizeBytes={sizeBytes}
+          uri={uri}
+          isLocal={localAttachment !== null}
+          refresh={refresh}
+          environmentId={environmentId}
+          // Entries go to the thread's chat composer, also from a question-answer draft.
+          draftKey={threadDraftKey ?? draftKey}
+          maxAttachmentBytes={
+            capabilities?.attachmentUploads && capabilities.fileAttachments
+              ? clampFileAttachmentUploadBytes(capabilities.fileAttachments.maxUploadBytes)
+              : undefined
+          }
+          onSave={() => void share()}
+          onRemove={draftKey ? removeFromDraft : null}
+        />
+      </Suspense>
     );
   }
 

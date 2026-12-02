@@ -7,6 +7,8 @@ import { appAtomRegistry } from "./atom-registry";
 import { environmentShell } from "./shell";
 import { threadOutboxManager } from "./thread-outbox";
 
+// The shell state changes on every push; only status changes reach readers.
+let previousShellStatuses: ReadonlyMap<EnvironmentId, EnvironmentShellStatus> = new Map();
 export const threadOutboxShellStatusesAtom = Atom.make(
   (get): ReadonlyMap<EnvironmentId, EnvironmentShellStatus> => {
     const statuses = new Map<EnvironmentId, EnvironmentShellStatus>();
@@ -16,6 +18,13 @@ export const threadOutboxShellStatusesAtom = Atom.make(
         statuses.set(environmentId, get(environmentShell.stateValueAtom(environmentId)).status);
       }
     }
+    if (
+      statuses.size === previousShellStatuses.size &&
+      [...statuses].every(([id, status]) => previousShellStatuses.get(id) === status)
+    ) {
+      return previousShellStatuses;
+    }
+    previousShellStatuses = statuses;
     return statuses;
   },
 ).pipe(Atom.withLabel("mobile:thread-outbox:shell-statuses"));

@@ -195,10 +195,9 @@ interface HomeScreenProps {
 }
 
 const ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT = 72;
-// Rows away from the viewport skip their swipe actions (see
-// swipe-row-activation), so render further ahead: a fast fling then reaches
-// rows that are already built instead of rows still being rebuilt.
-const THREAD_LIST_V2_DRAW_DISTANCE = 1_000;
+// About five rows each side: every mounted row is a heavy tree, so a larger
+// buffer costs more on each list change than it saves on a fast fling.
+const THREAD_LIST_V2_DRAW_DISTANCE = 400;
 
 function HomeTopContentSpacer() {
   return <View className="h-4" />;
@@ -549,7 +548,7 @@ export function HomeScreen(props: HomeScreenProps) {
   useThreadJumpShortcuts(homeItems, selectThread, props.onSelectPendingTask);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
-    if (swipeEnabled) activateVisibleRows(homeItems);
+    if (swipeEnabled.get()) activateVisibleRows(homeItems);
   }, [activateVisibleRows, swipeEnabled, homeItems]);
 
   const dragEnabled = PERSONAL_SHELL && Platform.OS === "ios" && props.visible && !hasSearchQuery;
@@ -1114,7 +1113,7 @@ export function HomeScreen(props: HomeScreenProps) {
           className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
         >
           <SwipeableScrollGateProvider
-            enabled={swipeEnabled && drag.lifted === null}
+            enabled={drag.lifted === null ? swipeEnabled : false}
             activation={swipeRowActivation}
           >
             <GestureDetector gesture={homeScrollGesture}>

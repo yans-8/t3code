@@ -56,6 +56,28 @@ export function useQuietThreadStructure(
   );
 }
 
+/** The structure's visible turn items: assistant and reasoning rows carry no text. */
+export function useQuietThreadVisibleTurnItems(
+  ref: ScopedThreadRef | null,
+): EnvironmentThreadStructure["projection"]["visibleTurnItems"] {
+  return useAtomValue(
+    ref === null
+      ? EMPTY_VISIBLE_TURN_ITEMS_ATOM
+      : environmentThreadDetails.quietVisibleTurnItemsAtom(ref),
+  );
+}
+
+/** Visible turn items held while only streamed assistant text moves; settled replies are current. */
+export function useTimelineVisibleTurnItems(
+  ref: ScopedThreadRef | null,
+): OrchestrationV2ThreadProjection["visibleTurnItems"] {
+  return useAtomValue(
+    ref === null
+      ? EMPTY_VISIBLE_TURN_ITEMS_ATOM
+      : environmentThreadDetails.timelineVisibleTurnItemsAtom(ref),
+  );
+}
+
 export function useSelectedThreadProjection(): EnvironmentThread | null {
   const { selectedThreadDetailRef } = useThreadSelection();
   return useThreadProjection({

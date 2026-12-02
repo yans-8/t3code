@@ -8,7 +8,7 @@ import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadTitlePresentation } from "@t3tools/shared/threadTitleIcon";
 import * as Haptics from "../../lib/appHaptics";
 import { useGT, useMessages } from "gt-react-native";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, memo, useRef, useState } from "react";
 import { ActionSheetIOS, Platform, Pressable, View, useWindowDimensions } from "react-native";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -169,6 +169,27 @@ export function NeedsYouList(props: {
     });
   };
 
+  // Row handlers take the entry, so the compiler keeps them stable and memoized rows skip parent renders.
+  const peekEntry = (entry: NeedsYouEntry) =>
+    navigation.navigate("ThreadInspectorFullscreen", {
+      environmentId: entry.ref.environmentId,
+      threadId: entry.ref.threadId,
+    });
+  const openEntry = (entry: NeedsYouEntry) => {
+    openSwipeable.current?.close();
+    props.onOpen(entry);
+  };
+  const archiveThread = (thread: EnvironmentThreadShell) => void actions.archiveThread(thread);
+  const snoozeThread = (thread: EnvironmentThreadShell, until: string) =>
+    void actions.snoozeThread(thread, until);
+  const handleSwipeableWillOpen = (methods: SwipeableMethods) => {
+    if (openSwipeable.current !== methods) openSwipeable.current?.close();
+    openSwipeable.current = methods;
+  };
+  const handleSwipeableClose = (methods: SwipeableMethods) => {
+    if (openSwipeable.current === methods) openSwipeable.current = null;
+  };
+
   const renderGroup = (entries: ReadonlyArray<NeedsYouEntry>) =>
     entries.map((entry, index) => (
       <Fragment key={entry.key}>
@@ -180,27 +201,14 @@ export function NeedsYouList(props: {
           restarting={restartingKeys.has(entry.key)}
           windowWidth={windowWidth}
           visible={listVisible}
-          onPeek={() =>
-            navigation.navigate("ThreadInspectorFullscreen", {
-              environmentId: entry.ref.environmentId,
-              threadId: entry.ref.threadId,
-            })
-          }
-          onOpen={() => {
-            openSwipeable.current?.close();
-            props.onOpen(entry);
-          }}
-          onArchive={(thread) => void actions.archiveThread(thread)}
-          onSnooze={(thread, until) => void actions.snoozeThread(thread, until)}
-          onMarkRead={(thread) => markRead(thread, entry.sinceMs)}
+          onPeek={peekEntry}
+          onOpen={openEntry}
+          onArchive={archiveThread}
+          onSnooze={snoozeThread}
+          onMarkRead={markRead}
           onRestart={restart}
-          onSwipeableWillOpen={(methods) => {
-            if (openSwipeable.current !== methods) openSwipeable.current?.close();
-            openSwipeable.current = methods;
-          }}
-          onSwipeableClose={(methods) => {
-            if (openSwipeable.current === methods) openSwipeable.current = null;
-          }}
+          onSwipeableWillOpen={handleSwipeableWillOpen}
+          onSwipeableClose={handleSwipeableClose}
         />
         {index < entries.length - 1 ? (
           <View className="ml-5 border-b border-border-subtle" />
@@ -245,7 +253,7 @@ export function NeedsYouList(props: {
   );
 }
 
-function NeedsYouRow(props: {
+const NeedsYouRow = memo(function NeedsYouRow(props: {
   readonly entry: NeedsYouEntry;
   readonly compact: boolean;
   readonly surface: "screen" | "drawer";
@@ -253,11 +261,11 @@ function NeedsYouRow(props: {
   readonly restarting: boolean;
   readonly windowWidth: number;
   readonly visible: boolean;
-  readonly onOpen: () => void;
-  readonly onPeek: () => void;
+  readonly onOpen: (entry: NeedsYouEntry) => void;
+  readonly onPeek: (entry: NeedsYouEntry) => void;
   readonly onArchive: (thread: EnvironmentThreadShell) => void;
   readonly onSnooze: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
-  readonly onMarkRead: (thread: EnvironmentThreadShell) => void;
+  readonly onMarkRead: (thread: EnvironmentThreadShell, sinceMs: number) => void;
   readonly onRestart: (
     thread: EnvironmentThreadShell,
     runId: NonNullable<ReturnType<typeof useStuckThread>>["runId"],
@@ -438,12 +446,12 @@ function NeedsYouRow(props: {
         }
         className="min-w-0 flex-1 flex-row items-center gap-3 py-1 active:opacity-70"
         style={{ minHeight: TOUCH_TARGET }}
-        onLongPress={props.onPeek}
+        onLongPress={() => props.onPeek(props.entry)}
         accessibilityActions={[{ name: "longpress", label: gt("Preview thread") }]}
         onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "longpress") props.onPeek();
+          if (event.nativeEvent.actionName === "longpress") props.onPeek(props.entry);
         }}
-        onPress={props.onOpen}
+        onPress={() => props.onOpen(props.entry)}
       >
         <ThreadTitleMark mark={mark} />
         <View className="min-w-0 flex-1 gap-0.5">
@@ -509,7 +517,7 @@ function NeedsYouRow(props: {
           hitSlop={4}
           className="items-center justify-center rounded-full border border-border px-3 active:opacity-60"
           style={{ minHeight: 34 }}
-          onPress={() => props.onMarkRead(thread)}
+          onPress={() => props.onMarkRead(thread, props.entry.sinceMs)}
         >
           <Text className="font-t3-medium text-xs text-foreground-muted">{gt("Mark read")}</Text>
         </Pressable>
@@ -522,7 +530,7 @@ function NeedsYouRow(props: {
         accessibilityLabel: gt("Mark {title} as read", { title: thread.title }),
         icon: "checkmark.circle" as const,
         label: gt("Read", { $context: "verb, mark thread read" }),
-        onPress: () => props.onMarkRead(thread),
+        onPress: () => props.onMarkRead(thread, props.entry.sinceMs),
       }
     : undefined;
   const leftActions = [
@@ -603,4 +611,4 @@ function NeedsYouRow(props: {
       )}
     </>
   );
-}
+});

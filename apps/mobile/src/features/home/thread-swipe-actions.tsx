@@ -143,13 +143,16 @@ function resolveSecondaryAction(input: {
 }
 
 /** Keep the scroll gate in context so scroll start cannot re-render every row and its subscriptions. */
-const SwipeableScrollGateContext = createContext(true);
+/** A SharedValue flips the row pans natively (RNGH v3 binds it to the gesture config) without re-rendering rows. */
+type SwipeableScrollGate = SharedValue<boolean> | boolean;
+
+const SwipeableScrollGateContext = createContext<SwipeableScrollGate>(true);
 // Swipeable rebuilds its native pan gesture whenever its config changes identity, so the props
 // that feed it stay stable across row re-renders such as selection.
 const FAIL_OFFSET_Y: [number, number] = [-10, 10];
 
 export function SwipeableScrollGateProvider(props: {
-  readonly enabled: boolean;
+  readonly enabled: SwipeableScrollGate;
   readonly activation?: SwipeRowActivation;
   readonly children: ReactNode;
 }) {
@@ -167,7 +170,7 @@ export function useSwipeableScrollGate(options?: {
   readonly onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   readonly onScrollBeginDrag?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }) {
-  const [gateActive, setGateActive] = useState(false);
+  const swipeEnabled = useSharedValue(true);
   const gateActiveRef = useRef(false);
   const draggingRef = useRef(false);
   const dragStartYRef = useRef(0);
@@ -175,12 +178,15 @@ export function useSwipeableScrollGate(options?: {
   const externalOnScroll = options?.onScroll;
   const externalOnScrollBeginDrag = options?.onScrollBeginDrag;
 
-  const update = useCallback((next: boolean) => {
-    if (gateActiveRef.current !== next) {
-      gateActiveRef.current = next;
-      setGateActive(next);
-    }
-  }, []);
+  const update = useCallback(
+    (next: boolean) => {
+      if (gateActiveRef.current !== next) {
+        gateActiveRef.current = next;
+        swipeEnabled.set(!next);
+      }
+    },
+    [swipeEnabled],
+  );
   const clearSettle = useCallback(() => {
     if (settleTimerRef.current !== null) {
       clearTimeout(settleTimerRef.current);
@@ -225,7 +231,7 @@ export function useSwipeableScrollGate(options?: {
   }, [update]);
 
   return {
-    swipeEnabled: !gateActive,
+    swipeEnabled,
     scrollGateHandlers: {
       onScroll,
       onScrollBeginDrag,
@@ -681,7 +687,12 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             containerStyle={swipeableContainerStyle}
             dragOffsetFromLeft={hasLeadingAction ? 8 : undefined}
             dragOffsetFromRight={hasRightActions ? -8 : undefined}
-            enabled={!props.dormant && !isDismissing && props.enabled !== false && gateEnabled}
+            // ReanimatedSwipeable forwards `enabled` to its v3 pan config, which accepts a SharedValue.
+            enabled={
+              (!props.dormant && !isDismissing && props.enabled !== false
+                ? gateEnabled
+                : false) as boolean
+            }
             enableTrackpadTwoFingerGesture={props.enableTrackpadSwipe ?? true}
             // Reject vertical pans via patched RNGH failOffsetY; simultaneous trackpad scrolls otherwise open rows on horizontal drift.
             failOffsetY={FAIL_OFFSET_Y}
