@@ -2299,10 +2299,12 @@ it("caps live thought previews while preserving reasoning detail", () => {
 
 it("preserves task progress in history after the run leaves the composer", () => {
   const item: OrchestrationV2TurnItem = {
-    ...base("plan", "2026-08-29T00:00:00.000Z", 1), type: "todo_list",
-    planId: PlanId.make("plan"), steps: [
-      {id: "one", text: "Read the report", status: "completed"},
-      {id: "two", text: "Compare both totals", status: "running"},
+    ...base("plan", "2026-08-29T00:00:00.000Z", 1),
+    type: "todo_list",
+    planId: PlanId.make("plan"),
+    steps: [
+      { id: "one", text: "Read the report", status: "completed" },
+      { id: "two", text: "Compare both totals", status: "running" },
     ],
   };
   const row = buildThreadFeed([projected(item, 0)])[0];
