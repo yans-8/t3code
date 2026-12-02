@@ -30,7 +30,7 @@ function summary(config: ServerConfig, selection: ModelSelection): string {
 
 /**
  * Every pick is a model and a reasoning level together, so the hold menu lists whole picks:
- * the Quick, Work and Deep recommendations, then the saved presets. One release sets both.
+ * Quick, Work and Deep, then the saved presets. One release sets both.
  */
 export function composerHoldPresets(input: {
   readonly config: ServerConfig | null | undefined;
@@ -53,10 +53,9 @@ export function composerHoldPresets(input: {
     const selection = recommendation.usesSavedDefault
       ? recommendation.selection
       : preservePresetSpeed(recommendation.selection, current, config.providers);
-    const account = recommendation.provider.displayName ?? recommendation.provider.instanceId;
     return {
       id: `recommended:${recommendation.mode}`,
-      title: `${input.modeLabels[recommendation.mode]} · ${account}`,
+      title: input.modeLabels[recommendation.mode],
       subtitle: summary(config, selection),
       selected: sameSelection(selection, current),
       selection,
@@ -70,7 +69,16 @@ export function composerHoldPresets(input: {
       ) {
         return [];
       }
-      if (recommended.some((entry) => sameSelection(entry.selection, preset.modelSelection))) {
+      const subtitle = summary(config, preset.modelSelection);
+      // A saved copy of Quick, Work or Deep can differ only in options the row does not show.
+      if (
+        recommended.some(
+          (entry) =>
+            sameSelection(entry.selection, preset.modelSelection) ||
+            (entry.title.toLowerCase() === preset.name.trim().toLowerCase() &&
+              entry.subtitle === subtitle),
+        )
+      ) {
         return [];
       }
       if (!modelPresetReadiness(config, preset, input.projectId).ready) return [];
@@ -78,7 +86,7 @@ export function composerHoldPresets(input: {
         {
           id: `saved:${preset.id}`,
           title: preset.name,
-          subtitle: summary(config, preset.modelSelection),
+          subtitle,
           selected: sameSelection(preset.modelSelection, current),
           selection: preset.modelSelection,
         },

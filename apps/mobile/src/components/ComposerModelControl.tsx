@@ -12,10 +12,7 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import type { HoldPreset } from "../features/threads/composer-hold-presets";
-import {
-  applyProviderOptionSelection,
-  resolveProviderOptionDescriptors,
-} from "../lib/providerOptions";
+import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { composerSpeed, withComposerSpeed } from "../lib/composerSpeed";
 import { Menu } from "./ui/Menu";
 import { AppText as Text } from "./ui/AppText";
@@ -75,62 +72,19 @@ export function ComposerModelControl(props: {
       })
     : null;
   const shortLabel = props.modelOption?.shortName ?? label;
-  // Press and hold: the account's models, then the reasoning levels of the model shown. Slide and
-  // lift to pick; a tap still opens the full settings sheet.
-  const primarySelect = modelDescriptors.find(
-    (descriptor) =>
-      descriptor.type === "select" && descriptor.id === promptTraits.primarySelectDescriptor?.id,
-  );
-  const reasoningChoices =
-    primarySelect?.type === "select" && !promptTraits.ultrathinkPromptControlled
-      ? primarySelect.options.map((option) => ({
-          id: option.id,
-          label: option.label,
-          selected: option.id === primarySelect.currentValue,
-        }))
-      : [];
+  // Press and hold, slide to a preset and lift to pick it; a tap still opens the settings sheet.
   const holdPresets = props.holdPresets ?? [];
-  const holdActions: MenuAction[] = [
-    ...(holdPresets.length > 0 && props.onHoldSelectPreset
-      ? [
-          {
-            id: "section:presets",
-            title: gt("Presets"),
-            displayInline: true,
-            subactions: holdPresets.map((preset): MenuAction => ({
-              id: `preset:${preset.id}`,
-              title: preset.title,
-              subtitle: preset.subtitle,
-              state: preset.selected ? "on" : "off",
-            })),
-          } satisfies MenuAction,
-        ]
-      : []),
-    ...(primarySelect && reasoningChoices.length > 1
-      ? [
-          {
-            id: "section:reasoning",
-            title: primarySelect.label,
-            displayInline: true,
-            subactions: reasoningChoices.map((choice): MenuAction => ({
-              id: `option:${choice.id}`,
-              title: choice.label,
-              state: choice.selected ? "on" : "off",
-            })),
-          } satisfies MenuAction,
-        ]
-      : []),
-  ];
+  // A flat list of this account's presets, so holding, sliding and releasing is one gesture.
+  const holdActions: MenuAction[] = props.onHoldSelectPreset
+    ? holdPresets.map((preset): MenuAction => ({
+        id: preset.id,
+        title: preset.title,
+        subtitle: preset.subtitle,
+        state: preset.selected ? "on" : "off",
+      }))
+    : [];
   const onHoldAction = (id: string) => {
-    if (id.startsWith("option:") && primarySelect) {
-      const next = applyProviderOptionSelection(descriptors, {
-        id: primarySelect.id,
-        value: id.slice("option:".length),
-      });
-      if (next) props.onSpeedChange(next);
-      return;
-    }
-    const preset = holdPresets.find((candidate) => `preset:${candidate.id}` === id);
+    const preset = holdPresets.find((candidate) => candidate.id === id);
     if (preset) props.onHoldSelectPreset?.(preset);
   };
   const speedControl = speed ? (
@@ -211,7 +165,7 @@ export function ComposerModelControl(props: {
   const heldModelButton =
     holdActions.length > 0 ? (
       <Menu
-        title={label}
+        title={gt("Presets")}
         actions={holdActions}
         shouldOpenOnLongPress
         onPressAction={({ nativeEvent }) => onHoldAction(nativeEvent.event)}
