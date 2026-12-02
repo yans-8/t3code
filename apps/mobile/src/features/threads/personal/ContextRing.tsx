@@ -247,80 +247,76 @@ export function useContextWindowContinue(input: {
         left = true;
       });
       const atom = environmentThreadShells.threadShellAtom(target);
-      try {
-        await withContinuationShell({
-          watch: (ready) =>
-            appAtomRegistry.subscribe(atom, (shell) => {
-              if (shell) ready();
-            }),
-          present: () => appAtomRegistry.get(atom) !== null,
-          wait: () => waitForThreadShell(target),
-          stillAtOrigin: visible,
-          onReady: () => {
-            if (waitingForContext) writeDeviceMark(retryMark, target.threadId);
-          },
-          open,
-          missing: () =>
-            Dialog.alert(
-              gt("The new thread did not reach this client"),
-              gt("Reconnect and open it from the thread list."),
-            ),
-          run: async () => {
-            if (mode === "review") {
-              const existing = readJob(input.environmentId, target.threadId);
-              if (!(retry && existing?.review)) {
-                return await saveContinuationContext(
-                  input.environmentId,
-                  existing ?? {
-                    projectId: input.shell.projectId,
-                    source: input.shell.id,
-                    target: target.threadId,
-                    sourceMark: retryMark,
-                  },
-                  async () => {
-                    const result = await continueWithContext({
-                      environmentId: input.environmentId,
-                      input: {
-                        threadId: input.shell.id,
-                        targetThreadId: target.threadId,
-                        commandId: CommandId.make(uuidv4()),
-                        reviewProjectDestinations: true,
-                        ...(retry && { retryContextOnly: true }),
-                      },
-                    });
-                    if (result._tag !== "Success") {
-                      if (!appAtomRegistry.get(atom) && visible())
-                        reportFailure(result, gt("Could not continue in a new thread"));
-                      throw squashAtomCommandFailure(result);
-                    }
-                    waitingForContext = false;
-                    return result.value;
-                  },
-                  (error) =>
-                    errorDisplayMessage(error, messages) ?? gt("Could not save project context."),
-                );
-              }
-            } else {
-              const result = await continueInNewThread({
-                environmentId: input.environmentId,
-                input: {
-                  sourceThreadId: input.shell.id,
-                  targetThreadId: target.threadId,
-                  runId: sourceRun.id,
-                  creationSource: "mobile",
+      await withContinuationShell({
+        watch: (ready) =>
+          appAtomRegistry.subscribe(atom, (shell) => {
+            if (shell) ready();
+          }),
+        present: () => appAtomRegistry.get(atom) !== null,
+        wait: () => waitForThreadShell(target),
+        stillAtOrigin: visible,
+        onReady: () => {
+          if (waitingForContext) writeDeviceMark(retryMark, target.threadId);
+        },
+        open,
+        missing: () =>
+          Dialog.alert(
+            gt("The new thread did not reach this client"),
+            gt("Reconnect and open it from the thread list."),
+          ),
+        run: async () => {
+          if (mode === "review") {
+            const existing = readJob(input.environmentId, target.threadId);
+            if (!(retry && existing?.review)) {
+              return await saveContinuationContext(
+                input.environmentId,
+                existing ?? {
+                  projectId: input.shell.projectId,
+                  source: input.shell.id,
+                  target: target.threadId,
+                  sourceMark: retryMark,
                 },
-              });
-              if (result._tag !== "Success") {
-                if (visible()) reportFailure(result, gt("Could not continue in a new thread"));
-                return false;
-              }
+                async () => {
+                  const result = await continueWithContext({
+                    environmentId: input.environmentId,
+                    input: {
+                      threadId: input.shell.id,
+                      targetThreadId: target.threadId,
+                      commandId: CommandId.make(uuidv4()),
+                      reviewProjectDestinations: true,
+                      ...(retry && { retryContextOnly: true }),
+                    },
+                  });
+                  if (result._tag !== "Success") {
+                    if (!appAtomRegistry.get(atom) && visible())
+                      reportFailure(result, gt("Could not continue in a new thread"));
+                    throw squashAtomCommandFailure(result);
+                  }
+                  waitingForContext = false;
+                  return result.value;
+                },
+                (error) =>
+                  errorDisplayMessage(error, messages) ?? gt("Could not save project context."),
+              );
             }
-            return true;
-          },
-        });
-      } finally {
-        onBlur();
-      }
+          } else {
+            const result = await continueInNewThread({
+              environmentId: input.environmentId,
+              input: {
+                sourceThreadId: input.shell.id,
+                targetThreadId: target.threadId,
+                runId: sourceRun.id,
+                creationSource: "mobile",
+              },
+            });
+            if (result._tag !== "Success") {
+              if (visible()) reportFailure(result, gt("Could not continue in a new thread"));
+              return false;
+            }
+          }
+          return true;
+        },
+      }).finally(onBlur);
     });
   };
 

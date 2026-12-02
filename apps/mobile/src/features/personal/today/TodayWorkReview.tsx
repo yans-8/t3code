@@ -186,68 +186,66 @@ export function TodayWorkReview(props: {
   const chosen = candidates.filter((t) => picked.has(keyOf(t)));
   const size = batch ? 10 : 24;
   const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / size) - 1));
-  const apply = async () => {
+  const applySelection = async () => {
+    for (const [key, { thread, action }] of selected) {
+      const ref = { environmentId: thread.environmentId, threadId: thread.id };
+      const live = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+      let status = gt("Thread changed. Open a new preview.");
+      if (
+        live &&
+        readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) &&
+        live.updatedAt === thread.updatedAt &&
+        live.providerInstanceId === thread.providerInstanceId &&
+        live.latestRun?.runId === thread.latestRun?.runId &&
+        !tidyWorkBlocker(live, Date.now())
+      ) {
+        try {
+          if (action.kind === "switch") {
+            const target = switchTarget(
+              appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
+              live,
+              action.workKind,
+              Date.now(),
+            );
+            if (!target || !modelSelectionsEqual(target.selection, action.selection)) {
+              setResults((previous) =>
+                new Map(previous).set(key, gt("Account availability changed. Open a new preview.")),
+              );
+              continue;
+            }
+          }
+          const result =
+            action.kind === "archive"
+              ? await archive({
+                  environmentId: ref.environmentId,
+                  input: { threadId: ref.threadId },
+                })
+              : await switchAccount({
+                  environmentId: ref.environmentId,
+                  input: { threadId: ref.threadId, modelSelection: action.selection },
+                });
+          status =
+            result._tag !== "Success"
+              ? gt("Could not apply this change")
+              : action.kind === "archive"
+                ? gt("Archived")
+                : gt("Account switched");
+          if (result._tag === "Success" && action.kind === "archive")
+            refreshArchivedThreadsForEnvironment(ref.environmentId);
+        } catch {
+          status = gt("Could not apply this change");
+        }
+      }
+      setResults((prev) => new Map(prev).set(key, status));
+    }
+  };
+  const apply = () => {
     if (busy) return;
     setBusy(true);
-    try {
-      for (const [key, { thread, action }] of selected) {
-        const ref = { environmentId: thread.environmentId, threadId: thread.id };
-        const live = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
-        let status = gt("Thread changed. Open a new preview.");
-        if (
-          live &&
-          readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) &&
-          live.updatedAt === thread.updatedAt &&
-          live.providerInstanceId === thread.providerInstanceId &&
-          live.latestRun?.runId === thread.latestRun?.runId &&
-          !tidyWorkBlocker(live, Date.now())
-        ) {
-          try {
-            if (action.kind === "switch") {
-              const target = switchTarget(
-                appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId),
-                live,
-                action.workKind,
-                Date.now(),
-              );
-              if (!target || !modelSelectionsEqual(target.selection, action.selection)) {
-                setResults((previous) =>
-                  new Map(previous).set(
-                    key,
-                    gt("Account availability changed. Open a new preview."),
-                  ),
-                );
-                continue;
-              }
-            }
-            const result =
-              action.kind === "archive"
-                ? await archive({
-                    environmentId: ref.environmentId,
-                    input: { threadId: ref.threadId },
-                  })
-                : await switchAccount({
-                    environmentId: ref.environmentId,
-                    input: { threadId: ref.threadId, modelSelection: action.selection },
-                  });
-            status =
-              result._tag !== "Success"
-                ? gt("Could not apply this change")
-                : action.kind === "archive"
-                  ? gt("Archived")
-                  : gt("Account switched");
-            if (result._tag === "Success" && action.kind === "archive")
-              refreshArchivedThreadsForEnvironment(ref.environmentId);
-          } catch {
-            status = gt("Could not apply this change");
-          }
-        }
-        setResults((prev) => new Map(prev).set(key, status));
-      }
-    } finally {
+    return applySelection().finally(() => {
       setSelected(new Map());
       setBusy(false);
-    }
+    });
   };
   return (
     <ListSection title={batch ? gt("Preview selected threads") : gt("Select threads")}>
