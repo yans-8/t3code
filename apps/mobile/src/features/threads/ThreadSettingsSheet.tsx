@@ -6,8 +6,6 @@ import {
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import type { MenuAction } from "@react-native-menu/menu";
 import * as Dialog from "../../components/ui/Dialog";
-import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
-import { useSheetStackOptions } from "../layout/nested-stacks";
 import type {
   EnvironmentId,
   ModelSelection,
@@ -27,16 +25,15 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "../../lib/appHaptics";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { AppBar } from "../../components/ui/AppBar";
+import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { READABLE_WIDTH_STYLE } from "../../components/ui/listMetrics";
 import { RefreshControl } from "../../components/ui/RefreshControl";
-import { ScreenContent } from "../../components/ui/ScreenContent";
 import { cn } from "../../lib/cn";
 import {
   buildModelOptions,
@@ -278,11 +275,14 @@ function MenuRow(props: {
  * The model sheet: account, model, reasoning, then the rest. Every tap applies at once and the
  * sheet stays open, so a model and its reasoning level can be set together.
  */
-function ThreadSettingsContent(props: ThreadSettingsSessionProps) {
+export function ThreadSettingsPickerScreen(
+  props: ThreadSettingsSessionProps & { readonly onClose: () => void },
+) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   const now = useNowMinuteMs();
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = props.environmentId ? configs.get(props.environmentId) : undefined;
@@ -470,12 +470,19 @@ function ThreadSettingsContent(props: ThreadSettingsSessionProps) {
           cwd={workspaceScan.cwd}
         />
       ) : null}
-      {/* Anchored to the bottom: rarely changed settings on top, the thumb reaches the rest. */}
-      <View className="flex-1 justify-end bg-sheet">
+      <View className="bg-sheet" collapsable={false}>
+        <Text
+          accessibilityRole="header"
+          className="px-4 pb-3 pt-5 text-center text-lg font-t3-semibold text-foreground"
+        >
+          {gt("Model")}
+        </Text>
         <ScrollView
-          style={[READABLE_WIDTH_STYLE, { flexGrow: 0 }]}
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+          style={[
+            READABLE_WIDTH_STYLE,
+            { flexGrow: 0, maxHeight: Math.max(88, height - insets.top - insets.bottom - 140) },
+          ]}
+          contentInsetAdjustmentBehavior="never"
           refreshControl={
             props.environmentId ? (
               <RefreshControl refreshing={isRefreshing} onRefresh={refreshProviders} />
@@ -550,8 +557,12 @@ function ThreadSettingsContent(props: ThreadSettingsSessionProps) {
               />
             </View>
           ) : null}
-          <SectionTitle title={gt("Model")} />
-          <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+          <View
+            className={cn(
+              "mx-4 overflow-hidden rounded-2xl bg-grouped-card",
+              viewingApplied && "mt-3",
+            )}
+          >
             {rows.map((option, index) => (
               <ChoiceRow
                 key={option.key}
@@ -617,49 +628,16 @@ function ThreadSettingsContent(props: ThreadSettingsSessionProps) {
             </>
           ) : null}
         </ScrollView>
+        <View className="px-4 pb-3 pt-3">
+          <Button
+            label={gt("Done", { $context: "button that closes the sheet" })}
+            tone="primary"
+            fullWidth
+            onPress={props.onClose}
+          />
+        </View>
       </View>
     </>
-  );
-}
-
-type ThreadSettingsPickerStackParams = {
-  ThreadSettingsModels: undefined;
-};
-
-const ThreadSettingsPickerStack = createNativeStackNavigator<ThreadSettingsPickerStackParams>();
-
-export function ThreadSettingsPickerScreen(
-  props: ThreadSettingsSessionProps & { readonly onClose: () => void },
-) {
-  const gt = useGT();
-  const screenOptions = useSheetStackOptions();
-
-  return (
-    <ThreadSettingsPickerStack.Navigator
-      initialRouteName="ThreadSettingsModels"
-      screenOptions={screenOptions}
-    >
-      <ThreadSettingsPickerStack.Screen
-        name="ThreadSettingsModels"
-        options={{ headerBackVisible: false, title: gt("Model") }}
-      >
-        {() => (
-          <>
-            <AppBar
-              title={gt("Model")}
-              confirm={{
-                label: gt("Done", { $context: "button that closes the sheet" }),
-                onPress: props.onClose,
-              }}
-              hideBottomBorder
-            />
-            <ScreenContent>
-              <ThreadSettingsContent {...props} />
-            </ScreenContent>
-          </>
-        )}
-      </ThreadSettingsPickerStack.Screen>
-    </ThreadSettingsPickerStack.Navigator>
   );
 }
 

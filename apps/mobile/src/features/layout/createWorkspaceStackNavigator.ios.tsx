@@ -599,15 +599,20 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
                 // Before iOS 26 the JS columns wrap this whole navigator in the content pane.
                 render: () => (
                   <PaneContext value={null}>
-                    <V5CardStackView
-                      {...props}
-                      state={{
-                        ...props.state,
-                        routes: group,
-                        index: group.length - 1,
-                        preloadedRoutes: [],
-                      }}
-                    />
+                    {descriptor.options.sheetAllowedDetents === "fitToContents" &&
+                    group.length === 1 ? (
+                      descriptor.render()
+                    ) : (
+                      <V5CardStackView
+                        {...props}
+                        state={{
+                          ...props.state,
+                          routes: group,
+                          index: group.length - 1,
+                          preloadedRoutes: [],
+                        }}
+                      />
+                    )}
                   </PaneContext>
                 ),
               },

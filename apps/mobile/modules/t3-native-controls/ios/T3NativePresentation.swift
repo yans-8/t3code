@@ -375,35 +375,31 @@ struct T3DraftPhotoPicker: View {
     VStack(spacing: 10) {
       if preview != nil || !selected.isEmpty || dictationPhase != .idle {
         if dictationPhase == .idle || micTouch != nil {
-          // One compose capsule: the caption on the left and a hold-to-dictate zone across its
-          // right side. The mic stays small; the whole zone takes the touch.
-          Group {
+          VStack(alignment: .trailing, spacing: 0) {
             if dictationPhase == .idle {
               TextField("Message (optional)", text: $caption, axis: .vertical)
                 .focused($captionFocused)
                 .lineLimit(1...3)
-                .padding(.leading, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .disabled(exporting)
             } else {
               liveTranscript
             }
-          }
-          // Reserve the trailing side for the dictation zone. The zone is an overlay, so it
-          // takes the capsule's height and never grows it.
-          .padding(.trailing, micAvailable ? 132 : 0)
-          .background(.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-          .overlay(alignment: .trailing) {
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
               dictationZone(speech)
+            } else {
+              Spacer(minLength: 4).frame(height: 4)
             }
           }
+          .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
           .overlay {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
               .strokeBorder(micTouch != nil ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
           }
-          .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+          .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         } else if #available(iOS 26, *), let speech {
           liveTranscript
             .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -480,7 +476,8 @@ struct T3DraftPhotoPicker: View {
     return ScrollView {
       Text(transcript.isEmpty ? "Listening…" : transcript)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(8)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
     .defaultScrollAnchor(.bottom)
     .frame(height: 80)
@@ -498,9 +495,7 @@ struct T3DraftPhotoPicker: View {
     }
   }
 
-  /// The mic is a small 36-point circle, but the whole trailing side of the compose capsule is
-  /// the hold-to-dictate target, so a thumb lands on it without aiming. Touch-down fires a firm
-  /// impact and enlarges the mic; lifting gives a lighter click.
+  /// The 36-point mic sits inside a wider hold target below the caption.
   @available(iOS 26, *)
   private func dictationZone(_ speech: T3VoiceTranscriptionModule) -> some View {
     let pressed = micTouch != nil
@@ -512,9 +507,9 @@ struct T3DraftPhotoPicker: View {
         .frame(width: 36, height: 36)
         .background(micCancelArmed ? Color.red : Color.accentColor, in: Circle())
         .scaleEffect(pressed ? 1.18 : 1)
-        .padding(.trailing, 6)
+        .padding(.trailing, 8)
     }
-    .frame(width: 132)
+    .frame(width: 132, height: 44)
     .animation(.spring(duration: 0.18, bounce: 0.3), value: pressed)
     .contentShape(Rectangle())
     .gesture(
@@ -562,11 +557,6 @@ struct T3DraftPhotoPicker: View {
       startDictation(speech)
     }
     .disabled(exporting)
-  }
-
-  private var micAvailable: Bool {
-    if #available(iOS 26, *), let speech, speech.supportsCaptionDictation { return true }
-    return false
   }
 
   private func micPressFeedback(down: Bool) {

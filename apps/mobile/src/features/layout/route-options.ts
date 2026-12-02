@@ -77,6 +77,8 @@ export interface SheetRouteOptions {
   readonly androidMaxDetent?: number;
   /** Android sizes the sheet to its content instead of using detents. */
   readonly androidFit?: boolean;
+  /** iOS sizes the sheet to its content instead of using detents. */
+  readonly iosFit?: boolean;
   /**
    * Where an Android formSheet can't host the screen: "card" pushes it, "fullScreen" presents it
    * full screen (Android formSheets can't host a keyboard-driven composer).
@@ -117,8 +119,9 @@ export function sheetRoute(options: SheetRouteOptions): AppScreenOptions {
     presentation: "formSheet",
     sheetPrefersHorizontalBars: true,
     sheetGrabberVisible: true,
-    sheetAllowedDetents:
-      Platform.OS === "android" && options.androidFit ? "fitToContents" : sheetDetents(options),
+    sheetAllowedDetents: (Platform.OS === "android" ? options.androidFit : options.iosFit)
+      ? "fitToContents"
+      : sheetDetents(options),
     ...(Platform.OS === "android" ? { sheetCornerRadius: 28 } : undefined),
     ...(options.spansRail ? { nativeContentInsetHorizontally: false } : undefined),
   } as AppScreenOptions;

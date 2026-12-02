@@ -287,17 +287,21 @@ export function V5StackView(props: V5StackViewProps) {
           navigation: props.descriptors[visibleRoute.key]!.navigation,
           route: visibleRoute,
           options: modalEnvelopeOptions(descriptor.options),
-          render: () => (
-            <V5CardStackView
-              {...props}
-              state={{
-                ...props.state,
-                routes: group,
-                index: group.length - 1,
-                preloadedRoutes: [],
-              }}
-            />
-          ),
+          // The sheet measures its direct content. A nested stack needs a preset height.
+          render:
+            descriptor.options.sheetAllowedDetents === "fitToContents" && group.length === 1
+              ? descriptor.render
+              : () => (
+                  <V5CardStackView
+                    {...props}
+                    state={{
+                      ...props.state,
+                      routes: group,
+                      index: group.length - 1,
+                      preloadedRoutes: [],
+                    }}
+                  />
+                ),
         },
       ];
     }),

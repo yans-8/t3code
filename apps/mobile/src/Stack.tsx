@@ -123,13 +123,11 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   ConnectionsNew: msg("Add Environment"),
 };
 
-// Thread settings keep the Duo's vertical bar so cancel, search, filter and confirm sit in the
-// rail. The picker stack spans the sheet so its header reaches the rail, and insets its content.
-const THREAD_SETTINGS_ROUTE = sheetRoute({
+const MODEL_SHEET_ROUTE = sheetRoute({
   detent: "full",
   header: "none",
   android: "card",
-  spansRail: true,
+  iosFit: true,
 });
 
 // Search sheets push on Android like the branch picker; a formSheet there leaves the list's
@@ -442,7 +440,7 @@ const SETTINGS_SCREENS = {
         require("./features/settings/ScheduledTaskPickerScreens") as typeof import("./features/settings/ScheduledTaskPickerScreens")
       ).ScheduledTaskModelPickerRouteScreen;
     },
-    options: THREAD_SETTINGS_ROUTE,
+    options: MODEL_SHEET_ROUTE,
   }),
   SettingsClientStorage: createNativeStackScreen({
     get screen() {
@@ -915,7 +913,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
         ).NewTaskThreadSettingsRouteScreen;
       },
       linking: "new/draft/settings",
-      options: THREAD_SETTINGS_ROUTE,
+      options: MODEL_SHEET_ROUTE,
     }),
     ThreadTerminal: createNativeStackScreen({
       get screen() {
@@ -1026,7 +1024,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
           require("./features/threads/ThreadSettingsSheet") as typeof import("./features/threads/ThreadSettingsSheet")
         ).ExistingThreadSettingsRouteScreen;
       },
-      options: THREAD_SETTINGS_ROUTE,
+      options: MODEL_SHEET_ROUTE,
     }),
     ThreadQueue: createNativeStackScreen({
       get screen() {
