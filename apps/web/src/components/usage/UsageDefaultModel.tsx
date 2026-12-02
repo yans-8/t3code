@@ -182,13 +182,13 @@ function DefaultModelControls({
                 entry,
                 model,
                 spendable: capacity.spendable,
+                points: capacity.points ?? 0,
                 resetPriority: capacity.resetPriority,
               },
             ];
           })
           .toSorted(
-            (a, b) =>
-              Number(b.resetPriority) - Number(a.resetPriority) || b.spendable - a.spendable,
+            (a, b) => Number(b.resetPriority) - Number(a.resetPriority) || b.points - a.points,
           )
           .slice(0, 3);
 

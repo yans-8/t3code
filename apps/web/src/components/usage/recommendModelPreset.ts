@@ -38,8 +38,8 @@ export function recommendModelPreset(
   return candidates.toSorted(
     (a, b) =>
       Number(b.resetPriority) - Number(a.resetPriority) ||
-      (b.spendable ?? -Infinity) - (a.spendable ?? -Infinity) ||
-      Number(b.spendable === null) - Number(a.spendable === null) ||
+      (b.points ?? -Infinity) - (a.points ?? -Infinity) ||
+      Number(b.points === null) - Number(a.points === null) ||
       Number(b.state.entry.instanceId === preferred) -
         Number(a.state.entry.instanceId === preferred),
   )[0];

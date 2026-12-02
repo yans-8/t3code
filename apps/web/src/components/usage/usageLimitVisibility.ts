@@ -139,6 +139,36 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
   };
 }
 
+// Weekly capacity relative to Sonam's Codex Pro 100 = 100, from published quota studies
+// (FinOps LLM, Sep-Oct 2026 logs; Electricity Bench W40 2026): Codex Pro 200 holds about 2x
+// Pro 100 under the Oct 30 limits, and Claude Max 5x about 1.15-1.27x Pro 100 on flagship models.
+const ACCOUNT_CAPACITY: Readonly<Record<string, number>> = {
+  codex: 200,
+  [SONAM_CODEX_ACCOUNT]: 100,
+};
+const accountCapacity = (provider: ServerProvider) =>
+  ACCOUNT_CAPACITY[provider.instanceId] ?? (provider.driver === "claudeAgent" ? 120 : 100);
+
+// Quota per task relative to each provider's flagship (Sol, Opus) at medium effort,
+// from Electricity Bench W40 2026 tasks-per-week measurements.
+const MODEL_COST: ReadonlyArray<readonly [string, number]> = [
+  ["astra", 3.7],
+  ["fable", 4],
+  ["terra", 1.3],
+  ["luna", 0.2],
+  ["sonnet", 0.5],
+  ["haiku", 0.5],
+];
+export const modelQuotaCost = (model: string) =>
+  MODEL_COST.find(([family]) => model.toLowerCase().includes(family))?.[1] ?? 1;
+
+// Spare quota in comparable units: percent spare x account size / quota per task.
+function capacityPoints(provider: ServerProvider, model: string, spendable: number | null) {
+  return spendable === null
+    ? null
+    : (spendable * accountCapacity(provider)) / modelQuotaCost(model);
+}
+
 export function modelAccountRecommendationCapacity(
   provider: ServerProvider,
   model: string,
@@ -165,10 +195,13 @@ export function modelAccountRecommendationCapacity(
         (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
     ) === true;
   if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
-    return { ...(capacity ?? { spare: null, spendable: null }), resetPriority };
+    const { spare, spendable } = capacity ?? { spare: null, spendable: null };
+    return { spare, spendable, points: capacityPoints(provider, model, spendable), resetPriority };
   }
 
-  return fresh && capacity && capacity.spendable > 0 ? { ...capacity, resetPriority } : null;
+  return fresh && capacity && capacity.spendable > 0
+    ? { ...capacity, points: capacityPoints(provider, model, capacity.spendable), resetPriority }
+    : null;
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.
