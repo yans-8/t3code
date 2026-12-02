@@ -133,7 +133,7 @@ function PlateActions({
     pending.current = true;
     setBusy(row.identity);
     setError("");
-    try {
+    const applyLaneAction = async () => {
       if (current.action === "start") {
         const result = await start({
           environmentId,
@@ -190,9 +190,10 @@ function PlateActions({
         }
       }
       onOpen(ref);
-    } catch (cause) {
+    };
+    await applyLaneAction().catch((cause: unknown) => {
       setError(cause instanceof Error ? cause.message : gt("Could not open this task lane."));
-    }
+    });
     pending.current = false;
     setBusy(null);
   };
@@ -229,7 +230,7 @@ function PlateActions({
             accessibilityRole="button"
             accessibilityState={{ disabled, busy: busy === row.identity }}
             onPress={() => void open(item, lane)}
-            className="min-h-11 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2 disabled:opacity-50"
+            className="min-h-11 flex-row items-center gap-2 rounded-xl bg-subtle px-3 py-2"
           >
             <View className="min-w-0 flex-1 gap-1">
               <Text textRole="headline">{row.title}</Text>
@@ -248,7 +249,10 @@ function PlateActions({
                 })}
               </View>
             </View>
-            <Text textRole="caption" className="text-foreground-muted">
+            <Text
+              textRole="caption"
+              className={disabled ? "text-foreground-muted opacity-60" : "text-foreground-muted"}
+            >
               {action}
             </Text>
             {disabled ? null : (
