@@ -98,7 +98,9 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
     typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
 
   const handleCopy = (format: TableTextFormat) => {
-    const table = containerRef.current?.querySelector('[data-slot="scroll-area-viewport"] table');
+    const table = containerRef.current?.querySelector<HTMLTableElement>(
+      '[data-slot="scroll-area-viewport"] table',
+    );
     if (!table) return;
     const text = TABLE_COPY_SERIALIZERS[format](table);
     // Plain-text targets get the markup; rich targets (mail, docs, wikis) paste a real table.
@@ -111,7 +113,9 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   };
 
   const handleCopyForChat = () => {
-    const table = containerRef.current?.querySelector('[data-slot="scroll-area-viewport"] table');
+    const table = containerRef.current?.querySelector<HTMLTableElement>(
+      '[data-slot="scroll-area-viewport"] table',
+    );
     if (!table) return;
     const { text, html } = serializeTableElementForChat(table);
     copyToClipboard(text, "chat", { "text/html": html });
@@ -140,7 +144,9 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
   };
 
   const handleCopyPng = () => {
-    const table = containerRef.current?.querySelector('[data-slot="scroll-area-viewport"] table');
+    const table = containerRef.current?.querySelector<HTMLTableElement>(
+      '[data-slot="scroll-area-viewport"] table',
+    );
     if (!table) return;
     copyPngToClipboard(() => renderTablePng(table), "png");
   };
