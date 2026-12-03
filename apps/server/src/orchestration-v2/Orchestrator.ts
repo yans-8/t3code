@@ -4935,11 +4935,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 targetModelSelection: command.modelSelection,
               })
               .pipe(mapDispatchError(command));
-            if (plan.instanceChanged || plan.releaseProviderSessionIds.length > 0) {
+            const expected =
+              command.type === "thread.model-selection.set"
+                ? command.expectedModelSelection
+                : undefined;
+            if (expected !== undefined && !modelSelectionsEqual(thread.modelSelection, expected)) {
+              return yield* new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause: "The model selection changed since the swap preview.",
+              });
+            }
+            if (
+              expected !== undefined ||
+              plan.instanceChanged ||
+              plan.releaseProviderSessionIds.length > 0
+            ) {
               const projection = yield* loadProjectionForCommand(command, ["runs"], {
                 turnItemTypes: [],
               });
-              if (projection.runs.some(isActiveRun)) {
+              if (
+                projection.runs.some(
+                  (run) => isActiveRun(run) || (expected !== undefined && run.status === "queued"),
+                )
+              ) {
                 return yield* new OrchestratorProviderSelectionBusyError({
                   commandId: command.commandId,
                   threadId: command.threadId,

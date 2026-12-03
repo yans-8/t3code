@@ -18,6 +18,7 @@ import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
+import { ThreadAccountSwapDialogHost } from "../components/ThreadAccountSwapDialog";
 import { ThreadFolderNameDialogHost } from "../components/ThreadFolderNameDialog";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
@@ -215,6 +216,7 @@ function RootRouteBranch() {
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <ThreadFolderNameDialogHost />
+      <ThreadAccountSwapDialogHost />
       <GuestShareDialogHost />
       <ProjectCloneToastCoordinator />
       <RecordingsImportCoordinator />

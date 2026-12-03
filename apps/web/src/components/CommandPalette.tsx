@@ -142,6 +142,7 @@ import {
 } from "./promptLinks/copyPromptLink";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetItems";
+import { openThreadAccountSwap } from "./ThreadAccountSwapDialog";
 import { useStartTidyReview } from "./tidy/startTidyReview";
 import { PLAYBOOKS_GROUP, useCommandPalettePlaybookItems } from "./CommandPalettePlaybookItems";
 import { useCommandPaletteCompareItem } from "./CommandPaletteCompareItem";
@@ -1980,6 +1981,17 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         await navigate({ to: "/workflows" });
       },
+    });
+  }
+
+  if (primaryEnvironmentId !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:swap-thread-accounts",
+      searchTerms: ["swap", "switch", "bulk", "threads", "accounts", "model"],
+      title: gt("Swap thread accounts"),
+      icon: <ArrowRightIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openThreadAccountSwap(),
     });
   }
 
