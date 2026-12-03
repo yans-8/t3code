@@ -285,28 +285,32 @@ it.each(["codex", "claudeAgent"] as const)(
       );
     }
     await using screen = await render(<Composer />, { router: false });
-    const toggle = screen.getByRole("button", { name: "Fast" });
+    const speedButton = () =>
+      screen.getByRole("button", { name: provider === "codex" ? /^Speed:/ : "Fast" });
     const modelButton = screen.getByRole("button", { name: "fusion High" });
     expect(modelButton.element().querySelector("[data-composer-control-icon]")).toBeNull();
-    const glyph = () => toggle.element().querySelector("svg");
+    const glyph = () => speedButton().element().querySelector("svg");
     expect(glyph()?.getAttribute("stroke-linejoin")).toBe("round");
     expect(glyph()?.getAttribute("fill")).toBe("currentColor");
-    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
-    await toggle.click();
-    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await speedButton().click();
+    if (provider === "codex") {
+      await screen.getByRole("menuitemradio", { name: "Standard" }).click();
+    }
     expect(glyph()?.getAttribute("fill")).toBe("none");
     expect(written[0]).toEqual([
       reasoning,
       { id: speed.id, value: provider === "codex" ? "default" : false },
     ]);
-    await toggle.click();
-    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    await speedButton().click();
+    if (provider === "codex") {
+      await screen.getByRole("menuitemradio", { name: "Fast" }).click();
+    }
     expect(written[1]).toEqual([reasoning, speed]);
     await expect.element(modelButton).toBeInTheDocument();
   },
 );
 
-it("offers a binary speed toggle on a catalog with a saved retired tier", async () => {
+it("offers Standard and Fast in the speed menu on a catalog with a saved retired tier", async () => {
   const model = {
     ...models[0]!,
     capabilities: createModelCapabilities({
@@ -341,11 +345,16 @@ it("offers a binary speed toggle on a catalog with a saved retired tier", async 
     return <ComposerSpeedButton traits={traits} size="sm" disabled={false} />;
   }
   await using screen = await render(<Composer />, { router: false });
-  const toggle = screen.getByRole("button", { name: "Fast" });
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
-  await toggle.click();
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
-  await toggle.click();
+  await screen.getByRole("button", { name: "Speed: Fast" }).click();
+  await expect
+    .element(screen.getByRole("menuitemradio", { name: "Fast" }))
+    .toHaveAttribute("aria-checked", "true");
+  await expect
+    .element(screen.getByRole("menuitemradio", { name: "Ultrafast" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("menuitemradio", { name: "Standard" }).click();
+  await screen.getByRole("button", { name: "Speed: Standard" }).click();
+  await screen.getByRole("menuitemradio", { name: "Fast" }).click();
   expect(written).toEqual([
     [{ id: "serviceTier", value: "default" }],
     [{ id: "serviceTier", value: "priority" }],
