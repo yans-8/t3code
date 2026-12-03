@@ -916,6 +916,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       : null;
   const touch = props.touch === true;
   const isWokeStatus = topStatus?.icon === "woke";
+  // The spinner already says Working; the row keeps the word only for Goal and Setting up.
+  const statusWordHidden = status === "working" && thread.goal?.status !== "active";
   const compactWorkingStatus =
     !touch &&
     topStatus?.icon === "working" &&
@@ -1817,7 +1819,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         )}
                       >
                         <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                        {compactWorkingStatus ? null : topStatus.label}
+                        {compactWorkingStatus ? null : statusWordHidden ? (
+                          <span className="sr-only">{topStatus.label}</span>
+                        ) : (
+                          topStatus.label
+                        )}
                       </span>
                     ) : (
                       <span className="text-sidebar-muted-foreground text-xs whitespace-nowrap">
@@ -2048,7 +2054,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           {/* Not a live region: a collapsed sidebar is inert, so
                             BackgroundThreadAnnouncer and the open thread's
                             timeline speak status changes instead. */}
-                          {compactWorkingStatus ? null : topStatus.label}
+                          {compactWorkingStatus ? null : statusWordHidden ? (
+                            <span className="sr-only">{topStatus.label}</span>
+                          ) : (
+                            topStatus.label
+                          )}
                           {!compactWorkingStatus &&
                           (status === "preparing" || status === "working") ? (
                             <span aria-hidden>
