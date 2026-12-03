@@ -207,12 +207,6 @@ import {
   ConversationSearchResults,
 } from "./conversationSearch.ts";
 import {
-  Recording,
-  RecordingsError,
-  RecordingsGetInput,
-  RecordingsImportResult,
-} from "./recordings.ts";
-import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
   ProviderMcpSignInError,
@@ -653,8 +647,6 @@ export const WS_METHODS = {
   webPushUnsubscribe: "webPush.unsubscribe",
   webPushSendTest: "webPush.sendTest",
   serverGetHostClientSettings: "server.getHostClientSettings",
-  serverImportRecordings: "server.importRecordings",
-  serverGetRecording: "server.getRecording",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
@@ -1156,18 +1148,6 @@ const WsLinkPreviewFetchRpc = Rpc.make(WS_METHODS.linkPreviewFetch, {
   payload: LinkPreviewInput,
   success: LinkPreview,
   error: Schema.Union([LinkPreviewError, EnvironmentAuthorizationError]),
-});
-
-const WsServerImportRecordingsRpc = Rpc.make(WS_METHODS.serverImportRecordings, {
-  payload: Schema.Struct({}),
-  success: RecordingsImportResult,
-  error: Schema.Union([RecordingsError, EnvironmentAuthorizationError]),
-});
-
-const WsServerGetRecordingRpc = Rpc.make(WS_METHODS.serverGetRecording, {
-  payload: RecordingsGetInput,
-  success: Recording,
-  error: Schema.Union([RecordingsError, EnvironmentAuthorizationError]),
 });
 
 const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
@@ -2677,8 +2657,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsWebPushUnsubscribeRpc,
   WsWebPushSendTestRpc,
   WsServerGetHostClientSettingsRpc,
-  WsServerImportRecordingsRpc,
-  WsServerGetRecordingRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
   WsServerUninstallAcpRegistryManagedBinaryRpc,

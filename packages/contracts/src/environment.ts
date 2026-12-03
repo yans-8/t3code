@@ -126,8 +126,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Serves `server.getHostClientSettings`. */
   hostClientSettings: Schema.optionalKey(Schema.Boolean),
   playbookSettingsMutation: Schema.optionalKey(Schema.Boolean),
-  /** Serves `server.importRecordings` and `server.getRecording` and honors `recordingsCommand`. */
-  recordings: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),

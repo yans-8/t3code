@@ -66,8 +66,6 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
-import { recordingIdOfThread } from "@t3tools/contracts";
-import { RecordingThreadCard } from "./chat/RecordingThreadCard";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { contextContinueBannerItem } from "./chat/ComposerContextMeter";
@@ -2129,31 +2127,6 @@ export default function ChatView(props: ChatViewProps) {
     }
   };
   const sendAppMessageStable = useStableCallback(sendAppMessage);
-  const recordingId =
-    isServerThread && serverThreadShell !== null
-      ? recordingIdOfThread(serverThreadShell.source)
-      : null;
-  const recordingThreadStarted =
-    !timelineEmpty ||
-    (serverThreadShell?.latestRun ?? null) !== null ||
-    (serverThreadShell?.latestUserMessageAt ?? null) !== null;
-  const draftRecordingFollowUp = async (text: string) => {
-    if (!isServerThread || activeThreadId === null) return false;
-    const modelSelection = composerRef.current?.getSendContext().selectedModelSelection;
-    const result = await startThreadTurn({
-      environmentId,
-      input: {
-        threadId: activeThreadId,
-        message: { messageId: newMessageId(), role: "user", text, attachments: [] },
-        ...(modelSelection === undefined ? {} : { modelSelection }),
-        runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
-        dispatchMode: "queue",
-      },
-    });
-    return result._tag === "Success";
-  };
-  const draftRecordingFollowUpStable = useStableCallback(draftRecordingFollowUp);
   const queuedRunsControlRef = useRef<QueuedRunsControlHandle>(null);
 
   const {
@@ -4123,19 +4096,6 @@ export default function ChatView(props: ChatViewProps) {
                   "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-3 after:bg-linear-to-b after:from-transparent after:to-background",
               )}
             >
-              {recordingId !== null && activeThreadRef !== null ? (
-                <RecordingThreadCard
-                  key={`${activeThreadKey}:${recordingId}`}
-                  threadRef={activeThreadRef}
-                  recordingId={recordingId}
-                  threadTitle={activeThread.title}
-                  started={recordingThreadStarted}
-                  canOperate={canOperateThread}
-                  followUpPrompt={serverConfig?.settings.recordingsFollowUpPrompt ?? ""}
-                  timestampFormat={timestampFormat}
-                  onDraftFollowUp={draftRecordingFollowUpStable}
-                />
-              ) : null}
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
                   pendingApprovals={pendingApprovals}
