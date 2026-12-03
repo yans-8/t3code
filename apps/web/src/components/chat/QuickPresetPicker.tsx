@@ -66,6 +66,7 @@ export function QuickPresetPicker(props: {
     | ((instanceId: ProviderInstanceId, model: string) => string | null)
     | undefined;
   readonly onApply: (preset: ModelPreset, usePresetSpeed?: true) => void;
+  readonly preservePresetSpeed?: boolean | undefined;
   readonly catalogOpen: boolean;
   readonly onShowAll: (source: "hover" | "activate", scope: ProviderInstanceId | null) => void;
   /** The account the preset menu names, so the model columns can skip their Account step. */
@@ -151,10 +152,10 @@ export function QuickPresetPicker(props: {
     ({ instanceId }) => instanceId === defaultSelection?.instanceId,
   );
   const rows = ordered.map((slot) => {
-    const speedFree = (preset: ModelPreset) => ({
-      ...preset,
-      modelSelection: withoutComposerSpeed(preset.modelSelection),
-    });
+    const selectionForPicker = (preset: ModelPreset) =>
+      props.preservePresetSpeed
+        ? preset
+        : { ...preset, modelSelection: withoutComposerSpeed(preset.modelSelection) };
     const mode = modelPresetMode(slot.name);
     const isMode = mode !== null;
     if (recommended && isMode) {
@@ -185,7 +186,7 @@ export function QuickPresetPicker(props: {
         {
           ...slot,
           variants: new Map(
-            [...slot.variants].map(([driver, preset]) => [driver, speedFree(preset)]),
+            [...slot.variants].map(([driver, preset]) => [driver, selectionForPicker(preset)]),
           ),
         },
         props.entries,
@@ -211,7 +212,7 @@ export function QuickPresetPicker(props: {
             modelSelection: { ...original.modelSelection, instanceId: account.instanceId },
           }
         : original;
-    const selection = preset && speedFree(preset);
+    const selection = preset && selectionForPicker(preset);
     return {
       slot,
       preset: selection,

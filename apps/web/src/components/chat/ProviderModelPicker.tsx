@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useEnvironmentModelPresets } from "../../hooks/useSettings";
@@ -139,11 +140,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  automatic?: { readonly selected: boolean; readonly onSelect: () => void };
   /** Named presets in Favorites; applying one sets the whole selection and closes the picker. */
   quickPresets?: boolean;
   presetDefaultSelection?: ModelSelection | null | undefined;
   modelPresets?: {
     current: ModelSelection | null;
+    preservePresetSpeed?: boolean;
     onApply: (preset: ModelPreset, usePresetSpeed?: true) => void;
     instanceId?: ProviderInstanceId;
   };
@@ -663,10 +666,26 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           ? { collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
         className="before:hidden"
-        variant={catalogMode === "columns" ? "bare" : "default"}
+        variant={catalogMode === "columns" && !props.automatic ? "bare" : "default"}
         padding="none"
         touchBackdrop
       >
+        {props.automatic ? (
+          <div className="border-b border-border/70 p-1">
+            <Button
+              variant={props.automatic.selected ? "secondary" : "ghost-muted"}
+              size="sm"
+              className="w-full justify-start"
+              aria-pressed={props.automatic.selected}
+              onClick={() => {
+                props.automatic?.onSelect();
+                setIsMenuOpen(false);
+              }}
+            >
+              <T>Automatic</T>
+            </Button>
+          </div>
+        ) : null}
         {showQuickPresets && props.modelPresets ? (
           <div
             className={cn(
@@ -688,6 +707,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   terminalOpen={props.terminalOpen ?? false}
                   getModelDisabledReason={props.getModelDisabledReason}
                   onApply={applyPreset}
+                  preservePresetSpeed={props.modelPresets.preservePresetSpeed}
                   catalogOpen={catalogMode === "columns"}
                   onShowAll={openCascade}
                   onScopeChange={setCascadeScope}

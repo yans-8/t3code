@@ -11,7 +11,7 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
@@ -166,55 +166,19 @@ const providerMap = new Map(
   environments.map(({ environmentId }) => [environmentId, [...providers, shared]]),
 );
 
-it("aligns the model controls and keeps them within a narrow viewport", async () => {
-  const model = work.models[0]!;
-  const workWithReasoning: ServerProvider = {
-    ...work,
-    models: [
-      {
-        ...model,
-        capabilities: {
-          ...model.capabilities,
-          optionDescriptors: [
-            ...(model.capabilities?.optionDescriptors ?? []),
-            {
-              id: "reasoningEffort",
-              label: "Reasoning",
-              type: "select",
-              role: "reasoning",
-              currentValue: "medium",
-              options: [
-                { id: "low", label: "Low" },
-                { id: "medium", label: "Medium" },
-              ],
-            },
-          ],
-        },
-      },
-    ],
-  };
-  await using screen = await render(
-    <UsageDefaultModel environmentId={primaryId} providers={[workWithReasoning, personal]} />,
-  );
-  const controls = [
-    screen.getByRole("combobox", { name: "Provider account" }),
-    screen.getByRole("button", { name: "Model", exact: true }),
-    screen.getByRole("combobox", { name: "Reasoning" }),
-    screen.getByRole("combobox", { name: "Speed" }),
-  ];
+it("fits the shared picker and Automatic in a narrow viewport", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   try {
-    await page.viewport(960, 800);
-    const wide = controls.map((control) => control.element().getBoundingClientRect());
-    expect(new Set(wide.map(({ top }) => top)).size).toBe(1);
-    expect(new Set(wide.map(({ bottom }) => bottom)).size).toBe(1);
-
     await page.viewport(390, 800);
-    const narrow = controls.map((control) => control.element().getBoundingClientRect());
-    for (const { left, right } of narrow) {
-      expect(left).toBeGreaterThanOrEqual(0);
-      expect(right).toBeLessThanOrEqual(390);
-    }
+    await using screen = await render(
+      <UsageDefaultModel environmentId={primaryId} providers={providers} />,
+    );
+    await screen.getByRole("button", { name: /^New-thread default/ }).click();
+    const automatic = page.getByRole("button", { name: "Automatic", exact: true });
+    await expect.element(automatic).toBeVisible();
+    const { left, right } = automatic.element().getBoundingClientRect();
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(390);
   } finally {
     await page.viewport(viewport.width, viewport.height);
   }
@@ -248,25 +212,21 @@ it("saves the selected account's preset and its options on the requested environ
   await using screen = await render(
     <UsageDefaultModel environmentId={remoteId} providers={providers} now={now} />,
   );
-  const account = screen.getByRole("combobox", { name: "Provider account" });
-  await expect.element(account).toHaveTextContent("Work Codex");
-  const presetPicker = screen.getByRole("combobox", { name: "Configuration" });
+  const picker = screen.getByRole("button", { name: /^New-thread default/ });
+  const saveDefault = screen.getByRole("button", { name: "Save default" });
+  await expect.element(picker.getByText("Deep work", { exact: true })).toBeVisible();
+  await expect.element(saveDefault).toBeDisabled();
   await expect
     .element(screen.getByRole("button", { name: /Work Codex · Sol/ }))
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: /Personal Codex · Terra.*70% spare/ }).click();
-  await expect.element(account).toHaveTextContent("Personal Codex");
+  await expect.element(picker).toHaveAccessibleName("New-thread default, Terra");
   expect(writeSettings).not.toHaveBeenCalled();
-  await presetPicker.click();
-  const preset = page.getByRole("option", { name: /Quick personal/ });
-  await expect.element(preset.getByText("Personal Codex · Terra · Fast")).toBeVisible();
-  await preset.click();
-  const modelPicker = screen.getByRole("button", { name: "Model", exact: true });
-  await expect.element(modelPicker).toHaveTextContent("Terra");
+  await picker.click();
+  await page.getByRole("button", { name: /Quick personal/ }).click();
+  await expect.element(picker.getByText("Quick personal", { exact: true })).toBeVisible();
   expect(writeSettings).not.toHaveBeenCalled();
-  const speed = screen.getByRole("combobox", { name: "Speed" });
-  await expect.element(speed).toHaveTextContent("Fast");
-  await screen.getByRole("button", { name: "Use as new-thread default" }).click();
+  await saveDefault.click();
   await expect
     .poll(() => writeSettings.mock.lastCall)
     .toEqual([
@@ -275,12 +235,17 @@ it("saves the selected account's preset and its options on the requested environ
         input: { patch: { defaultModelSelection: savedPreset.modelSelection } },
       },
     ]);
+  await picker.click();
+  await page.getByRole("button", { name: "All models…" }).click();
+  await page.getByRole("button", { name: "Search models..." }).click();
+  const speed = page.getByRole("button", { name: "Fast", exact: true });
+  await expect.element(speed).toHaveAttribute("aria-pressed", "true");
   await speed.click();
-  await page.getByRole("option", { name: "Standard" }).click();
-  await expect.element(speed).toHaveTextContent("Standard");
+  await expect.element(speed).toHaveAttribute("aria-pressed", "false");
+  await userEvent.keyboard("{Escape}");
   await screen.getByRole("textbox", { name: "Preset name" }).fill("Edited personal");
   await screen.getByRole("button", { name: "Save preset changes" }).click();
-  await expect.element(presetPicker).toHaveTextContent("Edited personal");
+  await expect.element(picker.getByText("Edited personal", { exact: true })).toBeVisible();
   expect(environments[1]!.serverConfig.settings.defaultModelSelection).toEqual(
     savedPreset.modelSelection,
   );
@@ -295,15 +260,22 @@ it("saves the selected account's preset and its options on the requested environ
     .last()
     .fill("Standard copy");
   await screen.getByRole("button", { name: "Save", exact: true }).click();
-  await expect.element(presetPicker).toHaveTextContent("Standard copy");
+  await expect
+    .element(screen.getByRole("textbox", { name: "Preset name" }))
+    .toHaveValue("Standard copy");
   expect(environments[1]!.serverConfig.settings.modelPresets).toHaveLength(3);
 
-  await screen.getByRole("button", { name: "Use automatic default" }).click();
+  await picker.click();
+  await page.getByRole("button", { name: "Automatic", exact: true }).click();
+  await expect.element(picker).toHaveTextContent("Automatic");
+  expect(environments[1]!.serverConfig.settings.defaultModelSelection).toEqual(
+    savedPreset.modelSelection,
+  );
+  await saveDefault.click();
   await expect
     .poll(() => writeSettings.mock.lastCall)
     .toEqual([{ environmentId: remoteId, input: { patch: { defaultModelSelection: null } } }]);
-  await expect.element(screen.getByText("Automatic default", { exact: true })).toBeVisible();
-  await expect.element(account).toHaveFocus();
+  await expect.element(saveDefault).toBeDisabled();
   expect(environments[0]!.serverConfig.settings.defaultModelSelection).toEqual(
     presets[0]!.modelSelection,
   );
@@ -610,16 +582,7 @@ it("displays the quota-ranked automatic default when no explicit default is save
   );
 
   await expect
-    .element(screen.getByRole("combobox", { name: "Provider account" }))
-    .toHaveTextContent("Yan’s Claude");
-  await expect
-    .element(screen.getByRole("button", { name: "Model", exact: true }))
-    .toHaveTextContent("Opus 5.5");
-  await expect
-    .element(screen.getByRole("combobox", { name: "Effort" }))
-    .toHaveTextContent("Medium");
-  await expect
-    .element(screen.getByRole("combobox", { name: "Speed" }))
-    .toHaveTextContent("Standard");
-  await expect.element(screen.getByText("Automatic default", { exact: true })).toBeVisible();
+    .element(screen.getByRole("button", { name: /^New-thread default/ }))
+    .toHaveTextContent("Automatic");
+  await expect.element(screen.getByText(/Yan’s Claude · Opus 5.5 · Medium/)).toBeVisible();
 });
