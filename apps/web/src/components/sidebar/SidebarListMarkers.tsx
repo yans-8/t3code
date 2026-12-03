@@ -1,3 +1,5 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { ThreadActivityIndicators } from "./ThreadActivityIndicators";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -115,6 +117,7 @@ export function SidebarSectionHeader(props: {
   label: string;
   /** A muted trailing count. */
   count: number;
+  hiddenActivityThreads?: readonly EnvironmentThreadShell[] | undefined;
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
@@ -143,7 +146,14 @@ export function SidebarSectionHeader(props: {
         expanded={props.toggle.expanded}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
         data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        accessory={
+          <>
+            {props.hiddenActivityThreads ? (
+              <ThreadActivityIndicators hiddenThreads={props.hiddenActivityThreads} />
+            ) : null}
+            <span className="font-normal tabular-nums">{props.count}</span>
+          </>
+        }
       >
         {props.label}
       </CollapsibleSectionHeader>

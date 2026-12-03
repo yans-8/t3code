@@ -27,7 +27,7 @@ export function startUsageResetNotifications(
   const present = (deadline: UsageResetDeadline, now: number) => {
     const title = usageResetMessage(deadline, now, m);
     const toastId = toastManager.add({
-      type: deadline.kind === "expiry" ? "warning" : "info",
+      type: deadline.kind === "refill" ? "info" : "warning",
       title,
       description: deadline.label,
       timeout: 12_000,

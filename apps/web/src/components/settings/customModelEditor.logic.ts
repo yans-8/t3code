@@ -1,9 +1,14 @@
+import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
 import {
   type ModelCapabilities,
   ProviderDriverKind,
   type ProviderOptionDescriptor,
 } from "@t3tools/contracts";
-import { type CustomModelDefinition, createModelCapabilities } from "@t3tools/shared/model";
+import {
+  type CustomModelDefinition,
+  createModelCapabilities,
+  normalizeRetiredSpeedChoice,
+} from "@t3tools/shared/model";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -170,15 +175,13 @@ export function emptyEditorChoice(): EditorChoice {
 /** Custom entries lack runtime profiles for prompt-injected choices, so do not store them as ordinary
  * options. */
 function descriptorToEditor(descriptor: ProviderOptionDescriptor): EditorDescriptor {
-  const promptInjected = new Set(
-    descriptor.type === "select" ? (descriptor.promptInjectedValues ?? []) : [],
-  );
-  const choices =
-    descriptor.type === "select"
-      ? descriptor.options.filter((option) => !promptInjected.has(option.id))
-      : [];
+  const choices = descriptor.type === "select" ? selectableProviderOptionChoices(descriptor) : [];
+  const currentValue =
+    descriptor.type === "select" && descriptor.currentValue
+      ? normalizeRetiredSpeedChoice(descriptor, descriptor.currentValue)
+      : descriptor.currentValue;
   const defaultChoice =
-    choices.find((option) => option.id === descriptor.currentValue) ??
+    choices.find((option) => option.id === currentValue) ??
     choices.find((option) => option.isDefault);
   return {
     key: newEditorKey(),

@@ -1,3 +1,4 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 
 /** The person stopped the reading, or another reading took its place. */
@@ -7,6 +8,8 @@ interface Reading {
   readonly key: string;
   readonly setPaused?: ((paused: boolean) => void) | undefined;
   readonly paused?: boolean;
+  readonly threadRef?: ScopedThreadRef | undefined;
+  readonly playing?: boolean;
   readonly stop: (reason: ReadingStopReason) => void;
 }
 
@@ -20,15 +23,24 @@ export function claimReading(
   key: string,
   stop: (reason: ReadingStopReason) => void,
   setPaused?: (paused: boolean) => void,
-): () => void {
+  threadRef?: ScopedThreadRef,
+) {
   const previous = useReadingStore.getState().reading;
-  const reading: Reading = { key, stop: (reason) => stop(reason), setPaused };
+  const reading: Reading = { key, stop: (reason) => stop(reason), setPaused, threadRef };
   useReadingStore.setState({ reading });
   previous?.stop("replaced");
-  return () => {
+  const release = () => {
     if (useReadingStore.getState().reading?.stop === reading.stop)
       useReadingStore.setState({ reading: null });
   };
+  return Object.assign(release, {
+    markPlaying: () => {
+      const current = useReadingStore.getState().reading;
+      if (current?.stop === reading.stop && !current.playing) {
+        useReadingStore.setState({ reading: { ...current, playing: true } });
+      }
+    },
+  });
 }
 
 /** Stops whatever is being read; false when nothing was. */
@@ -42,6 +54,18 @@ export function stopReading(): boolean {
 
 export function currentReadingKey(): string | null {
   return useReadingStore.getState().reading?.key ?? null;
+}
+
+export function usePlayingThread(): ScopedThreadRef | null {
+  return useReadingStore(({ reading }) =>
+    reading?.playing && !reading.paused ? (reading.threadRef ?? null) : null,
+  );
+}
+
+export function useHasPlayingReadingThread(matches: (thread: ScopedThreadRef) => boolean) {
+  return useReadingStore(({ reading }) =>
+    Boolean(reading?.playing && !reading.paused && reading.threadRef && matches(reading.threadRef)),
+  );
 }
 
 export function useReadingKey(): string | null {

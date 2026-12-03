@@ -107,6 +107,7 @@ function mergeResults(
     source: "T3 Code",
     date: hit.messageCreatedAt ?? null,
     snippet: hit.snippet ?? null,
+    ...(hit.messageId === undefined ? {} : { messageId: hit.messageId }),
     url: threadLinkHref({ environmentId, threadId: hit.threadId }),
   }));
   const results: ConversationSearchResult[] = [];
@@ -146,9 +147,16 @@ export const searchCombined = Effect.fn("ConversationSearch.searchCombined")(fun
   liveSearch: ThreadSearch["Service"]["searchThreads"],
   indexedSearch: ConversationSearch["Service"]["search"],
 ) {
+  const liveInput = { query: input.query, includeArchived: true };
+  if (input.liveOnly === true) {
+    const live = yield* liveSearch(liveInput).pipe(
+      Effect.mapError((cause) => new ConversationSearchError({ reason: "failed", cause })),
+    );
+    return mergeResults(environmentId, live.matches, []);
+  }
   const [live, indexed] = yield* Effect.all(
     [
-      liveSearch(input).pipe(
+      liveSearch(liveInput).pipe(
         Effect.tapError((cause) => Effect.logWarning("Live conversation search failed", cause)),
         Effect.orElseSucceed(() => ({ matches: [] })),
       ),

@@ -167,16 +167,27 @@ it("hovers from account through model and reasoning and applies only on the fina
   expect(Math.abs(left - trigger.element().getBoundingClientRect().left)).toBeLessThan(3);
 
   await allModels.hover();
-  const account = page.getByRole("button", { name: "Work Codex", exact: true });
-  await expect.element(account).toBeVisible();
-  expect(account.element().getBoundingClientRect().left).toBeGreaterThan(
+  // The preset menu already names the account, so the columns start at Model.
+  const terra = page.getByRole("button", { name: "Terra", exact: true });
+  await expect.element(terra).toBeVisible();
+  expect(page.getByRole("region", { name: "Account", exact: true }).elements()).toHaveLength(0);
+  expect(terra.element().getBoundingClientRect().left).toBeGreaterThan(
     allModels.element().getBoundingClientRect().right,
   );
-  await account.hover();
-  await page.getByRole("button", { name: "Terra", exact: true }).hover();
+  const getColumnBounds = () =>
+    ["Model", "Reasoning", "Speed"].map((name) => {
+      const { offsetTop, offsetLeft, offsetWidth } = page
+        .getByRole("region", { name, exact: true })
+        .element() as HTMLElement;
+      return { top: offsetTop, left: offsetLeft, width: offsetWidth };
+    });
+  const bounds = getColumnBounds();
+  expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
+  await terra.hover();
   await page.getByRole("button", { name: "High", exact: true }).hover();
   const fast = page.getByRole("button", { name: "Fast", exact: true });
   await expect.element(fast).toBeVisible();
+  expect(getColumnBounds()).toEqual(bounds);
   expect(onApply).not.toHaveBeenCalled();
   expect(Math.abs(popup.getBoundingClientRect().left - left)).toBeLessThan(3);
 
@@ -194,9 +205,10 @@ it("hovers from account through model and reasoning and applies only on the fina
   await page.viewport(760, 800);
   await trigger.click();
   await allModels.click();
-  await expect.element(account).toHaveFocus();
-  await account.click();
-  await page.getByRole("button", { name: "Sol", exact: true }).click();
+  const sol = page.getByRole("button", { name: "Sol", exact: true });
+  await expect.element(sol).toBeVisible();
+  expect(document.activeElement?.closest('[aria-label="Model"]')).toBeTruthy();
+  await sol.click();
   await page.getByRole("button", { name: "Medium", exact: true }).click();
   expect(onApply).toHaveBeenCalledTimes(1);
   await page.getByRole("button", { name: "Standard", exact: true }).click();
@@ -390,9 +402,22 @@ it("persists quick preset order and applies the saved first slot from the compos
     .element(page.getByRole("button", { name: /^Quick/ }))
     .toHaveAttribute("aria-pressed", "true");
   const allModels = page.getByRole("button", { name: "All models…" });
-  (allModels.element() as HTMLElement).focus();
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).toHaveFocus();
+  // Down walks past the presets (skipping the disabled one) to the menu rows.
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(page.getByRole("button", { name: /^Build/ })).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(page.getByRole("link", { name: "Manage presets" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(allModels).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).toHaveFocus();
+  await userEvent.keyboard("{ArrowUp}");
+  await expect.element(allModels).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}");
-  await expect.element(page.getByRole("button", { name: "Work Codex", exact: true })).toHaveFocus();
+  await vi.waitFor(() =>
+    expect(document.activeElement?.closest('[aria-label="Model"]')).toBeTruthy(),
+  );
   await page.getByRole("button", { name: "Search models..." }).click();
   await expect.element(page.getByPlaceholder("Search models...")).toHaveFocus();
   await userEvent.keyboard("{Escape}");
@@ -400,7 +425,7 @@ it("persists quick preset order and applies the saved first slot from the compos
   await expect.element(page.getByText("My presets")).toBeVisible();
 });
 
-it("remembers accounts by provider and applies the same named slot to the chosen account", async () => {
+it("lists every account in one menu and applies the same named slot to the chosen account", async () => {
   const environmentId = EnvironmentId.make("preset-switches-test");
   const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
   removeLocalStorageItem(preferenceKey);
@@ -475,6 +500,11 @@ it("remembers accounts by provider and applies the same named slot to the chosen
       triggerSuffix={effort.suffix}
       keybindings={compileResolvedKeybindingsConfig([
         { key: "alt+1", command: "modelPicker.jump.1", when: "modelPickerOpen" },
+        {
+          key: "mod+shift+arrowdown",
+          command: "modelPicker.nextProvider",
+          when: "modelPickerOpen",
+        },
       ])}
       onInstanceModelChange={() => {}}
       modelPresets={{ current: fast.modelSelection, onApply: apply }}
@@ -485,24 +515,33 @@ it("remembers accounts by provider and applies the same named slot to the chosen
     trigger.element().querySelector("[data-chat-provider-model-picker-label]")?.textContent,
   ).toBe("Quick");
   expect(trigger.element().querySelector(".lucide-zap")).toBeNull();
-  const provider = page.getByRole("combobox", { name: "Preset provider" });
   const account = page.getByRole("combobox", { name: "Preset account" });
-  const choose = async (control: typeof provider, name: string) => {
+  const choose = async (control: typeof account, name: string) => {
     await control.click();
     await page.getByRole("option", { name, exact: true }).click();
   };
   await trigger.click();
+  await account.click();
+  // Accounts are grouped by provider, alphabetical within each, after Recommended.
+  expect(
+    page
+      .getByRole("option")
+      .elements()
+      .map((option) => option.textContent),
+  ).toEqual(["AMS", "Work Codex", "Claude Other", "Claude Primary"]);
+  await userEvent.keyboard("{Escape}");
+  expect(page.getByRole("combobox", { name: "Preset provider" }).elements()).toHaveLength(0);
   await choose(account, "AMS");
   await expect.element(page.getByRole("button", { name: /^Quick/ })).not.toMatchTextContent(/Fast/);
   await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
   const standaloneRow = page.getByRole("button", { name: /^Sonam GPT - Build/ });
   await expect.element(standaloneRow).toBeVisible();
-  await choose(provider, "Claude");
+  await choose(account, "Claude Primary");
   await expect.element(standaloneRow).not.toBeInTheDocument();
   await choose(account, "Claude Other");
   await expect.element(page.getByRole("button", { name: /^Quick/ })).toMatchTextContent(/Sonnet/);
   await expect.element(page.getByRole("button", { name: /^Build/ })).toBeDisabled();
-  await choose(provider, "Codex");
+  await choose(account, "AMS");
   await expect.element(account).toHaveTextContent("AMS");
   expect(apply).not.toHaveBeenCalled();
   await userEvent.keyboard("{Alt>}1{/Alt}");
@@ -512,14 +551,29 @@ it("remembers accounts by provider and applies the same named slot to the chosen
   });
 
   await trigger.click();
-  await expect.element(provider).toHaveTextContent("Codex");
   await expect.element(account).toHaveTextContent("AMS");
-  await choose(provider, "Claude");
+  await choose(account, "Claude Other");
   await expect.element(account).toHaveTextContent("Claude Other");
   await userEvent.keyboard("{Alt>}1{/Alt}");
   expect(apply).toHaveBeenLastCalledWith({
     ...sonnet,
     modelSelection: { ...sonnet.modelSelection, instanceId: claudeOther },
+  });
+  // Keyboard only: arrows on a preset row walk the account menu (wrapping), then the slot shortcut applies.
+  await trigger.click();
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(account).toHaveTextContent("Claude Primary");
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(account).toHaveTextContent("AMS");
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(account).toHaveTextContent("Claude Primary");
+  await userEvent.keyboard("{Meta>}{Shift>}{ArrowDown}{/Shift}{/Meta}");
+  await expect.element(account).toHaveTextContent("AMS");
+  await userEvent.keyboard("{Alt>}1{/Alt}");
+  expect(apply).toHaveBeenLastCalledWith({
+    ...fast,
+    modelSelection: { ...withoutComposerSpeed(fast.modelSelection), instanceId: ams },
   });
 });
 
@@ -546,32 +600,34 @@ it.each([
     vi.setSystemTime(now);
     using clock = new DisposableStack();
     clock.defer(() => vi.useRealTimers());
-    const usage = (usedPercent: number) => ({
-      checkedAt: new Date(now).toISOString(),
-      windows: [
-        {
-          id: "session",
-          label: "5-hour",
-          kind: "session" as const,
-          usedPercent,
-          resetsAt: new Date(now + 60 * 60_000).toISOString(),
-        },
-      ],
-    });
+    const usage = (usedPercent: number, kind: "session" | "weekly") => {
+      const windowDurationMins = kind === "weekly" ? 10_080 : 300;
+      // With 37% of the window left, Sonam must retain 49% after the pace buffer.
+      const resetsAt = new Date(now + windowDurationMins * 0.37 * 60_000).toISOString();
+      return {
+        checkedAt: new Date(now).toISOString(),
+        windows: [{ id: kind, label: kind, kind, usedPercent, resetsAt, windowDurationMins }],
+      };
+    };
     const accounts = deriveProviderInstanceEntries([
       {
         ...original,
         instanceId: yan,
         displayName: "Yan",
-        usageLimits: usage(yanUsed),
+        usageLimits: usage(yanUsed, "weekly"),
       },
-      { ...original, instanceId: sonam, displayName: "Sonam", usageLimits: usage(sharedUsed) },
+      {
+        ...original,
+        instanceId: sonam,
+        displayName: "Sonam",
+        usageLimits: usage(sharedUsed, "weekly"),
+      },
       {
         ...original,
         instanceId: claude,
         displayName: "Yan’s Claude",
         driver: ProviderDriverKind.make("claudeAgent"),
-        usageLimits: usage(claudeUsed),
+        usageLimits: usage(claudeUsed, "session"),
       },
     ]);
     const presets: ModelPreset[] = [
@@ -660,8 +716,17 @@ it.each([
     await userEvent.keyboard("{Alt>}4{/Alt}");
     expect(apply).not.toHaveBeenCalled();
 
-    await page.getByRole("combobox", { name: "Preset provider" }).click();
+    const provider = page.getByRole("combobox", { name: "Preset account" });
+    await provider.click();
+    // The only Claude account is listed by its provider name.
     await page.getByRole("option", { name: "Claude", exact: true }).click();
+    await expect.element(pinnedRow).not.toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}4{/Alt}");
+    expect(apply).not.toHaveBeenCalled();
+
+    await provider.click();
+    await page.getByRole("option", { name: "Yan", exact: true }).click();
+    // Saved on Sonam while the menu shows Yan, so the row keeps the account name.
     await expect
       .element(pinnedRow.getByText("Sonam · Sol · Medium", { exact: true }))
       .toBeVisible();
@@ -755,4 +820,85 @@ it("keeps Work selected when speed matches another saved preset", async () => {
   await speed.click();
   await expect.element(speed).toHaveAttribute("aria-pressed", "true");
   await expect.element(label).toBeVisible();
+});
+
+it("applies the saved account, model, reasoning, and speed from Recommended", async () => {
+  const environmentId = EnvironmentId.make("recommended-explicit-default-test");
+  const preferenceKey = `t3code.quickPresetPicker.${environmentId}`;
+  removeLocalStorageItem(preferenceKey);
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => removeLocalStorageItem(preferenceKey));
+
+  const sonam = ProviderInstanceId.make("codex_codex_sonam");
+  const claude = ProviderInstanceId.make("claudeAgent");
+  const original = entries[0]!.snapshot;
+  const accounts = deriveProviderInstanceEntries([
+    original,
+    { ...original, instanceId: sonam, displayName: "Sonam" },
+    {
+      ...original,
+      instanceId: claude,
+      displayName: "Claude",
+      driver: ProviderDriverKind.make("claudeAgent"),
+    },
+  ]);
+  const savedDefault: ModelSelection = {
+    instanceId: sonam,
+    model: "sol",
+    options: [
+      { id: "reasoningEffort", value: "medium" },
+      { id: "serviceTier", value: "priority" },
+    ],
+  };
+  const active: ModelSelection = { instanceId: claude, model: "sol" };
+  presetStore.set([
+    { id: "quick-codex", name: "Quick", modelSelection: { instanceId, model: "terra" } },
+    { id: "work-codex", name: "Work", modelSelection: { instanceId, model: "terra" } },
+    { id: "deep-claude", name: "Deep", modelSelection: active },
+    {
+      id: "deep-codex",
+      name: "Deep",
+      modelSelection: {
+        instanceId,
+        model: "sol",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+    },
+  ]);
+  const select = vi.fn();
+  await using screen = await render(
+    <ComposerModelPicker
+      environmentId={environmentId}
+      activeInstanceId={claude}
+      model={active.model}
+      lockedProvider={null}
+      multipleModelsEnabled={false}
+      multipleModelSelections={null}
+      onMultipleModelSelectionsChange={() => {}}
+      selectedModelSelection={active}
+      presetDefaultSelection={savedDefault}
+      instanceEntries={accounts}
+      modelOptionsByInstance={new Map(accounts.map((entry) => [entry.instanceId, entry.models]))}
+      keybindings={compileResolvedKeybindingsConfig([
+        { key: "alt+2", command: "modelPicker.jump.2", when: "modelPickerOpen" },
+      ])}
+      triggerAriaLabel="Choose model"
+      onProviderModelSelect={select}
+    />,
+  );
+  await screen.getByRole("button", { name: /Choose model/ }).click();
+  await expect
+    .element(page.getByRole("button", { name: /Quick Sonam/ }))
+    .toMatchTextContent(/Terra · Medium · Fast/);
+  await expect
+    .element(page.getByRole("button", { name: /Work Sonam/ }))
+    .toMatchTextContent(/Sol · Medium · Fast/);
+  await expect
+    .element(page.getByRole("button", { name: /Deep Sonam/ }))
+    .toMatchTextContent(/Sol · High · Fast/);
+  await userEvent.keyboard("{Alt>}2{/Alt}");
+  expect(select).toHaveBeenCalledExactlyOnceWith(sonam, "sol", {
+    focusComposer: true,
+    modelOptions: savedDefault.options,
+  });
 });

@@ -398,13 +398,15 @@ export function ComposerModelPicker({
       }}
       modelPresets={{
         current: multipleModelSelections === null ? selectedModelSelection : null,
-        onApply: ({ modelSelection }) => {
+        onApply: ({ modelSelection }, usePresetSpeed) => {
           onMultipleModelSelectionsChange(null);
           onProviderModelSelect(modelSelection.instanceId, modelSelection.model, {
             focusComposer: !pickerProps.isComposerOwned,
             modelOptions:
-              applyComposerPreset(modelSelection, selectedModelSelection, instanceEntries)
-                .options ?? [],
+              (usePresetSpeed
+                ? modelSelection
+                : applyComposerPreset(modelSelection, selectedModelSelection, instanceEntries)
+              ).options ?? [],
           });
         },
       }}

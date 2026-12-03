@@ -98,7 +98,6 @@ import * as WebPush from "./webPush/WebPush.ts";
 import * as WebPushStore from "./webPush/WebPushStore.ts";
 import * as NeedsYouPush from "./webPush/NeedsYouPush.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
-import * as Recordings from "./recordings/Recordings.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts";
@@ -797,7 +796,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
   ReplayMarkers.layer,
-  Recordings.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),

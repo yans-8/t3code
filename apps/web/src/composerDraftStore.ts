@@ -780,6 +780,11 @@ interface ComposerDraftStoreState {
   clearComposerContent: (threadRef: ComposerThreadTarget) => void;
   /** Clears text and attachments, preserving terminal/element contexts, preview annotations, and review comments. */
   clearComposerPromptAndImages: (threadRef: ComposerThreadTarget) => void;
+  /** Stores separately recoverable content under an unused draft key. */
+  retainComposerContent: (
+    target: ComposerThreadTarget,
+    content: Partial<ReturnType<typeof composerDraftContent>>,
+  ) => void;
   /** Moves all user content into a destination that has none; otherwise leaves both drafts alone. */
   moveComposerContent: (from: ComposerThreadTarget, to: ComposerThreadTarget) => void;
 }
@@ -4514,6 +4519,16 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
+        },
+        retainComposerContent: (target, content) => {
+          const key = resolveComposerDraftKey(get(), target);
+          if (!key || get().getComposerDraft(target)) return;
+          set((state) => ({
+            draftsByThreadKey: {
+              ...state.draftsByThreadKey,
+              [key]: { ...createEmptyThreadDraft(), ...content },
+            },
+          }));
         },
         moveComposerContent: (from, to) => {
           const fromKey = resolveComposerDraftKey(get(), from) ?? "";

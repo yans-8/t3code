@@ -66,7 +66,6 @@ import {
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
@@ -131,10 +130,16 @@ import {
   watchComposerSendEdits,
 } from "./preparingComposerImages";
 import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
+import {
+  isDefinitiveComposerSendRejection,
+  retainFailedComposerSend,
+  type ComposerRecoveryRetry,
+} from "./ComposerRecovery";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { readThreadVisibleTurnItems } from "../../state/entities";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   threadContextsOutsideEnvironment,
@@ -775,10 +780,14 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
-    const approvalFeedbackTarget = pendingApprovalsRef.current.find(
-      (approval) =>
-        approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
-    );
+    const redirectsApproval =
+      dispatchMode === "steer" && sendCtx.shownPendingApprovalIds.length > 0;
+    const approvalFeedbackTarget = redirectsApproval
+      ? pendingApprovalsRef.current.find(
+          (approval) =>
+            approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
+        )
+      : undefined;
     const multipleModelBlock =
       multipleModelSelections === null
         ? null
@@ -1047,7 +1056,10 @@ export function useComposerSend(input: ComposerSendInput) {
       resumeCompactionTokens,
       keepFullHistory,
       phase,
-      dispatchMode,
+      dispatchMode:
+        dispatchMode === "auto" && sendCtx.shownPendingApprovalIds.length > 0
+          ? "queue"
+          : dispatchMode,
       freshContext: freshArm !== undefined,
     });
     if (missingWorktreeBaseBranch) {
@@ -1262,11 +1274,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     // Declining is irreversible, so a redirect waits for its uploads instead of failing after.
-    if (
-      turnUsesAttachmentUploads &&
-      composerAttachmentsSnapshot.length > 0 &&
-      (sendCtx?.shownPendingApprovalIds.length ?? 0) > 0
-    ) {
+    if (turnUsesAttachmentUploads && composerAttachmentsSnapshot.length > 0 && redirectsApproval) {
       await refreshExpiredAttachmentUploads({
         environmentId,
         images: composerAttachmentsSnapshot,
@@ -1297,12 +1305,9 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    // A message sent while approvals are pending redirects the agent. They are declined only
-    // here, after everything above has accepted the send, so local commands and rejected
-    // drafts leave them alone. After navigating away during an upload, the shown approvals
-    // are another thread's, so this send leaves them alone too.
+    // Only an explicit steer can decline the visible approvals. Queue leaves them pending.
     const approvalsToDecline =
-      currentRouteThreadKeyRef.current === routeThreadKey
+      redirectsApproval && currentRouteThreadKeyRef.current === routeThreadKey
         ? pendingApprovalsRef.current.filter((approval) =>
             sendCtx?.shownPendingApprovalIds.includes(approval.requestId),
           )
@@ -1588,6 +1593,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
+    let sentRequest: Parameters<typeof startThreadTurn>[0] | undefined;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const bootstrap =
         isLocalDraftThread || baseBranchForWorktree
@@ -1631,7 +1637,7 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
-      const startPromise = startThreadTurn({
+      sentRequest = {
         environmentId,
         input: {
           threadId: threadIdForSend,
@@ -1655,7 +1661,8 @@ export function useComposerSend(input: ComposerSendInput) {
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },
-      });
+      };
+      const startPromise = startThreadTurn(sentRequest);
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
@@ -1764,14 +1771,14 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      const sendError = squashAtomCommandFailure(failure);
+      const uncertain = sentRequest !== undefined && !isDefinitiveComposerSendRejection(sendError);
+      const recoveryThreadId =
+        isLocalDraftThread && wasBootstrapThreadDeleted(sendError)
+          ? newThreadId()
+          : threadIdForSend;
       if (isLocalDraftThread && draftId && draftThread) {
-        restoreFailedDraftThread(
-          draftId,
-          draftThread,
-          wasBootstrapThreadDeleted(squashAtomCommandFailure(failure))
-            ? newThreadId()
-            : threadIdForSend,
-        );
+        restoreFailedDraftThread(draftId, draftThread, recoveryThreadId);
         clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
       }
       // Only an acknowledged send replaces its optimistic row, so a failed one leaves here.
@@ -1782,42 +1789,93 @@ export function useComposerSend(input: ComposerSendInput) {
       // A restored draft clones its images, so the sent copies are no longer used.
       optimisticBlobPreviews.release(optimisticMessage);
       if (
+        uncertain ||
         composerDraftHasUserContent(
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
         )
       ) {
-        // A draft typed meanwhile keeps the composer, so the failed text stays reachable here.
-        const failedText = sendSnapshot.draftText;
-        const hasText = failedText.trim().length > 0;
-        // An image-only message has nothing to copy, but its failure still needs a notice.
+        const original = sentRequest;
+        const retry: ComposerRecoveryRetry | undefined =
+          original !== undefined &&
+          recoveryThreadId === threadIdForSend &&
+          !redirectsApproval &&
+          isDefinitiveComposerSendRejection(sendError)
+            ? async (target) => {
+                const stored = useComposerDraftStore.getState().getComposerDraft(target);
+                if (!stored) return "rejected";
+                const savedAttachments = [...stored.images, ...stored.files];
+                const threadRef = scopeThreadRef(environmentId, threadIdForSend);
+                const alreadySent = () =>
+                  readThreadVisibleTurnItems(threadRef).some(
+                    ({ item }) =>
+                      item.type === "user_message" && item.messageId === messageIdForSend,
+                  );
+                if (alreadySent()) return "sent";
+                const prepared = await settlePromise(async () => {
+                  if (turnUsesAttachmentUploads) {
+                    for (const attachment of savedAttachments) {
+                      const upload =
+                        readAttachmentUpload(attachment.id)?.status === "failed"
+                          ? retryAttachmentUpload
+                          : startAttachmentUpload;
+                      upload({ environmentId, image: attachment, draftTarget: target });
+                    }
+                  }
+                  return prepareTurnAttachments({
+                    environmentId,
+                    attachments: savedAttachments,
+                    usesAttachmentUploads: turnUsesAttachmentUploads,
+                    draftTarget: target,
+                  });
+                });
+                if (prepared._tag === "Failure") return "rejected";
+                if (alreadySent()) return "sent";
+                // The recovered message keeps its identity. A definitive rejection needs a new command.
+                const result = await startThreadTurn({
+                  ...original,
+                  input: {
+                    ...original.input,
+                    message: {
+                      ...original.input.message,
+                      attachments: prepared.value,
+                      ...withMessageContext({
+                        text: original.input.message.text,
+                        context: buildOutgoingMessageContext(
+                          boundAttachmentIds(prepared.value, savedAttachments),
+                        ),
+                      }),
+                    },
+                  },
+                });
+                if (result._tag === "Failure") {
+                  const error = squashAtomCommandFailure(result);
+                  return isDefinitiveComposerSendRejection(error) &&
+                    !wasBootstrapThreadDeleted(error)
+                    ? "rejected"
+                    : "uncertain";
+                }
+                if (sentDraftThreadRef) {
+                  markPromotedDraftThreadByRef(sentDraftThreadRef);
+                  if (!isCurrentRouteThread()) finalizePromotedDraftThreadByRef(sentDraftThreadRef);
+                }
+                void recordPromptSent(environmentId);
+                return "sent";
+              }
+            : undefined;
+        retainFailedComposerSend(
+          scopeThreadRef(environmentId, recoveryThreadId),
+          messageIdForSend,
+          sendSnapshot,
+          retry,
+        );
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: isAtomCommandInterrupted(failure)
-              ? m(msg("Message may not have been sent"))
-              : m(msg("Message not sent")),
-            description: hasText
-              ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
-              : m(msg("Your new draft was kept.")),
-            // The toast holds the only trace of the failed message, so it stays until dismissed.
-            timeout: 0,
-            data: { hideCopyButton: true },
-            ...(hasText
-              ? {
-                  actionProps: {
-                    children: m(msg("Copy message")),
-                    onClick: () => {
-                      void writeTextToClipboard(failedText, {
-                        target: "failed message",
-                        unavailableMessage: msg(
-                          "Clipboard API is unavailable while copying failed message.",
-                        ),
-                        failureMessage: msg("Failed to copy failed message to the clipboard."),
-                      }).catch(() => undefined);
-                    },
-                  },
-                }
-              : {}),
+            title:
+              uncertain || isAtomCommandInterrupted(failure)
+                ? m(msg("Message may not have been sent"))
+                : m(msg("Message not sent")),
+            description: m(msg("Your failed message is saved above the composer.")),
           }),
         );
       } else {

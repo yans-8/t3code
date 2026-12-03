@@ -1,4 +1,4 @@
-import type { ToolLifecycleItemType } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem, ToolLifecycleItemType } from "@t3tools/contracts";
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -42,6 +42,27 @@ export function dynamicToolSurface(toolName: string | null | undefined, input: u
     (/\bsky\s*\./u.test(code) || /["']@oai\/sky["']/u.test(code))
     ? ("computer" as const)
     : undefined;
+}
+
+export function isComputerUseItem(item: OrchestrationV2TurnItem): boolean {
+  return (
+    item.type === "dynamic_tool" &&
+    (item.toolSurface === "computer" ||
+      item.toolSource?.kind === "computer" ||
+      dynamicToolSurface(item.toolName, item.input) === "computer")
+  );
+}
+
+export function isActiveComputerUseItem(
+  item: OrchestrationV2TurnItem,
+  runId: string | null,
+): boolean {
+  return (
+    runId !== null &&
+    item.runId === runId &&
+    (item.status === "running" || item.status === "waiting") &&
+    isComputerUseItem(item)
+  );
 }
 
 export type DynamicToolTitle =

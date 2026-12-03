@@ -142,6 +142,54 @@ it.effect("answers a status check without interrupting or queuing the active run
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("restores the exact saved selection and refuses a stale swap", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:guarded-swap");
+    const before = {
+      ...modelSelection,
+      options: [
+        { id: "reasoningEffort", value: "low" },
+        { id: "fastMode", value: false },
+      ],
+    };
+    const after = { ...modelSelection, model: "gpt-6" };
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("guarded-swap:create"),
+      threadId,
+      projectId: ProjectId.make("project:guarded-swap"),
+      title: "Swap fixture",
+      modelSelection: before,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const set = (
+      id: string,
+      expectedModelSelection: typeof modelSelection,
+      selection: typeof modelSelection,
+    ) =>
+      orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(id),
+        threadId,
+        expectedModelSelection,
+        modelSelection: selection,
+      });
+    yield* set("guarded-swap:apply", before, after);
+    const stale = yield* set("guarded-swap:stale", before, modelSelection).pipe(Effect.result);
+    assert.ok(Result.isFailure(stale));
+    assert.deepEqual((yield* projections.getThreadShell(threadId))?.modelSelection, after);
+    yield* set("guarded-swap:undo", after, before);
+    assert.deepEqual((yield* projections.getThreadShell(threadId))?.modelSelection, before);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.each(
   (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
     [

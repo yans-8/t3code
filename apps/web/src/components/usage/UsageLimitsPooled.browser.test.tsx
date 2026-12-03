@@ -185,6 +185,37 @@ describe("UsageLimitsPooled next refill", () => {
       .toBeVisible();
   });
 
+  it("tags an announced global reset with its time and countdown", async () => {
+    const now = Date.parse("2026-11-30T07:25:00Z");
+    const yan = {
+      ...managedChatGpt("codex", "Yan"),
+      usageLimits: {
+        checkedAt: "2026-11-30T07:25:00Z",
+        windows: [
+          {
+            id: "weekly",
+            label: "Weekly",
+            kind: "weekly" as const,
+            usedPercent: 60,
+            resetsAt: "2026-12-07T01:04:59Z",
+            windowDurationMins: 10_080,
+          },
+        ],
+        announcedWeeklyResetAt: "2026-11-30T17:25:00.000Z",
+      },
+    };
+    const presentations = new Map([
+      [
+        EnvironmentId.make("desk"),
+        { entry: { target: { label: "Desk" } }, serverConfig: { providers: [yan] } },
+      ],
+    ]);
+    await using screen = await render(
+      <UsageLimitsPooled presentations={presentations} now={now} />,
+    );
+    await expect.element(screen.getByText(/^Global reset .+ · 10h 0m left$/)).toBeVisible();
+  });
+
   it("skips elapsed resets while waiting for refreshed account data", async () => {
     function account(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {
       return {

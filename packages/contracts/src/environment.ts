@@ -116,6 +116,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   secretSourceCheck: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.searchConversations` and honors `conversationSearchCommand`. */
   conversationSearch: Schema.optionalKey(Schema.Boolean),
+  conversationSearchLiveOnly: Schema.optionalKey(Schema.Boolean),
   /** Serves `linkPreview.fetch` and honors `linkPreviewCommand`. */
   linkPreview: Schema.optionalKey(Schema.Boolean),
   /** Serves `voiceReading.synthesize` and honors `voiceReadingCommand`. */
@@ -125,8 +126,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Serves `server.getHostClientSettings`. */
   hostClientSettings: Schema.optionalKey(Schema.Boolean),
   playbookSettingsMutation: Schema.optionalKey(Schema.Boolean),
-  /** Serves `server.importRecordings` and `server.getRecording` and honors `recordingsCommand`. */
-  recordings: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(Schema.Boolean),

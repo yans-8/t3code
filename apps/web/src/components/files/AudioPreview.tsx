@@ -1,7 +1,11 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useParams } from "@tanstack/react-router";
 import { LoaderCircleIcon, PauseIcon, PlayIcon, TriangleAlertIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { createContext, useContext, useRef, useState } from "react";
 
+import { setThreadMediaPlaying } from "../../speech/threadMediaPlayback";
+import { resolveThreadRouteRef } from "../../threadRoutes";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { middleTruncateAttachmentName } from "../composerInlineChip";
@@ -10,6 +14,8 @@ import { Spinner } from "../ui/spinner";
 export const AudioPreviewUnmountContext = createContext<((audio: HTMLAudioElement) => void) | null>(
   null,
 );
+
+export const AudioPreviewThreadContext = createContext<ScopedThreadRef | null>(null);
 
 type AudioPreviewProps = {
   readonly src: string;
@@ -31,10 +37,25 @@ export function AudioPreview(props: AudioPreviewProps) {
   );
 }
 
+function useAudioActivity() {
+  const params = useParams({ strict: false });
+  const threadRef = useContext(AudioPreviewThreadContext) ?? resolveThreadRouteRef(params);
+  return {
+    onPlaying: (event: React.SyntheticEvent<HTMLAudioElement>) =>
+      setThreadMediaPlaying(event.currentTarget, threadRef),
+    clear: (element: HTMLAudioElement) => setThreadMediaPlaying(element, null),
+  };
+}
+
 function StandardAudioPreview(props: AudioPreviewProps) {
   const onUnmount = useContext(AudioPreviewUnmountContext);
+  const activity = useAudioActivity();
   const audioRef = useStableCallback((audio: HTMLAudioElement | null) => {
-    if (audio) return () => onUnmount?.(audio);
+    if (audio)
+      return () => {
+        activity.clear(audio);
+        onUnmount?.(audio);
+      };
   });
   const [loadedSource, setLoadedSource] = useState<{ src: string; revision: string } | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -57,9 +78,18 @@ function StandardAudioPreview(props: AudioPreviewProps) {
           if (revision !== null && loadedSource === null) setLoadedSource({ src, revision });
         }}
         onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onError={() => {
+        onPlaying={activity.onPlaying}
+        onEmptied={(event) => activity.clear(event.currentTarget)}
+        onPause={(event) => {
+          activity.clear(event.currentTarget);
+          setPlaying(false);
+        }}
+        onEnded={(event) => {
+          activity.clear(event.currentTarget);
+          setPlaying(false);
+        }}
+        onError={(event) => {
+          activity.clear(event.currentTarget);
           setPlaying(false);
           setLoadedSource(null);
           if (src === props.src) props.onError?.();
@@ -77,6 +107,7 @@ function AudioChip(props: AudioPreviewProps) {
   const gt = useGT();
   const audio = useRef<HTMLAudioElement | null>(null);
   const onUnmount = useContext(AudioPreviewUnmountContext);
+  const activity = useAudioActivity();
   const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const src = loadedSource ?? props.src;
   const [playing, setPlaying] = useState(false);
@@ -88,6 +119,7 @@ function AudioChip(props: AudioPreviewProps) {
     if (element)
       return () => {
         element.pause();
+        activity.clear(element);
         onUnmount?.(element);
         audio.current = null;
       };
@@ -195,9 +227,18 @@ function AudioChip(props: AudioPreviewProps) {
           }}
           onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
           onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
-          onError={() => {
+          onPlaying={activity.onPlaying}
+          onEmptied={(event) => activity.clear(event.currentTarget)}
+          onPause={(event) => {
+            activity.clear(event.currentTarget);
+            setPlaying(false);
+          }}
+          onEnded={(event) => {
+            activity.clear(event.currentTarget);
+            setPlaying(false);
+          }}
+          onError={(event) => {
+            activity.clear(event.currentTarget);
             if (src === props.src) props.onError?.();
             else {
               setPlaying(false);

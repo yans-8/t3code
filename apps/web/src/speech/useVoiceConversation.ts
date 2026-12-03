@@ -107,9 +107,13 @@ export function useVoiceConversation(input: {
     speakingRef.current = true;
     setSpeechPlayback("preparing");
     // Stopped from elsewhere (the stop shortcut, the reply's button), it is the person interrupting.
-    releaseReadingRef.current = claimReading(readingKeyForReply(threadRef, reply.id), (reason) =>
-      reason === "stopped" ? skipSpeaking() : stopSpeaking(),
+    const release = claimReading(
+      readingKeyForReply(threadRef, reply.id),
+      (reason) => (reason === "stopped" ? skipSpeaking() : stopSpeaking()),
+      undefined,
+      threadRef,
     );
+    releaseReadingRef.current = release;
     stopSpeechRef.current = speakText(
       text,
       () => {
@@ -122,7 +126,10 @@ export function useVoiceConversation(input: {
       },
       undefined,
       threadRef.environmentId,
-      () => setSpeechPlayback("playing"),
+      () => {
+        release.markPlaying();
+        setSpeechPlayback("playing");
+      },
     );
   });
 

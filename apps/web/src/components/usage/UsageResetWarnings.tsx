@@ -47,7 +47,7 @@ export function UsageResetWarnings({ deadlines }: { deadlines: readonly UsageRes
           key={deadline.key}
           role="presentation"
           variant={
-            deadline.kind !== "expiry"
+            deadline.kind === "refill"
               ? "info"
               : deadline.at - now <= 5 * RESET_MINUTE
                 ? "error"

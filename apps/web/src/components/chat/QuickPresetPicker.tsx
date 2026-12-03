@@ -5,12 +5,14 @@ import {
   ProviderInstanceId,
   type EnvironmentId,
   type ModelPreset,
+  type ModelSelection,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -20,6 +22,7 @@ import { announce } from "../../lib/announce";
 import { cn } from "../../lib/utils";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
 import {
+  applyComposerPreset,
   modelPresetMode,
   modelPresetSlots,
   moveModelPreset,
@@ -49,23 +52,34 @@ const MODES = ["quick", "build", "deep build"];
 
 type PresetMove = { id: string; direction: -1 | 1 };
 
+// Long enough to cross the row on the way up to the presets, short enough to feel like a submenu.
+const SHOW_ALL_HOVER_DELAY_MS = 220;
+
 export function QuickPresetPicker(props: {
   readonly environmentId: EnvironmentId | null;
   readonly presets: readonly ModelPreset[];
   readonly activeInstanceId: ProviderInstanceId;
   readonly selectedPresetId?: string | undefined;
+  readonly currentSelection?: ModelSelection | null | undefined;
+  readonly defaultSelection?: ModelSelection | null | undefined;
   readonly entries: readonly ProviderInstanceEntry[];
   readonly keybindings?: ResolvedKeybindingsConfig | undefined;
   readonly terminalOpen: boolean;
   readonly getModelDisabledReason?:
     | ((instanceId: ProviderInstanceId, model: string) => string | null)
     | undefined;
-  readonly onApply: (preset: ModelPreset) => void;
+  readonly onApply: (preset: ModelPreset, usePresetSpeed?: true) => void;
+  readonly preservePresetSpeed?: boolean | undefined;
   readonly catalogOpen: boolean;
-  readonly onShowAll: (source: "hover" | "activate") => void;
+  readonly onShowAll: (source: "hover" | "activate", scope: ProviderInstanceId | null) => void;
+  /** The account the preset menu names, so the model columns can skip their Account step. */
+  readonly onScopeChange?: ((scope: ProviderInstanceId | null) => void) | undefined;
   readonly onAdvanced: () => void;
 }) {
   const gt = useGT();
+  const hoverTimer = useRef<number | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels a pending hover-intent timer when the menu closes
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
   const messages = useMessages();
   const serverKeybindings = useAtomValue(primaryServerKeybindingsAtom);
   const keybindings = props.keybindings ?? serverKeybindings;
@@ -108,15 +122,52 @@ export function QuickPresetPicker(props: {
     providers.find((driver) => mappedDrivers.has(driver)) ??
     providers[0];
   const rememberedAccount = provider === undefined ? undefined : preferences.accounts[provider];
-  const accounts = props.entries.filter(
+  const accounts = orderedPresetAccounts(props.entries, providers).filter(
     ({ driverKind, enabled, instanceId }) =>
       driverKind === provider && (enabled || instanceId === rememberedAccount),
   );
+  // One menu: Recommended, then every account, so a provider never needs a second account picker.
+  const menuAccounts = orderedPresetAccounts(props.entries, providers).filter(
+    ({ enabled, instanceId }) => enabled || instanceId === rememberedAccount,
+  );
+  const accountMenuLabel = (entry: ProviderInstanceEntry) =>
+    menuAccounts.filter(({ driverKind }) => driverKind === entry.driverKind).length > 1
+      ? entry.displayName
+      : (providerClients.get(entry.driverKind)?.label ?? entry.displayName);
   const account =
     accounts.find(({ instanceId }) => instanceId === rememberedAccount) ??
     accounts.find(({ instanceId }) => instanceId === props.activeInstanceId) ??
     accounts[0];
   const providerLabel = provider ? (providerClients.get(provider)?.label ?? provider) : "";
+  const scope = recommended ? null : (account?.instanceId ?? null);
+  const chooseAccount = (value: string) => {
+    if (value === RECOMMENDED) {
+      if (recommended) return;
+      setPreferences((previous) => ({ ...previous, provider: RECOMMENDED }));
+      props.onScopeChange?.(null);
+      return;
+    }
+    const entry = props.entries.find(({ instanceId }) => instanceId === value);
+    if (!entry) return;
+    setPreferences((previous) => ({
+      provider: entry.driverKind,
+      accounts: { ...previous.accounts, [entry.driverKind]: entry.instanceId },
+    }));
+    props.onScopeChange?.(entry.instanceId);
+  };
+  // Keyboard account switching walks the same list the account menu shows, wrapping at the ends.
+  const accountChoices = [
+    ...(hasModes ? [RECOMMENDED] : []),
+    ...menuAccounts.map(({ instanceId }) => instanceId as string),
+  ];
+  const canCycleAccounts = accountChoices.length > 1 && (hasModes || menuAccounts.length > 1);
+  const cycleAccount = (direction: -1 | 1) => {
+    const currentValue = recommended ? RECOMMENDED : (account?.instanceId ?? "");
+    const index = accountChoices.indexOf(currentValue);
+    const next =
+      accountChoices[(index + direction + accountChoices.length) % accountChoices.length];
+    if (next) chooseAccount(next);
+  };
   const applyMoves = (base: Readonly<typeof slots>, moves: readonly PresetMove[]) =>
     moves.reduce((ordered, move) => moveModelPreset(ordered, move.id, move.direction), base);
   const ordered = edit ? applyMoves(slots, edit.moves) : slots;
@@ -130,18 +181,46 @@ export function QuickPresetPicker(props: {
       getModelDisabledReason: props.getModelDisabledReason,
       resolve: messages,
     });
+  const defaultSelection = props.defaultSelection;
+  const defaultEntry = props.entries.find(
+    ({ instanceId }) => instanceId === defaultSelection?.instanceId,
+  );
   const rows = ordered.map((slot) => {
-    const speedFree = (preset: ModelPreset) => ({
-      ...preset,
-      modelSelection: withoutComposerSpeed(preset.modelSelection),
-    });
-    const isMode = modelPresetMode(slot.name) !== null;
+    const selectionForPicker = (preset: ModelPreset) =>
+      props.preservePresetSpeed
+        ? preset
+        : { ...preset, modelSelection: withoutComposerSpeed(preset.modelSelection) };
+    const mode = modelPresetMode(slot.name);
+    const isMode = mode !== null;
     if (recommended && isMode) {
+      if (defaultSelection && defaultEntry) {
+        const variant = slot.variants.get(defaultEntry.driverKind);
+        const preset =
+          mode === "build"
+            ? {
+                ...variant,
+                id: variant?.id ?? slot.id,
+                name: slot.name,
+                modelSelection: defaultSelection,
+              }
+            : variant && {
+                ...variant,
+                modelSelection: applyComposerPreset(
+                  { ...variant.modelSelection, instanceId: defaultEntry.instanceId },
+                  defaultSelection,
+                  props.entries,
+                ),
+              };
+        const state = preset ? resolve(preset) : null;
+        if (preset && state?.kind === "ready") {
+          return { slot, preset, state, recommended: true, usePresetSpeed: true as const };
+        }
+      }
       const recommendation = recommendModelPreset(
         {
           ...slot,
           variants: new Map(
-            [...slot.variants].map(([driver, preset]) => [driver, speedFree(preset)]),
+            [...slot.variants].map(([driver, preset]) => [driver, selectionForPicker(preset)]),
           ),
         },
         props.entries,
@@ -167,7 +246,7 @@ export function QuickPresetPicker(props: {
             modelSelection: { ...original.modelSelection, instanceId: account.instanceId },
           }
         : original;
-    const selection = preset && speedFree(preset);
+    const selection = preset && selectionForPicker(preset);
     return {
       slot,
       preset: selection,
@@ -191,7 +270,8 @@ export function QuickPresetPicker(props: {
 
   const apply = (row: (typeof rows)[number] | undefined) => {
     if (edit || !row?.preset || !showRow(row) || row.state?.kind !== "ready") return;
-    props.onApply(row.preset);
+    if (row.usePresetSpeed) props.onApply(row.preset, true);
+    else props.onApply(row.preset);
     announce(gt("Preset: {name}", { name: row.preset.name }), "model-picker");
   };
   const saveOrder = async () => {
@@ -211,7 +291,7 @@ export function QuickPresetPicker(props: {
 
   return (
     <div
-      className="flex max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] flex-col"
+      className="flex max-h-(--available-height) w-68 max-w-[calc(100vw-2rem)] flex-col"
       data-model-picker-content="true"
       onKeyDown={(event) => {
         if (
@@ -223,9 +303,23 @@ export function QuickPresetPicker(props: {
           event.shiftKey
         )
           return;
+        if (
+          (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+          canCycleAccounts &&
+          event.target instanceof Element &&
+          event.target.closest("[data-quick-preset]")
+        ) {
+          event.preventDefault();
+          cycleAccount(event.key === "ArrowLeft" ? -1 : 1);
+          return;
+        }
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        // Up and down walk the presets and then the menu rows below them, so All models is
+        // reachable without the mouse; Right on it opens the model columns.
         const buttons = Array.from(
-          event.currentTarget.querySelectorAll<HTMLElement>("[data-quick-preset]:not(:disabled)"),
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            "[data-quick-preset]:not(:disabled), [data-quick-menu-item]",
+          ),
         );
         if (!buttons.length) return;
         const index = buttons.indexOf(event.target as HTMLElement);
@@ -260,7 +354,8 @@ export function QuickPresetPicker(props: {
           ) {
             event.preventDefault();
             event.stopPropagation();
-            props.onAdvanced();
+            if (canCycleAccounts) cycleAccount(command === "modelPicker.previousProvider" ? -1 : 1);
+            else props.onAdvanced();
             return;
           }
           const slot = modelPickerJumpIndexFromCommand(command ?? "");
@@ -270,10 +365,43 @@ export function QuickPresetPicker(props: {
           apply(rows[slot]);
         }}
       />
-      <div className="flex min-h-8 shrink-0 items-center justify-between gap-2 px-2 py-1">
-        <PopoverTitle>
-          <T>My presets</T>
-        </PopoverTitle>
+      <div className="flex min-h-8 shrink-0 items-center justify-between gap-1.5 px-2 py-1.5">
+        {edit ? (
+          <PopoverTitle>
+            <T>My presets</T>
+          </PopoverTitle>
+        ) : hasModes || menuAccounts.length > 1 ? (
+          <div className="min-w-0 flex-1">
+            <Select
+              value={recommended ? RECOMMENDED : account?.instanceId}
+              onValueChange={(value) => {
+                if (value) chooseAccount(value);
+              }}
+            >
+              <SelectTrigger size="compact" aria-label={gt("Preset account")}>
+                <SelectValue>
+                  {recommended ? gt("Recommended") : account ? accountMenuLabel(account) : ""}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
+                {hasModes ? (
+                  <SelectItem value={RECOMMENDED}>
+                    <T>Recommended</T>
+                  </SelectItem>
+                ) : null}
+                {menuAccounts.map((entry) => (
+                  <SelectItem key={entry.instanceId} value={entry.instanceId}>
+                    {accountMenuLabel(entry)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        ) : (
+          <PopoverTitle>
+            <T>My presets</T>
+          </PopoverTitle>
+        )}
         {edit ? (
           <div className="flex items-center gap-1">
             <Button size="xs" variant="ghost" disabled={saving} onClick={() => setEdit(null)}>
@@ -298,75 +426,25 @@ export function QuickPresetPicker(props: {
           </Button>
         ) : null}
       </div>
-      {!edit && (hasModes || providers.length > 1 || accounts.length > 1) ? (
-        <div className="flex min-w-0 shrink-0 gap-1.5 px-2 pb-1.5">
-          {hasModes || providers.length > 1 ? (
-            <div className="min-w-0 flex-1">
-              <Select
-                value={recommended ? RECOMMENDED : provider}
-                onValueChange={(value) => {
-                  if (!value || value === preferences.provider) return;
-                  setPreferences((previous) => ({ ...previous, provider: value }));
-                }}
-              >
-                <SelectTrigger size="compact" aria-label={gt("Preset provider")}>
-                  <SelectValue>{recommended ? gt("Recommended") : providerLabel}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
-                  {hasModes ? (
-                    <SelectItem value={RECOMMENDED}>
-                      <T>Recommended</T>
-                    </SelectItem>
-                  ) : null}
-                  {providers.map((driver) => (
-                    <SelectItem key={driver} value={driver}>
-                      {providerClients.get(driver)?.label ?? driver}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-          ) : null}
-          {!recommended && accounts.length > 1 ? (
-            <div className="min-w-0 flex-1">
-              <Select
-                key={provider}
-                value={account?.instanceId}
-                onValueChange={(value, details) => {
-                  if (!provider || !value || details.reason === "none") return;
-                  setPreferences((previous) => ({
-                    ...previous,
-                    accounts: { ...previous.accounts, [provider]: value },
-                  }));
-                }}
-              >
-                <SelectTrigger size="compact" aria-label={gt("Preset account")}>
-                  <SelectValue>{account?.displayName}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
-                  {accounts.map((entry) => (
-                    <SelectItem key={entry.instanceId} value={entry.instanceId}>
-                      {entry.displayName}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
       <div className="flex min-h-0 min-w-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1 pb-1">
         {rows.map((row, index) => {
           if (!showRow(row)) return null;
           const { slot, preset, state } = row;
           const selected =
             preset !== undefined &&
-            preset.id === props.selectedPresetId &&
-            preset.modelSelection.instanceId === props.activeInstanceId;
+            (row.usePresetSpeed
+              ? !!props.currentSelection &&
+                modelSelectionsEqual(preset.modelSelection, props.currentSelection)
+              : preset.id === props.selectedPresetId &&
+                preset.modelSelection.instanceId === props.activeInstanceId);
+          // The menu or the account icon already names the account; repeat it only for a preset
+          // saved on a different account than the one the menu shows.
+          const accountPrefix = state?.kind === "ready" ? `${state.entry.displayName} · ` : "";
           const detail =
             state?.kind === "ready"
-              ? row.recommended
-                ? state.summary.slice(state.entry.displayName.length + " · ".length)
+              ? (row.recommended || state.entry.instanceId === account?.instanceId) &&
+                state.summary.startsWith(accountPrefix)
+                ? state.summary.slice(accountPrefix.length)
                 : state.summary
               : (state?.reason ??
                 (row.recommended
@@ -379,8 +457,8 @@ export function QuickPresetPicker(props: {
               <span className="flex w-4 shrink-0 justify-center">
                 {selected ? <CheckIcon aria-hidden="true" className="size-3.5" /> : null}
               </span>
-              <span className="min-w-0 flex-1 text-start">
-                <span className="flex items-center gap-1.5 text-sm leading-snug font-medium">
+              <span className="flex min-w-0 flex-1 items-baseline gap-2 text-start">
+                <span className="flex shrink-0 items-center gap-1.5 self-center text-sm leading-snug font-medium">
                   {recommendedEntry ? (
                     <SharedTooltipTrigger
                       render={<span className="flex shrink-0" data-recommended-account-icon />}
@@ -399,12 +477,12 @@ export function QuickPresetPicker(props: {
                       />
                     </SharedTooltipTrigger>
                   ) : null}
-                  <span className="min-w-0 wrap-anywhere">{slot.name}</span>
+                  <span className="whitespace-nowrap">{slot.name}</span>
                   {recommendedEntry ? (
                     <span className="sr-only">{recommendedEntry.displayName}</span>
                   ) : null}
                 </span>
-                <span className="block wrap-anywhere text-xs leading-snug text-muted-foreground">
+                <span className="min-w-0 flex-1 truncate text-end text-xs leading-snug text-muted-foreground">
                   {detail}
                 </span>
               </span>
@@ -412,7 +490,7 @@ export function QuickPresetPicker(props: {
             </>
           );
           return edit ? (
-            <div key={slot.id} className="flex min-h-10 shrink-0 items-center gap-2 px-2">
+            <div key={slot.id} className="flex min-h-8 shrink-0 items-center gap-2 px-2">
               {contents}
               <div className="flex shrink-0 gap-0.5">
                 <Button
@@ -444,7 +522,7 @@ export function QuickPresetPicker(props: {
               data-quick-preset
               onClick={() => apply(row)}
               className={cn(
-                "flex min-h-10 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-popover-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+                "flex min-h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-popover-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
                 selected && "bg-accent",
               )}
             >
@@ -454,8 +532,9 @@ export function QuickPresetPicker(props: {
         })}
       </div>
       {!edit ? (
-        <div className="grid shrink-0 border-t border-border/70 p-1">
+        <div className="mt-auto grid shrink-0 border-t border-border/70 p-1">
           <Link
+            data-quick-menu-item
             to="/usage"
             search={{
               view: "limits",
@@ -469,24 +548,60 @@ export function QuickPresetPicker(props: {
           <button
             type="button"
             data-model-cascade-trigger
+            data-quick-menu-item
             aria-expanded={props.catalogOpen}
             onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") props.onShowAll("hover");
+              if (event.pointerType !== "mouse") return;
+              // Hover intent: the row sits right above the trigger, so a pointer passing
+              // through on its way to the presets must not throw the catalog open.
+              window.clearTimeout(hoverTimer.current);
+              hoverTimer.current = window.setTimeout(
+                () => props.onShowAll("hover", scope),
+                SHOW_ALL_HOVER_DELAY_MS,
+              );
             }}
-            onClick={() => props.onShowAll("activate")}
+            onPointerLeave={() => window.clearTimeout(hoverTimer.current)}
+            onClick={() => {
+              window.clearTimeout(hoverTimer.current);
+              props.onShowAll("activate", scope);
+            }}
             onKeyDown={(event) => {
               if (event.key !== "ArrowRight" || event.altKey || event.ctrlKey || event.metaKey)
                 return;
               event.preventDefault();
-              props.onShowAll("activate");
+              props.onShowAll("activate", scope);
             }}
-            className="flex min-h-8 cursor-pointer items-center justify-between rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="flex min-h-8 cursor-pointer items-center justify-between rounded-md px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-expanded:bg-accent"
           >
             <T>All models…</T>
             <ChevronRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
           </button>
+          {canCycleAccounts ? (
+            <p className="flex items-center gap-1 px-2 pt-1 pb-0.5 text-muted-foreground text-xs">
+              <Kbd>←</Kbd>
+              <Kbd>→</Kbd>
+              <T>switch account</T>
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>
   );
+}
+
+/** Accounts in provider order, alphabetical within a provider (Sonam's Codex before Yan's Codex). */
+function orderedPresetAccounts(
+  entries: readonly ProviderInstanceEntry[],
+  providers: readonly string[],
+): ProviderInstanceEntry[] {
+  const rank = (driver: string) => {
+    const index = providers.indexOf(driver);
+    return index < 0 ? providers.length : index;
+  };
+  return entries
+    .filter(({ driverKind }) => providers.includes(driverKind))
+    .toSorted(
+      (a, b) =>
+        rank(a.driverKind) - rank(b.driverKind) || a.displayName.localeCompare(b.displayName),
+    );
 }

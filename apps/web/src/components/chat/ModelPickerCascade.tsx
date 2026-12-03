@@ -14,17 +14,18 @@ import { useLayoutEffect, useState } from "react";
 import { cn } from "~/lib/utils";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { getDisplayModelName, type ModelEsque } from "./providerIconUtils";
+import { getTriggerDisplayModelName, type ModelEsque } from "./providerIconUtils";
 
-const panelWidths = ["w-32", "w-40", "w-28", "w-28"];
+const columnIds = ["account", "model", "reasoning", "speed"] as const;
 
 export function focusCascadePanel(popup: HTMLElement | null, index: number) {
   requestAnimationFrame(() => {
-    popup
-      ?.querySelector<HTMLElement>(
-        `[data-model-cascade-panel="${index}"] [data-cascade-row]:not(:disabled)`,
-      )
-      ?.focus({ preventScroll: true });
+    const panel = popup?.querySelector(`[data-model-cascade-panel="${index}"]`);
+    const row =
+      panel?.querySelector<HTMLElement>(
+        '[data-cascade-row][aria-expanded="true"]:not(:disabled)',
+      ) ?? panel?.querySelector<HTMLElement>("[data-cascade-row]:not(:disabled)");
+    row?.focus({ preventScroll: true });
   });
 }
 
@@ -35,7 +36,6 @@ type Row = {
   next?: boolean;
   selected?: boolean;
   disabledReason?: string | null;
-  preview?: () => void;
   choose: () => void;
 };
 
@@ -44,6 +44,8 @@ export function ModelPickerCascade(props: {
   models: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   current: ModelSelection | null;
   stacked: boolean;
+  /** Account already chosen in the preset menu: start at Model and leave out the Account column. */
+  scope?: ProviderInstanceId | null | undefined;
   getDisabledReason: (id: ProviderInstanceId, model: string) => string | null;
   onApply: (selection: ModelSelection) => void;
   onBack: () => void;
@@ -55,8 +57,21 @@ export function ModelPickerCascade(props: {
     () => (props.stacked ? registerModelPickerContent() : undefined),
     [props.stacked],
   );
-  const [accountId, setAccountId] = useState<ProviderInstanceId | null>(null);
-  const [model, setModel] = useState<string | null>(null);
+  const scope = props.entries.some(({ instanceId }) => instanceId === props.scope)
+    ? (props.scope ?? null)
+    : null;
+  const [accountId, setAccountId] = useState<ProviderInstanceId | null>(scope);
+  // Columns open on the current model (or the account's first) so Reasoning and Speed show real
+  // choices instead of empty headers until the pointer reaches a model.
+  const [model, setModel] = useState<string | null>(() => {
+    if (!scope || props.stacked) return null;
+    if (props.current?.instanceId === scope) return props.current.model;
+    const usable = (props.models.get(scope) ?? []).find(
+      ({ slug, isLegacy, isUnavailable }) =>
+        !isLegacy && !isUnavailable && !props.getDisabledReason(scope, slug),
+    );
+    return usable?.slug ?? null;
+  });
   const [effort, setEffort] = useState<Choice | null>(null);
   const account = props.entries.find((entry) => entry.instanceId === accountId);
   const models = account ? (props.models.get(account.instanceId) ?? []) : [];
@@ -103,11 +118,16 @@ export function ModelPickerCascade(props: {
     if (info.speed && speed) options.push({ id: info.speed.id, value: speed.value });
     props.onApply({ instanceId: entry.instanceId, model: slug, options });
   };
-  const panels: Array<{ id: string; label: string; rows: Row[] }> = [
+  const labels = {
+    account: gt("Account"),
+    model: gt("Model"),
+    reasoning: gt("Reasoning"),
+    speed: gt("Speed"),
+  };
+  const panels: Array<{ id: (typeof columnIds)[number]; rows: Row[] }> = [
     {
       id: "account",
-      label: gt("Account"),
-      rows: props.entries
+      rows: accountsInMenuOrder(props.entries)
         .filter((entry) => entry.enabled && props.models.get(entry.instanceId)?.length)
         .map((entry) => ({
           key: entry.instanceId,
@@ -126,7 +146,6 @@ export function ModelPickerCascade(props: {
   if (account) {
     panels.push({
       id: "model",
-      label: gt("Model"),
       rows: models
         .filter(
           ({ isLegacy, slug }) =>
@@ -139,14 +158,11 @@ export function ModelPickerCascade(props: {
           const next = choices(info.reasoning).length > 0 || choices(info.speed).length > 0;
           return {
             key: item.slug,
-            label: getDisplayModelName(item),
+            // The account already names the provider, so "Opus 5.5" rather than "Claude Opus 5.5".
+            label: getTriggerDisplayModelName(item, account.driverKind),
             disabledReason,
             next,
             selected: current?.instanceId === accountId && current.model === item.slug,
-            preview: () => {
-              setModel(next ? item.slug : null);
-              setEffort(null);
-            },
             choose: () => {
               if (next) {
                 if (item.slug === model) return;
@@ -167,7 +183,6 @@ export function ModelPickerCascade(props: {
       if (reasoningChoices.length) {
         panels.push({
           id: "reasoning",
-          label: gt("Reasoning"),
           rows: reasoningChoices.map((choice) => ({
             key: String(choice.value),
             label: choice.label,
@@ -177,10 +192,10 @@ export function ModelPickerCascade(props: {
           })),
         });
       }
-      if (speedChoices.length && (effort || reasoningChoices.length === 0)) {
+      // Speed shows with the model; until a reasoning row is picked it applies the current one.
+      if (speedChoices.length && (!props.stacked || effort || reasoningChoices.length === 0)) {
         panels.push({
           id: "speed",
-          label: gt("Speed"),
           rows: speedChoices.map((choice) => ({
             key: String(choice.value),
             label: choice.label,
@@ -196,7 +211,7 @@ export function ModelPickerCascade(props: {
   };
   const back = (index: number, element: HTMLElement) => {
     if (props.stacked) parkFocus(element);
-    if (index === 0) {
+    if (index === 0 || (scope && index === 1)) {
       props.onBack();
       return;
     }
@@ -208,18 +223,43 @@ export function ModelPickerCascade(props: {
     focusCascadePanel(element.closest('[data-slot="popover-popup"]'), index - 1);
   };
 
-  return panels.map(({ id, label, rows }, index) =>
-    props.stacked && index !== panels.length - 1 ? null : (
+  // Columns appear only when they can hold something: no Account column once the preset menu
+  // names the account, and no Speed column for an account whose models have no speed choice.
+  const accountHasSpeed =
+    account !== undefined &&
+    models.some(({ slug }) => choices(details(account, slug).speed).length > 0);
+  // Each column is as wide as the longest label it can show for this account, so it fits its
+  // content and still does not shift while the pointer moves between models.
+  const accountModels = account ? models.map(({ slug }) => details(account, slug)) : [];
+  const sizer: Record<(typeof columnIds)[number], string[]> = {
+    account: panels[0]?.rows.map(({ label }) => label) ?? [],
+    model: panels.find(({ id }) => id === "model")?.rows.map(({ label }) => label) ?? [],
+    reasoning: accountModels.flatMap(({ reasoning }) =>
+      choices(reasoning).map(({ label }) => label),
+    ),
+    speed: accountModels.flatMap(({ speed }) => choices(speed).map(({ label }) => label)),
+  };
+  const visibleIds = props.stacked
+    ? panels.slice(-1).map(({ id }) => id)
+    : columnIds.filter(
+        (id) => !(id === "account" && scope) && !(id === "speed" && !accountHasSpeed),
+      );
+  return visibleIds.map((id) => {
+    const index = panels.findIndex((panel) => panel.id === id);
+    const label = labels[id];
+    const rows = panels[index]?.rows ?? [];
+    return (
       <section
         key={id}
         aria-label={label}
-        data-model-cascade-panel={index}
+        data-model-cascade-panel={index >= 0 ? index : undefined}
         data-model-picker-content="true"
         className={cn(
-          "flex max-h-(--available-height) min-h-0 shrink-0 flex-col self-end border-s border-border/70 p-1 text-sm",
+          "flex max-h-(--available-height) min-h-0 shrink-0 flex-col p-1 text-sm",
           props.stacked
-            ? "w-80 max-w-[calc(100vw-2rem)] border-s-0"
-            : ["dropdown-glass rounded-lg shadow-sm", panelWidths[index]],
+            ? "w-80 max-w-[calc(100vw-2rem)]"
+            : "w-max max-w-52 min-w-24 border-s border-border/70",
+          index < 0 && "bg-foreground/3",
         )}
         onKeyDown={(event) => {
           if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -241,7 +281,7 @@ export function ModelPickerCascade(props: {
           }
         }}
       >
-        <header className="flex items-center gap-1 px-1.5 py-1 text-xs font-medium text-muted-foreground">
+        <header className="flex min-h-7 shrink-0 items-center gap-1 px-1.5 text-xs font-medium text-muted-foreground">
           {props.stacked ? (
             <button
               type="button"
@@ -254,6 +294,16 @@ export function ModelPickerCascade(props: {
           ) : null}
           {label}
         </header>
+        {props.stacked ? null : (
+          <div aria-hidden="true" className="invisible h-0 overflow-hidden whitespace-nowrap">
+            {[...new Set(sizer[id])].map((text) => (
+              <div key={text} className="flex gap-0.5 px-1.5">
+                {text}
+                <span className="w-3" />
+              </div>
+            ))}
+          </div>
+        )}
         <div className="min-h-0 overflow-y-auto overscroll-contain">
           {rows.map((row) => (
             <button
@@ -310,14 +360,18 @@ export function ModelPickerCascade(props: {
                 );
               }}
             >
-              <span className="min-w-0 wrap-anywhere">{row.label}</span>
+              <span
+                className={cn("min-w-0", props.stacked ? "wrap-anywhere" : "whitespace-nowrap")}
+              >
+                {row.label}
+              </span>
               {row.next ? (
                 <ChevronRightIcon aria-hidden="true" className="size-3 shrink-0" />
               ) : null}
             </button>
           ))}
         </div>
-        {index === 0 ? (
+        {index === (scope ? 1 : 0) ? (
           <button
             type="button"
             data-cascade-row
@@ -328,6 +382,18 @@ export function ModelPickerCascade(props: {
           </button>
         ) : null}
       </section>
-    ),
+    );
+  });
+}
+
+/** Same order as the preset menu: providers as listed, accounts alphabetical within each. */
+function accountsInMenuOrder(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): ProviderInstanceEntry[] {
+  const drivers = [...new Set(entries.map(({ driverKind }) => driverKind))];
+  return entries.toSorted(
+    (a, b) =>
+      drivers.indexOf(a.driverKind) - drivers.indexOf(b.driverKind) ||
+      a.displayName.localeCompare(b.displayName),
   );
 }

@@ -1,4 +1,5 @@
 import "./SidebarThreadRow.css";
+import { ThreadActivityIndicators } from "./ThreadActivityIndicators";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -631,6 +632,7 @@ type SidebarThreadRowProps = {
   rowId?: string | undefined;
   isSessionLane?: boolean | undefined;
   sessionLanesExpanded?: boolean | undefined;
+  hiddenActivityThreads?: readonly SidebarThreadSummary[] | undefined;
   onToggleSessionLanes?: ((key: string) => void) | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
@@ -911,7 +913,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           className: "text-success-foreground",
                         }
                       : null;
+  const touch = props.touch === true;
   const isWokeStatus = topStatus?.icon === "woke";
+  const compactWorkingStatus =
+    !touch &&
+    topStatus?.icon === "working" &&
+    (!props.isActive || variant === "folder" || variant === "folder-multiline");
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -1135,7 +1142,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
-  const touch = props.touch === true;
   const [swipeSnoozeMenuOpen, setSwipeSnoozeMenuOpen] = useState(false);
   const onArchiveRow = props.onArchive;
   const onMoveRowToFolder = props.onMoveToFolder;
@@ -1725,6 +1731,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {lineageMarker}
               <ThreadTitleIcon title={thread.title} />
               {title}
+              <ThreadActivityIndicators
+                thread={thread}
+                hiddenThreads={props.hiddenActivityThreads}
+              />
               {sessionShortcut}
               {multiline && !needsYou ? titleLineIcons : null}
               {multiline ? null : terminalStatusIcon}
@@ -1794,7 +1804,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         )}
                       >
                         <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                        {topStatus.label}
+                        {compactWorkingStatus ? null : topStatus.label}
                       </span>
                     ) : (
                       <span className="text-sidebar-muted-foreground text-xs whitespace-nowrap">
@@ -2025,8 +2035,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           {/* Not a live region: a collapsed sidebar is inert, so
                             BackgroundThreadAnnouncer and the open thread's
                             timeline speak status changes instead. */}
-                          {topStatus.label}
-                          {status === "preparing" || status === "working" ? (
+                          {compactWorkingStatus ? null : topStatus.label}
+                          {!compactWorkingStatus &&
+                          (status === "preparing" || status === "working") ? (
                             <span aria-hidden>
                               <WorkingDuration
                                 environmentId={thread.environmentId}
@@ -2105,6 +2116,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {lineageMarker}
               <ThreadTitleIcon title={thread.title} />
               {title}
+              <ThreadActivityIndicators
+                thread={thread}
+                hiddenThreads={props.hiddenActivityThreads}
+              />
               {sessionShortcut}
               {titleLineIcons}
               {!sortable?.isDragging &&
@@ -2316,6 +2331,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
             <ThreadTitleIcon title={thread.title} />
+            <ThreadActivityIndicators thread={thread} />
             <span
               data-sidebar-title
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}

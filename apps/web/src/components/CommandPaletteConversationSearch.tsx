@@ -43,7 +43,7 @@ import {
   type CommandPaletteSubmenuItem,
   type CommandPaletteView,
 } from "./CommandPalette.logic";
-import { openThreadFindOnQuery } from "./chat/threadFindStore";
+import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import { HighlightedSearchText } from "./ThreadSearchMatch";
 import { Spinner } from "./ui/spinner";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -63,7 +63,7 @@ interface ConversationSearchRun {
   readonly query: string;
   readonly pending: boolean;
   readonly entries: ReadonlyArray<ConversationSearchEntry>;
-  readonly failures: ReadonlyArray<string>;
+  readonly failures: ReadonlyArray<{ environmentId: EnvironmentId; message: string }>;
 }
 
 const searchableQuery = (query: string) =>
@@ -122,19 +122,31 @@ export function useCommandPaletteConversationSearch(input: {
   const openLink = useOpenLink(input.linkThreadRef);
   const [run, setRun] = useState<ConversationSearchRun | null>(null);
 
-  const search = async (rawQuery: string): Promise<void> => {
+  const search = async (
+    rawQuery: string,
+    retry: ConversationSearchRun | null = null,
+  ): Promise<void> => {
     const query = searchableQuery(rawQuery);
-    if (query.length < 2 || searchable.length === 0) return;
+    const failedIds = new Set(retry?.failures.map((failure) => failure.environmentId));
+    const targets = retry
+      ? searchable.filter((host) => failedIds.has(host.environmentId))
+      : searchable;
+    if (query.length < 2 || targets.length === 0) return;
+    const targetIds = new Set(targets.map((host) => host.environmentId));
     const token = {};
-    setRun((previous) => ({
+    const retainedEntries =
+      retry?.entries.filter((entry) => !targetIds.has(entry.environmentId)) ?? [];
+    const retainedFailures =
+      retry?.failures.filter((failure) => !targetIds.has(failure.environmentId)) ?? [];
+    setRun({
       token,
       query,
       pending: true,
-      entries: previous?.query === query ? previous.entries : [],
-      failures: [],
-    }));
+      entries: retainedEntries,
+      failures: retainedFailures,
+    });
     const responses = await Promise.all(
-      searchable.map(async (environment) => ({
+      targets.map(async (environment) => ({
         environment,
         response: await searchConversations({
           environmentId: environment.environmentId,
@@ -142,10 +154,9 @@ export function useCommandPaletteConversationSearch(input: {
         }),
       })),
     );
-    const entries: ConversationSearchEntry[] = [];
-    const failures: string[] = [];
+    const entries: ConversationSearchEntry[] = [...retainedEntries];
+    const failures = [...retainedFailures];
     for (const { environment, response } of responses) {
-      if (isAtomCommandInterrupted(response)) continue;
       if (response._tag === "Success") {
         for (const result of response.value.results) {
           entries.push({
@@ -156,14 +167,17 @@ export function useCommandPaletteConversationSearch(input: {
         }
         continue;
       }
-      const message =
-        thrownErrorMessage(squashAtomCommandFailure(response), m) ??
-        gt("The search could not be run.");
-      failures.push(
-        searchable.length > 1
-          ? gt("{environment}: {message}", { environment: environment.label, message })
-          : message,
-      );
+      const message = isAtomCommandInterrupted(response)
+        ? gt("The search was interrupted.")
+        : (thrownErrorMessage(squashAtomCommandFailure(response), m) ??
+          gt("The search could not be run."));
+      failures.push({
+        environmentId: environment.environmentId,
+        message:
+          searchable.length > 1
+            ? gt("{environment}: {message}", { environment: environment.label, message })
+            : message,
+      });
     }
     setRun((previous) =>
       previous?.token === token ? { token, query, pending: false, entries, failures } : previous,
@@ -196,11 +210,16 @@ export function useCommandPaletteConversationSearch(input: {
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(threadRef),
       });
-      if (
-        query.trim().length > 1 &&
-        entry.result.snippet?.toLowerCase().includes(query.toLowerCase())
-      ) {
-        openThreadFindOnQuery(scopedThreadKey(threadRef), { query });
+      const { snippet, messageId } = entry.result;
+      if (snippet) {
+        if (findSearchTokenRanges(snippet, query).length > 0) {
+          openThreadFindOnQuery(scopedThreadKey(threadRef), {
+            ...findForMessageMatch({ snippet, ...(messageId ? { messageId } : {}) }, query),
+            highlightQuery: query,
+          });
+        } else if (snippet.toLowerCase().includes(query.toLowerCase())) {
+          openThreadFindOnQuery(scopedThreadKey(threadRef), { query });
+        }
       }
       return;
     }
@@ -231,7 +250,7 @@ export function useCommandPaletteConversationSearch(input: {
     initialQuery,
   });
 
-  if (searchable.length === 0) {
+  if (searchable.length === 0 && !input.inView) {
     return { entryItem: null, queryItem: null, groups: [], emptyStateMessage: null } as const;
   }
 
@@ -272,14 +291,20 @@ export function useCommandPaletteConversationSearch(input: {
   const showsCurrentQuery = run !== null && run.query === query;
   const groups: CommandPaletteGroup[] = [];
   const actionItems: CommandPaletteActionItem[] = [];
-  if (query.length >= 2 && !(showsCurrentQuery && !run.pending)) {
+  const retry = showsCurrentQuery && !run.pending && run.failures.length > 0 ? run : null;
+  if (query.length >= 2 && (!showsCurrentQuery || run.pending || retry)) {
     const pending = run?.pending === true && showsCurrentQuery;
+    const canRetry = retry?.failures.some(({ environmentId }) =>
+      searchable.some((host) => host.environmentId === environmentId),
+    );
     actionItems.push({
       kind: "action",
       value: "conversation-search:run",
       title: pending
         ? gt("Searching all conversations for “{query}”…", { query })
-        : gt("Search all conversations for “{query}”", { query }),
+        : retry
+          ? gt("Retry search for “{query}”", { query })
+          : gt("Search all conversations for “{query}”", { query }),
       searchTerms: [],
       icon: pending ? (
         <Spinner size="md" tone="muted" aria-hidden />
@@ -287,15 +312,15 @@ export function useCommandPaletteConversationSearch(input: {
         <HistoryIcon className={ITEM_ICON_CLASS} />
       ),
       keepOpen: true,
-      ...(pending ? { disabled: true } : {}),
-      run: () => search(query),
+      ...(pending || (retry && !canRetry) ? { disabled: true } : {}),
+      run: () => search(query, retry),
     });
   }
-  for (const failure of run?.pending === false ? run.failures : []) {
+  for (const failure of showsCurrentQuery && !run.pending ? run.failures : []) {
     actionItems.push({
       kind: "action",
-      value: `conversation-search:failure:${failure}`,
-      title: failure,
+      value: `conversation-search:failure:${failure.environmentId}`,
+      title: failure.message,
       searchTerms: [],
       icon: <TriangleAlertIcon className={ITEM_ICON_CLASS} />,
       disabled: true,
@@ -305,7 +330,7 @@ export function useCommandPaletteConversationSearch(input: {
   // Always present, so the open view keeps a group to be recognized by.
   groups.push({ value: CONVERSATION_SEARCH_GROUP, label: "", items: actionItems });
 
-  const entries = run?.entries ?? [];
+  const entries = showsCurrentQuery ? run.entries : [];
   const environmentIds = new Set(entries.map((entry) => entry.environmentId));
   const showEnvironment = environmentIds.size > 1;
   if (entries.length > 0 && run !== null) {
@@ -320,7 +345,7 @@ export function useCommandPaletteConversationSearch(input: {
           : "";
         return {
           kind: "action",
-          value: `conversation-search:result:${index}`,
+          value: `conversation-search:result:${entry.environmentId}:${result.url ?? result.id ?? index}`,
           title: result.title,
           searchTerms: [],
           ...(result.source || result.snippet

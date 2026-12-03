@@ -1,19 +1,21 @@
 import {
   AuthSettingsWriteScope,
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
   MODEL_PRESET_NAME_MAX_LENGTH,
   type EnvironmentId,
   type ModelSelection,
   type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { selectableProviderOptionChoices } from "@t3tools/client-runtime/model-traits";
 import {
   createModelSelection,
   modelSelectionsEqual,
   pickModelSelection,
 } from "@t3tools/shared/model";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { T, useGT, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { randomUUID } from "~/lib/utils";
 
@@ -21,12 +23,21 @@ import {
   useEnvironmentModelPresets,
   useUpdateEnvironmentModelPresets,
 } from "../../hooks/useSettings";
+import { resolveNewChatDefault } from "../../lib/newChatDefault";
 import { resolveModelPresetState } from "../../modelPresets";
-import { getCustomModelOptionsByInstance } from "../../modelSelection";
+import {
+  getCustomModelOptionsByInstance,
+  resolveEffectiveDefaultModelSelection,
+} from "../../modelSelection";
 import { providerInstanceEntriesFor, isProviderInstancePickerReady } from "../../providerInstances";
 import { useEnvironmentScope } from "../../state/session";
 import { ModelPresetFooter } from "../chat/ModelPresetRow";
-import { type TraitsSelectionInput, useTraitsSelection } from "../chat/TraitsPicker";
+import {
+  ComposerEffortColumn,
+  ComposerSpeedButton,
+  describeComposerEffort,
+} from "../chat/ComposerModelEffort";
+import type { TraitsSelectionInput } from "../chat/TraitsPicker";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { resolveDefaultModelSettingsPresentation } from "../settings/ProjectDefaultsSettings.logic";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
@@ -35,11 +46,11 @@ import { useScopedModelDisabledReason } from "../settings/useScopedModelAvailabi
 import { useScopedSettings, useUpdateScopedSettings } from "../settings/useScopedSettings";
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { modelAccountRecommendationCapacity } from "./usageLimitVisibility";
 
 interface UsageDefaultModelProps {
+  readonly children?: ReactNode;
   readonly environmentId: EnvironmentId;
   readonly providers: readonly ServerProvider[];
   readonly now?: number;
@@ -59,6 +70,7 @@ function DefaultModelControls({
   environmentId,
   providers,
   environmentLabel,
+  children,
   now,
   recommendationAccounts,
 }: UsageDefaultModelProps) {
@@ -68,70 +80,91 @@ function DefaultModelControls({
   const updateSettings = useUpdateScopedSettings();
   const writable = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const entries = providerInstanceEntriesFor(providers, settings, null);
-  const { selection, providerNote } = resolveDefaultModelSettingsPresentation(
+  const presets = useEnvironmentModelPresets(environmentId);
+  const { selection: fallbackSelection, providerNote } = resolveDefaultModelSettingsPresentation(
     { entries, providers, settings, projectId: null },
     m,
   );
-  const presets = useEnvironmentModelPresets(environmentId);
+  const automaticSelection =
+    settings.defaultModelSelection === null && now !== undefined
+      ? resolveNewChatDefault(
+          resolveProjectSettings({ ...settings, modelPresets: presets }, null),
+          providers,
+          null,
+          now,
+        )
+      : null;
+  const selection = automaticSelection
+    ? resolveEffectiveDefaultModelSelection(settings, providers, automaticSelection)
+    : fallbackSelection;
   const updatePresets = useUpdateEnvironmentModelPresets(environmentId);
   const [presetId, setPresetId] = useState<string | null>(null);
   const [presetName, setPresetName] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ModelSelection | null>(null);
+  const [draft, setDraft] = useState<ModelSelection | null>();
   const [savingPreset, setSavingPreset] = useState(false);
   const editingPreset = presets.find((preset) => preset.id === presetId);
-  const edited = draft ?? editingPreset?.modelSelection ?? selection;
+  const automatic =
+    draft === null || (draft === undefined && settings.defaultModelSelection === null);
+  const current = draft === undefined ? (automatic ? null : selection) : draft;
   const name = (presetName ?? editingPreset?.name ?? "").trim();
   const options = getCustomModelOptionsByInstance(
     settings,
     providers,
-    edited?.instanceId,
-    edited?.model,
+    current?.instanceId,
+    current?.model,
   );
   const disabledReason = useScopedModelDisabledReason(settings, entries);
-  const [account, setAccount] = useState<string | null>(null);
   const [namingPreset, setNamingPreset] = useState(false);
-  const accountTrigger = useRef<HTMLButtonElement>(null);
   const pickable = entries.filter(
     (entry) =>
       isProviderInstancePickerReady(entry) &&
       options.get(entry.instanceId)?.some((model) => !model.isUnavailable),
   );
-  const selected = entries.find((entry) => entry.instanceId === edited?.instanceId);
-  const active = pickable.find((entry) => entry.instanceId === account) ?? selected ?? pickable[0];
-  const accounts = selected && !pickable.includes(selected) ? [selected, ...pickable] : pickable;
-  const current = edited?.instanceId === active?.instanceId ? edited : null;
-
-  const presetChoices = presets.map((preset) => ({
-    preset,
-    state: resolveModelPresetState({
-      preset,
-      entries,
-      getModelDisabledReason: disabledReason,
-      resolve: m,
-    }),
-  }));
-  const canSave = Boolean(
-    writable &&
+  const active = entries.find((entry) => entry.instanceId === current?.instanceId);
+  const automaticSummary =
+    automatic && settings.defaultModelSelection === null && selection
+      ? resolveModelPresetState({
+          preset: { id: "automatic", name: gt("Automatic"), modelSelection: selection },
+          entries,
+          resolve: m,
+        }).summary
+      : null;
+  const canSaveModel = Boolean(
     current &&
     active &&
     pickable.includes(active) &&
     !disabledReason(current.instanceId, current.model),
   );
-  const isDefault = Boolean(
-    current &&
-    settings.defaultModelSelection &&
-    modelSelectionsEqual(current, settings.defaultModelSelection),
-  );
-  const loadPreset = (id: string | null) => {
-    setPresetId(id === "current-default" ? null : id);
-    setDraft(null);
+  const isDefault = automatic
+    ? settings.defaultModelSelection === null
+    : Boolean(
+        current &&
+        settings.defaultModelSelection &&
+        modelSelectionsEqual(current, settings.defaultModelSelection),
+      );
+  const loadPreset = (id: string | null, model: ModelSelection | null) => {
+    setPresetId(id);
+    setDraft(model);
     setPresetName(null);
-    setAccount(null);
     setNamingPreset(false);
   };
+  const traits: TraitsSelectionInput | null =
+    current && active && pickable.includes(active)
+      ? {
+          instanceId: active.instanceId,
+          provider: active.driverKind,
+          models: active.models,
+          model: current.model,
+          modelOptions: current.options,
+          allowPromptInjectedEffort: false,
+          onModelOptionsChange: (options) =>
+            setDraft(createModelSelection(current.instanceId, current.model, options)),
+        }
+      : null;
+  const effort = describeComposerEffort(traits, settings.effortDisplay, "sm", m);
 
   const savePreset = async (newName: string, id?: string) => {
-    if (!canSave || !current || savingPreset) return;
+    if (!writable || !canSaveModel || !current || savingPreset) return;
     setSavingPreset(true);
     const savedId = id ?? randomUUID();
     const saved = { id: savedId, name: newName, modelSelection: current };
@@ -139,7 +172,7 @@ function DefaultModelControls({
       id ? existing.map((preset) => (preset.id === id ? saved : preset)) : [...existing, saved],
     );
     setSavingPreset(false);
-    if (result?._tag === "Success") loadPreset(savedId);
+    if (result?._tag === "Success") loadPreset(savedId, current);
   };
 
   const recommendations =
@@ -156,15 +189,21 @@ function DefaultModelControls({
               models.find(({ slug }) => slug === selection?.model) ??
               models.find(({ isLegacy, isCustom }) => !isLegacy && !isCustom);
             if (!model) return [];
-            const spendable = modelAccountRecommendationCapacity(
-              entry.snapshot,
-              model.slug,
-              now,
-            )?.spendable;
-            if (spendable === undefined || spendable === null || spendable < 0) return [];
-            return [{ entry, model, spendable }];
+            const capacity = modelAccountRecommendationCapacity(entry.snapshot, model.slug, now);
+            if (!capacity || capacity.spendable === null || capacity.spendable < 0) return [];
+            return [
+              {
+                entry,
+                model,
+                spendable: capacity.spendable,
+                points: capacity.points ?? 0,
+                resetPriority: capacity.resetPriority,
+              },
+            ];
           })
-          .toSorted((a, b) => b.spendable - a.spendable)
+          .toSorted(
+            (a, b) => Number(b.resetPriority) - Number(a.resetPriority) || b.points - a.points,
+          )
           .slice(0, 3);
 
   const save = (value: ModelSelection | null) => {
@@ -177,33 +216,31 @@ function DefaultModelControls({
       });
       return;
     }
-    if (value === null) loadPreset(null);
     updateSettings({ defaultModelSelection: value });
   };
 
   return (
-    <section className="space-y-3 border-t border-border/60 pt-3">
-      <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
-        <T>New-thread default</T>
-        {environmentLabel ? (
-          <span className="text-xs font-normal text-muted-foreground">{environmentLabel}</span>
-        ) : null}
-      </h2>
+    <div className="flex flex-col gap-4">
       {recommendations.length > 0 ? (
         <div className="space-y-1">
           <div className="text-xs text-muted-foreground">
             <T>Recommended by capacity</T>
+            {recommendations[0]?.resetPriority ? (
+              <>
+                {" "}
+                · <T>Upcoming reset</T>
+              </>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {recommendations.map(({ entry, model, spendable }) => (
+            {recommendations.map(({ entry, model, spendable }, index) => (
               <Button
                 key={entry.instanceId}
-                variant="outline"
+                variant={index === 0 ? "secondary" : "outline"}
                 size="sm"
                 disabled={!writable || savingPreset}
                 onClick={() => {
-                  loadPreset(null);
-                  setDraft(pickModelSelection(selection, entry.instanceId, model.slug));
+                  loadPreset(null, pickModelSelection(selection, entry.instanceId, model.slug));
                 }}
               >
                 {entry.displayName} · {model.name}
@@ -215,136 +252,94 @@ function DefaultModelControls({
           </div>
         </div>
       ) : null}
-      {presets.length > 0 ? (
-        <div className="max-w-sm space-y-1">
-          <div className="text-xs text-muted-foreground">
-            <T>Configuration</T>
-          </div>
-          <Select
-            value={editingPreset?.id ?? "current-default"}
-            disabled={savingPreset}
-            onValueChange={loadPreset}
-          >
-            <SelectTrigger size="sm" aria-label={gt("Configuration")}>
-              <SelectValue>{editingPreset?.name ?? gt("Current default")}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup alignItemWithTrigger={false}>
-              <SelectItem value="current-default">
-                <T>Current default</T>
-              </SelectItem>
-              {presetChoices.map(({ preset, state }) => (
-                <SelectItem key={preset.id} value={preset.id}>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate">{preset.name}</span>
-                    <span className="whitespace-normal text-xs text-muted-foreground">
-                      {state.kind === "ready" ? state.summary : state.reason}
-                    </span>
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-      ) : null}
-      {editingPreset ? (
-        <label className="block max-w-sm space-y-1 text-xs text-muted-foreground">
-          <span>
-            <T>Preset name</T>
-          </span>
-          <Input
-            size="sm"
+      {children}
+      <section className="space-y-3 border-t border-border/60 pt-3">
+        <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
+          <T>New-thread default</T>
+          {environmentLabel ? (
+            <span className="text-xs font-normal text-muted-foreground">{environmentLabel}</span>
+          ) : null}
+        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <ProviderModelPicker
+            environmentId={environmentId}
+            activeInstanceId={
+              current?.instanceId ??
+              selection?.instanceId ??
+              pickable[0]?.instanceId ??
+              defaultInstanceIdForDriver(ProviderDriverKind.make("codex"))
+            }
+            model={current?.model ?? ""}
+            lockedProvider={null}
+            instanceEntries={entries}
+            modelOptionsByInstance={options}
+            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+            triggerAriaLabel={gt("New-thread default")}
+            showTriggerChevron
+            {...(automatic ? { triggerLabel: gt("Automatic") } : {})}
+            triggerSuffix={effort.suffix}
+            triggerDetail={effort.detail}
             disabled={!writable || savingPreset}
-            maxLength={MODEL_PRESET_NAME_MAX_LENGTH}
-            value={presetName ?? editingPreset.name}
-            onChange={(event) => setPresetName(event.target.value)}
+            getModelDisabledReason={disabledReason}
+            automatic={{
+              selected: automatic,
+              onSelect: () => loadPreset(null, null),
+            }}
+            effortColumn={<ComposerEffortColumn traits={traits} />}
+            footer={
+              traits ? (
+                <div className="border-t border-border/70 px-3 py-2">
+                  <ComposerSpeedButton
+                    traits={traits}
+                    size="sm"
+                    disabled={!writable || savingPreset}
+                  />
+                </div>
+              ) : null
+            }
+            quickPresets
+            modelPresets={{
+              current,
+              preservePresetSpeed: true,
+              onApply: (preset) => loadPreset(preset.id, preset.modelSelection),
+            }}
+            onCombinationSelect={setDraft}
+            onInstanceModelChange={(instanceId, model) =>
+              setDraft(pickModelSelection(current, instanceId, model))
+            }
           />
-        </label>
-      ) : null}
-      {active ? (
-        <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-2">
-          <div className="min-w-0 basis-36 space-y-1">
-            <div className="text-xs text-muted-foreground">
-              <T>Provider account</T>
-            </div>
-            <Select
-              value={active.instanceId}
-              disabled={!writable || savingPreset}
-              onValueChange={(value) => {
-                setAccount(value);
-                setNamingPreset(false);
-              }}
+          {writable ? (
+            <Button
+              size="sm"
+              disabled={(!automatic && !canSaveModel) || isDefault || savingPreset}
+              onClick={() => save(current)}
             >
-              <SelectTrigger ref={accountTrigger} size="sm" aria-label={gt("Provider account")}>
-                <SelectValue>{active.displayName}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                {accounts.map((entry) => (
-                  <SelectItem key={entry.instanceId} value={entry.instanceId}>
-                    {entry.displayName}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </div>
-          <div className="min-w-0 basis-44 grow max-w-64 space-y-1">
-            <div className="text-xs text-muted-foreground">
-              <T>Model</T>
-            </div>
-            <ProviderModelPicker
-              key={active.instanceId}
-              environmentId={environmentId}
-              activeInstanceId={active.instanceId}
-              model={current?.model ?? ""}
-              lockedProvider={null}
-              instanceEntries={[active]}
-              modelOptionsByInstance={options}
-              triggerClassName={`${SETTINGS_PICKER_TRIGGER_CLASSNAME} w-full min-h-8 text-start sm:min-h-7`}
-              triggerAriaLabel={gt("Model")}
-              showTriggerChevron
-              {...(!current ? { triggerLabel: gt("Choose a model") } : {})}
-              disabled={!writable || savingPreset || !pickable.includes(active)}
-              getModelDisabledReason={disabledReason}
-              onInstanceModelChange={(instanceId, model) =>
-                setDraft(pickModelSelection(current, instanceId, model))
-              }
-            />
-          </div>
-          {current && pickable.includes(active) ? (
-            <DefaultModelTraits
-              instanceId={active.instanceId}
-              provider={active.driverKind}
-              models={active.models}
-              model={current.model}
-              modelOptions={current.options}
-              allowPromptInjectedEffort={false}
-              disabled={!writable || savingPreset}
-              onModelOptionsChange={(options) =>
-                setDraft(createModelSelection(current.instanceId, current.model, options))
-              }
-            />
+              <T>Save default</T>
+            </Button>
           ) : null}
         </div>
-      ) : (
-        <span className="text-xs text-muted-foreground">
-          <T>No providers available</T>
-        </span>
-      )}
-      {writable && active ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            disabled={!canSave || isDefault || savingPreset}
-            onClick={() => save(current)}
-          >
-            <T>Use as new-thread default</T>
-          </Button>
-          {editingPreset ? (
+        {editingPreset ? (
+          <label className="block max-w-sm space-y-1 text-xs text-muted-foreground">
+            <span>
+              <T>Preset name</T>
+            </span>
+            <Input
+              size="sm"
+              disabled={!writable || savingPreset}
+              maxLength={MODEL_PRESET_NAME_MAX_LENGTH}
+              value={presetName ?? editingPreset.name}
+              onChange={(event) => setPresetName(event.target.value)}
+            />
+          </label>
+        ) : null}
+        {writable && editingPreset ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
               disabled={
                 !current ||
-                !canSave ||
+                !canSaveModel ||
                 !name ||
                 savingPreset ||
                 (name === editingPreset.name &&
@@ -354,89 +349,24 @@ function DefaultModelControls({
             >
               <T>Save preset changes</T>
             </Button>
-          ) : null}
-          {settings.defaultModelSelection ? (
-            <Button
-              variant="ghost-muted"
-              size="sm"
-              disabled={savingPreset}
-              onClick={() => {
-                accountTrigger.current?.focus({ preventScroll: true });
-                save(null);
-              }}
-            >
-              <T>Use automatic default</T>
-            </Button>
-          ) : (
-            <span className="text-xs text-muted-foreground">
-              <T>Automatic default</T>
-            </span>
-          )}
-        </div>
-      ) : null}
-      {writable && canSave && !savingPreset ? (
-        <ModelPresetFooter
-          naming={namingPreset ? { mode: "create" } : null}
-          saveDisabledReason={null}
-          onStartCreate={() => setNamingPreset(true)}
-          onCancel={() => setNamingPreset(false)}
-          onSubmit={(newName) => void savePreset(newName)}
-        />
-      ) : null}
-      {!draft && !editingPreset && current && providerNote ? (
-        <p className="text-xs text-muted-foreground">{providerNote}</p>
-      ) : null}
-    </section>
+          </div>
+        ) : null}
+        {automaticSummary ? (
+          <p className="text-xs text-muted-foreground">{automaticSummary}</p>
+        ) : null}
+        {writable && canSaveModel && !savingPreset ? (
+          <ModelPresetFooter
+            naming={namingPreset ? { mode: "create" } : null}
+            saveDisabledReason={null}
+            onStartCreate={() => setNamingPreset(true)}
+            onCancel={() => setNamingPreset(false)}
+            onSubmit={(newName) => void savePreset(newName)}
+          />
+        ) : null}
+        {!draft && !editingPreset && current && providerNote ? (
+          <p className="text-xs text-muted-foreground">{providerNote}</p>
+        ) : null}
+      </section>
+    </div>
   );
-}
-
-function DefaultModelTraits(props: TraitsSelectionInput & { disabled: boolean }) {
-  const gt = useGT();
-  const traits = useTraitsSelection(props);
-  if (traits.modelIsUnavailable) return null;
-  return traits.shownDescriptors.map((descriptor) => {
-    const isSpeed = descriptor.id === "serviceTier" || descriptor.id === "fastMode";
-    const label = isSpeed ? gt("Speed") : descriptor.label;
-    const choices =
-      descriptor.type === "select"
-        ? selectableProviderOptionChoices(descriptor)
-        : [
-            { id: "off", label: isSpeed ? gt("Standard") : gt("Off") },
-            { id: "on", label: isSpeed ? gt("Fast") : gt("On") },
-          ];
-    if (choices.length < 2) return null;
-    const value =
-      descriptor.type === "select"
-        ? traits.selectValue(descriptor)
-        : descriptor.currentValue === true
-          ? "on"
-          : "off";
-    return (
-      <div key={descriptor.id} className="min-w-24 space-y-1">
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <Select
-          value={value}
-          disabled={props.disabled}
-          onValueChange={(next) => {
-            if (!next || next === value) return;
-            if (descriptor.type === "select") traits.changeSelect(descriptor, next);
-            else traits.changeBoolean(descriptor.id, next === "on");
-          }}
-        >
-          <SelectTrigger size="sm" aria-label={label}>
-            <SelectValue>
-              {choices.find((choice) => choice.id === value)?.label ?? value}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup alignItemWithTrigger={false}>
-            {choices.map((choice) => (
-              <SelectItem key={choice.id} value={choice.id}>
-                {choice.label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </div>
-    );
-  });
 }

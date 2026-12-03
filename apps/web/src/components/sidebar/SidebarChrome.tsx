@@ -34,7 +34,7 @@ import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
-import { openTidyDialog } from "../tidy/TidyDialog";
+import { useStartTidyReview } from "../tidy/startTidyReview";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -201,6 +201,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     useClientSettings((s) => s.showSourceControlControls) && !touchLayout.touch;
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const startTidyReview = useStartTidyReview();
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -277,7 +278,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt("Tidy threads")}
             onClick={() => {
               closeMobileSidebar();
-              openTidyDialog();
+              void startTidyReview();
             }}
           />
         </>

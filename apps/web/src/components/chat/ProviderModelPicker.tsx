@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useEnvironmentModelPresets } from "../../hooks/useSettings";
@@ -139,11 +140,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  automatic?: { readonly selected: boolean; readonly onSelect: () => void };
   /** Named presets in Favorites; applying one sets the whole selection and closes the picker. */
   quickPresets?: boolean;
+  presetDefaultSelection?: ModelSelection | null | undefined;
   modelPresets?: {
     current: ModelSelection | null;
-    onApply: (preset: ModelPreset) => void;
+    preservePresetSpeed?: boolean;
+    onApply: (preset: ModelPreset, usePresetSpeed?: true) => void;
     instanceId?: ProviderInstanceId;
   };
 }) {
@@ -151,6 +155,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
   const [catalogMode, setCatalogMode] = useState<"columns" | "steps" | "advanced" | null>(null);
+  const [cascadeScope, setCascadeScope] = useState<ProviderInstanceId | null>(null);
   const [pickedPresetId, setPickedPresetId] = useState<string | null>(null);
   const [previousPreset, setPreviousPreset] = useState<{
     id: string;
@@ -311,18 +316,26 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
     }
   };
-  const openCascade = (source: "hover" | "activate") => {
+  const openCascade = (source: "hover" | "activate", scope: ProviderInstanceId | null) => {
+    setCascadeScope(scope);
+    // With the account named in the preset menu, the first column is Model (panel 1).
+    const firstPanel = scope ? 1 : 0;
+    if (catalogMode === "columns") {
+      if (source === "activate") focusCascadePanel(popupRef.current, firstPanel);
+      return;
+    }
     const rightSpace = window.innerWidth - (popupRef.current?.getBoundingClientRect().left ?? 0);
-    const stacked = isCoarsePointer || rightSpace < 835;
+    const stacked = isCoarsePointer || rightSpace < 720;
     if (stacked && source === "hover") return;
     if (stacked) popupRef.current?.focus({ preventScroll: true });
     setCatalogMode(stacked ? "steps" : "columns");
-    if (source === "activate") focusCascadePanel(popupRef.current, 0);
+    if (source === "activate") focusCascadePanel(popupRef.current, firstPanel);
   };
-  const applyPreset = (preset: ModelPreset) => {
+  const applyPreset = (preset: ModelPreset, usePresetSpeed?: true) => {
     if (props.disabled) return;
     setPickedPresetId(preset.id);
-    props.modelPresets?.onApply(preset);
+    if (usePresetSpeed) props.modelPresets?.onApply(preset, true);
+    else props.modelPresets?.onApply(preset);
     setIsMenuOpen(false);
   };
 
@@ -653,34 +666,61 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           ? { collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
         className="before:hidden"
-        variant={catalogMode === "columns" ? "bare" : "default"}
+        variant={catalogMode === "columns" && !props.automatic ? "bare" : "default"}
         padding="none"
         touchBackdrop
       >
+        {props.automatic ? (
+          <div className="border-b border-border/70 p-1">
+            <Button
+              variant={props.automatic.selected ? "secondary" : "ghost-muted"}
+              size="sm"
+              className="w-full justify-start"
+              aria-pressed={props.automatic.selected}
+              onClick={() => {
+                props.automatic?.onSelect();
+                setIsMenuOpen(false);
+              }}
+            >
+              <T>Automatic</T>
+            </Button>
+          </div>
+        ) : null}
         {showQuickPresets && props.modelPresets ? (
-          <div className="flex w-max max-h-(--available-height) items-end">
+          <div
+            // Natural height: the columns stretch to the taller of the preset list and the
+            // catalog, so opening All models widens the menu without a jump or empty space.
+            className={cn(
+              "flex max-h-(--available-height) w-max",
+              catalogMode === "columns" && "dropdown-glass rounded-lg",
+            )}
+          >
             {catalogMode !== "steps" ? (
-              <div
-                className={cn("shrink-0", catalogMode === "columns" && "dropdown-glass rounded-lg")}
-              >
+              <div className="flex min-h-0 shrink-0">
                 <QuickPresetPicker
                   environmentId={props.environmentId}
                   presets={presets}
                   activeInstanceId={props.activeInstanceId}
                   selectedPresetId={currentPreset?.id}
+                  currentSelection={currentPresetSelection}
+                  defaultSelection={props.presetDefaultSelection}
                   entries={props.instanceEntries}
                   keybindings={props.keybindings}
                   terminalOpen={props.terminalOpen ?? false}
                   getModelDisabledReason={props.getModelDisabledReason}
                   onApply={applyPreset}
+                  preservePresetSpeed={props.modelPresets.preservePresetSpeed}
                   catalogOpen={catalogMode === "columns"}
                   onShowAll={openCascade}
+                  onScopeChange={setCascadeScope}
                   onAdvanced={openAdvanced}
                 />
               </div>
             ) : null}
             {catalogMode === "columns" || catalogMode === "steps" ? (
               <ModelPickerCascade
+                key={cascadeScope ?? "all"}
+                scope={cascadeScope}
                 entries={props.instanceEntries}
                 models={props.modelOptionsByInstance}
                 current={props.modelPresets.current}

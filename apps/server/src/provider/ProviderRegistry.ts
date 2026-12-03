@@ -25,6 +25,7 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
@@ -560,14 +561,50 @@ export const layer = Layer.effect(
       ),
     );
     const initialManifest = yield* manifestService.current;
+    const decodeResetAnnouncements = Schema.decodeUnknownEffect(
+      Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+    );
+    const readResetAnnouncements = fileSystem
+      .readFileString(path.join(config.stateDir, "codex-weekly-resets.json"))
+      .pipe(
+        Effect.flatMap(decodeResetAnnouncements),
+        Effect.map(
+          (timestamps) =>
+            new Map(
+              Object.entries(timestamps).flatMap(([account, timestamp]) => {
+                const at = Date.parse(timestamp);
+                return Number.isFinite(at)
+                  ? [[account, DateTime.formatIso(DateTime.makeUnsafe(at))] as const]
+                  : [];
+              }),
+            ),
+        ),
+        Effect.orElseSucceed(() => new Map<string, string>()),
+      );
+    let resetAnnouncements = yield* readResetAnnouncements;
+    const withResetAnnouncement = (provider: ServerProvider): ServerProvider => {
+      if (provider.driver !== "codex" || !provider.usageLimits) return provider;
+      const announcedWeeklyResetAt = resetAnnouncements.get(provider.instanceId);
+      if (provider.usageLimits.announcedWeeklyResetAt === announcedWeeklyResetAt) return provider;
+      const usageLimits = { ...provider.usageLimits };
+      delete usageLimits.announcedWeeklyResetAt;
+      return {
+        ...provider,
+        usageLimits: announcedWeeklyResetAt
+          ? { ...usageLimits, announcedWeeklyResetAt }
+          : usageLimits,
+      };
+    };
     const classifyCompatibility = (
       provider: ServerProvider,
       manifest: ModelManifest.ModelManifestData,
     ) =>
-      applyProviderCompatibility(
-        provider,
-        manifest.compatibility,
-        ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
+      withResetAnnouncement(
+        applyProviderCompatibility(
+          provider,
+          manifest.compatibility,
+          ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
+        ),
       );
     const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>(
       bootProviders.map((provider) => classifyCompatibility(provider, initialManifest)),
@@ -1512,6 +1549,8 @@ export const layer = Layer.effect(
     const refreshUsageLimits = Effect.fn("ProviderRegistry.refreshUsageLimits")(function* (
       instanceId?: ProviderInstanceId,
     ) {
+      resetAnnouncements = yield* readResetAnnouncements;
+      yield* updateProviders((providers) => providers.map(withResetAnnouncement));
       if (instanceId === undefined) {
         yield* refreshAllUsageLimits();
         return;

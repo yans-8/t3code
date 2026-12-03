@@ -600,9 +600,9 @@ export function ComposerSpeedButton(props: {
   );
   const fast = choices.find((choice) => choice.label === "Fast");
   const active = speedSelect
-    ? current?.label === "Fast" || current?.label === "Ultrafast"
+    ? current?.id === fast?.id && fast !== undefined
     : fastToggle?.currentValue === true;
-  const icon = <ComposerSpeedGlyph active={active} ultra={current?.label === "Ultrafast"} />;
+  const icon = <ComposerSpeedGlyph active={active} />;
   const label = gt("Fast", { $context: "response speed" });
   const tooltip = gt("Speed: {speed}", {
     speed: current?.label ?? (active ? label : gt("Standard", { $context: "response speed" })),

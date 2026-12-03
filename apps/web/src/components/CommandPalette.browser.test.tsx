@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
-import { openCommandPalette } from "../commandPaletteBus";
+import { openCommandPalette, openThreadActionPalette } from "../commandPaletteBus";
 import { dispatchCommandPalette, useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
 import { removeLocalStorageItem } from "../hooks/useLocalStorage";
@@ -18,6 +18,10 @@ const entities = vi.hoisted(() => ({
   activeThread: undefined as Thread | undefined,
   delegatedUnderParent: new Set<string>() as ReadonlySet<string>,
   handleNewThread: vi.fn(async () => undefined),
+  threadActions: [] as ReadonlyArray<unknown>,
+}));
+vi.mock("./CommandPaletteThreadActions", () => ({
+  useCommandPaletteThreadActions: () => entities.threadActions,
 }));
 vi.mock("../state/server", async (original) => {
   const actual = await original<typeof import("../state/server")>();
@@ -61,6 +65,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.activeThread = state.activeThread;
   entities.delegatedUnderParent = state.delegatedUnderParent ?? new Set();
   entities.handleNewThread.mockClear();
+  entities.threadActions = state.threadActions ?? [];
 }
 
 function makeProject(title: string): Project {
@@ -78,6 +83,46 @@ function makeProject(title: string): Project {
 }
 
 describe("CommandPalette open intents", () => {
+  it("opens straight into a thread menu submenu from its shortcut", async () => {
+    const tomorrow = vi.fn(async () => undefined);
+    setup({
+      threadActions: [
+        {
+          kind: "submenu",
+          value: "thread-action:snooze",
+          searchTerms: [],
+          title: "Snooze",
+          icon: null,
+          addonIcon: null,
+          groups: [
+            {
+              value: "thread-action:snooze",
+              label: "Snooze",
+              items: [
+                {
+                  kind: "action",
+                  value: "thread-action:snooze:tomorrow",
+                  searchTerms: [],
+                  title: "Tomorrow",
+                  icon: null,
+                  run: tomorrow,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openThreadActionPalette("thread-action:snooze", "Snooze");
+
+    await expect.element(page.getByPlaceholder("Search...")).toHaveFocus();
+    await expect.element(page.getByText("Tomorrow")).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(tomorrow).toHaveBeenCalledOnce());
+  });
+
   it("drags a searched thread into the current composer without navigating", async () => {
     const environmentId = EnvironmentId.make("remote");
     const threadId = ThreadId.make("dragged-thread");

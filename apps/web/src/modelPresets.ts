@@ -5,7 +5,12 @@ import type {
   ProviderInstanceId,
   ProviderOptionDescriptor,
 } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, getProviderOptionStatedValue } from "@t3tools/shared/model";
+import {
+  getProviderOptionCurrentValue,
+  getProviderOptionStatedValue,
+  normalizeRetiredSpeedChoice,
+  isRetiredSpeedChoice,
+} from "@t3tools/shared/model";
 import { msg } from "gt-react";
 
 import { getTriggerDisplayModelName } from "./components/chat/providerIconUtils";
@@ -45,7 +50,13 @@ export function applyComposerPreset(
       ? currentValue === true
         ? "Fast"
         : "Standard"
-      : source.options.find(({ id }) => id === currentValue)?.label;
+      : source.options.find(
+          ({ id }) =>
+            id ===
+            (typeof currentValue === "string"
+              ? normalizeRetiredSpeedChoice(source, currentValue)
+              : currentValue),
+        )?.label;
   const nextValue =
     target.type === "boolean"
       ? tier === "Standard"
@@ -85,7 +96,9 @@ function optionLabels(
     }
     const reasoning = isReasoningControl(descriptor);
     const value = saved ?? (reasoning ? getProviderOptionCurrentValue(descriptor) : undefined);
-    const choice = descriptor.options.find((option) => option.id === value);
+    const normalized =
+      typeof value === "string" ? normalizeRetiredSpeedChoice(descriptor, value) : value;
+    const choice = descriptor.options.find((option) => option.id === normalized);
     if (choice && (reasoning || !choice.isDefault)) labels.push(choice.label);
   }
   return labels;
@@ -102,6 +115,8 @@ function hasStaleOptions(
     const descriptor = descriptors.find((candidate) => candidate.id === option.id);
     if (!descriptor) return true;
     if (descriptor.type === "boolean") return typeof option.value !== "boolean";
+    if (typeof option.value !== "string") return true;
+    if (isRetiredSpeedChoice(descriptor, option.value)) return false;
     return !descriptor.options.some((choice) => choice.id === option.value);
   });
 }

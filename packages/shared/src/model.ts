@@ -148,6 +148,51 @@ export function withImplicitFastModeDefault(
   return [...(modelOptions ?? []), { id: "fastMode", value: false }];
 }
 
+type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
+
+export function isRetiredSpeedChoice(descriptor: SelectDescriptor, value: string): boolean {
+  return (
+    (descriptor.id === "serviceTier" || descriptor.id === "speed") &&
+    (value.toLowerCase() === "ultrafast" ||
+      descriptor.options.some(({ id, label }) => id === value && label === "Ultrafast"))
+  );
+}
+
+export function normalizeRetiredSpeedChoice(
+  descriptor: SelectDescriptor,
+  value: string,
+): string | undefined {
+  if (!isRetiredSpeedChoice(descriptor, value)) return value;
+  return (
+    descriptor.options.find(
+      ({ id, label }) => id === "priority" || id === "fast" || label === "Fast",
+    ) ??
+    descriptor.options.find(
+      ({ id, label }) => id === "default" || id === "standard" || label === "Standard",
+    )
+  )?.id;
+}
+
+function withoutRetiredSpeedChoice(descriptor: ProviderOptionDescriptor): ProviderOptionDescriptor {
+  if (descriptor.type !== "select") return descriptor;
+  const options = descriptor.options.filter(({ id }) => !isRetiredSpeedChoice(descriptor, id));
+  if (options.length === descriptor.options.length) return descriptor;
+
+  const retiredDefault = descriptor.options.find(
+    ({ id, isDefault }) => isDefault && isRetiredSpeedChoice(descriptor, id),
+  );
+  const defaultId = retiredDefault && normalizeRetiredSpeedChoice(descriptor, retiredDefault.id);
+  const { currentValue, ...select } = descriptor;
+  const current = currentValue && normalizeRetiredSpeedChoice(descriptor, currentValue);
+  return {
+    ...select,
+    options: defaultId
+      ? options.map((option) => (option.id === defaultId ? { ...option, isDefault: true } : option))
+      : options,
+    ...(current ? { currentValue: current } : {}),
+  };
+}
+
 function resolveDescriptorChoiceValue(
   descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
   raw: string | null | undefined,
@@ -155,6 +200,9 @@ function resolveDescriptorChoiceValue(
   const trimmed = trimOrNull(raw);
   if (!trimmed) {
     return descriptor.currentValue ?? descriptor.options.find((option) => option.isDefault)?.id;
+  }
+  if (isRetiredSpeedChoice(descriptor, trimmed)) {
+    return normalizeRetiredSpeedChoice(descriptor, trimmed);
   }
   if (descriptor.options.length === 0) {
     return trimmed;
@@ -250,9 +298,11 @@ export function getProviderOptionDescriptors(input: {
   const selections = withLegacyUltracodeEffort(baseDescriptors, input.selections);
 
   return baseDescriptors.map((descriptor) =>
-    withDescriptorCurrentValue(
-      descriptor,
-      getRawSelectionValueById(selections, descriptor.id) ?? descriptor.currentValue,
+    withoutRetiredSpeedChoice(
+      withDescriptorCurrentValue(
+        descriptor,
+        getRawSelectionValueById(selections, descriptor.id) ?? descriptor.currentValue,
+      ),
     ),
   );
 }
@@ -298,7 +348,11 @@ export function getProviderOptionCurrentValue(
   const hasExplicitOption = selection?.options?.some((option) => option.id === descriptor.id);
   // Reported values are display-only; callers that build dispatch options omit this context.
   const reportedValue = getReportedOptionValue(descriptor.id, selection, reportedSelection);
-  if (reportedValue !== undefined) return reportedValue;
+  if (reportedValue !== undefined) {
+    return descriptor.type === "select" && typeof reportedValue === "string"
+      ? normalizeRetiredSpeedChoice(descriptor, reportedValue)
+      : reportedValue;
+  }
   // Without an explicit variant none is sent, which is exactly the catalog's Default choice.
   if (
     descriptor.type === "select" &&

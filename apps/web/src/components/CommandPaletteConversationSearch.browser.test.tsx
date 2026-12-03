@@ -1,5 +1,11 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, ServerConfig, type ConversationSearchResults } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ServerConfig,
+  type ConversationSearchResults,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -11,6 +17,7 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import type { EnvironmentPresentation } from "../state/environments";
 import { CommandPalette } from "./CommandPalette";
+import { closeThreadFind, useThreadFindStore } from "./chat/threadFindStore";
 
 const environmentId = EnvironmentId.make("desk");
 const config = Schema.decodeSync(ServerConfig)({
@@ -173,5 +180,52 @@ describe("Search all conversations", () => {
       environmentId,
       input: { query: "cold chain" },
     });
+  });
+  it("opens token search at the matching native message", async () => {
+    using _find = { [Symbol.dispose]: closeThreadFind };
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    const messageId = MessageId.make("older-message");
+    searchConversations.mockReset();
+    searchConversations.mockResolvedValue(
+      AsyncResult.success({ results: [{ ...found.results[0]!, messageId }] }),
+    );
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "ShipSage minimum" });
+    await page
+      .getByRole("option", { name: "Search all conversations for “ShipSage minimum”" })
+      .click();
+    await page.getByRole("option", { name: /Why we passed on ShipSage/ }).click();
+
+    expect(screen.router?.state.location.pathname).toBe("/desk/thread-1");
+    expect(useThreadFindStore.getState()).toMatchObject({
+      query: "ShipSage",
+      highlightQuery: "ShipSage minimum",
+      start: { entryId: messageId, occurrence: 0 },
+    });
+  });
+
+  it("retries a failed conversation query without changing it", async () => {
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    searchConversations.mockReset();
+    searchConversations
+      .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Temporary search failure"))))
+      .mockResolvedValueOnce(AsyncResult.success(found));
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "ShipSage" });
+    await page.getByRole("option", { name: "Search all conversations for “ShipSage”" }).click();
+    await expect.element(page.getByText("Temporary search failure", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: "Retry search for “ShipSage”" }))
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByRole("option", { name: /Why we passed on ShipSage/ }))
+      .toBeVisible();
+    expect(searchConversations.mock.calls).toEqual([
+      [{ environmentId, input: { query: "ShipSage" } }],
+      [{ environmentId, input: { query: "ShipSage" } }],
+    ]);
   });
 });

@@ -305,3 +305,49 @@ it.each(["codex", "claudeAgent"] as const)(
     await expect.element(modelButton).toBeInTheDocument();
   },
 );
+
+it("offers a binary speed toggle on a catalog with a saved retired tier", async () => {
+  const model = {
+    ...models[0]!,
+    capabilities: createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "serviceTier",
+          label: "Service Tier",
+          type: "select",
+          currentValue: "default",
+          options: [
+            { id: "default", label: "Standard" },
+            { id: "priority", label: "Fast" },
+            { id: "ultrafast", label: "Ultrafast" },
+          ],
+        },
+      ],
+    }),
+  };
+  const written: Array<ReadonlyArray<ProviderOptionSelection>> = [];
+  function Composer() {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([
+      { id: "serviceTier", value: "ultrafast" },
+    ]);
+    const traits = {
+      ...traitsInput(options, (next) => {
+        written.push(next ?? []);
+        setOptions(next ?? []);
+      }),
+      provider: ProviderDriverKind.make("codex"),
+      models: [model],
+    };
+    return <ComposerSpeedButton traits={traits} size="sm" disabled={false} />;
+  }
+  await using screen = await render(<Composer />, { router: false });
+  const toggle = screen.getByRole("button", { name: "Fast" });
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  expect(written).toEqual([
+    [{ id: "serviceTier", value: "default" }],
+    [{ id: "serviceTier", value: "priority" }],
+  ]);
+});

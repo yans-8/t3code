@@ -163,14 +163,16 @@ export function useThreadFolders() {
   };
 
   const reorderFolders = (fromId: string, toId: string, placement: "before" | "after") => {
-    if (fromId === toId) return;
+    if (fromId === toId) return false;
     const before = currentFolders();
     const folder = before.find((candidate) => candidate.id === fromId);
     const next = before.filter((candidate) => candidate.id !== fromId);
     const targetIndex = next.findIndex((candidate) => candidate.id === toId);
-    if (folder === undefined || targetIndex === -1) return;
+    if (folder === undefined || targetIndex === -1) return false;
     next.splice(targetIndex + (placement === "after" ? 1 : 0), 0, folder);
-    if (next.some((candidate, index) => candidate !== before[index])) writeFolders(next);
+    if (next.every((candidate, index) => candidate === before[index])) return false;
+    writeFolders(next);
+    return true;
   };
 
   // Threads keep the deleted folder's tag, which matches nothing, so Undo brings every

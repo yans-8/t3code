@@ -11,6 +11,7 @@ import {
 import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+import { ThreadActivityShortcuts } from "./sidebar/ThreadActivityIndicators";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import {
@@ -418,6 +419,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
           }
           side="bottom"
         />
+      ) : null}
+      {showSidebar && !isMobile && !isSidebarVisible ? (
+        <div data-workspace-activity-shortcuts="" className="flex">
+          <ThreadActivityShortcuts />
+        </div>
       ) : null}
     </div>
   );

@@ -94,6 +94,7 @@ export function ComposerControlsBar(props: {
   keybindings: ChatComposerProps["keybindings"];
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
   terminalOpen: boolean;
+  presetDefaultSelection?: ModelSelection | null | undefined;
   modelPickerOpen: boolean;
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
@@ -271,6 +272,7 @@ export function ComposerControlsBar(props: {
         </ComposerPickerFooter>
       }
       terminalOpen={terminalOpen}
+      presetDefaultSelection={props.presetDefaultSelection}
       open={modelPickerOpen}
       instanceIndicatorBackground={
         composerControlsCollapsed

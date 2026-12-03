@@ -87,6 +87,7 @@ const decodeThreadSearchResult = Schema.decodeUnknownEffect(
 );
 
 const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
+  Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
   Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
   Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
@@ -681,6 +682,61 @@ it.effect("rejects an unknown organize target instead of archiving the calling t
   );
 });
 
+it.effect("moves a thread into a folder by name, creating the folder once", () => {
+  const dispatched: Array<unknown> = [];
+  const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const move = (folder: string | null) =>
+      server
+        .callTool({ name: "t3_thread_organize", arguments: { action: "move_to_folder", folder } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const first = yield* move("T3 Mac");
+    const again = yield* move("t3 mac");
+    const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+    expect(settings.threadFolders).toHaveLength(1);
+    const folder = settings.threadFolders[0]!;
+    expect(folder.name).toBe("T3 Mac");
+    expect(first.structuredContent).toMatchObject({ folderId: folder.id, folderCreated: true });
+    expect(again.structuredContent).toMatchObject({ folderId: folder.id, folderCreated: false });
+    expect(dispatched).toEqual([
+      expect.objectContaining({ type: "thread.tag.set", tag: `folder:${folder.id}`, tagged: true }),
+      expect.objectContaining({ type: "thread.tag.set", tag: `folder:${folder.id}`, tagged: true }),
+    ]);
+    const missing = yield* server
+      .callTool({ name: "t3_thread_organize", arguments: { action: "move_to_folder" } })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(declaredFailure(missing)).toMatchObject({ code: "invalid_request" });
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(settingsLayer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
+              ),
+            dispatch: (command) => {
+              dispatched.push(command);
+              return Effect.succeed({ sequence: 1 } as never);
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect("keeps unexpected handler defects private through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -939,6 +995,7 @@ it.effect("search names the calling thread, so an agent can tell its own match a
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
@@ -1257,6 +1314,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),
@@ -1297,6 +1355,7 @@ it.effect("run_scheduled_task_now reports why a started run failed to dispatch",
   }).pipe(
     Effect.provide(
       McpHttpServer.layerThreadToolkit.pipe(
+        Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provide(NodeCrypto.layer),

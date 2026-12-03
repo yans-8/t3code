@@ -54,6 +54,10 @@ Shortcuts while a turn is running:
 
 Slash commands (such as `/compact` or `/context`) wait for the current turn to finish rather than steering into it. [Goal](#goals) commands are the exception.
 
+On web and desktop, sending while a tool approval is visible queues the message and leaves the approval pending. Use the approval controls to decide the request. **Stop run** stays available above the composer while you write a follow-up.
+
+When a rejected send and a newer draft are both present, **Retry failed message** retries the saved message in place. **Restore failed message** brings it into the composer for review and saves your current draft separately. Review delivery against the conversation before resending when T3 could not confirm delivery.
+
 ## Queue messages offline on mobile
 
 Mobile keeps local copies of draft attachments so you can preview them and queue messages offline. Uploads resume on reconnect, and drafts/queued messages survive app restarts and T3 Connect sign-out (restored when signing back into the same account).

@@ -39,29 +39,28 @@ export function UsageApiGrants() {
     setRefreshing(true);
     try {
       const result = await window.desktopBridge.refreshDiaApiGrant(account);
-      if (result.status !== "ok") {
-        setStatus((old) => ({ ...old, [account]: result.status }));
-        return;
-      }
-      await persistClientSettingsPatch({
-        apiGrantSnapshots: {
-          ...snapshots,
-          [account]: {
-            remainingUsd: result.remainingUsd,
-            checkedAt: result.checkedAt,
-            ...(result.expiresOn ? { expiresOn: result.expiresOn } : {}),
-            ...(result.startsOn && result.totalUsd !== undefined
-              ? { startsOn: result.startsOn, totalUsd: result.totalUsd }
-              : {}),
+      if (result.status === "ok") {
+        await persistClientSettingsPatch({
+          apiGrantSnapshots: {
+            ...snapshots,
+            [account]: {
+              remainingUsd: result.remainingUsd,
+              checkedAt: result.checkedAt,
+              ...(result.expiresOn ? { expiresOn: result.expiresOn } : {}),
+              ...(result.startsOn && result.totalUsd !== undefined
+                ? { startsOn: result.startsOn, totalUsd: result.totalUsd }
+                : {}),
+            },
           },
-        },
-      });
-      setStatus((old) => ({ ...old, [account]: undefined }));
+        });
+        setStatus((old) => ({ ...old, [account]: undefined }));
+      } else {
+        setStatus((old) => ({ ...old, [account]: result.status }));
+      }
     } catch {
       setStatus((old) => ({ ...old, [account]: "unavailable" }));
-    } finally {
-      setRefreshing(false);
     }
+    setRefreshing(false);
   }
 
   return (

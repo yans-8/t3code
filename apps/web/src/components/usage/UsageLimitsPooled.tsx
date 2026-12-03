@@ -23,6 +23,7 @@ import {
   ExternalLinkIcon,
   SlidersHorizontalIcon,
   TicketIcon,
+  AlarmClockIcon,
 } from "lucide-react";
 import {
   createContext,
@@ -79,7 +80,11 @@ import {
   type LimitVisibilityItem,
 } from "./usageLimitVisibility";
 
-import { collectUsageResetDeadlines, upcomingBankedResetExpiry } from "./usageResetDeadlines";
+import {
+  collectUsageResetDeadlines,
+  upcomingBankedResetExpiry,
+  upcomingGlobalReset,
+} from "./usageResetDeadlines";
 import { UsageResetWarnings } from "./UsageResetWarnings";
 
 function accountInitials(email: string): string {
@@ -430,12 +435,39 @@ function SegmentTriggers({
     expiry === null
       ? null
       : gt("Reset expires in {duration}", { duration: formatDuration(expiry - now, m) });
-  const expiryTag = expiryLabel ? (
-    <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
-      <TicketIcon className="size-3" aria-hidden />
-      {expiryLabel}
-    </span>
-  ) : null;
+  const globalReset =
+    window.kind === "weekly"
+      ? upcomingGlobalReset(account.limits.announcedWeeklyResetAt, window.resetsAt, now)
+      : null;
+  const globalLabel =
+    globalReset === null
+      ? null
+      : gt("Global reset {when} · {duration} left", {
+          when: new Date(globalReset).toLocaleString(undefined, {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+          duration: formatDuration(globalReset - now, m),
+        });
+  const expiryTag =
+    expiryLabel || globalLabel ? (
+      <>
+        {globalLabel ? (
+          <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
+            <AlarmClockIcon className="size-3" aria-hidden />
+            {globalLabel}
+          </span>
+        ) : null}
+        {expiryLabel ? (
+          <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
+            <TicketIcon className="size-3" aria-hidden />
+            {expiryLabel}
+          </span>
+        ) : null}
+      </>
+    ) : null;
   const segmentLabel = [
     gt("{name}: {remaining}% left", {
       name:
@@ -998,7 +1030,7 @@ export function UsageLimitsPooled({
           key,
           label:
             pool.driver === "codex"
-              ? `${provider} ${accountCodes.get(account.key) ?? ""}`.trim()
+              ? `${provider} ${account.displayName ?? accountCodes.get(account.key) ?? ""}`.trim()
               : `${provider} · ${window.label}`,
           window: usagePaceWindow(account.driver, account.limits, allowance, now),
         });
@@ -1026,7 +1058,7 @@ export function UsageLimitsPooled({
           (account, window) => !hidden.has(limitWindowKey(account.driver, window)),
         )}
       />
-      <CapacitySummary verdict={verdict} />
+      <CapacitySummary verdict={verdict} now={now} />
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -1224,7 +1256,14 @@ function LimitVisibilityMenu({
   );
 }
 
-function CapacitySummary({ verdict }: { readonly verdict: ReturnType<typeof capacityVerdict> }) {
+function CapacitySummary({
+  verdict,
+  now,
+}: {
+  readonly verdict: ReturnType<typeof capacityVerdict>;
+  readonly now: number;
+}) {
+  const m = useMessages();
   const gt = useGT();
   if (!verdict.spare.length && !verdict.watch.length) return null;
   return (
@@ -1243,7 +1282,14 @@ function CapacitySummary({ verdict }: { readonly verdict: ReturnType<typeof capa
             <h2 className={cn("text-sm font-medium", tone)}>{label}</h2>
             {limits.map((limit) => (
               <div key={limit.key} className="flex justify-between gap-2 text-xs">
-                <span>{limit.label}</span>
+                <span>
+                  {limit.label}
+                  {limit.window.resetsAt ? (
+                    <span className="ml-1.5 text-muted-foreground">
+                      {formatResetsIn(limit.window, now, m, "in")}
+                    </span>
+                  ) : null}
+                </span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
                   {limit.spare !== null && limit.spare > 0
                     ? gt("{percent}% spare", { percent: limit.spare })

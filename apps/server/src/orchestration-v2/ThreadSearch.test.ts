@@ -210,6 +210,28 @@ it.effect("Mac apps finds the live cleanup thread and preserves history results"
       ["Stacked Chat Table Rows", archived.title],
     );
     assert.strictEqual(combined.results[0]?.url, url);
+    assert.strictEqual(combined.results[0]?.messageId, MessageId.make("mac-apps"));
+
+    const liveOnly = yield* searchCombined(
+      { ...query, liveOnly: true },
+      environmentId,
+      search.searchThreads,
+      () => Effect.die("live-only search must not invoke the external command"),
+    );
+    assert.deepEqual(liveOnly.results, combined.results.slice(0, 1));
+
+    const archivedThread = ThreadId.make("thread:archived-cleanup");
+    yield* projections.apply(thread(archivedThread, project, { archivedAt: at(1) }));
+    yield* projections.apply(
+      message(archivedThread, "archived-message", "user", "Archive-only evidence."),
+    );
+    const archivedMatch = yield* searchCombined(
+      { query: "archive-only evidence", liveOnly: true },
+      environmentId,
+      search.searchThreads,
+      () => Effect.die("live-only search must not invoke the external command"),
+    );
+    assert.strictEqual(archivedMatch.results[0]?.messageId, MessageId.make("archived-message"));
 
     const withStaleCopy = yield* searchCombined(query, environmentId, search.searchThreads, () =>
       Effect.succeed({ results: [{ ...archived, url, title: "Old title" }, archived] }),
@@ -338,7 +360,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       for (const match of ['"needle"', null]) {
         const plan = yield* sql<{
           readonly detail: string;
-        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", hitLimit: 2000, projectId: null, excludedThreadIds: "[]" })}`;
+        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", hitLimit: 2000, projectId: null, includeArchived: false, excludedThreadIds: "[]" })}`;
         assert.isFalse(
           plan.some((row) => row.detail.includes("TEMP B-TREE")),
           plan.map((row) => row.detail).join("\n"),

@@ -1,6 +1,6 @@
 # Search all conversations
 
-Search all conversations combines live T3 Code matches with results from a search program on the host. A program can search indexed transcripts from T3 Code, Claude Code, Codex, or other tools. Recent T3 Code messages can appear before the program has indexed them.
+Search all conversations combines live T3 Code matches with results from a search program on the host. A program can search indexed transcripts from T3 Code, Claude Code, Codex, or other tools. T3 Code searches its current and archived threads, so recent messages can appear before the program has indexed them.
 
 ## Set it up
 
@@ -13,7 +13,8 @@ Choosing the program and running a search both need a connection that can run ta
 
 - On Mac, type in the command palette (`Cmd+K`) and choose **Search all conversations for “…”**, or open **Search all conversations** and type there. On iPhone, enter the query in Threads search and submit it with the keyboard’s Search key or **Search all conversations**.
 - The program runs only when you press `Enter` or click the search row, never while you type, because each search may cost time or money in the tools it calls.
-- Choose a result to open it: a T3 Code thread opens in the app, a web link opens in your browser (following **Settings → Browser**), and the desktop app opens Codex thread links (`codex://threads/<id>`) in Codex. A result with no link copies its ID; a link T3 Code cannot open is copied instead.
+- Choose a result to open it. On desktop, a T3 Code message match opens Find at the matching message when its location is available. Web links follow **Settings → Browser**, and the desktop app opens Codex thread links (`codex://threads/<id>`) in Codex. A result with only an ID copies the ID. An unsupported link is copied.
+- On desktop, **Retry search** reruns the query on hosts that failed and keeps the results from successful hosts.
 
 ## Output contract
 

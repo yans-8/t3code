@@ -7,6 +7,7 @@ export interface ThreadFindMatch {
   readonly entryId: string;
   readonly runId: RunId | null;
   readonly occurrence: number;
+  readonly highlightQuery?: string;
 }
 
 function clampThreadFindIndex(index: number, total: number): number {

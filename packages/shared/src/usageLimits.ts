@@ -799,7 +799,6 @@ export function usagePaceWindow(
     window.kind !== "weekly" ||
     window.modelIds ||
     window.providerIds ||
-    !credits?.availableCount ||
     limits.unavailable
   )
     return window;
@@ -807,14 +806,17 @@ export function usagePaceWindow(
   const refill = resetMillis(window);
   if (refill !== null && refill <= now) return window;
   const cutoff = Math.min(refill ?? Infinity, now + WEEK_MINUTES * MINUTE);
-  const expiry = (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
-    .map((at) => Date.parse(at))
+  const creditExpiries = credits?.availableCount
+    ? (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
+    : [];
+  const deadline = [...creditExpiries, limits.announcedWeeklyResetAt]
+    .map((at) => (at ? Date.parse(at) : NaN))
     .filter((at) => at > now && at <= cutoff && at !== refill)
     .reduce((earliest, at) => Math.min(earliest, at), Infinity);
-  return Number.isFinite(expiry)
+  return Number.isFinite(deadline)
     ? {
         ...window,
-        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(expiry)),
+        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(deadline)),
         windowDurationMins: WEEK_MINUTES,
       }
     : window;

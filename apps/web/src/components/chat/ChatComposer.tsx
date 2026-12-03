@@ -238,6 +238,11 @@ import {
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
+import {
+  ComposerRecoveryNotice,
+  restoreRecoverableComposerDraft,
+  useRecoverableComposerDrafts,
+} from "./ComposerRecovery";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerContextMeter } from "./ComposerContextMeter";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -485,6 +490,7 @@ export interface ChatComposerProps {
   lockedProvider: ProviderDriverKind | null;
   providerStatuses: ServerProvider[];
   providerCatalogKnown: boolean;
+  presetDefaultSelection?: ModelSelection | null;
   activeProjectDefaultModelSelection: ModelSelection | null | undefined;
   activeThreadModelSelection: ModelSelection | null | undefined;
   reportedModelSelection?: ModelSelection | null;
@@ -613,7 +619,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
     isPreparingWorktree,
-    canSteer,
+    canSteer: canThreadSteer,
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
@@ -687,6 +693,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
+  const recoverableDraftKeys = useRecoverableComposerDrafts(routeThreadRef);
   const {
     heldRequestIds,
     onDraftChange: onTypingGuardDraftChange,
@@ -930,9 +937,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ? needsReattachFileCount === 1
           ? gt("Attach the interrupted file again or remove it")
           : gt("Attach the interrupted files again or remove them")
-        : // A plain send waits for its uploads. Answers and approval redirects need them first.
-          questionAttachmentTarget ||
-            pendingApprovals.some((approval) => !heldRequestIds.has(approval.requestId))
+        : // A plain send waits for its uploads. Answers need them first.
+          questionAttachmentTarget
           ? attachmentUploadBlockReason(
               {
                 imageIds: [...composerImages, ...composerFiles].map((attachment) => attachment.id),
@@ -1332,13 +1338,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
 
   const isComposerApprovalState = activePendingApproval !== null;
-  // A send declines the approvals shown here to redirect the agent, so it steers the waiting
-  // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
-  const followUpBehavior = pendingApprovals.some(
-    (approval) => !heldRequestIds.has(approval.requestId),
-  )
-    ? "steer"
-    : settings.followUpBehavior;
+  const visibleLiveApprovals = pendingApprovals.filter(
+    (approval) => approval.responseCapability === "live" && !heldRequestIds.has(approval.requestId),
+  );
+  const visibleLiveApproval = visibleLiveApprovals[0];
+  // The ordinary send controls queue while an approval is visible. Declining takes its own action.
+  const canSteer = canThreadSteer && visibleLiveApproval === undefined;
+  const followUpBehavior = settings.followUpBehavior;
   const composerSuggestionsVisible = composerMenuOpen;
   const composerSuggestionListVisible = composerSuggestionsVisible && composerMenuItems.length > 0;
   const activePendingUserInput = pendingUserInputs[0] ?? null;
@@ -1405,7 +1411,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;
   const collapsedComposerPrimaryActionDisabled =
-    phase === "running" ||
     isSendBusy ||
     composerSendHeld ||
     isSendDisabled ||
@@ -1419,7 +1424,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? gt("Resume thread")
       : props.resumeCompactionTokens !== null && !props.keepFullHistory
         ? gt("Open composer to compact and send")
-        : gt("Send message");
+        : phase === "running" || phase === "connecting"
+          ? gt("Open composer to send")
+          : gt("Send message");
   const showMobilePendingAnswerActions =
     isMobileViewport && !isComposerCollapsedMobile && pendingPrimaryAction !== null;
 
@@ -2724,7 +2731,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
     predicted: quickReplySuggestion?.text ?? null,
     fallback: settings.quickRepliesFallback,
+    // The row appears only when the message poses real choices; a lone prediction is faded text.
+    choicesOnly: true,
   });
+  const quickRepliesOwnSuggestion =
+    settings.quickRepliesEnabled &&
+    quickRepliesReady &&
+    (autoContinueOffer !== null || quickReplyChips.length > 0);
   const predictedQuickReply = quickReplySuggestion?.text.trim() || null;
   const [dismissedQuickReplyTabKey, setDismissedQuickReplyTabKey] = useState<string | null>(null);
   const quickReplyTabRunKey = activeThread?.latestRun
@@ -2967,6 +2980,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         keybindings={keybindings}
         modelOptionsByInstance={modelOptionsByInstance}
         terminalOpen={terminalOpen}
+        presetDefaultSelection={props.presetDefaultSelection}
         modelPickerOpen={isComposerModelPickerOpen}
         onModelPickerOpenChange={setIsComposerModelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
@@ -3517,6 +3531,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     void onInterrupt();
   };
   const handleInterruptPrimaryActionStable = useStableCallback(handleInterruptPrimaryAction);
+  const onRestoreComposerDraft = (saved: ScopedThreadRef) => {
+    if (pendingDraftWork.has(attachmentTargetKey)) return;
+    const restored = restoreRecoverableComposerDraft(routeThreadRef, composerDraftTarget, saved);
+    if (!restored) return;
+    promptRef.current = restored.prompt;
+    composerImagesRef.current = restored.images;
+    composerFilesRef.current = restored.files;
+    composerTerminalContextsRef.current = restored.terminalContexts;
+    composerRef.current?.resetCursorState({
+      prompt: restored.prompt,
+      cursor: collapseExpandedComposerCursor(restored.prompt, restored.prompt.length),
+      detectTrigger: true,
+    });
+    focusComposer();
+  };
+  const onRestoreComposerDraftStable = useStableCallback(onRestoreComposerDraft);
   const scheduleComposerCollapseCheck = () => {
     if (!isMobileViewport || mobileComposerExpandInFlightRef.current) {
       return;
@@ -3789,9 +3819,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
       getSendContext: () => ({
         answeringPendingUserInput: activePendingProgress !== null,
-        shownPendingApprovalIds: pendingApprovals
-          .map((approval) => approval.requestId)
-          .filter((requestId) => !heldRequestIds.has(requestId)),
+        shownPendingApprovalIds: visibleLiveApprovals.map((approval) => approval.requestId),
         prompt: promptRef.current,
         images: composerImagesRef.current,
         files: composerFilesRef.current,
@@ -3843,8 +3871,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       isEditingQueuedMessage,
       composerCursor,
       activePendingProgress,
-      pendingApprovals,
-      heldRequestIds,
+      visibleLiveApprovals,
       composerTerminalContexts,
       insertComposerDraftTerminalContext,
       setComposerDraftReplyTo,
@@ -3999,9 +4026,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {settings.quickRepliesEnabled && quickRepliesReady && autoContinueOffer === null ? (
+      {quickRepliesOwnSuggestion && autoContinueOffer === null ? (
         <ComposerQuickReplies
-          replies={predictedQuickReply === null ? quickReplyChips : [predictedQuickReply]}
+          replies={quickReplyChips}
           predicted={predictedQuickReply}
           canTabInsert={predictedQuickReply !== null || fallbackQuickReplyTabText !== null}
           onSend={sendQuickReplyStable}
@@ -4009,6 +4036,48 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           onDismiss={dismissPromptSuggestion}
         />
       ) : null}
+      {recoverableDraftKeys.map((key) => (
+        <ComposerRecoveryNotice
+          key={key}
+          thread={routeThreadRef}
+          recoveryKey={key}
+          disabled={
+            isSendBusy ||
+            isEditingQueuedMessage ||
+            activePendingProgress !== null ||
+            messageHasPreparingImages ||
+            voiceInputActive
+          }
+          onRestore={onRestoreComposerDraftStable}
+        />
+      ))}
+      <div className="flex items-center justify-between">
+        {visibleLiveApproval &&
+        visibleLiveApprovals.length === 1 &&
+        (canThreadSteer || visibleLiveApproval.supportsFeedback) &&
+        !activePendingProgress &&
+        !isEditingQueuedMessage ? (
+          <Button
+            key={visibleLiveApproval.requestId}
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => submitComposer(undefined, "steer")}
+            disabled={
+              isSendBusy ||
+              composerSendHeld ||
+              isSendDisabled ||
+              !hasMessageToSend ||
+              respondingRequestIds.includes(visibleLiveApproval.requestId)
+            }
+          >
+            {visibleLiveApproval.supportsFeedback
+              ? gt("Decline with feedback")
+              : gt("Decline and steer")}
+          </Button>
+        ) : null}
+      </div>
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
@@ -4279,9 +4348,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPaste={onComposerPasteStable}
                     placeholder={
                       isComposerApprovalState
-                        ? activePendingApproval?.supportsFeedback
-                          ? gt("Send feedback to decline this request")
-                          : gt("Send a message to decline and redirect the agent")
+                        ? gt("Queue a follow-up")
                         : activePendingProgress
                           ? isChoiceOnlyPendingQuestion
                             ? gt("Choose an option above")
@@ -4294,13 +4361,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt("Choose a project above to start a thread")
                             : showProviderUnavailable
                               ? gt("Enable a provider in Settings to send a message")
-                              : settings.quickRepliesEnabled && quickRepliesReady
+                              : quickRepliesOwnSuggestion
                                 ? m(DEFAULT_COMPOSER_PLACEHOLDER)
                                 : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null &&
-                      !(settings.quickRepliesEnabled && quickRepliesReady) ? (
+                      offeredPromptSuggestion !== null && !quickRepliesOwnSuggestion ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
                         <button
                           type="button"

@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { KeyboardIcon, ReplyIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -104,7 +104,6 @@ export function ComposerQuickReplies({
       data-chat-composer-quick-replies="true"
       className="group/quick-replies mx-2 mb-0.5 flex min-w-0 items-start gap-1 px-1"
     >
-      <ReplyIcon aria-hidden className="mt-2 size-3 shrink-0 text-muted-foreground" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
         {replies.map((reply) => (
           <QuickReplyButton
@@ -123,14 +122,16 @@ export function ComposerQuickReplies({
               <SharedTooltipTrigger
                 render={
                   <Button
-                    size="icon-xs"
+                    size="xs"
                     variant="ghost-muted"
                     aria-label={gt("Suggested reply shortcuts")}
                   />
                 }
                 label={gt("Tab to insert · Esc to dismiss")}
               >
-                <KeyboardIcon aria-hidden />
+                <kbd className="font-sans text-[10px] text-muted-foreground">
+                  {gt("Tab", { $context: "keyboard key" })}
+                </kbd>
               </SharedTooltipTrigger>
             </div>
           ) : null}

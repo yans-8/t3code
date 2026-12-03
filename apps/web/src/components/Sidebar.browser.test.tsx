@@ -41,7 +41,7 @@ import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/en
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
-import { useUiStateStore } from "../uiStateStore";
+import { PERSISTED_STATE_KEY, useUiStateStore } from "../uiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
@@ -333,6 +333,75 @@ it("drags a project folder above another and persists the visible order as Manua
   expect(getClientSettings().sidebarProjectSortOrder).toBe("manual");
 });
 
+it("keeps a folder dropped above a pinned project in Manual order", async () => {
+  using cleanup = new DisposableStack();
+  const previousSettings = getClientSettings();
+  const previousProjectOrder = useUiStateStore.getState().projectOrder;
+  cleanup.defer(() => __setClientSettingsForTests(previousSettings));
+  cleanup.defer(() => useUiStateStore.setState({ projectOrder: previousProjectOrder }));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    boringSidebarEnabled: true,
+    sidebarProjectSortOrder: "manual",
+  });
+  useUiStateStore.setState({ projectOrder: [] });
+  const pinned = { ...project("Pinned project"), pinnedAt: "2026-01-01T00:00:00.000Z" };
+  const eastRiver = project("East River in Miniature");
+  vi.mocked(useProjects).mockReturnValue([pinned, eastRiver]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(eastRiver.id, 1)]);
+
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const source = screen.getByRole("button", { name: "East River in Miniature", exact: true });
+  const target = screen.getByRole("button", { name: "Pinned project", exact: true });
+  expect(
+    target.element().compareDocumentPosition(source.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await userEvent.dragAndDrop(source, target, { targetPosition: { x: 20, y: 5 } });
+  expect(
+    source.element().compareDocumentPosition(target.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await expect
+    .element(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Moved East River in Miniature above Pinned project." }),
+    )
+    .toBeInTheDocument();
+  window.dispatchEvent(new Event("beforeunload"));
+  const saved = JSON.parse(window.localStorage.getItem(PERSISTED_STATE_KEY) ?? "{}");
+  expect(saved.projectOrder).toEqual([
+    expect.stringContaining(eastRiver.workspaceRoot),
+    expect.stringContaining(pinned.workspaceRoot),
+  ]);
+  const show = vi.fn().mockResolvedValue("move-down");
+  const previousApi = readLocalApi();
+  vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+  cleanup.defer(() => vi.mocked(readLocalApi).mockReturnValue(previousApi));
+  await act(() => (source.element() as HTMLButtonElement).focus());
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  expect(show).toHaveBeenCalledWith(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "move-up", disabled: true }),
+      expect.objectContaining({ id: "move-down", disabled: false }),
+    ]),
+    expect.anything(),
+    "keyboard",
+  );
+  await expect
+    .element(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Moved East River in Miniature below Pinned project." }),
+    )
+    .toBeInTheDocument();
+  await expect.element(source).toHaveFocus();
+});
+
 it("keeps pinned cards to one line without the project label", async () => {
   const style = document.createElement("style");
   style.textContent = appCss;
@@ -596,7 +665,7 @@ describe("sidebar thread click", () => {
   });
 });
 
-it("cycles in both directions while Control is held and closes the preview on release", async () => {
+it("cycles in both directions without a popup and leaves a dialog in control", async () => {
   const activeProject = project("cycle");
   const threads = [threadShell(activeProject.id, 0), threadShell(activeProject.id, 1)];
   const routeThreadRef = scopeThreadRef(threads[0]!.environmentId, threads[0]!.id);
@@ -620,7 +689,7 @@ it("cycles in both directions while Control is held and closes the preview on re
   );
   using navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
 
-  const pressTab = (shiftKey: boolean) =>
+  const pressTab = (shiftKey: boolean, consumed = true) =>
     act(() => {
       // Chrome reserves Ctrl+Tab for browser tabs; Electron delivers it to the page.
       const event = new KeyboardEvent("keydown", {
@@ -630,30 +699,35 @@ it("cycles in both directions while Control is held and closes the preview on re
         cancelable: true,
       });
       window.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
+      expect(event.defaultPrevented).toBe(consumed);
     });
   await pressTab(false);
   await expect
-    .element(page.getByRole("status", { name: "" }).filter({ hasText: "Thread 1," }))
-    .toBeInTheDocument();
+    .element(page.getByRole("status").filter({ hasText: "Thread 1," }))
+    .not.toBeInTheDocument();
   expect(navigate).toHaveBeenLastCalledWith(
     expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
   );
 
   await pressTab(true);
   await expect
-    .element(page.getByRole("status", { name: "" }).filter({ hasText: "Thread 0," }))
-    .toBeInTheDocument();
+    .element(page.getByRole("status").filter({ hasText: "Thread 0," }))
+    .not.toBeInTheDocument();
   expect(navigate).toHaveBeenLastCalledWith(
     expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-0" }) }),
   );
 
-  await act(() => {
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Control" }));
-  });
-  await expect
-    .element(page.getByRole("status").filter({ hasText: "Thread 0," }))
-    .not.toBeInTheDocument();
+  const modal = document.createElement("div");
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  document.body.append(modal);
+  using _dialog = { [Symbol.dispose]: () => modal.remove() };
+  await pressTab(false, false);
+  await pressTab(true, false);
+  expect(navigate).toHaveBeenCalledTimes(2);
+  modal.remove();
+  await pressTab(false);
+  expect(navigate).toHaveBeenCalledTimes(3);
 });
 
 it("archives idle selections and leaves a running selection available after one grouped undo", async () => {

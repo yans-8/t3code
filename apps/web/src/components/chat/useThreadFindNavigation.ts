@@ -287,6 +287,9 @@ export function useThreadFindNavigation({
     container,
     query,
     activeRowId: match?.entryId ?? null,
+    tokenHighlight: match?.highlightQuery
+      ? { rowId: match.entryId, query: match.highlightQuery }
+      : null,
     activeOccurrence: match?.occurrence ?? 0,
     onActiveRange: (range) => reveal(range, readInputs()),
   });
