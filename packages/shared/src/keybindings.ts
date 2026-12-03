@@ -146,7 +146,11 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
   // mod+shift+a is composer.mode; Ctrl+Cmd+A is the archive shortcut in macOS Mail.
   { key: "cmd+ctrl+a", command: "thread.archive", when: "!terminalFocus && isMac" },
-  // The same Ctrl+Cmd family for the rest of the thread menu: Z for snooze, U unread, M move.
+  // The last usable free Cmd+Shift letters: W snooze ("wait"), U unread, I move into a folder.
+  // Z is redo in text fields and Y is the macOS Stickies service. Ctrl+Cmd matches Archive.
+  { key: "mod+shift+w", command: "thread.snooze", when: "!terminalFocus" },
+  { key: "mod+shift+u", command: "thread.markUnread", when: "!terminalFocus" },
+  { key: "mod+shift+i", command: "thread.moveToFolder", when: "!terminalFocus" },
   { key: "cmd+ctrl+z", command: "thread.snooze", when: "!terminalFocus && isMac" },
   { key: "cmd+ctrl+u", command: "thread.markUnread", when: "!terminalFocus && isMac" },
   { key: "cmd+ctrl+m", command: "thread.moveToFolder", when: "!terminalFocus && isMac" },
