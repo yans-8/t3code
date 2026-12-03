@@ -91,3 +91,52 @@ describe("table row replies", () => {
     ).toBe("GlobexReady");
   });
 });
+
+describe("sticky table headers", () => {
+  it("follows vertical scrolling and stays aligned when scrolled sideways", async () => {
+    await using screen = await render(
+      <div className="chat-markdown" style={{ height: 200, width: 240, overflow: "auto" }}>
+        <MarkdownTable>
+          <thead>
+            <tr>
+              <th>First column</th>
+              <th>Second column</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: 25 }, (_, i) => (
+              <tr key={i}>
+                <td>{`Row ${i}`}</td>
+                <td>Wide content that extends the table</td>
+              </tr>
+            ))}
+          </tbody>
+        </MarkdownTable>
+        <div style={{ height: 300 }}>Following text</div>
+      </div>,
+      { router: false },
+    );
+    const scroller = screen.container.querySelector<HTMLElement>(".chat-markdown")!;
+    const viewport = screen.container.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )!;
+    const sticky = screen.container.querySelector<HTMLElement>(
+      '[aria-hidden="true"][inert] > div',
+    )!;
+    scroller.scrollTop = 150;
+    scroller.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(getComputedStyle(sticky).visibility).toBe("visible"));
+    const original = viewport.querySelectorAll("th")[1]!;
+    const copy = sticky.querySelectorAll("th")[1]!;
+    viewport.scrollLeft = 40;
+    viewport.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() =>
+      expect(
+        Math.abs(copy.getBoundingClientRect().left - original.getBoundingClientRect().left),
+      ).toBeLessThan(2),
+    );
+    scroller.scrollTop = scroller.scrollHeight;
+    scroller.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(getComputedStyle(sticky).visibility).toBe("hidden"));
+  });
+});

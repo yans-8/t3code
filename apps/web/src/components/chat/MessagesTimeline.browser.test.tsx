@@ -3377,3 +3377,34 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     .element(screen.getByRole("button", { name: "Open the current tab", exact: true }))
     .toBeVisible();
 });
+
+describe("sticky markdown headers in the timeline", () => {
+  it("pins the header while scrolling a long reply", async () => {
+    const table = [
+      "| Brand | Status |",
+      "| --- | --- |",
+      ...Array.from({ length: 100 }, (_, i) => `| Brand ${i} | Status ${i} |`),
+    ].join("\n");
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        liveFollowEnabled={false}
+        timelineEntries={[message(`${table}\n\nFollowing paragraph`, { role: "assistant" })]}
+      />,
+    );
+    const viewport = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll")!;
+    const sticky = await vi.waitFor(() => {
+      const node = screen.container.querySelector<HTMLElement>(
+        '.chat-markdown-table-container [aria-hidden="true"][inert] > div',
+      );
+      expect(node).not.toBeNull();
+      return node!;
+    });
+    viewport.scrollTop = 300;
+    viewport.dispatchEvent(new Event("scroll"));
+    await vi.waitFor(() => expect(getComputedStyle(sticky).visibility).toBe("visible"));
+    expect(
+      Math.abs(sticky.getBoundingClientRect().top - viewport.getBoundingClientRect().top),
+    ).toBeLessThan(3);
+  });
+});
