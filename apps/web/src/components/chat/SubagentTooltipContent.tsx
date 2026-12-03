@@ -13,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/subagent-display";
 import { readSelectedEffortValue } from "@t3tools/client-runtime/state/thread-execution";
 import { resolveSelectableModel } from "@t3tools/shared/model";
+import { isRetiredSpeedChoice } from "@t3tools/shared/model";
 import { getTraitsSpeedDisplay, TraitsSpeedIcon } from "./TraitsSpeed";
 import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
@@ -104,7 +105,8 @@ export function SubagentTooltipContent(props: {
             descriptor.id === "serviceTier" &&
             descriptor.type === "select" &&
             typeof saved?.value === "string" &&
-            descriptor.options.some((option) => option.id === saved.value)
+            (descriptor.options.some((option) => option.id === saved.value) ||
+              isRetiredSpeedChoice(descriptor, saved.value))
           ) {
             return getTraitsSpeedDisplay(
               {
@@ -156,7 +158,7 @@ export function SubagentTooltipContent(props: {
             <span className="inline-flex shrink-0 items-center gap-1">
               {effort ? " · " : null}
               {speed?.speedIcon && provider ? (
-                <TraitsSpeedIcon provider={provider.driver} speedIcon={speed.speedIcon} size="xs" />
+                <TraitsSpeedIcon provider={provider.driver} size="xs" />
               ) : null}
               {effort}
             </span>

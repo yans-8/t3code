@@ -107,17 +107,6 @@ function RoundedBolt(props: { filled?: boolean; className?: string }) {
   );
 }
 
-export function ComposerSpeedGlyph(props: { active: boolean; ultra: boolean }) {
-  if (!props.ultra) {
-    return <RoundedBolt filled={props.active} className="size-3 shrink-0" />;
-  }
-  return (
-    <span aria-hidden="true" className="relative h-3 w-3.75 shrink-0">
-      <RoundedBolt className="absolute top-0 left-0.75 size-3" />
-      <RoundedBolt
-        filled
-        className="absolute top-0 left-0 size-3 stroke-4 stroke-(--chat-composer-glass-surface) [paint-order:stroke]"
-      />
-    </span>
-  );
+export function ComposerSpeedGlyph(props: { active: boolean }) {
+  return <RoundedBolt filled={props.active} className="size-3 shrink-0" />;
 }

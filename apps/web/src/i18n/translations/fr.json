@@ -3676,7 +3676,7 @@
       "v": "v"
     }
   ],
-  "3dbc42464b2bfb20": "Fast et Ultrafast ne sont pas disponibles avec cette connexion ChatGPT. Utilisez une connexion Codex CLI existante pour les options de vitesse prises en charge par votre compte.",
+  "a99015129581017b": "Le mode Fast n’est pas disponible avec cette connexion ChatGPT. Utilisez une connexion Codex CLI existante pour les options de vitesse prises en charge par votre compte.",
   "5c0eb4217bb673bd": "Forfait ChatGPT utilisé",
   "59988348140a1544": "Back to Needs you",
   "3e545d70d0c3535c": "Fil d’Ariane du fil",
@@ -5086,7 +5086,6 @@
   "36411ef98a3f56a6": "Désactivé",
   "1eae6743570b2211": "Rapide",
   "ed3b9ada396031c5": "Normale",
-  "75cdbffdefbbae3a": "Mode Ultrafast activé",
   "79c3a186139f8c86": "Mode Fast activé",
   "a772b49a38a3db40": "Qu’est-ce qui n’a pas marché ?",
   "0cb5a221e9e13a4e": "L’agent lit ici les journaux et le code source de T3 Code, et demande avant d’appliquer un correctif ou de publier quoi que ce soit.",

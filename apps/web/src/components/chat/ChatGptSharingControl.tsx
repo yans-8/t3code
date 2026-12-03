@@ -10,7 +10,7 @@ export function ChatGptSharingControl({ provider }: { provider: ServerProvider |
   const speedNoticeId = useId();
   const gt = useGT();
   const speedNotice = gt(
-    "Fast and Ultrafast are unavailable with this ChatGPT connection. Use an existing Codex CLI login for speed options your account supports.",
+    "Fast mode is unavailable with this ChatGPT connection. Use an existing Codex CLI login for speed options your account supports.",
   );
   if (!usesChatGptSharing(provider)) return null;
   return (
