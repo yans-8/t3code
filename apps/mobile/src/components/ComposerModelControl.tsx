@@ -19,7 +19,6 @@ import { Menu } from "./ui/Menu";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
-import { useHiddenModelOptions } from "../features/personal/hidden-model-options";
 
 export function ComposerModelControl(props: {
   readonly modelOption: ModelOption | null;
@@ -44,8 +43,7 @@ export function ComposerModelControl(props: {
     capabilities: props.modelOption?.capabilities,
     selections: props.selection?.options,
   });
-  const { hideUltrafast } = useHiddenModelOptions();
-  const speed = composerSpeed(descriptors, { hideUltrafast });
+  const speed = composerSpeed(descriptors);
   const modelDescriptors = speed
     ? descriptors.filter((descriptor) => descriptor.id !== speed.id)
     : descriptors;
@@ -197,46 +195,23 @@ function ComposerSpeedControl(props: {
   const labels = {
     standard: gt("Standard", { $context: "model speed tier" }),
     fast: gt("Fast", { $context: "model speed tier" }),
-    ultrafast: gt("Ultrafast", { $context: "model speed tier" }),
   };
   const alternate = choices.find((choice) => choice.id !== current.id);
-  const hasMenu = choices.length > 2;
-  const button = (
-    <ComposerInlineControl
-      size={props.size}
-      icon={{ ios: current.kind === "standard" ? "bolt" : "bolt.fill", android: "bolt" }}
-      iconOnly
-      showChevron={false}
-      label={gt("{speed} response speed", { speed: labels[current.kind] })}
-      accessibilityHint={
-        !hasMenu && alternate
-          ? gt("Switch to {speed}", { speed: labels[alternate.kind] })
-          : undefined
-      }
-      selected={current.kind !== "standard"}
-      disabled={props.disabled}
-      onPress={!hasMenu && alternate ? () => props.onChange(alternate.id) : undefined}
-    />
-  );
   return (
     <View className="shrink-0">
-      {hasMenu && !props.disabled ? (
-        <Menu
-          actions={choices.map((choice) => ({
-            id: String(choice.id),
-            title: labels[choice.kind],
-            state: current.id === choice.id ? "on" : "off",
-          }))}
-          onPressAction={({ nativeEvent }) => {
-            const choice = choices.find(({ id }) => String(id) === nativeEvent.event);
-            if (choice) props.onChange(choice.id);
-          }}
-        >
-          {button}
-        </Menu>
-      ) : (
-        button
-      )}
+      <ComposerInlineControl
+        size={props.size}
+        icon={{ ios: current.kind === "standard" ? "bolt" : "bolt.fill", android: "bolt" }}
+        iconOnly
+        showChevron={false}
+        label={gt("{speed} response speed", { speed: labels[current.kind] })}
+        accessibilityHint={
+          alternate ? gt("Switch to {speed}", { speed: labels[alternate.kind] }) : undefined
+        }
+        selected={current.kind !== "standard"}
+        disabled={props.disabled}
+        onPress={alternate ? () => props.onChange(alternate.id) : undefined}
+      />
     </View>
   );
 }

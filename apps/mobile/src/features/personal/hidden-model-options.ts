@@ -6,14 +6,12 @@ import { mobilePreferencesAtom } from "../../state/preferences";
 
 export type HiddenModelOptions = {
   readonly hideUltracode: boolean;
-  readonly hideUltrafast: boolean;
 };
 
-/** Ultracode and Ultrafast are hidden by default on this phone; Settings → Personal shows them. */
+/** Ultracode is hidden by default on this phone; Settings → Personal shows it. */
 export function hiddenModelOptions(preferences: Preferences | null): HiddenModelOptions {
   return {
     hideUltracode: preferences?.hideUltracode !== false,
-    hideUltrafast: preferences?.hideUltrafast !== false,
   };
 }
 

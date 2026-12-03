@@ -4,6 +4,7 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
+  isRetiredSpeedChoice,
 } from "@t3tools/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mFallback, msg } from "gt-i18n";
@@ -65,7 +66,9 @@ export function selectableProviderOptionChoices(
   descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
 ) {
   return descriptor.options.filter(
-    (option) => !descriptor.promptInjectedValues?.includes(option.id),
+    (option) =>
+      !descriptor.promptInjectedValues?.includes(option.id) &&
+      !isRetiredSpeedChoice(descriptor, option.id),
   );
 }
 

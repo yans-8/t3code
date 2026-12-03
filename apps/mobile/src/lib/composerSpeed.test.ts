@@ -1,7 +1,7 @@
 import { ProviderInstanceId, type ProviderOptionDescriptor } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { composerSpeed, withComposerSpeed } from "./composerSpeed";
-import { resolveProviderOptionDescriptors } from "./providerOptions";
+import { resolveProviderOptionDescriptors, withSupportedResponseSpeed } from "./providerOptions";
 
 describe("composer speed", () => {
   const serviceTier = {
@@ -24,30 +24,65 @@ describe("composer speed", () => {
         { id: "serviceTier", value: "priority" },
       ],
     };
-    const options = withComposerSpeed(selection, serviceTier.id, "ultrafast");
+    const options = withComposerSpeed(selection, serviceTier.id, "default");
     expect(options).toEqual([
       { id: "reasoning_effort", value: "high" },
-      { id: "serviceTier", value: "ultrafast" },
+      { id: "serviceTier", value: "default" },
     ]);
     const descriptors = resolveProviderOptionDescriptors({
       capabilities: { optionDescriptors: [serviceTier] },
       selections: options,
     });
-    expect(composerSpeed(descriptors)?.current).toEqual({ id: "ultrafast", kind: "ultrafast" });
+    expect(composerSpeed(descriptors)?.current).toEqual({ id: "default", kind: "standard" });
   });
 
-  it("drops a hidden Ultrafast unless it is the tier in use", () => {
-    const withTier = (value: string) =>
-      resolveProviderOptionDescriptors({
-        capabilities: { optionDescriptors: [serviceTier] },
-        selections: [{ id: "serviceTier", value }],
+  it("shows only Standard and Fast on an older host even with Ultrafast selected", () => {
+    const descriptors = resolveProviderOptionDescriptors({
+      capabilities: { optionDescriptors: [serviceTier] },
+      selections: [{ id: "serviceTier", value: "ultrafast" }],
+    });
+    expect(composerSpeed(descriptors)).toEqual({
+      id: "serviceTier",
+      choices: [
+        { id: "default", kind: "standard" },
+        { id: "priority", kind: "fast" },
+      ],
+      current: { id: "priority", kind: "fast" },
+    });
+  });
+
+  it("saves the advertised replacement tier when sending an old model selection", () => {
+    const instanceId = ProviderInstanceId.make("codex");
+    const model = "gpt-6.2-sol";
+    const selection = {
+      instanceId,
+      model,
+      options: [
+        { id: "reasoning_effort", value: "high" },
+        { id: "serviceTier", value: "ultrafast" },
+      ],
+    };
+    for (const [options, value] of [
+      [serviceTier.options, "priority"],
+      [serviceTier.options.filter((option) => option.id !== "priority"), "default"],
+    ] as const) {
+      expect(
+        withSupportedResponseSpeed(selection, [
+          {
+            instanceId,
+            models: [
+              { slug: model, capabilities: { optionDescriptors: [{ ...serviceTier, options }] } },
+            ],
+          },
+        ]),
+      ).toEqual({
+        ...selection,
+        options: [
+          { id: "reasoning_effort", value: "high" },
+          { id: "serviceTier", value },
+        ],
       });
-    expect(composerSpeed(withTier("default"), { hideUltrafast: true })?.choices).toEqual([
-      { id: "default", kind: "standard" },
-      { id: "priority", kind: "fast" },
-    ]);
-    expect(composerSpeed(withTier("ultrafast"), { hideUltrafast: true })?.choices).toHaveLength(3);
-    expect(composerSpeed(withTier("default"))?.choices).toHaveLength(3);
+    }
   });
 
   it("has Standard and Fast for providers that expose a boolean", () => {
@@ -74,7 +109,7 @@ describe("composer speed", () => {
       composerSpeed([
         {
           ...serviceTier,
-          options: [...serviceTier.options, { id: "flex", label: "Flex" }],
+          options: [...serviceTier.options.slice(0, 2), { id: "flex", label: "Flex" }],
         },
       ]),
     ).toBeNull();

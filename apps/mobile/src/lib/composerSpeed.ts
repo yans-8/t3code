@@ -7,36 +7,32 @@ import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
 
 type SpeedChoice = {
   readonly id: ProviderOptionSelection["value"];
-  readonly kind: "standard" | "fast" | "ultrafast";
+  readonly kind: "standard" | "fast";
 };
 
-export function composerSpeed(
-  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
-  options: { readonly hideUltrafast?: boolean } = {},
-): {
+export function composerSpeed(descriptors: ReadonlyArray<ProviderOptionDescriptor>): {
   readonly id: string;
   readonly choices: ReadonlyArray<SpeedChoice>;
   readonly current: SpeedChoice;
 } | null {
   const serviceTier = descriptors.find(
-    (descriptor) => descriptor.id === "serviceTier" && descriptor.type === "select",
+    (descriptor) =>
+      (descriptor.id === "serviceTier" || descriptor.id === "speed") &&
+      descriptor.type === "select",
   );
   if (serviceTier?.type === "select") {
     const choices = serviceTier.options.flatMap<SpeedChoice>(({ id, label }) => {
-      if (id === "default") return [{ id, kind: "standard" }];
-      if (label === "Fast") return [{ id, kind: "fast" }];
-      if (label === "Ultrafast") return [{ id, kind: "ultrafast" }];
+      if (id === "default" || id === "standard" || label === "Standard") {
+        return [{ id, kind: "standard" }];
+      }
+      if (id === "priority" || id === "fast" || label === "Fast") return [{ id, kind: "fast" }];
       return [];
     });
     const standard = choices.find((choice) => choice.kind === "standard");
-    if (standard && choices.length > 1 && choices.length === serviceTier.options.length) {
+    if (standard && choices.length === 2 && choices.length === serviceTier.options.length) {
       const value = getProviderOptionCurrentValue(serviceTier);
       const current = choices.find((choice) => choice.id === value) ?? standard;
-      // A hidden Ultrafast stays listed only while it is the tier already in use.
-      const visible = options.hideUltrafast
-        ? choices.filter((choice) => choice.kind !== "ultrafast" || choice.id === current.id)
-        : choices;
-      return { id: serviceTier.id, choices: visible, current };
+      return { id: serviceTier.id, choices, current };
     }
   }
 

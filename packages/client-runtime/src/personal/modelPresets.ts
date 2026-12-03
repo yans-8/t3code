@@ -1,5 +1,9 @@
 import type { ModelPreset, ModelSelection, ProviderOptionDescriptor } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import {
+  getProviderOptionCurrentValue,
+  isRetiredSpeedChoice,
+  normalizeRetiredSpeedChoice,
+} from "@t3tools/shared/model";
 
 import { isReasoningControl } from "../modelTraits.ts";
 
@@ -16,7 +20,10 @@ export function modelPresetOptionLabels(
       continue;
     }
     const reasoning = isReasoningControl(descriptor);
-    const value = saved ?? (reasoning ? getProviderOptionCurrentValue(descriptor) : undefined);
+    const value =
+      typeof saved === "string"
+        ? normalizeRetiredSpeedChoice(descriptor, saved)
+        : (saved ?? (reasoning ? getProviderOptionCurrentValue(descriptor) : undefined));
     const choice = descriptor.options.find((option) => option.id === value);
     if (choice && (reasoning || !choice.isDefault)) labels.push(choice.label);
   }
@@ -34,7 +41,10 @@ export function modelPresetHasStaleOptions(
     const descriptor = descriptors.find((candidate) => candidate.id === option.id);
     if (!descriptor) return true;
     if (descriptor.type === "boolean") return typeof option.value !== "boolean";
-    return !descriptor.options.some((choice) => choice.id === option.value);
+    return (
+      !descriptor.options.some((choice) => choice.id === option.value) &&
+      !(typeof option.value === "string" && isRetiredSpeedChoice(descriptor, option.value))
+    );
   });
 }
 

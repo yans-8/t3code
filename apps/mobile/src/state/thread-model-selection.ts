@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 
 import { Atom } from "effect/reactivity";
+import { withSupportedResponseSpeed } from "../lib/providerOptions";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import * as Dialog from "../components/ui/Dialog";
 import { msg } from "gt-react-native";
@@ -42,8 +43,9 @@ export function selectThreadModel(
   field?: ThreadModelChange["field"],
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId));
   // Its own object, so an older reply for an equal pick cannot release this one.
-  const modelSelection = { ...value };
+  const modelSelection = { ...withSupportedResponseSpeed(value, config?.providers ?? []) };
   const draftKey = activeComposerDraftKey(
     threadKey,
     ref.draftKey ?? threadKey,
@@ -71,7 +73,6 @@ export function selectThreadModel(
     track(undefined);
     return;
   }
-  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(ref.environmentId));
   const supportsNextModelSelection = config?.environment.capabilities.threadNextModelSelection;
   // Older hosts can save same-account picks. An account switch stays in the draft until send.
   if (

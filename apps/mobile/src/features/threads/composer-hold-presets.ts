@@ -2,6 +2,7 @@ import { modelPresetOptionLabels } from "@t3tools/client-runtime/personal/model-
 import type { ModelPreset, ModelSelection, ProjectId, ServerConfig } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
+import { withSupportedResponseSpeed } from "../../lib/providerOptions";
 import { modelPresetReadiness } from "../personal/playbooks/playbookLaunch";
 import {
   preservePresetSpeed,
@@ -41,8 +42,9 @@ export function composerHoldPresets(input: {
   readonly lockedProviderInstanceId?: ModelSelection["instanceId"] | undefined;
   readonly modeLabels: { readonly quick: string; readonly work: string; readonly deep: string };
 }): ReadonlyArray<HoldPreset> {
-  const { config, current } = input;
+  const { config } = input;
   if (!config) return [];
+  const current = withSupportedResponseSpeed(input.current, config.providers);
   const recommended = resolveRecommendedModelPresets(
     config,
     input.projectId,
@@ -51,7 +53,7 @@ export function composerHoldPresets(input: {
     input.lockedProviderInstanceId,
   ).map((recommendation): HoldPreset => {
     const selection = recommendation.usesSavedDefault
-      ? recommendation.selection
+      ? withSupportedResponseSpeed(recommendation.selection, config.providers)
       : preservePresetSpeed(recommendation.selection, current, config.providers);
     return {
       id: `recommended:${recommendation.mode}`,
@@ -69,12 +71,13 @@ export function composerHoldPresets(input: {
       ) {
         return [];
       }
-      const subtitle = summary(config, preset.modelSelection);
+      const selection = withSupportedResponseSpeed(preset.modelSelection, config.providers);
+      const subtitle = summary(config, selection);
       // A saved copy of Quick, Work or Deep can differ only in options the row does not show.
       if (
         recommended.some(
           (entry) =>
-            sameSelection(entry.selection, preset.modelSelection) ||
+            sameSelection(entry.selection, selection) ||
             (entry.title.toLowerCase() === preset.name.trim().toLowerCase() &&
               entry.subtitle === subtitle),
         )
@@ -87,8 +90,8 @@ export function composerHoldPresets(input: {
           id: `saved:${preset.id}`,
           title: preset.name,
           subtitle,
-          selected: sameSelection(preset.modelSelection, current),
-          selection: preset.modelSelection,
+          selected: sameSelection(selection, current),
+          selection,
         },
       ];
     },

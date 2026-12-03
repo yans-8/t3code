@@ -288,7 +288,7 @@ export function ThreadSettingsPickerScreen(
   const now = useNowMinuteMs();
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = props.environmentId ? configs.get(props.environmentId) : undefined;
-  const { hideUltracode, hideUltrafast } = useHiddenModelOptions();
+  const { hideUltracode } = useHiddenModelOptions();
   const connection = useEnvironmentQuery(
     props.environmentId ? environmentCatalog.stateAtom(props.environmentId) : null,
   ).data;
@@ -366,19 +366,14 @@ export function ThreadSettingsPickerScreen(
       promptTraits.ultrathinkPromptControlled
         ? "ultrathink"
         : getProviderOptionCurrentValue(descriptor, props.selectedModel, reportedModelSelection);
-    return (
-      selectableChoices(descriptor)
-        .map((choice) => ({
-          id: choice.id,
-          label: choice.label,
-          selected: choice.id === current,
-        }))
-        // A hidden Ultrafast stays listed only while it is the tier in use.
-        .filter((row) => !(hideUltrafast && row.label === "Ultrafast" && !row.selected))
-    );
+    return selectableChoices(descriptor).map((choice) => ({
+      id: choice.id,
+      label: choice.label,
+      selected: choice.id === current,
+    }));
   };
 
-  const speed = composerSpeed(descriptors, { hideUltrafast });
+  const speed = composerSpeed(descriptors);
   const reasoning = descriptors.find(
     (descriptor): descriptor is SelectDescriptor =>
       descriptor.type === "select" && descriptor.id === promptTraits.primarySelectDescriptor?.id,

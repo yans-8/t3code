@@ -7,7 +7,11 @@ import {
   type ServerConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, getProviderOptionStatedValue } from "@t3tools/shared/model";
+import {
+  getProviderOptionCurrentValue,
+  getProviderOptionStatedValue,
+  normalizeRetiredSpeedChoice,
+} from "@t3tools/shared/model";
 import { modelAccountRecommendationCapacity } from "@t3tools/shared/usageLimits";
 
 import {
@@ -49,7 +53,7 @@ function presetMode(name: string): Mode | undefined {
 }
 
 function isSpeedOption(id: string) {
-  return id === "serviceTier" || id === "fastMode";
+  return id === "serviceTier" || id === "fastMode" || id === "speed";
 }
 
 function withoutSpeed(selection: ModelSelection): ModelSelection {
@@ -72,8 +76,12 @@ export function preservePresetSpeed(
   const source = current && descriptor(current);
   const selection = withoutSpeed(preset);
   if (!source || !target || !current) return selection;
-  const currentValue =
+  const rawValue =
     getProviderOptionStatedValue(source.id, current) ?? getProviderOptionCurrentValue(source);
+  const currentValue =
+    source.type === "select" && typeof rawValue === "string"
+      ? normalizeRetiredSpeedChoice(source, rawValue)
+      : rawValue;
   const tier =
     source.type === "boolean"
       ? currentValue === true
