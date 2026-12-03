@@ -624,6 +624,37 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
+  it.effect("suggests a title without saving it, and a swapped one stays automatic", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness();
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const threadId = yield* createThread({
+          command: "suggest:create",
+          thread: "suggest:thread",
+        });
+        yield* dispatchUserMessage({ command: "suggest:message", threadId, text: "Fix the build" });
+        const before = (yield* threads.getThreadProjection(threadId)).thread;
+
+        assert.deepEqual(yield* service.suggest(threadId), { title: "Generated title" });
+        assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread, before);
+
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("suggest:apply"),
+          threadId,
+          title: "Generated title",
+          titleGenerated: true,
+        });
+        const applied = (yield* threads.getThreadProjection(threadId)).thread;
+        assert.equal(applied.title, "Generated title");
+        assert.equal(applied.titleRenamed, false);
+        assert.deepEqual(yield* service.suggest(threadId), { title: null });
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.effect("arms and clears the regeneration marker through metadata commands", () =>
     Effect.gen(function* () {
       const harness = makeHarness();

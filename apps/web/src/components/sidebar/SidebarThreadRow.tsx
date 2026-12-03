@@ -150,6 +150,7 @@ import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useTitleSuggestion } from "./useTitleSuggestion";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
@@ -1013,12 +1014,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         addFolders: () => {},
       })
     : null;
+  const titleSuggestion = useTitleSuggestion({
+    threadRef,
+    threadKey,
+    title: thread.title,
+    latestUserMessageAt: thread.latestUserMessageAt,
+    enabled: canOperateThread && !isRenaming,
+    regenerate: onRegenerateTitle,
+  });
   const titleDriftLabel =
     thread.source.titleDrift === true && canOperateThread && !isRegeneratingTitle && !isRenaming
       ? gt("Title may be out of date")
       : null;
   const titleAction = (
     <span
+      onPointerEnter={(event) => {
+        if (event.pointerType !== "touch") titleSuggestion.preview(event.currentTarget);
+      }}
+      onPointerLeave={titleSuggestion.cancel}
+      onFocus={(event) => titleSuggestion.preview(event.currentTarget)}
+      onBlur={titleSuggestion.cancel}
       className={cn(
         "relative grid h-6 w-6 shrink-0 place-items-center",
         !titleDriftLabel &&
@@ -1029,7 +1044,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           ),
       )}
     >
-      {isRegeneratingTitle ? (
+      {isRegeneratingTitle || titleSuggestion.isApplying ? (
         <ThreadTitleRegeneratingSpinner />
       ) : (
         <SharedTooltipTrigger
@@ -1044,12 +1059,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                onRegenerateTitle(threadRef);
+                titleSuggestion.apply();
               }}
               className="pointer-events-none inline-flex h-full w-full cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100 disabled:cursor-default"
             />
           }
-          label={titleDriftLabel ?? gt("Regenerate title")}
+          label={titleSuggestion.label ?? titleDriftLabel ?? gt("Regenerate title")}
         >
           <RefreshCwIcon className="size-3.5" />
         </SharedTooltipTrigger>
@@ -1747,9 +1762,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   className={cn(
                     "relative ml-auto flex h-6 shrink-0 items-center justify-end",
                     titleDriftLabel || isRegeneratingTitle
-                      ? variantAction === "settle" && hasHoverActions
-                        ? "min-w-12"
-                        : "min-w-8"
+                      ? "min-w-6"
                       : hasHoverActions &&
                           "group-any-hover/sidebar-row:min-w-6 group-has-[:focus-visible]/sidebar-row:min-w-6",
                     props.sweepAction !== null && "hidden",

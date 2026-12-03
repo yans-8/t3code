@@ -168,6 +168,7 @@ function layerExecutorFor(input: {
       ThreadTitleRegenerationService.ThreadTitleRegenerationService,
       ThreadTitleRegenerationService.ThreadTitleRegenerationService.of({
         execute: () => Effect.void,
+        suggest: () => Effect.die("unused"),
       }),
     ),
   );

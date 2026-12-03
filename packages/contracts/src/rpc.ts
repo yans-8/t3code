@@ -510,6 +510,11 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import {
+  ThreadTitleSuggestion,
+  ThreadTitleSuggestionError,
+  ThreadTitleSuggestionInput,
+} from "./threadTitleSuggestion.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -647,6 +652,7 @@ export const WS_METHODS = {
   webPushUnsubscribe: "webPush.unsubscribe",
   webPushSendTest: "webPush.sendTest",
   serverGetHostClientSettings: "server.getHostClientSettings",
+  serverSuggestThreadTitle: "server.suggestThreadTitle",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
@@ -1142,6 +1148,12 @@ const WsServerGetHostClientSettingsRpc = Rpc.make(WS_METHODS.serverGetHostClient
   payload: Schema.Struct({}),
   success: HostClientSettings,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerSuggestThreadTitleRpc = Rpc.make(WS_METHODS.serverSuggestThreadTitle, {
+  payload: ThreadTitleSuggestionInput,
+  success: ThreadTitleSuggestion,
+  error: Schema.Union([ThreadTitleSuggestionError, EnvironmentAuthorizationError]),
 });
 
 const WsLinkPreviewFetchRpc = Rpc.make(WS_METHODS.linkPreviewFetch, {
@@ -2657,6 +2669,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWebPushUnsubscribeRpc,
   WsWebPushSendTestRpc,
   WsServerGetHostClientSettingsRpc,
+  WsServerSuggestThreadTitleRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
   WsServerUninstallAcpRegistryManagedBinaryRpc,

@@ -125,6 +125,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   webPush: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.getHostClientSettings`. */
   hostClientSettings: Schema.optionalKey(Schema.Boolean),
+  /** Serves `server.suggestThreadTitle` and accepts `titleGenerated` renames. */
+  titleSuggestion: Schema.optionalKey(Schema.Boolean),
   playbookSettingsMutation: Schema.optionalKey(Schema.Boolean),
   projectWorktreeCleanup: Schema.optionalKey(Schema.Boolean),
   settledWorktreeCleanup: Schema.optionalKey(Schema.Boolean),

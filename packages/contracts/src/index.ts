@@ -55,6 +55,7 @@ export * from "./voiceReading.ts";
 export * from "./webPush.ts";
 export * from "./threadTags.ts";
 export * from "./sessionLanes.ts";
+export * from "./threadTitleSuggestion.ts";
 export * from "./threadTitle.ts";
 export * from "./t3ProjectFile.ts";
 export * from "./editor.ts";

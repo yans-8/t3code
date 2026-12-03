@@ -18,6 +18,7 @@ import {
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -37,7 +38,11 @@ import {
   useServerConfigs,
   useQuietThreadShells,
 } from "../state/entities";
-import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  readEnvironment,
+  useConnectedEnvironmentIds,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -63,6 +68,7 @@ vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
+vi.mock("@t3tools/client-runtime/state/runtime", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
@@ -865,6 +871,74 @@ describe("sidebar hover actions", () => {
         expect.objectContaining({ input: { threadId: thread.id } }),
       ),
     );
+    if (previousConfigs) vi.mocked(useServerConfigs).mockImplementation(previousConfigs);
+    else vi.mocked(useServerConfigs).mockReset();
+  });
+
+  it("previews the new title on hover and swaps it in on click", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("title-preview");
+    const thread = threadShell(activeProject.id, 0);
+    const threadRef = { environmentId: activeProject.environmentId, threadId: thread.id };
+    const previousConfigs = vi.mocked(useServerConfigs).getMockImplementation();
+    const action = vi.fn().mockResolvedValue({ _tag: "Success", value: undefined });
+    vi.mocked(useOrchestrationCommand).mockReturnValue(action);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([thread]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([[activeProject.environmentId, {} as EnvironmentServerConfig]]),
+    );
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: threadRef,
+    });
+    vi.mocked(readEnvironment).mockReturnValue({
+      serverConfig: { environment: { capabilities: { titleSuggestion: true } } },
+    } as unknown as ReturnType<typeof readEnvironment>);
+    stack.defer(() => vi.mocked(readEnvironment).mockReset());
+    vi.mocked(runAtomCommand).mockResolvedValue({
+      _tag: "Success",
+      value: { title: "Fresh name" },
+    } as never);
+    stack.defer(() => vi.mocked(runAtomCommand).mockReset());
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const regenerate = screen.getByRole("button", { name: "Regenerate title" });
+    await userEvent.hover(screen.getByText("Thread 0").first());
+    expect(runAtomCommand).not.toHaveBeenCalled();
+    await userEvent.hover(regenerate);
+    await expect.element(page.getByText("Rename to: Fresh name")).toBeVisible();
+    expect(action).not.toHaveBeenCalled();
+    await userEvent.click(regenerate);
+    await vi.waitFor(() =>
+      expect(action).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: { threadId: thread.id, title: "Fresh name", titleGenerated: true },
+        }),
+      ),
+    );
+    expect(runAtomCommand).toHaveBeenCalledTimes(1);
     if (previousConfigs) vi.mocked(useServerConfigs).mockImplementation(previousConfigs);
     else vi.mocked(useServerConfigs).mockReset();
   });

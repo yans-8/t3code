@@ -249,6 +249,7 @@ export const make = Effect.gen(function* () {
       voiceReading: true,
       webPush: true,
       hostClientSettings: true,
+      titleSuggestion: true,
       playbookSettingsMutation: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,

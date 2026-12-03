@@ -562,6 +562,7 @@ export function layerWithRegistry<Error>(
       execute: Effect.fn("ThreadTitleRegenerationService.execute")(function () {
         return Effect.void;
       }),
+      suggest: () => Effect.die("unused"),
     }),
   );
   const layerOrchestratorProvided = Orchestrator.layer.pipe(

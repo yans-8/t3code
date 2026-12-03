@@ -2101,6 +2101,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:get-host-client-settings",
       tag: WS_METHODS.serverGetHostClientSettings,
     }),
+    suggestThreadTitle: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:suggest-thread-title",
+      tag: WS_METHODS.serverSuggestThreadTitle,
+    }),
     listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:list-text-generator-models",
       tag: WS_METHODS.serverListTextGeneratorModels,
