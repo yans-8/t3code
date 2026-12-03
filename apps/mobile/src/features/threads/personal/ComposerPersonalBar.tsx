@@ -193,6 +193,8 @@ export function ComposerPersonalBar(props: {
   readonly contextContinue: ReturnType<typeof useContextWindowContinue>;
   readonly pendingRequest: boolean;
   readonly compactSuggestions?: boolean;
+  /** Short screens with the keyboard up keep quick replies out of the way until it closes. */
+  readonly hideSuggestions?: boolean;
   readonly onSend: (
     text: string,
     options?: { readonly isAutoContinue?: boolean },
@@ -329,7 +331,11 @@ export function ComposerPersonalBar(props: {
 
   // Never show the duplicate predicted chip / quick replies while the countdown is active.
   const showChips =
-    autoContinueOffer === null && settings.quickRepliesEnabled && ready && chips.length > 0;
+    autoContinueOffer === null &&
+    settings.quickRepliesEnabled &&
+    ready &&
+    chips.length > 0 &&
+    props.hideSuggestions !== true;
   const quickReplyChips = hasPredictionChip ? chips.slice(1) : chips;
   const dismissPrediction = () => {
     if (!predicted) return;

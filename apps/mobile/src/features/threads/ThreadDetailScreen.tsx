@@ -238,6 +238,7 @@ import {
 } from "./thread-feed-scroll-position";
 import { threadHasUnseenCompletion } from "./threadListV2";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
+import { useShortTypingViewport } from "./useShortTypingViewport";
 import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
@@ -504,6 +505,7 @@ function ThreadDetailBody(
   };
   const isKeyboardVisible = useKeyboardState((state) => state.isVisible);
   const liveKeyboardHeight = useKeyboardState((state) => state.height);
+  const shortTyping = useShortTypingViewport();
   // Android can lose IME hide callbacks on backgrounding. Quarantine translation on resume unless focused input retained its keyboard.
   const [keyboardStateSuspect, setKeyboardStateSuspect] = useState(false);
   const ownedInputFocusedRef = useRef(false);
@@ -637,6 +639,7 @@ function ThreadDetailBody(
     },
     editingQueuedRun: props.queuedRunEdit !== null,
     keyboardVisible: isKeyboardVisible,
+    shortTyping,
     sendCommand: sendPersonalCommand,
     setDraftText: props.onChangeDraftMessage,
     focusComposer: (cursor) =>
@@ -1982,6 +1985,7 @@ function ThreadDetailBody(
                       originTitle={props.selectedThread.title}
                       captureReturn={captureReadingReturn}
                       compact={isKeyboardVisible}
+                      showEntry={!shortTyping}
                     />
                   ) : null}
                   <ComposerPanels

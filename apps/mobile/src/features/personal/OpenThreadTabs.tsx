@@ -32,6 +32,7 @@ import { environmentThreadShells } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { openThreadDetail, useNeedsYouKeys, useOpenThreadKey } from "./needs-you-state";
 import { PERSONAL_SHELL } from "./personal-shell";
+import { useShortTypingViewport } from "../threads/useShortTypingViewport";
 
 /** Compact row of horizontally scrollable thread pills under the thread title bar. */
 const STRIP_HEIGHT = 44;
@@ -90,6 +91,8 @@ export function OpenThreadTabsFrame(props: {
   const { tabs, stored, inactiveKeys } = useAtomValue(openThreadTabsAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
   const lastPrunedRef = useRef<string | null>(null);
+  // Typing on a short screen gives the strip's height back to the conversation.
+  const shortTyping = useShortTypingViewport();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes archived/deleted thread keys from persisted preferences so zombies never eat the 8-tab cap
   useEffect(() => {
@@ -111,7 +114,8 @@ export function OpenThreadTabsFrame(props: {
   }, [inactiveKeys, savePreferences, stored]);
 
   if (!PERSONAL_SHELL) return props.children;
-  const shown = props.threadKey !== null && props.threadKey === openKey && tabs.length >= 2;
+  const shown =
+    props.threadKey !== null && props.threadKey === openKey && tabs.length >= 2 && !shortTyping;
   return (
     // Always the same tree, so the strip appearing never remounts the thread screen.
     <HeaderHeightContext value={barInset + (shown ? STRIP_HEIGHT : 0)}>

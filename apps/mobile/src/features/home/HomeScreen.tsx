@@ -63,10 +63,7 @@ import type { SavedRemoteConnection } from "../../lib/connection";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { nativeHeaderScrollEdgeEffects } from "../../native/scrollEdgeEffects";
-import {
-  useNativeColumnLayoutMetrics,
-  useNativeLayoutMetrics,
-} from "../../native/native-layout-metrics";
+import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-list-insets";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useThreadSearch } from "../../state/queries";
@@ -259,10 +256,9 @@ export function HomeScreen(props: HomeScreenProps) {
   const contentTopInset = useContentTopInset();
   const emptyTopInset = useWorkspaceListEmptyTopInset();
   const { fabClearance } = useAndroidControlSizing();
-  const screenMetrics = useNativeLayoutMetrics();
-  const contentSideInsets = usesNativeWorkspaceColumns
-    ? (columnMetrics ?? screenMetrics)?.safeArea
-    : undefined;
+  // NativeColumnContent already insets the column's sides. The window's insets include the Duo's
+  // vertical bar, so falling back to them before a hidden tab measures reserves that bar twice.
+  const contentSideInsets = usesNativeWorkspaceColumns ? columnMetrics?.safeArea : undefined;
   // Wide Android lists need reading-width gutters to clear edges and camera cutouts.
   const { width: windowWidth } = useWindowDimensions();
   const androidListGutter =

@@ -62,6 +62,8 @@ export function usePersonalThread(input: {
   readonly onOpenQueue: () => void;
   readonly editingQueuedRun: boolean;
   readonly keyboardVisible: boolean;
+  /** The keyboard leaves room only for the conversation and composer. */
+  readonly shortTyping: boolean;
   readonly sendCommand: (text: string) => Promise<MessageId | null>;
   readonly setDraftText: (text: string) => void;
   readonly focusComposer: (cursor: number) => void;
@@ -139,22 +141,23 @@ export function usePersonalThread(input: {
 
   const reopenShows =
     reopenRunId !== null && !reopenDismissed && input.shell.latestRun?.runId === reopenRunId;
-  const feedFooter: ReactNode = reopenShows ? (
-    <ThreadReopenCard
-      handoff={deriveReopenHandoff({
-        latestAssistantText: latestAssistant?.text ?? null,
-        approvals: input.approvals,
-        questions: input.questions,
-        queued: input.queuedRuns,
-        runActive: input.busy,
-        backgroundTasks: input.shell.pendingBackgroundTasks,
-      })}
-      waitingTitle={input.waiting?.title ?? null}
-      {...(latestAssistant && { onDone: () => input.onOpenDone(latestAssistant.id) })}
-      onWaiting={input.waiting ? () => setReadingRequest(input.waiting) : input.onOpenQueue}
-      onDismiss={() => setReopenDismissed(true)}
-    />
-  ) : null;
+  const feedFooter: ReactNode =
+    reopenShows && !input.shortTyping ? (
+      <ThreadReopenCard
+        handoff={deriveReopenHandoff({
+          latestAssistantText: latestAssistant?.text ?? null,
+          approvals: input.approvals,
+          questions: input.questions,
+          queued: input.queuedRuns,
+          runActive: input.busy,
+          backgroundTasks: input.shell.pendingBackgroundTasks,
+        })}
+        waitingTitle={input.waiting?.title ?? null}
+        {...(latestAssistant && { onDone: () => input.onOpenDone(latestAssistant.id) })}
+        onWaiting={input.waiting ? () => setReadingRequest(input.waiting) : input.onOpenQueue}
+        onDismiss={() => setReopenDismissed(true)}
+      />
+    ) : null;
 
   const recordingId = recordingIdOfThread(input.shell.source);
   const recordingStarted =
@@ -189,6 +192,7 @@ export function usePersonalThread(input: {
         queuedRuns={input.queuedRuns}
         contextContinue={contextContinue}
         compactSuggestions={input.keyboardVisible}
+        hideSuggestions={input.shortTyping}
         pendingRequest={input.approvals > 0 || input.questions > 0}
         onSend={send}
         onEdit={(text) => {
