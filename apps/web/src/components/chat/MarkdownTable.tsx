@@ -43,9 +43,7 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
     const head = table?.tHead;
     if (!container || !sticky || !viewport || !table || !head) return;
     const copy = document.createElement("div");
-    copy.style.display = "table";
-    copy.style.tableLayout = "fixed";
-    copy.style.borderCollapse = "collapse";
+    copy.style.display = "block";
     copy.style.fontSize = "0.875rem";
     let headCopy = head.cloneNode(true) as HTMLTableSectionElement;
     copy.append(headCopy);
@@ -53,11 +51,18 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
     const update = () => {
       const sourceCells = head.querySelectorAll("th");
       const copyCells = headCopy.querySelectorAll("th");
+      headCopy.style.display = "block";
+      headCopy.querySelectorAll("tr").forEach((row) => {
+        row.style.display = "flex";
+      });
       copy.style.width = `${table.getBoundingClientRect().width}px`;
       copy.style.transform = `translateX(${-viewport.scrollLeft}px)`;
       sourceCells.forEach((cell, i) => {
         const target = copyCells[i];
-        if (target) target.style.width = `${cell.getBoundingClientRect().width}px`;
+        if (target) {
+          target.style.boxSizing = "border-box";
+          target.style.flex = `0 0 ${cell.getBoundingClientRect().width}px`;
+        }
       });
       const top = sticky.getBoundingClientRect().top;
       const header = head.getBoundingClientRect();

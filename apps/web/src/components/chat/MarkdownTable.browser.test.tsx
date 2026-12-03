@@ -96,7 +96,7 @@ describe("sticky table headers", () => {
   it("follows vertical scrolling and stays aligned when scrolled sideways", async () => {
     await using screen = await render(
       <div className="chat-markdown" style={{ height: 200, width: 240, overflow: "auto" }}>
-        <MarkdownTable>
+        <MarkdownTable style={{ minWidth: 600 }}>
           <thead>
             <tr>
               <th>First column</th>
@@ -129,6 +129,7 @@ describe("sticky table headers", () => {
     const original = viewport.querySelectorAll("th")[1]!;
     const copy = sticky.querySelectorAll("th")[1]!;
     viewport.scrollLeft = 40;
+    expect(viewport.scrollLeft).toBeGreaterThan(0);
     viewport.dispatchEvent(new Event("scroll"));
     await vi.waitFor(() =>
       expect(
