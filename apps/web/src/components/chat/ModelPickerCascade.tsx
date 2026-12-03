@@ -61,7 +61,17 @@ export function ModelPickerCascade(props: {
     ? (props.scope ?? null)
     : null;
   const [accountId, setAccountId] = useState<ProviderInstanceId | null>(scope);
-  const [model, setModel] = useState<string | null>(null);
+  // Columns open on the current model (or the account's first) so Reasoning and Speed show real
+  // choices instead of empty headers until the pointer reaches a model.
+  const [model, setModel] = useState<string | null>(() => {
+    if (!scope || props.stacked) return null;
+    if (props.current?.instanceId === scope) return props.current.model;
+    const usable = (props.models.get(scope) ?? []).find(
+      ({ slug, isLegacy, isUnavailable }) =>
+        !isLegacy && !isUnavailable && !props.getDisabledReason(scope, slug),
+    );
+    return usable?.slug ?? null;
+  });
   const [effort, setEffort] = useState<Choice | null>(null);
   const account = props.entries.find((entry) => entry.instanceId === accountId);
   const models = account ? (props.models.get(account.instanceId) ?? []) : [];
@@ -182,7 +192,8 @@ export function ModelPickerCascade(props: {
           })),
         });
       }
-      if (speedChoices.length && (effort || reasoningChoices.length === 0)) {
+      // Speed shows with the model; until a reasoning row is picked it applies the current one.
+      if (speedChoices.length && (!props.stacked || effort || reasoningChoices.length === 0)) {
         panels.push({
           id: "speed",
           rows: speedChoices.map((choice) => ({

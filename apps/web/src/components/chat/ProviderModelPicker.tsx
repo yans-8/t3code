@@ -688,9 +688,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ) : null}
         {showQuickPresets && props.modelPresets ? (
           <div
+            // Natural height: the columns stretch to the taller of the preset list and the
+            // catalog, so opening All models widens the menu without a jump or empty space.
             className={cn(
               "flex max-h-(--available-height) w-max",
-              catalogMode === "columns" && "dropdown-glass h-80 rounded-lg",
+              catalogMode === "columns" && "dropdown-glass rounded-lg",
             )}
           >
             {catalogMode !== "steps" ? (

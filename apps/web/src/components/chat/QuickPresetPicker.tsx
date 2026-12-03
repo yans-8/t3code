@@ -12,7 +12,7 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -52,6 +52,9 @@ const MODES = ["quick", "build", "deep build"];
 
 type PresetMove = { id: string; direction: -1 | 1 };
 
+// Long enough to cross the row on the way up to the presets, short enough to feel like a submenu.
+const SHOW_ALL_HOVER_DELAY_MS = 220;
+
 export function QuickPresetPicker(props: {
   readonly environmentId: EnvironmentId | null;
   readonly presets: readonly ModelPreset[];
@@ -74,6 +77,9 @@ export function QuickPresetPicker(props: {
   readonly onAdvanced: () => void;
 }) {
   const gt = useGT();
+  const hoverTimer = useRef<number | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels a pending hover-intent timer when the menu closes
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
   const messages = useMessages();
   const serverKeybindings = useAtomValue(primaryServerKeybindingsAtom);
   const keybindings = props.keybindings ?? serverKeybindings;
@@ -513,9 +519,20 @@ export function QuickPresetPicker(props: {
             data-model-cascade-trigger
             aria-expanded={props.catalogOpen}
             onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") props.onShowAll("hover", scope);
+              if (event.pointerType !== "mouse") return;
+              // Hover intent: the row sits right above the trigger, so a pointer passing
+              // through on its way to the presets must not throw the catalog open.
+              window.clearTimeout(hoverTimer.current);
+              hoverTimer.current = window.setTimeout(
+                () => props.onShowAll("hover", scope),
+                SHOW_ALL_HOVER_DELAY_MS,
+              );
             }}
-            onClick={() => props.onShowAll("activate", scope)}
+            onPointerLeave={() => window.clearTimeout(hoverTimer.current)}
+            onClick={() => {
+              window.clearTimeout(hoverTimer.current);
+              props.onShowAll("activate", scope);
+            }}
             onKeyDown={(event) => {
               if (event.key !== "ArrowRight" || event.altKey || event.ctrlKey || event.metaKey)
                 return;
