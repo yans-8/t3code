@@ -11,7 +11,10 @@ final class T3LayoutMetricsView: ExpoView {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     isUserInteractionEnabled = false
-    registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (view: T3LayoutMetricsView, _: UITraitCollection) in
+    registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self]) { (view: T3LayoutMetricsView, previous: UITraitCollection) in
+      if previous.horizontalSizeClass != view.traitCollection.horizontalSizeClass {
+        T3VerticalBarPreference.widthClassChanged(in: view.window)
+      }
       view.publishMetrics()
     }
     // The hinge and vertical-bar APIs ship in the iOS 27.1 SDK, whose UIKit is 9127.0.85.

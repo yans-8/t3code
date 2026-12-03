@@ -28,6 +28,7 @@ public final class T3NativeControlsModule: Module {
   private var finishedFilePreview: String?
 
   public func definition() -> ModuleDefinition {
+    OnCreate { DispatchQueue.main.async { T3VerticalBarPreference.install() } }
     Events("videoPlaybackChange")
     Function("setHapticsEnabled") { (enabled: Bool) in T3AppHaptics.enabled = enabled }
     Constants {
