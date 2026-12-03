@@ -79,10 +79,11 @@ it("unfocuses a hidden composer so the global dictation controls can show", () =
   expect(voice.isFocused()).toBe(true);
 });
 
-it("finishForSend latches during preparing and returns the committed transcript", async () => {
+it("finishForSend latches during preparing and only fills the editor when restored", async () => {
   const preparation = Promise.withResolvers<void>();
   const preparationEntered = Promise.withResolvers<void>();
   const committed: string[] = [];
+  let content = "Existing draft";
   const session = new VoiceInputSession({
     recorder: {
       uri: "file:///voice.m4a",
@@ -113,9 +114,12 @@ it("finishForSend latches during preparing and returns the committed transcript"
     const value = useVoiceInputController({
       ownerKey: "thread-short-hold",
       label: "Thread",
-      readDraftMessage: () => "",
-      selection: { start: 0, end: 0 },
-      onChangeDraftMessage: (text) => committed.push(text),
+      readDraftMessage: () => content,
+      selection: { start: 14, end: 14 },
+      onChangeDraftMessage: (text) => {
+        committed.push(text);
+        content = text;
+      },
       onChangeSelection: () => {},
     });
     useEffect(() => {
@@ -132,8 +136,12 @@ it("finishForSend latches during preparing and returns the committed transcript"
 
     const finished = controllerRef.current!.finishForSend();
     preparation.resolve();
-    expect(await finished).toBe("quick note");
-    expect(committed).toEqual(["quick note"]);
+    const captured = await finished;
+    expect(captured?.text).toBe("Existing draft quick note");
+    expect(content).toBe("Existing draft");
+    expect(committed).toEqual([]);
+    captured?.restore();
+    expect(committed).toEqual(["Existing draft quick note"]);
   } finally {
     act(() => root.unmount());
     session.dispose();

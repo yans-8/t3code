@@ -700,8 +700,19 @@ function normalizeDraft(draft: ComposerDraft | undefined): ComposerDraft {
   };
 }
 
-export function getComposerDraftSnapshot(draftKey: string): ComposerDraft {
-  return normalizeDraft(appAtomRegistry.get(composerDraftsAtom)[draftKey]);
+export type ComposerSendText = {
+  readonly text: string;
+  readonly onConsumed: () => void;
+};
+
+export function getComposerDraftSnapshot(draftKey: string, sendText?: string): ComposerDraft {
+  const draft = normalizeDraft(appAtomRegistry.get(composerDraftsAtom)[draftKey]);
+  if (sendText === undefined) return draft;
+  return withReferencedContextFiles(
+    draft,
+    sendText,
+    referencedComposerContext(sendText, draft.context),
+  );
 }
 
 export function isComposerDraftEmpty(draft: ComposerDraft): boolean {

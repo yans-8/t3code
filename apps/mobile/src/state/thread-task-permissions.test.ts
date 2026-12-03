@@ -207,7 +207,8 @@ vi.mock("./use-composer-drafts", async () => {
   return {
     composerDraftsAtom: Atom.make({}),
     composerContextImportsAtom: Atom.make({}),
-    getComposerDraftSnapshot: () => state.draft,
+    getComposerDraftSnapshot: (_key: string, text?: string) =>
+      text === undefined ? state.draft : { ...state.draft, text },
     isFreshSessionPending: () => state.freshPending,
     setFreshSessionPending: state.setFreshPending,
     clearComposerDraftContent: state.clearDraft,
@@ -292,6 +293,29 @@ beforeEach(() => {
 });
 
 describe("mobile task permissions", () => {
+  it("queues the combined voice text without putting it into the editable draft", async () => {
+    state.grantedEnvironments.add("secondary");
+    const originalText = state.draft.text;
+    const onConsumed = vi.fn();
+    const composer = useThreadComposerState(NO_SIDE_CHATS);
+    const beforeDispatch = vi.fn(async (text: string) => {
+      expect(state.draft.text).toBe(originalText);
+      expect(text).toBe("A dictated follow-up.");
+      return true;
+    });
+    expect(
+      await composer.onSendMessage(undefined, beforeDispatch, undefined, {
+        text: "A dictated follow-up.",
+        onConsumed,
+      }),
+    ).toBe("message");
+    expect(state.enqueue).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "A dictated follow-up." }),
+    );
+    expect(onConsumed).toHaveBeenCalledOnce();
+    expect(state.clearDraft).toHaveBeenCalledOnce();
+  });
+
   it("consumes an approval reply without queueing a parent message", async () => {
     state.grantedEnvironments.add("secondary");
     const composer = useThreadComposerState(NO_SIDE_CHATS);

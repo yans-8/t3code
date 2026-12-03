@@ -70,10 +70,10 @@ export function LaneComposer({
   const holdTranslationX = useSharedValue(0);
   const [selection, setSelection] = useState({ start: text.length, end: text.length });
 
-  const submitText = useEffectEvent(async (payload: string) => {
+  const submitText = useEffectEvent(async (payload: string, forDraftKey = draftKey) => {
     const sendFn = send;
     const clean = payload.trim();
-    if (sendFn === null || clean.length === 0) return;
+    if (forDraftKey !== draftKey || sendFn === null || clean.length === 0) return false;
     setSending(true);
     const sent = await settlePromise(() => submitComposerDraftText(draftKey, clean, sendFn));
     setSending(false);
@@ -84,6 +84,7 @@ export function LaneComposer({
           gt("The message could not be queued."),
       );
     }
+    return true;
   });
 
   const voiceInput = useVoiceInputController({
@@ -135,9 +136,13 @@ export function LaneComposer({
     dictationActive && voicePresentation.confirmationEnabled && send !== null && !sending;
 
   const finishAndSendVoice = async () => {
-    const committed = await voiceInput.finishForSend();
-    if (committed !== null && committed.trim().length > 0) {
-      await submitText(committed);
+    const draft = await voiceInput.finishForSend();
+    if (draft === null) return;
+    if (
+      getComposerDraftSnapshot(draftKey).text !== draft.previousText ||
+      !(await submitText(draft.text, draftKey))
+    ) {
+      draft.restore();
     }
   };
 

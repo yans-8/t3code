@@ -49,11 +49,13 @@ import { composerHoldPresets } from "./composer-hold-presets";
 import { selectThreadModel, threadModelChangeAtom } from "../../state/thread-model-selection";
 import { setThreadComposerError } from "../../state/thread-composer-error";
 import { rememberModelOptions } from "../../state/use-model-option-memory";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   captureComposerDraftInsertion,
   getComposerDraftSnapshot,
   commitComposerDictation,
+  type ComposerSendText,
   composerContextImportsAtom,
   countComposerDraftAttachmentsAfterSelection,
   useComposerDraft,
@@ -137,7 +139,10 @@ import {
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { useColdDraftFocus } from "./personal/useColdDraftFocus";
 import { RecoveredDictation } from "../voice-input/RecoveredDictation";
-import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import {
+  useVoiceInputController,
+  type VoiceSendDraft,
+} from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
@@ -209,6 +214,7 @@ export interface ThreadComposerProps {
   readonly onSendMessage: (
     followUp?: ActiveTurnComposerAction,
     stillSendable?: () => boolean,
+    sendText?: ComposerSendText,
   ) => Promise<MessageId | null>;
   readonly onShowUsageLimits: (report: UsageLimitsReport | null) => void;
   readonly canSwitchProvider: boolean;
@@ -644,13 +650,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.sendBlockedReason ??
     (pendingPastedTextAttachmentCount > 0 ? gt("Attaching pasted text") : null) ??
     attachmentBlockReason;
-  const canSend =
+  const canSubmit =
     (props.canOperateThread || props.connectionState !== "connected") &&
-    hasContent &&
     !contextImports[composerDraftKey] &&
-    !isSubmissionLocked &&
+    props.interactionLocked !== true &&
     sendBlockedReason === null &&
     !modelUnavailable;
+  const canSend = canSubmit && hasContent && !isSubmissionLocked;
 
   // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
@@ -696,55 +702,81 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
-    if (isSubmissionLocked || sendBlockedReason !== null) return;
+  const handleSend = async (followUp?: ActiveTurnComposerAction, voiceDraft?: VoiceSendDraft) => {
+    if (voiceDraft === undefined ? isSubmissionLocked || sendBlockedReason !== null : !canSubmit)
+      return;
     // Sending now would leave a still-converting pasted image out of the turn, so wait for it.
-    if (nativeImageSubmit.deferSend(followUp)) return;
+    if (
+      voiceDraft === undefined
+        ? nativeImageSubmit.deferSend(followUp)
+        : pendingNativeImagePasteCountRef.current > 0
+    )
+      return;
     if (pendingPastedTextAttachmentCountRef.current > 0) return;
-    if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
-      if (openUsageLimits()) onChangeDraftMessage("");
+    const text = voiceDraft?.text ?? draftMessage;
+    if (usageLimitsOffered && isUsageLimitsCommand(text) && draftAttachments.length === 0) {
+      if (openUsageLimits()) {
+        onChangeDraftMessage("");
+        return true;
+      }
       return;
     }
     const threadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
     if (inFlightThreadIdsRef.current.has(threadKey)) return;
     inFlightThreadIdsRef.current.add(threadKey);
-    await inputRef.current?.flushPendingInput();
-    const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
-    const stillSendable = () => {
-      const draft = getComposerDraftSnapshot(composerDraftKey);
-      return (
-        pendingPastedTextAttachmentCountRef.current === 0 &&
-        pendingNativeImagePasteCountRef.current === 0 &&
-        draft.text === draftAtSend.text &&
-        draft.attachments.length === draftAtSend.attachments.length &&
-        draft.attachments.every(
-          (attachment, index) => attachment.id === draftAtSend.attachments[index]?.id,
-        )
-      );
-    };
-    const sent = await settlePromise(() => onSendMessage(followUp, stillSendable));
-    inFlightThreadIdsRef.current.delete(threadKey);
-    if (AsyncResult.isFailure(sent)) {
-      console.error("[composer] send failed", squashAtomCommandFailure(sent));
-      return;
-    }
-    if (sent.value === null) return;
-    if (isSkillReloadCommand(draftAtSend.text) && props.projectCwd) {
-      void refreshProviders({
-        environmentId: props.environmentId,
-        input: {
-          instanceId: currentModelSelection.instanceId,
-          cwd: props.projectCwd,
-          fresh: true,
+    let consumed = false;
+    const result = await settlePromise(async () => {
+      await inputRef.current?.flushPendingInput();
+      const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
+      const stillSendable = () => {
+        const draft = getComposerDraftSnapshot(composerDraftKey);
+        return (
+          pendingPastedTextAttachmentCountRef.current === 0 &&
+          pendingNativeImagePasteCountRef.current === 0 &&
+          draft.text === draftAtSend.text &&
+          draft.attachments.length === draftAtSend.attachments.length &&
+          draft.attachments.every(
+            (attachment, index) => attachment.id === draftAtSend.attachments[index]?.id,
+          )
+        );
+      };
+      if (voiceDraft && (draftAtSend.text !== voiceDraft.previousText || !stillSendable())) return;
+      const messageId = await onSendMessage(
+        followUp,
+        stillSendable,
+        voiceDraft && {
+          text,
+          onConsumed: () => {
+            consumed = true;
+          },
         },
+      );
+      if (messageId === null) return consumed;
+      consumed = true;
+      if (isSkillReloadCommand(voiceDraft?.text ?? draftAtSend.text) && props.projectCwd) {
+        void refreshProviders({
+          environmentId: props.environmentId,
+          input: {
+            instanceId: currentModelSelection.instanceId,
+            cwd: props.projectCwd,
+            fresh: true,
+          },
+        });
+      }
+      // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
+      armAgentAwarenessLiveActivityForLocalWork({
+        environmentId: props.environmentId,
+        threadTitle: props.selectedThread.title,
+        projectTitle: props.environmentLabel ?? "T3 Code",
       });
-    }
-    // Arm after send so preference reads and native Activity startup do not delay tap-frame feedback.
-    armAgentAwarenessLiveActivityForLocalWork({
-      environmentId: props.environmentId,
-      threadTitle: props.selectedThread.title,
-      projectTitle: props.environmentLabel ?? "T3 Code",
+      return true;
     });
+    inFlightThreadIdsRef.current.delete(threadKey);
+    if (AsyncResult.isFailure(result)) {
+      console.error("[composer] send failed", squashAtomCommandFailure(result));
+      return consumed;
+    }
+    return result.value;
   };
 
   const nativeImageSubmit = useSubmitAfterNativeImages({
@@ -755,9 +787,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onSubmit: (followUp) => void handleSend(followUp),
   });
 
+  const sendVoiceDraft = useStableCallback(async (key: string, draft: VoiceSendDraft) => {
+    if (
+      key !== composerDraftKey ||
+      !navigation.isFocused() ||
+      props.hidden ||
+      getComposerDraftSnapshot(key).text !== draft.previousText ||
+      (await handleSend(undefined, draft)) !== true
+    ) {
+      draft.restore();
+    }
+  });
   const finishAndSendVoice = async () => {
-    const text = await voiceInput.finishForSend();
-    if (text !== null) setSendRequest({ key: composerDraftKey, text });
+    const draft = await voiceInput.finishForSend();
+    if (draft !== null) await sendVoiceDraft(composerDraftKey, draft);
   };
   const handledSendRequest = useRef<typeof sendRequest>(null);
   const sendCapturedDraft = useEffectEvent((request: NonNullable<typeof sendRequest>) => {
@@ -796,7 +839,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       void handleSend();
     }
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the captured draft after the recorder or native picker releases the composer
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the captured draft after the native picker releases the composer
   useEffect(() => {
     if (sendRequest && !voiceInput.blocksSubmission) sendCapturedDraft(sendRequest);
   }, [sendRequest, voiceInput.blocksSubmission]);

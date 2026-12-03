@@ -7,12 +7,23 @@ import {
 
 import { acknowledgeHaptic } from "../../lib/appHapticAcknowledgment";
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
-import { consumeRecoveredWords, recoveredDictation, recoveryKey } from "./interruptedWords";
+import {
+  consumeRecoveredWords,
+  recoveredDictation,
+  recoveryKey,
+  saveInterruptedWords,
+} from "./interruptedWords";
 import { subscribeDeviceMark } from "../threads/personal/deviceMarks";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";
 import { createVoiceInputTarget } from "./voiceInputSession";
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
+
+export type VoiceSendDraft = {
+  readonly text: string;
+  readonly previousText: string;
+  readonly restore: () => void;
+};
 
 export function useVoiceInputController(input: {
   readonly ownerKey: string | null;
@@ -30,7 +41,10 @@ export function useVoiceInputController(input: {
   // oxlint-disable-next-line react/refs -- Transcription finishes asynchronously and must reach the composer's current selection setter, not the one captured at start.
   latestInput.current = input;
   const mounted = useRef(true);
-  const commit = useRef<{ readonly text: string } | null>(null);
+  const pendingSend = useRef<{
+    readonly owner: string;
+    readonly capture: (draft: VoiceSendDraft) => void;
+  } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks mount so async transcription results skip a composer that has unmounted
   useEffect(() => {
     mounted.current = true;
@@ -56,11 +70,32 @@ export function useVoiceInputController(input: {
         captured.ownerKey,
         captured.readDraftMessage,
         (text, selection) => {
-          captured.onChangeDraftMessage(text);
-          commit.current = { text };
-          if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
-            latestInput.current.onChangeSelection(selection);
-            acknowledgeHaptic();
+          const keep = () => {
+            captured.onChangeDraftMessage(text);
+            if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
+              latestInput.current.onChangeSelection(selection);
+              acknowledgeHaptic();
+            }
+          };
+          const request = pendingSend.current;
+          const previousText = captured.readDraftMessage();
+          if (previousText !== null && request !== null && request.owner === captured.ownerKey) {
+            request.capture({
+              text,
+              previousText,
+              restore: () => {
+                const currentText = captured.readDraftMessage();
+                if (currentText === previousText) keep();
+                else if (currentText !== text) {
+                  saveInterruptedWords(
+                    request.owner,
+                    text.slice(captured.selection.start, selection.end),
+                  );
+                }
+              },
+            });
+          } else {
+            keep();
           }
         },
         captured.selection,
@@ -70,15 +105,24 @@ export function useVoiceInputController(input: {
   }, [session]);
   const finishForSend = useCallback(async () => {
     const owner = latestInput.current.ownerKey;
-    if (owner === null || session.ownerKey !== owner) return null;
-    const before = commit.current;
-    await session.controller.stop();
-    return mounted.current &&
-      latestInput.current.ownerKey === owner &&
-      session.ownerKey === owner &&
-      commit.current !== before
-      ? (commit.current?.text ?? null)
-      : null;
+    if (owner === null || session.ownerKey !== owner || pendingSend.current !== null) return null;
+    const result: { draft: VoiceSendDraft | null } = { draft: null };
+    pendingSend.current = {
+      owner,
+      capture: (draft) => {
+        result.draft = draft;
+      },
+    };
+    try {
+      await session.controller.stop();
+    } finally {
+      pendingSend.current = null;
+    }
+    if (!mounted.current || latestInput.current.ownerKey !== owner || session.ownerKey !== owner) {
+      result.draft?.restore();
+      return null;
+    }
+    return result.draft;
   }, [session]);
 
   const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;
