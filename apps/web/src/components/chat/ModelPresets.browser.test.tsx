@@ -489,6 +489,11 @@ it("lists every account in one menu and applies the same named slot to the chose
       triggerSuffix={effort.suffix}
       keybindings={compileResolvedKeybindingsConfig([
         { key: "alt+1", command: "modelPicker.jump.1", when: "modelPickerOpen" },
+        {
+          key: "mod+shift+arrowdown",
+          command: "modelPicker.nextProvider",
+          when: "modelPickerOpen",
+        },
       ])}
       onInstanceModelChange={() => {}}
       modelPresets={{ current: fast.modelSelection, onApply: apply }}
@@ -542,6 +547,22 @@ it("lists every account in one menu and applies the same named slot to the chose
   expect(apply).toHaveBeenLastCalledWith({
     ...sonnet,
     modelSelection: { ...sonnet.modelSelection, instanceId: claudeOther },
+  });
+  // Keyboard only: arrows on a preset row walk the account menu (wrapping), then the slot shortcut applies.
+  await trigger.click();
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).toHaveFocus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(account).toHaveTextContent("Claude Primary");
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(account).toHaveTextContent("AMS");
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(account).toHaveTextContent("Claude Primary");
+  await userEvent.keyboard("{Meta>}{Shift>}{ArrowDown}{/Shift}{/Meta}");
+  await expect.element(account).toHaveTextContent("AMS");
+  await userEvent.keyboard("{Alt>}1{/Alt}");
+  expect(apply).toHaveBeenLastCalledWith({
+    ...fast,
+    modelSelection: { ...withoutComposerSpeed(fast.modelSelection), instanceId: ams },
   });
 });
 

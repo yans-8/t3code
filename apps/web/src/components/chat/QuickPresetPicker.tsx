@@ -140,6 +140,34 @@ export function QuickPresetPicker(props: {
     accounts[0];
   const providerLabel = provider ? (providerClients.get(provider)?.label ?? provider) : "";
   const scope = recommended ? null : (account?.instanceId ?? null);
+  const chooseAccount = (value: string) => {
+    if (value === RECOMMENDED) {
+      if (recommended) return;
+      setPreferences((previous) => ({ ...previous, provider: RECOMMENDED }));
+      props.onScopeChange?.(null);
+      return;
+    }
+    const entry = props.entries.find(({ instanceId }) => instanceId === value);
+    if (!entry) return;
+    setPreferences((previous) => ({
+      provider: entry.driverKind,
+      accounts: { ...previous.accounts, [entry.driverKind]: entry.instanceId },
+    }));
+    props.onScopeChange?.(entry.instanceId);
+  };
+  // Keyboard account switching walks the same list the account menu shows, wrapping at the ends.
+  const accountChoices = [
+    ...(hasModes ? [RECOMMENDED] : []),
+    ...menuAccounts.map(({ instanceId }) => instanceId as string),
+  ];
+  const canCycleAccounts = accountChoices.length > 1 && (hasModes || menuAccounts.length > 1);
+  const cycleAccount = (direction: -1 | 1) => {
+    const currentValue = recommended ? RECOMMENDED : (account?.instanceId ?? "");
+    const index = accountChoices.indexOf(currentValue);
+    const next =
+      accountChoices[(index + direction + accountChoices.length) % accountChoices.length];
+    if (next) chooseAccount(next);
+  };
   const applyMoves = (base: Readonly<typeof slots>, moves: readonly PresetMove[]) =>
     moves.reduce((ordered, move) => moveModelPreset(ordered, move.id, move.direction), base);
   const ordered = edit ? applyMoves(slots, edit.moves) : slots;
@@ -275,6 +303,16 @@ export function QuickPresetPicker(props: {
           event.shiftKey
         )
           return;
+        if (
+          (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+          canCycleAccounts &&
+          event.target instanceof Element &&
+          event.target.closest("[data-quick-preset]")
+        ) {
+          event.preventDefault();
+          cycleAccount(event.key === "ArrowLeft" ? -1 : 1);
+          return;
+        }
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         const buttons = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>("[data-quick-preset]:not(:disabled)"),
@@ -312,7 +350,8 @@ export function QuickPresetPicker(props: {
           ) {
             event.preventDefault();
             event.stopPropagation();
-            props.onAdvanced();
+            if (canCycleAccounts) cycleAccount(command === "modelPicker.previousProvider" ? -1 : 1);
+            else props.onAdvanced();
             return;
           }
           const slot = modelPickerJumpIndexFromCommand(command ?? "");
@@ -332,20 +371,7 @@ export function QuickPresetPicker(props: {
             <Select
               value={recommended ? RECOMMENDED : account?.instanceId}
               onValueChange={(value) => {
-                if (!value) return;
-                if (value === RECOMMENDED) {
-                  if (recommended) return;
-                  setPreferences((previous) => ({ ...previous, provider: RECOMMENDED }));
-                  props.onScopeChange?.(null);
-                  return;
-                }
-                const entry = props.entries.find(({ instanceId }) => instanceId === value);
-                if (!entry) return;
-                setPreferences((previous) => ({
-                  provider: entry.driverKind,
-                  accounts: { ...previous.accounts, [entry.driverKind]: entry.instanceId },
-                }));
-                props.onScopeChange?.(entry.instanceId);
+                if (value) chooseAccount(value);
               }}
             >
               <SelectTrigger size="compact" aria-label={gt("Preset account")}>
@@ -544,6 +570,13 @@ export function QuickPresetPicker(props: {
             <T>All models…</T>
             <ChevronRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
           </button>
+          {canCycleAccounts ? (
+            <p className="flex items-center gap-1 px-2 pt-1 pb-0.5 text-muted-foreground text-xs">
+              <Kbd>←</Kbd>
+              <Kbd>→</Kbd>
+              <T>switch account</T>
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>
