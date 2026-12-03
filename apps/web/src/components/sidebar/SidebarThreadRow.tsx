@@ -81,6 +81,7 @@ import {
 } from "react";
 import { ContinuationSaveStatus } from "../ContinuationSaveStatus";
 import { ThreadTitleRegeneratingSpinner } from "../ThreadTitleRegeneratingSpinner";
+import { Spinner } from "../ui/spinner";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -618,6 +619,10 @@ const TOP_STATUS_ICONS = {
 } as const;
 
 function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
+  // Working spins; the other statuses are still glyphs.
+  if (props.icon === "working") {
+    return <Spinner aria-hidden role={undefined} className={cn("shrink-0", props.className)} />;
+  }
   const Icon = TOP_STATUS_ICONS[props.icon];
   return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
 }
