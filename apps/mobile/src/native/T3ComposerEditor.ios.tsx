@@ -48,6 +48,7 @@ const NO_RESET = () => 0;
 
 type NativeEditorEvent = NativeSyntheticEvent<{
   readonly value: string;
+  readonly previousValue?: string;
   readonly selection: ComposerEditorSelection;
   readonly eventCount: number;
   readonly resetGeneration: number;
@@ -293,6 +294,7 @@ export function ComposerEditor({
     tokensJson,
     mostRecentEventCount: controlledEventCount,
     isNativeEcho,
+    capturePreviousValue: props.capturePreviousValue || undefined,
     resetGeneration,
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes native editor event snapshots once a committed payload acknowledges them
@@ -347,7 +349,7 @@ export function ComposerEditor({
   const applyNativeChange = (event: NativeEditorEvent["nativeEvent"]) => {
     const acknowledgedEventCount = acceptNativeEvent(event);
     if (acknowledgedEventCount === false) return;
-    onChangeText(event.value);
+    onChangeText(event.value, event.previousValue);
     onSelectionChange?.(event.selection);
     setMostRecentEventCount(acknowledgedEventCount);
     forceNativeEventRender((sequence) => sequence + 1);
@@ -359,12 +361,16 @@ export function ComposerEditor({
       settleViewCommand(nativeRef.current?.setSelection(nextSelection.start, nextSelection.end)),
     // Tapping outside the editor makes iOS accept a pending autocorrection, and that edit's
     // event can reach JS after the tap's handler has already read the draft.
-    flushPendingInput: async () => {
+    flushPendingInput: async (changedOnly) => {
       const state = await Promise.resolve()
         .then(() => nativeRef.current?.readState())
         .catch(() => undefined);
       // Acknowledging past a paste JS has not received yet would get the paste rejected.
-      if (state && state.pasteEventCount <= mostRecentEventCountRef.current) {
+      if (
+        state &&
+        state.pasteEventCount <= mostRecentEventCountRef.current &&
+        (!changedOnly || state.eventCount > mostRecentEventCountRef.current)
+      ) {
         applyNativeChange(state);
       }
     },

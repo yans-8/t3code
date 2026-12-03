@@ -118,6 +118,7 @@ export type VoiceInputControllerDependencies = {
     text: string,
     selection: { readonly start: number; readonly end: number },
   ) => void;
+  readonly commitLiveTranscript?: (transcript: string) => boolean;
   readonly onStateChange: (state: VoiceInputState) => void;
   readonly onPartial?: (text: string) => void;
   /** Resolves error copy in the UI language; English when omitted. */
@@ -725,7 +726,9 @@ export class VoiceInputController {
         return;
       }
 
-      this.dependencies.commitDraft(result.text, result.selection);
+      if (!this.dependencies.commitLiveTranscript?.(transcript)) {
+        this.dependencies.commitDraft(result.text, result.selection);
+      }
       this.setState(IDLE_STATE);
     } catch {
       if (this.isCurrent(operationToken)) {

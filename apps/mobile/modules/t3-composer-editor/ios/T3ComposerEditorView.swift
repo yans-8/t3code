@@ -33,6 +33,7 @@ private struct ComposerControlledDocumentPayload: Decodable {
   let tokensJson: String
   let mostRecentEventCount: Int
   let isNativeEcho: Bool
+  let capturePreviousValue: Bool?
   let resetGeneration: Int
 }
 
@@ -519,6 +520,8 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   private var isReadOnly = false
   private var isApplyingControlledValue = false
   private var nativeEventCount = 0
+  private var capturePreviousValue = false
+  private var lastTextEdit: (revision: Int, previousValue: String)?
   // Count of the latest intercepted paste, so a flush can tell whether JS has received it.
   private var lastPasteEventCount = 0
   private var hasControlledDocument = false
@@ -756,6 +759,8 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     guard isReset || document.mostRecentEventCount >= nativeEventCount else {
       return
     }
+    capturePreviousValue = document.capturePreviousValue ?? false
+    lastTextEdit = nil
     if isReset {
       resetGeneration = document.resetGeneration
       // JS drops a paste from before the reset by generation, so the flush must not wait for it.
@@ -897,13 +902,17 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
 
   func readState() -> [String: Any] {
     let selection = sourceSelection()
-    return [
+    var payload: [String: Any] = [
       "value": value,
       "selection": ["start": selection.start, "end": selection.end],
       "eventCount": nativeEventCount,
       "resetGeneration": resetGeneration,
       "pasteEventCount": lastPasteEventCount,
     ]
+    if let edit = lastTextEdit, edit.revision == nativeEventCount {
+      payload["previousValue"] = edit.previousValue
+    }
+    return payload
   }
 
   func setSelection(start: Int, end: Int) {
@@ -1240,16 +1249,22 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     guard !isApplyingControlledValue else {
       return
     }
+    let previousValue = value
     value = textView.serializedText()
     revealSelectionAfterLayout()
     let selection = sourceSelection()
     nativeEventCount += 1
-    onComposerChange([
+    var payload: [String: Any] = [
       "value": value,
       "selection": ["start": selection.start, "end": selection.end],
       "eventCount": nativeEventCount,
       "resetGeneration": resetGeneration,
-    ])
+    ]
+    if capturePreviousValue {
+      lastTextEdit = (nativeEventCount, previousValue)
+      payload["previousValue"] = previousValue
+    }
+    onComposerChange(payload)
     updatePlaceholderVisibility()
     emitContentSizeIfNeeded()
   }

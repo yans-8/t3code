@@ -21,6 +21,9 @@ export type VoiceInputTarget = {
   readonly label?: string;
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
+  readonly onPartial?: (text: string) => void;
+  readonly recoverPartial?: () => string;
+  readonly commitLiveTranscript?: (transcript: string) => boolean;
 };
 
 export type VoiceInputSnapshot = {
@@ -39,7 +42,7 @@ export type VoiceRecordingSample = {
 
 export type VoiceInputSessionDependencies = Omit<
   VoiceInputControllerDependencies,
-  "readDraft" | "commitDraft" | "onStateChange"
+  "readDraft" | "commitDraft" | "commitLiveTranscript" | "onStateChange"
 > & {
   /** Reads the live recorder, or null when it is not capturing. */
   readonly sampleRecording: () => VoiceRecordingSample | null;
@@ -95,6 +98,7 @@ export class VoiceInputSession {
       ...dependencies,
       onStateChange: (state) => this.handleStateChange(state),
       onPartial: (partialText) => {
+        this.target?.onPartial?.(partialText);
         if (partialText !== this.snapshot.partialText) {
           this.publish({ ...this.snapshot, partialText });
         }
@@ -105,6 +109,8 @@ export class VoiceInputSession {
         return draft?.text === this.startText ? draft : null;
       },
       commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      commitLiveTranscript: (transcript) =>
+        this.target?.commitLiveTranscript?.(transcript) ?? false,
     });
   }
 
@@ -155,7 +161,10 @@ export class VoiceInputSession {
   private handleStateChange(state: VoiceInputState): void {
     const previousPhase = this.snapshot.state.phase;
     if (state.phase === "error" && previousPhase === "recording" && this.ownerKey) {
-      saveInterruptedWords(this.ownerKey, this.snapshot.partialText);
+      saveInterruptedWords(
+        this.ownerKey,
+        this.target?.recoverPartial?.() ?? this.snapshot.partialText,
+      );
     }
     let elapsedSeconds = this.snapshot.elapsedSeconds;
     const partialText =

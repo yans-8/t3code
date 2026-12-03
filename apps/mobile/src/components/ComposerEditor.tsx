@@ -51,6 +51,7 @@ import { m } from "../i18n/messages";
 
 export type ComposerEditorProps = NativeComposerEditorProps & {
   readonly draftKey?: string | null;
+  readonly transientValue?: boolean;
   readonly hidden?: boolean;
   readonly environmentId?: EnvironmentId;
   readonly onOpenMention?: (path: string) => void;
@@ -61,6 +62,7 @@ export type ComposerEditorProps = NativeComposerEditorProps & {
 
 export function ComposerEditor({
   draftKey,
+  transientValue,
   hidden,
   environmentId,
   onOpenMention,
@@ -79,7 +81,11 @@ export function ComposerEditor({
   const contextHistory = createComposerDraftContextHistory();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the attachment file leases held for native text undo when the history is replaced or unmounts
   useEffect(() => () => contextHistory.dispose(), [contextHistory]);
-  const changeText = (text: string) => {
+  const changeText = (text: string, previous?: string) => {
+    if (transientValue) {
+      props.onChangeText(text, previous);
+      return;
+    }
     const restored = contextHistory.restore(
       text,
       draftKey ? getComposerDraftSnapshot(draftKey) : draft,
@@ -102,6 +108,7 @@ export function ComposerEditor({
   ) => {
     if (
       !draftKey ||
+      transientValue ||
       appAtomRegistry.get(composerContextImportsAtom)[draftKey] ||
       props.readOnly ||
       props.editable === false
@@ -231,7 +238,7 @@ export function ComposerEditor({
             return;
           }
           const cursor = selected.start + next.length;
-          if (draftKey)
+          if (draftKey && !transientValue)
             rememberComposerDraftSelection(draftKey, text, { start: cursor, end: cursor });
           changeText(text);
         };
@@ -244,6 +251,7 @@ export function ComposerEditor({
         models={models}
         enterBehavior={props.enterBehavior ?? preferredEnterBehavior}
         onChangeText={changeText}
+        capturePreviousValue={transientValue === true}
         readResetGeneration={readResetGeneration}
         readOnly={props.readOnly || importing}
         onSubmit={importing ? undefined : props.onSubmit}

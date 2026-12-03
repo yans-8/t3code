@@ -94,6 +94,7 @@ export function LaneComposer({
     selection,
     disabled: send === null || sending,
     onChangeDraftMessage: (next) => setComposerDraftText(draftKey, next),
+    onEditDraftMessage: (next) => setComposerDraftText(draftKey, next),
     onChangeSelection: setSelection,
   });
 
@@ -132,6 +133,7 @@ export function LaneComposer({
   );
   const dictationActive = voicePresentation.statusKind === "active";
   const showDictationBar = dictationActive && !touchingVoice && !heldVoice;
+  const liveDictation = voiceInput.liveDraft;
   const canFinishVoice =
     dictationActive && voicePresentation.confirmationEnabled && send !== null && !sending;
 
@@ -239,7 +241,7 @@ export function LaneComposer({
                   presentation={voicePresentation}
                   isAvailable={voiceInput.isAvailable}
                   disabled={send === null || sending}
-                  onStart={voiceInput.start}
+                  onStart={PERSONAL_SHELL ? voiceInput.startLive : voiceInput.start}
                   onConfirm={voiceInput.stop}
                   keepAsDraft={PERSONAL_SHELL}
                   onCancel={voiceInput.cancel}
@@ -258,98 +260,110 @@ export function LaneComposer({
             </View>
           </ComposerDictationToolbar>
         </View>
-      ) : send === null && text.length === 0 && !voiceInput.isBusy ? (
-        <Text textRole="footnote" className="px-4 py-2 text-foreground-muted">
-          {gt("This connection cannot send")}
-        </Text>
-      ) : (
-        <View className="flex-row items-end gap-1.5 px-3 py-2">
-          <AppTextInput
-            ref={inputRef}
-            className="max-h-40 min-h-11 flex-1 py-2.5"
-            value={text}
-            onChangeText={(next) => setComposerDraftText(draftKey, next)}
-            onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
-            onFocus={() => setEditorFocused(true)}
-            onBlur={() => setEditorFocused(false)}
-            placeholder={send === null ? gt("This connection cannot send") : placeholder}
-            editable={send !== null && !voiceInput.freezesEditor}
-            multiline
-            accessibilityLabel={placeholder}
-          />
-          <ComposerDictationStartAction
-            variant={voicePrimary ? "primary" : "plain"}
-            prominent={voicePrimary}
-            active={touchingVoice || heldVoice}
-            cancelArmed={holdCancelArmed}
-            state={voiceInput.state}
-            isAvailable={voiceInput.isAvailable}
-            disabled={(send === null || sending) && !heldVoice && !touchingVoice}
-            onStart={voiceInput.start}
-            onCancel={voiceInput.cancel}
-            holdTranslationX={holdTranslationX}
-            onTouchRecordingStart={
-              PERSONAL_SHELL
-                ? () => {
-                    setVoiceHoldStartedAsPrimary(baseVoicePrimary);
-                    setTouchingVoice(true);
-                    setHoldCancelArmed(false);
-                    voiceInput.start();
-                  }
-                : undefined
-            }
-            onHoldActive={() => setHeldVoice(true)}
-            onTapRelease={() => {
-              setTouchingVoice(false);
-              setHeldVoice(false);
-              setHoldCancelArmed(false);
-              setVoiceHoldStartedAsPrimary(false);
-            }}
-            onHoldCancelArmed={() => setHoldCancelArmed(true)}
-            onHoldCancelDisarmed={() => setHoldCancelArmed(false)}
-            onHoldLock={() => {
-              setTouchingVoice(false);
-              setHeldVoice(false);
-              setHoldCancelArmed(false);
-              setVoiceHoldStartedAsPrimary(false);
-            }}
-            onHoldRelease={() => {
-              setTouchingVoice(false);
-              setHeldVoice(false);
-              setHoldCancelArmed(false);
-              setVoiceHoldStartedAsPrimary(false);
-              void finishAndSendVoice();
-            }}
-            onHoldCancel={() => {
-              setTouchingVoice(false);
-              setHeldVoice(false);
-              setHoldCancelArmed(false);
-              setVoiceHoldStartedAsPrimary(false);
-              voiceInput.cancel();
-            }}
-          />
-          {showInlineStop ? (
-            <IconButton icon="stop.fill" accessibilityLabel={gt("Stop run")} onPress={onStop} />
-          ) : null}
-          {showStop ? (
-            <IconButton
-              icon="stop.fill"
-              variant="danger"
-              accessibilityLabel={gt("Stop agent")}
-              onPress={onStop}
-            />
-          ) : voicePrimary ? null : (
-            <ComposerActionButton
-              icon={working && PERSONAL_SHELL ? "list.number" : "arrow.up"}
-              accessibilityLabel={working && PERSONAL_SHELL ? destinationLabel : gt("Send")}
-              disabled={send === null || trimmed.length === 0 || sending}
-              onPress={() => {
-                void submitText(trimmed);
+      ) : null}
+      {(!showDictationBar || liveDictation) &&
+        (send === null && text.length === 0 && !voiceInput.isBusy ? (
+          <Text textRole="footnote" className="px-4 py-2 text-foreground-muted">
+            {gt("This connection cannot send")}
+          </Text>
+        ) : (
+          <View className="flex-row items-end gap-1.5 px-3 py-2">
+            <AppTextInput
+              ref={inputRef}
+              className="max-h-40 min-h-11 flex-1 py-2.5"
+              value={liveDictation?.text ?? text}
+              selection={liveDictation?.selection}
+              onChangeText={(next) => {
+                if (!voiceInput.editLiveText(next, liveDictation?.text))
+                  setComposerDraftText(draftKey, next);
               }}
+              onSelectionChange={({ nativeEvent: { selection } }) => {
+                if (!voiceInput.selectLiveText(selection)) setSelection(selection);
+              }}
+              onFocus={() => setEditorFocused(true)}
+              onBlur={() => setEditorFocused(false)}
+              placeholder={send === null ? gt("This connection cannot send") : placeholder}
+              editable={send !== null && (!voiceInput.freezesEditor || liveDictation !== null)}
+              multiline
+              accessibilityLabel={placeholder}
             />
-          )}
-        </View>
-      )}
+            {!liveDictation && (
+              <ComposerDictationStartAction
+                variant={voicePrimary ? "primary" : "plain"}
+                prominent={voicePrimary}
+                active={touchingVoice || heldVoice}
+                cancelArmed={holdCancelArmed}
+                state={voiceInput.state}
+                isAvailable={voiceInput.isAvailable}
+                disabled={(send === null || sending) && !heldVoice && !touchingVoice}
+                onStart={PERSONAL_SHELL ? voiceInput.startLive : voiceInput.start}
+                onCancel={voiceInput.cancel}
+                holdTranslationX={holdTranslationX}
+                onTouchRecordingStart={
+                  PERSONAL_SHELL
+                    ? () => {
+                        setVoiceHoldStartedAsPrimary(baseVoicePrimary);
+                        setTouchingVoice(true);
+                        setHoldCancelArmed(false);
+                        voiceInput.start();
+                      }
+                    : undefined
+                }
+                onHoldActive={() => setHeldVoice(true)}
+                onTapRelease={() => {
+                  voiceInput.enableLiveEditing();
+                  setTouchingVoice(false);
+                  setHeldVoice(false);
+                  setHoldCancelArmed(false);
+                  setVoiceHoldStartedAsPrimary(false);
+                }}
+                onHoldCancelArmed={() => setHoldCancelArmed(true)}
+                onHoldCancelDisarmed={() => setHoldCancelArmed(false)}
+                onHoldLock={() => {
+                  voiceInput.enableLiveEditing();
+                  setTouchingVoice(false);
+                  setHeldVoice(false);
+                  setHoldCancelArmed(false);
+                  setVoiceHoldStartedAsPrimary(false);
+                }}
+                onHoldRelease={() => {
+                  setTouchingVoice(false);
+                  setHeldVoice(false);
+                  setHoldCancelArmed(false);
+                  setVoiceHoldStartedAsPrimary(false);
+                  void finishAndSendVoice();
+                }}
+                onHoldCancel={() => {
+                  setTouchingVoice(false);
+                  setHeldVoice(false);
+                  setHoldCancelArmed(false);
+                  setVoiceHoldStartedAsPrimary(false);
+                  voiceInput.cancel();
+                }}
+              />
+            )}
+            {showInlineStop ? (
+              <IconButton icon="stop.fill" accessibilityLabel={gt("Stop run")} onPress={onStop} />
+            ) : null}
+            {showStop ? (
+              <IconButton
+                icon="stop.fill"
+                variant="danger"
+                accessibilityLabel={gt("Stop agent")}
+                onPress={onStop}
+              />
+            ) : voicePrimary || liveDictation ? null : (
+              <ComposerActionButton
+                icon={working && PERSONAL_SHELL ? "list.number" : "arrow.up"}
+                accessibilityLabel={working && PERSONAL_SHELL ? destinationLabel : gt("Send")}
+                disabled={send === null || trimmed.length === 0 || sending}
+                onPress={() => {
+                  void submitText(trimmed);
+                }}
+              />
+            )}
+          </View>
+        ))}
     </View>
   );
 }

@@ -190,3 +190,98 @@ it("offers recovered words only on return to their owner and appends to the late
     act(() => root.unmount());
   }
 });
+
+it.each(["cancel", "keep", "send"] as const)(
+  "handles manual corrections when live dictation ends with %s",
+  async (action) => {
+    let text = "Please";
+    let selection = { start: 6, end: 6 };
+    const listening = Promise.withResolvers<(text: string) => void>();
+    const session = new VoiceInputSession({
+      recorder: {
+        uri: null,
+        prepareToRecordAsync: async () => {},
+        record: () => {},
+        stop: async () => {},
+      },
+      getTranscriber: () => ({
+        prepare: async () => ({
+          locale: "en-US",
+          transcribe: async () => "",
+          streaming: {
+            start: async ({ onPartial }) => listening.resolve(onPartial),
+            finish: async () => "call John tomorrow",
+          },
+        }),
+      }),
+      requestPermission: async () => ({ granted: true, canAskAgain: true }),
+      configureRecording: async () => {},
+      releaseRecording: async () => {},
+      deleteRecording: () => {},
+      sampleRecording: () => null,
+      publishAudioLevels: () => {},
+      keepAwake: () => () => {},
+    });
+    harness.session = session;
+    const control: { current: ReturnType<typeof useVoiceInputController> | null } = {
+      current: null,
+    };
+    function Probe() {
+      const value = useVoiceInputController({
+        ownerKey: "live-editor",
+        label: "Thread",
+        readDraftMessage: () => text,
+        selection,
+        onChangeDraftMessage: (next) => {
+          text = next;
+        },
+        onEditDraftMessage: (next) => {
+          text = next;
+        },
+        onChangeSelection: (next) => {
+          selection = next;
+        },
+      });
+      useEffect(() => {
+        control.current = value;
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      act(() => root.render(<Probe />));
+      await act(async () => {
+        control.current!.startLive();
+        await listening.promise;
+      });
+      const partial = await listening.promise;
+      act(() => partial("call John"));
+      expect(control.current?.liveDraft?.text).toBe("Please call John");
+      expect(text).toBe("Please");
+      act(() => {
+        control.current!.editLiveText("Please call Joan");
+      });
+      act(() => partial("call John tomorrow"));
+      expect(control.current?.liveDraft?.text).toBe("Please call Joan tomorrow");
+      if (action === "cancel") {
+        act(() => control.current!.cancel());
+        expect(text).toBe("Please Joan");
+      } else if (action === "keep") {
+        await act(async () => {
+          await control.current!.stop();
+        });
+        expect(text).toBe("Please call Joan tomorrow");
+      } else {
+        await act(async () => {
+          const send = await control.current!.finishForSend();
+          expect(send?.text).toBe("Please call Joan tomorrow");
+          expect(text).toBe("Please Joan");
+        });
+      }
+      expect(control.current?.liveDraft).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      session.dispose();
+    }
+  },
+);

@@ -24,7 +24,7 @@ export interface ComposerEditorHandle {
   blur: () => void;
   setSelection: (selection: ComposerEditorSelection) => void;
   /** iOS: resolves once a native edit still in flight has reached `onChangeText`. */
-  flushPendingInput: () => Promise<void>;
+  flushPendingInput: (changedOnly?: boolean) => Promise<void>;
 }
 
 export interface ComposerEditorProps {
@@ -62,7 +62,8 @@ export interface ComposerEditorProps {
   readonly singleLineCentered?: boolean;
   readonly style?: StyleProp<ViewStyle>;
   readonly textStyle?: StyleProp<TextStyle>;
-  readonly onChangeText: (value: string) => void;
+  readonly onChangeText: (value: string, previous?: string) => void;
+  readonly capturePreviousValue?: boolean;
   /**
    * iOS: the owner's reset generation, raised synchronously when it replaces the text outright
    * (send, discard). Native edits the editor made before applying that reset are dropped.
