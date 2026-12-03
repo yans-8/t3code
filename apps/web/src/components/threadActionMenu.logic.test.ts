@@ -230,12 +230,14 @@ describe("applyThreadMenuLayout", () => {
     expect(ids(laidOut)).toHaveLength(ids(items).length);
   });
 
-  it("never hides rename, archive or delete", () => {
+  it("never hides rename but lets archive and delete be hidden", () => {
     const laidOut = applyThreadMenuLayout(items, {
       order: [],
       hidden: ["rename", "archive", "delete", "copy"],
     });
-    expect(ids(laidOut)).toEqual(expect.arrayContaining(["rename", "archive", "delete"]));
+    expect(ids(laidOut)).toContain("rename");
+    expect(ids(laidOut)).not.toContain("archive");
+    expect(ids(laidOut)).not.toContain("delete");
     expect(ids(laidOut)).not.toContain("copy");
   });
 

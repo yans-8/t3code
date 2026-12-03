@@ -468,12 +468,11 @@ export function buildCustomizeThreadMenuItem(
   };
 }
 
-/** Rename, archive and delete can be moved but never hidden. */
-export const THREAD_MENU_ESSENTIAL_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
-  "rename",
-  "archive",
-  "delete",
-]);
+/**
+ * Rename can be moved but never hidden. Archive and delete can be hidden: the thread row has its
+ * own archive button and the command palette keeps both (Yan, 2026-12-03).
+ */
+export const THREAD_MENU_ESSENTIAL_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>(["rename"]);
 
 const SLOT_BY_ITEM_ID: Readonly<Record<string, string>> = {
   unpin: "pin",
