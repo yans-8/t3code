@@ -363,6 +363,11 @@ function openIntentView(
         addonIcon: <ZapIcon className={ADDON_ICON_CLASS} />,
         groups: [{ value: PLAYBOOKS_GROUP, label: resolve(msg("Playbooks")), items: [] }],
       };
+    case "thread-action":
+      return {
+        addonIcon: null,
+        groups: [{ value: intent.value, label: intent.label, items: [] }],
+      };
     case "search":
     case undefined:
       return null;
@@ -2165,6 +2170,15 @@ function OpenCommandPaletteDialog(props: {
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
+  // A thread-menu submenu opened straight from a shortcut reads the thread's live menu, so its
+  // presets and folders match what the context menu shows right now.
+  const threadActionValue = currentView?.groups[0]?.value;
+  const threadActionView = threadActionValue?.startsWith("thread-action:")
+    ? currentThreadActionItems.find(
+        (item): item is CommandPaletteSubmenuItem =>
+          item.kind === "submenu" && item.value === threadActionValue,
+      )
+    : undefined;
   const activeGroups =
     addProjectEnvironmentId !== null &&
     currentView !== null &&
@@ -2190,11 +2204,13 @@ function OpenCommandPaletteDialog(props: {
               ? portForwardItem.groups
               : currentView?.groups[0]?.value === PLAYBOOKS_GROUP
                 ? [{ value: PLAYBOOKS_GROUP, label: gt("Playbooks"), items: playbookItems }]
-                : currentView?.groups[0]?.value === "themes"
-                  ? changeThemeItem.groups
-                  : currentView?.groups[0]?.value === "appearance"
-                    ? changeAppearanceItem.groups
-                    : (currentView?.groups ?? rootGroups);
+                : threadActionView
+                  ? threadActionView.groups
+                  : currentView?.groups[0]?.value === "themes"
+                    ? changeThemeItem.groups
+                    : currentView?.groups[0]?.value === "appearance"
+                      ? changeAppearanceItem.groups
+                      : (currentView?.groups ?? rootGroups);
 
   const isLinkedThreadSearch =
     linkedThreadSearch?.linkedThreads !== undefined && deferredQuery === linkedThreadSearch.query;

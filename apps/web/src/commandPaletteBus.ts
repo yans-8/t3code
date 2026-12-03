@@ -38,6 +38,12 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   }
 }
 
+/** Opens the palette inside one of the open thread's menu submenus, e.g. "thread-action:snooze". */
+export function openThreadActionPalette(value: `thread-action:${string}`, label: string): void {
+  if (!isCommandPaletteMounted()) return;
+  dispatchCommandPalette({ _tag: "OpenThreadAction", value, label });
+}
+
 /** True while the palette popup is on screen, including its closing animation. */
 export function isCommandPaletteOpen(): boolean {
   return (

@@ -60,6 +60,8 @@ const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
   pin: "thread.pin",
   unpin: "thread.pin",
   archive: "thread.archive",
+  unsnooze: "thread.snooze",
+  "mark-unread": "thread.markUnread",
   "regenerate-title": "thread.regenerateTitle",
 };
 

@@ -82,6 +82,8 @@ export type SearchOverlayMode = "command" | "files" | "content";
 
 export type CommandPaletteOpenIntent =
   | { readonly kind: "new-thread-in" | "change-theme" | "playbooks" }
+  /** One of the open thread's menu submenus (snooze, move to folder), by its palette value. */
+  | { readonly kind: "thread-action"; readonly value: string; readonly label: string }
   | {
       readonly kind: "add-project";
       /** The draft a project is being picked for; one with user content moves to it. */
@@ -116,6 +118,7 @@ export type CommandPaletteUiAction =
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenChangeTheme" }
   | { readonly _tag: "OpenPlaybooks" }
+  | { readonly _tag: "OpenThreadAction"; readonly value: string; readonly label: string }
   | {
       readonly _tag: "OpenChildSearch";
       readonly mode: "files" | "content";
@@ -183,6 +186,8 @@ export function reduceCommandPaletteUiState(
       return openWithIntent({ kind: "change-theme" });
     case "OpenPlaybooks":
       return openWithIntent({ kind: "playbooks" });
+    case "OpenThreadAction":
+      return openWithIntent({ kind: "thread-action", value: action.value, label: action.label });
   }
 }
 

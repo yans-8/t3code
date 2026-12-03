@@ -402,7 +402,18 @@ it("persists quick preset order and applies the saved first slot from the compos
     .element(page.getByRole("button", { name: /^Quick/ }))
     .toHaveAttribute("aria-pressed", "true");
   const allModels = page.getByRole("button", { name: "All models…" });
-  (allModels.element() as HTMLElement).focus();
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).toHaveFocus();
+  // Down walks past the presets (skipping the disabled one) to the menu rows.
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(page.getByRole("button", { name: /^Build/ })).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(page.getByRole("link", { name: "Manage presets" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(allModels).toHaveFocus();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.element(page.getByRole("button", { name: /^Quick/ })).toHaveFocus();
+  await userEvent.keyboard("{ArrowUp}");
+  await expect.element(allModels).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}");
   await vi.waitFor(() =>
     expect(document.activeElement?.closest('[aria-label="Model"]')).toBeTruthy(),

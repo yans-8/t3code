@@ -314,8 +314,12 @@ export function QuickPresetPicker(props: {
           return;
         }
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        // Up and down walk the presets and then the menu rows below them, so All models is
+        // reachable without the mouse; Right on it opens the model columns.
         const buttons = Array.from(
-          event.currentTarget.querySelectorAll<HTMLElement>("[data-quick-preset]:not(:disabled)"),
+          event.currentTarget.querySelectorAll<HTMLElement>(
+            "[data-quick-preset]:not(:disabled), [data-quick-menu-item]",
+          ),
         );
         if (!buttons.length) return;
         const index = buttons.indexOf(event.target as HTMLElement);
@@ -530,6 +534,7 @@ export function QuickPresetPicker(props: {
       {!edit ? (
         <div className="mt-auto grid shrink-0 border-t border-border/70 p-1">
           <Link
+            data-quick-menu-item
             to="/usage"
             search={{
               view: "limits",
@@ -543,6 +548,7 @@ export function QuickPresetPicker(props: {
           <button
             type="button"
             data-model-cascade-trigger
+            data-quick-menu-item
             aria-expanded={props.catalogOpen}
             onPointerEnter={(event) => {
               if (event.pointerType !== "mouse") return;

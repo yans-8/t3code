@@ -27,6 +27,7 @@ import {
   RuntimeMode,
 } from "@t3tools/contracts";
 import {
+  canSnooze,
   effectiveSnoozed,
   snoozeWakeLabel,
   threadWokeAt,
@@ -38,6 +39,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { useAcknowledgeThreadWoke, useThreadActions } from "../../hooks/useThreadActions";
 import { settleAndAdvance } from "../../settleAndAdvance";
+import { openThreadActionPalette } from "../../commandPaletteBus";
+import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import { canMarkLatestRunUnread } from "../threadActionMenu.logic";
 import { archiveThreadWithConfirmation } from "../../hooks/useThreadActionMenu";
 import { getClientSettings } from "../../hooks/useSettings";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
@@ -197,7 +201,14 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const messages = useMessages();
   const navigate = useNavigate();
   const router = useRouter();
-  const { settleThread, pinThread, confirmAndUnpinThread, archiveThread } = useThreadActions();
+  const {
+    settleThread,
+    pinThread,
+    confirmAndUnpinThread,
+    archiveThread,
+    unsnoozeThread,
+    markThreadUnread,
+  } = useThreadActions();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canTriageThread = !useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const switchGitRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
@@ -750,6 +761,36 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         confirm: getClientSettings().confirmThreadArchive,
         archiveThread,
       });
+    },
+    // Snooze opens the thread's snooze presets in the palette (Custom… there is the date and
+    // time picker); on a snoozed thread the same keys wake it, like Settle and Pin toggle.
+    "thread.snooze": () => {
+      if (!threadTriagePermitted(environmentId)) return false;
+      if (!activeThreadShell || !activeThreadRef || !serverConfigLoaded) return;
+      const now = new Date().toISOString();
+      if (effectiveSnoozed(activeThreadShell, { now })) {
+        void unsnoozeThread(activeThreadRef).then(
+          toastThreadActionFailure(m(msg("Failed to wake thread"))),
+        );
+        return;
+      }
+      if (!canSnooze(activeThreadShell, { now })) return;
+      openThreadActionPalette("thread-action:snooze", m(msg("Snooze")));
+    },
+    "thread.markUnread": () => {
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (!activeThreadShell || !activeThreadRef) return;
+      if (
+        !canMarkLatestRunUnread(activeThreadShell.latestRun) ||
+        !threadRuntimeCanArchive(activeThreadShell.runtime)
+      )
+        return;
+      markThreadUnread(activeThreadRef);
+    },
+    "thread.moveToFolder": () => {
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
+      if (!activeThreadShell || !activeThreadRef) return;
+      openThreadActionPalette("thread-action:move-to-folder", m(msg("Move to folder")));
     },
     "thread.regenerateTitle": () => {
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
