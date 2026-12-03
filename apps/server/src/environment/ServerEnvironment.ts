@@ -249,7 +249,6 @@ export const make = Effect.gen(function* () {
       webPush: true,
       hostClientSettings: true,
       playbookSettingsMutation: true,
-      recordings: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
       worktreesDirectory: true,

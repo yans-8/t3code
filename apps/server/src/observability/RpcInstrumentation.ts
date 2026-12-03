@@ -101,8 +101,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.webPushUnsubscribe]: "webPush",
   [WS_METHODS.webPushSendTest]: "webPush",
   [WS_METHODS.serverGetHostClientSettings]: "server",
-  [WS_METHODS.serverImportRecordings]: "server",
-  [WS_METHODS.serverGetRecording]: "server",
   [WS_METHODS.serverGetTraceDiagnostics]: "server",
   [WS_METHODS.serverGetProcessDiagnostics]: "server",
   [WS_METHODS.serverGetHostResources]: "server",

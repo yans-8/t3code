@@ -1739,7 +1739,6 @@ function ThreadDetailBody(
                     <EmailSendEvidence threadRef={props.selectedThreadDetailRef}>
                       <ColumnWidth width={columnWidth}>
                         <ThreadFeed
-                          listHeaderAccessory={personal.feedHeader}
                           toolCallVisibility={toolCallVisibility}
                           environmentId={props.environmentId}
                           threadId={props.selectedThread.id}

@@ -11,7 +11,6 @@ const reactTests = [
   "src/features/personal/FocusedApprovalContent.test.tsx",
   "src/features/personal/FocusedApprovalEntry.test.tsx",
   "src/features/personal/today/TodayTidySection.test.tsx",
-  "src/features/personal/today/TodayRecordingsSection.test.tsx",
   "src/features/threads/LinkedThreadSheet.test.tsx",
   "src/native/SelectableMarkdownText.test.tsx",
   "src/features/workflows/WorkflowStepCard.test.tsx",

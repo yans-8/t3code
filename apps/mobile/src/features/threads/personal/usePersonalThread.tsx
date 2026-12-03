@@ -5,7 +5,6 @@ import { setAutoContinueChain } from "@t3tools/client-runtime/personal/quick-rep
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
-  recordingIdOfThread,
   type EnvironmentId,
   type MessageId,
   type ServerConfig,
@@ -32,7 +31,6 @@ import type { MessageActionTarget, PersonalThreadActions } from "./PersonalThrea
 import { readingKeyFor } from "./readingKey";
 import { toggleReadAloud, useReadingKey } from "./readAloudPlayer";
 import { ReadingStopButton } from "./ReadingStopButton";
-import { RecordingThreadCard } from "./RecordingThreadCard";
 import { ThreadReopenCard } from "./ThreadReopenCard";
 import { usePersonalThreadSettings } from "./useHostClientSettings";
 
@@ -159,25 +157,6 @@ export function usePersonalThread(input: {
       />
     ) : null;
 
-  const recordingId = recordingIdOfThread(input.shell.source);
-  const recordingStarted =
-    messages.length > 0 ||
-    input.shell.latestRun !== null ||
-    input.shell.latestUserMessageAt !== null;
-  const feedHeader: ReactNode =
-    recordingId !== null && !input.draft ? (
-      <RecordingThreadCard
-        environmentId={input.environmentId}
-        threadId={input.shell.id}
-        recordingId={recordingId}
-        threadTitle={input.shell.title}
-        started={recordingStarted}
-        canOperate={canOperate}
-        followUpPrompt={config?.settings.recordingsFollowUpPrompt ?? ""}
-        onDraftFollowUp={send}
-      />
-    ) : null;
-
   const composerTop: ReactNode =
     input.draft || !contextContinue ? null : (
       <ComposerPersonalBar
@@ -248,7 +227,6 @@ export function usePersonalThread(input: {
 
   return {
     actions,
-    feedHeader,
     feedFooter,
     composerTop: (
       <>

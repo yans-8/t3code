@@ -3,8 +3,6 @@ import {
   type EndOfDayReason,
   type EndOfDayRow,
 } from "@t3tools/client-runtime/personal/end-of-day";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { recordingIdOfThread } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../../i18n/messages";
@@ -114,68 +112,6 @@ export function formatUpcomingTime(at: string, nowMs: number, locale: string): s
   if (date.toDateString() === now.toDateString()) return time;
   const day = cachedFormat(weekdayFormats, locale, { weekday: "short" }).format(date);
   return `${day} ${time}`;
-}
-
-export interface RecordingAwaitingFollowUp {
-  readonly thread: EnvironmentThreadShell;
-  readonly recordingId: string;
-}
-
-/**
- * Recording threads nobody has written in yet: the import opened them without an agent turn,
- * so they wait for Draft follow-up or Dismiss. Newest first.
- */
-export function recordingsAwaitingFollowUp(
-  threads: ReadonlyArray<EnvironmentThreadShell>,
-): ReadonlyArray<RecordingAwaitingFollowUp> {
-  return threads
-    .flatMap((thread): RecordingAwaitingFollowUp[] => {
-      if (thread.archivedAt !== null || thread.deletedAt !== null) return [];
-      if (thread.latestRun !== null || thread.latestUserMessageAt !== null) return [];
-      const recordingId = recordingIdOfThread(thread.source);
-      return recordingId === null ? [] : [{ thread, recordingId }];
-    })
-    .sort((left, right) => right.thread.createdAt.localeCompare(left.thread.createdAt));
-}
-
-/** How often focusing Today may ask one host to import recordings. */
-export const RECORDINGS_IMPORT_INTERVAL_MS = 10 * 60 * 1000;
-
-/**
- * Whether an import for `key` is due, and records it as started when it is. A changed command
- * or project is a new key, so it imports right away. Pass `force: true` on pull-to-refresh.
- */
-export function claimRecordingsImport(
-  lastImportAt: Map<string, number>,
-  key: string,
-  nowMs: number,
-  force = false,
-): boolean {
-  if (!force) {
-    const last = lastImportAt.get(key);
-    if (last !== undefined && nowMs - last < RECORDINGS_IMPORT_INTERVAL_MS) return false;
-  }
-  lastImportAt.set(key, nowMs);
-  return true;
-}
-
-/** Clears the throttle slot after a failed import so the next focus or pull retries immediately. */
-export function releaseRecordingsImport(lastImportAt: Map<string, number>, key: string): void {
-  lastImportAt.delete(key);
-}
-
-export function sharePendingRecordingRequest<T>(
-  pending: Map<string, Promise<T>>,
-  key: string,
-  request: () => Promise<T>,
-): Promise<T> {
-  const active = pending.get(key);
-  if (active !== undefined) return active;
-  const started = Promise.resolve()
-    .then(request)
-    .finally(() => pending.delete(key));
-  pending.set(key, started);
-  return started;
 }
 
 /** Toggles `key` in a set without mutating it. */

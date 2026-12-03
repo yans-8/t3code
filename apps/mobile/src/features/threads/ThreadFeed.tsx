@@ -452,8 +452,6 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
-  /** Shown above the conversation, such as a recording thread's card. */
-  readonly listHeaderAccessory?: ReactNode;
   /** Shown after the conversation, such as the reopen card. */
   readonly listFooterAccessory?: ReactNode;
 }
@@ -4772,7 +4770,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 {props.historyControls ? (
                   <ThreadFeedLoadEarlierControl {...props.historyControls} />
                 ) : null}
-                {props.listHeaderAccessory}
               </>
             }
             ListFooterComponent={

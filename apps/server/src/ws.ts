@@ -194,7 +194,6 @@ import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
 import * as WebPush from "./webPush/WebPush.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
-import * as Recordings from "./recordings/Recordings.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
@@ -1634,7 +1633,6 @@ export const layerWsRpc = (
       const voiceReading = yield* VoiceReading.VoiceReading;
       const webPush = yield* WebPush.WebPush;
       const hostClientSettings = yield* HostClientSettings.HostClientSettings;
-      const recordings = yield* Recordings.Recordings;
       const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
       const textGenerators = yield* TextGenerators.TextGenerators;
       const sourceControlRepositories =
@@ -2909,8 +2907,6 @@ export const layerWsRpc = (
         [WS_METHODS.webPushUnsubscribe]: (input) => webPush.unsubscribe(input),
         [WS_METHODS.webPushSendTest]: (input) => webPush.sendTest(input),
         [WS_METHODS.serverGetHostClientSettings]: (_input) => hostClientSettings.read,
-        [WS_METHODS.serverImportRecordings]: (_input) => recordings.importNew(),
-        [WS_METHODS.serverGetRecording]: (input) => recordings.get(input.id),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({
             traceFilePath: config.serverTracePath,

@@ -871,7 +871,6 @@ function PresetsSection(props: { readonly targets: ReturnType<typeof useConnecte
 
 function HostCommandsSection(props: { readonly targets: ReturnType<typeof useConnectedSettings> }) {
   const gt = useGT();
-  const projects = useAtomValue(environmentProjects.projectsAtom);
   if (props.targets.length === 0) return null;
   return (
     <SettingsSection
@@ -882,11 +881,6 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
     >
       {props.targets.map((target, index) => {
         const settings = target.config.settings;
-        const recordingsProject = projects.find(
-          (project) =>
-            project.environmentId === target.environmentId &&
-            project.id === settings.recordingsProject,
-        );
         return (
           <View key={target.environmentId} className="bg-grouped-card">
             {index > 0 ? <RowDivider /> : null}
@@ -895,17 +889,6 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
               label={gt("Conversation search")}
               description={target.label}
               detail={settings.conversationSearchCommand === "" ? gt("Off") : gt("On")}
-            />
-            <RowDivider />
-            <ListRowLayout
-              icon="mic"
-              label={gt("Recordings")}
-              description={target.label}
-              detail={
-                settings.recordingsCommand === "" || settings.recordingsProject === ""
-                  ? gt("Off")
-                  : (recordingsProject?.title ?? gt("On"))
-              }
             />
           </View>
         );

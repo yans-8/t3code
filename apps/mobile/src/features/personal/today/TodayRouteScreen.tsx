@@ -7,7 +7,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
-import { RefreshControl } from "../../../components/ui/RefreshControl";
 import { ScreenScrollView as ScrollView } from "../../../components/ui/ScreenScrollView";
 import { Toast } from "../../../components/ui/Toast";
 import { useContentTopInset } from "../../../components/ui/useBarInset";
@@ -15,14 +14,12 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { useProjects } from "../../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../../state/threads";
 import { useAtomValueWhileVisible, useHomeRouteVisible } from "../../home/home-route-visibility";
-import { useThreadListActions } from "../../home/useThreadListActions";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
 import { useSelectWorkspaceTab } from "../../layout/workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 import { SettingsScreen } from "../../settings/components/SettingsScreen";
 import { usePersonalClientSettings } from "../personalSettings";
 import { TodayEndOfDaySection } from "./TodayEndOfDaySection";
-import { TodayRecordingsSection } from "./TodayRecordingsSection";
 import { TodayTidySection } from "./TodayTidySection";
 import type { TodayToast } from "./today.logic";
 
@@ -56,12 +53,9 @@ export function TodayRouteScreen() {
   );
   const openDetail = useOpenWorkspaceDetail();
   const selectTab = useSelectWorkspaceTab();
-  const { archiveThread } = useThreadListActions();
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const lastReselectRef = useRef(reselectRevision);
-  const recordingsRefreshRef = useRef<(() => Promise<void>) | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [activeToast, setActiveToast] = useState<ActiveTodayToast | null>(null);
   const nextToastId = useRef(0);
 
@@ -86,13 +80,6 @@ export function TodayRouteScreen() {
   const showToast = useCallback((toast: TodayToast) => {
     nextToastId.current += 1;
     setActiveToast({ id: nextToastId.current, toast });
-  }, []);
-
-  const handleRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await Promise.resolve()
-      .then(() => recordingsRefreshRef.current?.())
-      .finally(() => setRefreshing(false));
   }, []);
 
   const openThread = (environmentId: string, threadId: string) =>
@@ -136,20 +123,7 @@ export function TodayRouteScreen() {
                 contentContainerStyle={{
                   paddingBottom: footer ? 18 : Math.max(bottomClearance, 18) + 18,
                 }}
-                refreshControl={
-                  <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
-                }
               >
-                <TodayRecordingsSection
-                  threads={threads}
-                  nowMs={nowMs}
-                  onOpenThread={openThread}
-                  onArchiveThread={archiveThread}
-                  onToast={showToast}
-                  onRegisterRefresh={(fn) => {
-                    recordingsRefreshRef.current = fn;
-                  }}
-                />
                 {tidy}
                 <TodayEndOfDaySection
                   threads={threads}
