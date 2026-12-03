@@ -595,6 +595,9 @@ export function ComposerSpeedButton(props: {
   const choices = speedSelect ? selectableProviderOptionChoices(speedSelect) : [];
   const value = speedSelect ? traits.selectValue(speedSelect) : null;
   const current = choices.find((choice) => choice.id === value);
+  const standard = choices.find(
+    (choice) => choice.id === "default" || choice.id === "standard" || choice.label === "Standard",
+  );
   const fast = choices.find((choice) => choice.label === "Fast");
   const active = speedSelect
     ? current?.id === fast?.id && fast !== undefined
@@ -606,6 +609,24 @@ export function ComposerSpeedButton(props: {
   });
   const controlProps = { size: props.size, disabled: props.disabled };
 
+  const next = active ? standard : fast;
+  if (speedSelect && choices.length === 2 && standard && fast && next) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <ComposerControl
+            {...controlProps}
+            aria-label={label}
+            aria-pressed={active}
+            onClick={() => traits.changeSelect(speedSelect, next.id)}
+          />
+        }
+        label={tooltip}
+      >
+        {icon}
+      </SharedTooltipTrigger>
+    );
+  }
   if (speedSelect && choices.length > 1) {
     return (
       <Menu>
