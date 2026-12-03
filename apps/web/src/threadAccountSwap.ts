@@ -35,7 +35,7 @@ export function writeSwapHistory(storage: Storage, key: string, entries: readonl
 export function planThreadAccountSwap(input: {
   threads: readonly OrchestrationV2ThreadShell[];
   source: ProviderInstanceEntry;
-  destination: ProviderInstanceEntry;
+  destination: ProviderInstanceEntry | undefined;
   accounts: readonly ProviderInstanceEntry[];
   presets: readonly ModelPreset[];
   project: string;
@@ -43,7 +43,7 @@ export function planThreadAccountSwap(input: {
   folderIds: ReadonlySet<string>;
 }) {
   const { source, destination, accounts, presets } = input;
-  if (source.instanceId === destination.instanceId) return [];
+  if (source.instanceId === destination?.instanceId) return [];
   const tierMatches = (before: ModelSelection, preset: ModelSelection) => {
     if (before.model !== preset.model) return false;
     const reasoning =
@@ -63,11 +63,14 @@ export function planThreadAccountSwap(input: {
       ),
     );
   const sourcePresets = providerPresets(source);
-  const targetPresets = providerPresets(destination);
+  const targetPresets = destination ? providerPresets(destination) : [];
 
   return input.threads.flatMap<
     | (SwapEntry & { reason: null })
-    | (Omit<SwapEntry, "after"> & { after: null; reason: "busy" | "unmatched" })
+    | (Omit<SwapEntry, "after"> & {
+        after: null;
+        reason: "busy" | "unmatched" | "choose-destination";
+      })
   >((thread) => {
     const before = thread.modelSelection;
     if (
@@ -86,6 +89,8 @@ export function planThreadAccountSwap(input: {
       ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status)
     )
       return [{ id, title, before, after: null, reason: "busy" as const }];
+
+    if (!destination) return [{ id, title, before, after: null, reason: "choose-destination" }];
 
     let after: ModelSelection | undefined;
     if (source.driverKind === destination.driverKind) {

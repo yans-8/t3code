@@ -9,7 +9,7 @@ import { T, useGT } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 import { create } from "zustand";
 
-import { useEnvironmentModelPresets, usePrimarySettings } from "../hooks/useSettings";
+import { useEnvironmentModelPresets, useEnvironmentSettings } from "../hooks/useSettings";
 import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
 import { resolveModelPresetState } from "../modelPresets";
 import { isProviderInstancePickerReady, providerInstanceEntriesFor } from "../providerInstances";
@@ -36,17 +36,25 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 
-const useSwapDialog = create<{ open: boolean }>(() => ({ open: false }));
+const ALL_ACCOUNTS = "*";
+const useSwapDialog = create<{ open: boolean; environmentId?: EnvironmentId; from?: string }>(
+  () => ({ open: false }),
+);
 
-export function openThreadAccountSwap() {
-  useSwapDialog.setState({ open: true });
+export function openThreadAccountSwap(options?: { environmentId: EnvironmentId; from?: string }) {
+  useSwapDialog.setState({ open: true, ...options }, true);
 }
 
 export function ThreadAccountSwapDialogHost() {
-  const open = useSwapDialog((state) => state.open);
-  const environmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const { open, environmentId: requestedEnvironment, from } = useSwapDialog();
+  const primaryEnvironment = useAtomValue(primaryEnvironmentIdAtom);
+  const environmentId = requestedEnvironment ?? primaryEnvironment;
   return open && environmentId ? (
-    <ThreadAccountSwapDialog key={environmentId} environmentId={environmentId} />
+    <ThreadAccountSwapDialog
+      key={environmentId}
+      environmentId={environmentId}
+      initialFrom={from ?? ""}
+    />
   ) : null;
 }
 
@@ -72,9 +80,15 @@ function Filter(props: {
   );
 }
 
-function ThreadAccountSwapDialog({ environmentId }: { environmentId: EnvironmentId }) {
+function ThreadAccountSwapDialog({
+  environmentId,
+  initialFrom,
+}: {
+  environmentId: EnvironmentId;
+  initialFrom: string;
+}) {
   const gt = useGT();
-  const settings = usePrimarySettings();
+  const settings = useEnvironmentSettings(environmentId);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
   const accounts = providerInstanceEntriesFor(providers, settings, null);
   const presets = useEnvironmentModelPresets(environmentId);
@@ -85,7 +99,7 @@ function ThreadAccountSwapDialog({ environmentId }: { environmentId: Environment
     reportFailure: false,
   });
 
-  const [from, setFrom] = useState("");
+  const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState("");
   const [project, setProject] = useState("");
   const [folder, setFolder] = useState("");
@@ -121,21 +135,23 @@ function ThreadAccountSwapDialog({ environmentId }: { environmentId: Environment
     for (const item of snapshot.projects) projectLabels.set(item.id, item.title);
   }
   const folders = settings.threadFolders;
-  const source = accounts.find(({ instanceId }) => instanceId === from);
+  const scopedThreads = [...threads.values()];
+  const folderIds = new Set(folders.map(({ id }) => id));
   const destination = accounts.find(({ instanceId }) => instanceId === to);
-  const preview =
-    source && destination
-      ? planThreadAccountSwap({
-          threads: [...threads.values()],
-          source,
-          destination,
-          accounts,
-          presets,
-          project,
-          folder,
-          folderIds: new Set(folders.map(({ id }) => id)),
-        })
-      : [];
+  const preview = accounts
+    .filter(({ instanceId }) => from === ALL_ACCOUNTS || instanceId === from)
+    .flatMap((source) =>
+      planThreadAccountSwap({
+        threads: scopedThreads,
+        source,
+        destination,
+        accounts,
+        presets,
+        project,
+        folder,
+        folderIds,
+      }),
+    );
   const selected = preview.flatMap(({ id, title, before, after }) =>
     after && !excluded.has(id) ? [{ id, title, before, after }] : [],
   );
@@ -209,6 +225,7 @@ function ThreadAccountSwapDialog({ environmentId }: { environmentId: Environment
               }}
             >
               <option value="">{gt("Choose an account")}</option>
+              <option value={ALL_ACCOUNTS}>{gt("All")}</option>
               {accounts.map((account) => (
                 <option key={account.instanceId} value={account.instanceId}>
                   {account.displayName}
@@ -270,14 +287,14 @@ function ThreadAccountSwapDialog({ environmentId }: { environmentId: Environment
               {archived.error}
             </p>
           )}
-          {source && destination && preview.length === 0 && !archived.isLoading && (
+          {from && preview.length === 0 && !archived.isLoading && (
             <p className="mt-3 text-sm text-muted-foreground">
               <T>No matching threads.</T>
             </p>
           )}
           {preview.length > 0 && (
             <ul className="mt-3 max-h-64 divide-y overflow-y-auto rounded-md border">
-              {preview.map(({ id, title, after, reason }) => (
+              {preview.map(({ id, title, before, after, reason }) => (
                 <li key={id}>
                   <label className="flex items-start gap-2 px-3 py-2 text-sm">
                     <input
@@ -303,6 +320,9 @@ function ThreadAccountSwapDialog({ environmentId }: { environmentId: Environment
                             preset: { id: "preview", name: title, modelSelection: after },
                             entries: accounts,
                           }).summary
+                        ) : reason === "choose-destination" ? (
+                          accounts.find(({ instanceId }) => instanceId === before.instanceId)
+                            ?.displayName
                         ) : reason === "busy" ? (
                           <T>Work in progress</T>
                         ) : (
