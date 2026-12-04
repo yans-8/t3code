@@ -1344,7 +1344,7 @@ it.effect("publishes confirmed vocabulary to both authenticated config subscribe
         getDescriptor: Effect.succeed({
           environmentId: EnvironmentId.make("vocabulary-test"),
           label: "Vocabulary test",
-          platform: { os: "macos", arch: "arm64" },
+          platform: { os: "darwin", arch: "arm64" },
           serverVersion: "0.0.0",
           capabilities: { repositoryIdentity: false, voiceVocabulary: true },
         }),
