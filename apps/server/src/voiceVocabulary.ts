@@ -1,0 +1,42 @@
+import * as NodeOS from "node:os";
+import { SuperwhisperVocabularyError, VoiceVocabularyTerms } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+const decodeVocabulary = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ vocabulary: VoiceVocabularyTerms })),
+);
+
+export const readSuperwhisperVocabulary = Effect.fn("voiceVocabulary.readSuperwhisper")(function* (
+  homeDirectory: string = NodeOS.homedir(),
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const settingsPath = path.join(
+    homeDirectory,
+    "Documents",
+    "superwhisper",
+    "settings",
+    "settings.json",
+  );
+  const content = yield* fileSystem.readFileString(settingsPath).pipe(
+    Effect.mapError(
+      () =>
+        new SuperwhisperVocabularyError({
+          message:
+            "Could not read Superwhisper settings on this host. Check that Superwhisper is installed and its settings are available.",
+        }),
+    ),
+  );
+  const { vocabulary } = yield* decodeVocabulary(content).pipe(
+    Effect.mapError(
+      () =>
+        new SuperwhisperVocabularyError({
+          message: "The Superwhisper vocabulary could not be read.",
+        }),
+    ),
+  );
+  return { terms: vocabulary };
+});

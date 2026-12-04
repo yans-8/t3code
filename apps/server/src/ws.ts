@@ -37,6 +37,8 @@ import {
   AuthFilesystemWriteScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  DEFAULT_VOICE_VOCABULARY,
   type AuthEnvironmentScope,
   ProviderDriverKind,
   type ScheduledTaskListResult,
@@ -193,6 +195,7 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
+import { readSuperwhisperVocabulary } from "./voiceVocabulary.ts";
 import * as WebPush from "./webPush/WebPush.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as ThreadTitleRegeneration from "./orchestration-v2/ThreadTitleRegenerationService.ts";
@@ -1597,6 +1600,15 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const redactSettings = (
+        settings: Parameters<typeof ServerSettings.redactServerSettingsForClient>[0],
+      ) =>
+        ServerSettings.redactServerSettingsForClient(
+          currentSession.scopes.includes(AuthSettingsWriteScope)
+            ? settings
+            : { ...settings, voiceVocabulary: DEFAULT_VOICE_VOCABULARY },
+          settingsClient,
+        );
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -1906,10 +1918,7 @@ export const layerWsRpc = (
               options.catalogDigests,
             )
           : commandProviders;
-        const settings = ServerSettings.redactServerSettingsForClient(
-          yield* serverSettings.getSettings,
-          settingsClient,
-        );
+        const settings = redactSettings(yield* serverSettings.getSettings);
         const environment = yield* serverEnvironment.getDescriptor;
         const auth = yield* serverAuth.getDescriptor();
         const scratchWorkspaceRoot = yield* managedFolders.scratchRoot;
@@ -2906,9 +2915,7 @@ export const layerWsRpc = (
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
         [WS_METHODS.serverGetSettings]: (_input) =>
-          Effect.map(serverSettings.getSettings, (settings) =>
-            ServerSettings.redactServerSettingsForClient(settings, settingsClient),
-          ),
+          Effect.map(serverSettings.getSettings, redactSettings),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({ patch, providerInstanceMutation }) {
@@ -2921,8 +2928,11 @@ export const layerWsRpc = (
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-            return ServerSettings.redactServerSettingsForClient(settings, settingsClient);
+            return redactSettings(settings);
           }),
+        [WS_METHODS.serverGetSuperwhisperVocabulary]: (_input) => readSuperwhisperVocabulary(),
+        [WS_METHODS.serverUpdateVoiceVocabulary]: ({ expected, vocabulary }) =>
+          serverSettings.updateVoiceVocabulary(expected, vocabulary),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverSearchConversations]: (input) =>
@@ -3735,9 +3745,7 @@ export const layerWsRpc = (
                     )
                   : Stream.empty;
               const settingsUpdates = settingsChanges.pipe(
-                Stream.map((settings) =>
-                  ServerSettings.redactServerSettingsForClient(settings, settingsClient),
-                ),
+                Stream.map(redactSettings),
                 Stream.map((settings) => ({
                   version: 1 as const,
                   type: "settingsUpdated" as const,

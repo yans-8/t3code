@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   DEFAULT_SERVER_SETTINGS,
+  DEFAULT_VOICE_VOCABULARY,
   globalIdleCompaction,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -150,6 +151,24 @@ function strictSecretReferencePaths(
 }
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings", (it) => {
+  it.effect("publishes confirmed vocabulary and rejects a second device's stale snapshot", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const initial = (yield* service.getSettings).voiceVocabulary;
+      assert.deepEqual(initial, DEFAULT_VOICE_VOCABULARY);
+      const first = { ...initial, enabled: true, manual: ["Scale AI"], imported: ["Claude"] };
+      yield* service.updateVoiceVocabulary(initial, first);
+
+      const next = { ...first, imported: [] };
+      yield* service.updateVoiceVocabulary(first, next);
+      const conflict = yield* service
+        .updateVoiceVocabulary(first, { ...first, manual: ["Other device"] })
+        .pipe(Effect.flip);
+      assert.equal(conflict.operation, "voice-vocabulary-conflict");
+      assert.deepEqual((yield* service.getSettings).voiceVocabulary, next);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect(
     "renames a model preset on the latest list without replacing another client's edit",
     () =>

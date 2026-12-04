@@ -1875,6 +1875,16 @@ export function createServerEnvironmentAtoms<R, E>(
       concurrency: configConcurrency,
     }),
     updateSettings,
+    getSuperwhisperVocabulary: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-superwhisper-vocabulary",
+      tag: WS_METHODS.serverGetSuperwhisperVocabulary,
+    }),
+    updateVoiceVocabulary: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:update-voice-vocabulary",
+      tag: WS_METHODS.serverUpdateVoiceVocabulary,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+    }),
     mutateProviderInstance: updateSettings,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:acp-registry:prepare",

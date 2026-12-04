@@ -1636,6 +1636,24 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+export const VoiceVocabularyTerms = Schema.Array(
+  TrimmedNonEmptyString.check(Schema.isMaxLength(160)),
+).check(Schema.isMaxLength(1_000));
+
+export const VoiceVocabulary = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  manual: VoiceVocabularyTerms.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  imported: VoiceVocabularyTerms.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  excluded: VoiceVocabularyTerms.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+});
+export type VoiceVocabulary = typeof VoiceVocabulary.Type;
+export const DEFAULT_VOICE_VOCABULARY = Schema.decodeSync(VoiceVocabulary)({});
+
+export class SuperwhisperVocabularyError extends Schema.TaggedError<SuperwhisperVocabularyError>()(
+  "SuperwhisperVocabularyError",
+  { message: Schema.String },
+) {}
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1665,6 +1683,9 @@ export const ServerSettings = Schema.Struct({
    * audio. Empty reads replies with the system voice.
    */
   voiceReadingCommand: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  voiceVocabulary: VoiceVocabulary.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_VOCABULARY)),
+  ),
   /**
    * Sends a push to every subscribed browser when a thread starts needing the user (an approval,
    * a question, or no progress for `webPushStuckMinutes`). Off sends nothing.
@@ -2058,6 +2079,7 @@ export const ServerSettingsOperation = Schema.Literals([
   "write-file",
   "prepare-directory",
   "write-managed-setting",
+  "voice-vocabulary-conflict",
   "use-disallowed-provider",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
@@ -2084,6 +2106,9 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   override get message(): string {
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
+    }
+    if (this.operation === "voice-vocabulary-conflict") {
+      return "Vocabulary changed on another device. Review the current list and try again.";
     }
     if (this.operation === "use-disallowed-provider") {
       return disallowedProviderMessage(
@@ -2172,6 +2197,7 @@ export const ServerSettingsPatch = Schema.Struct({
   conversationSearchCommand: Schema.optionalKey(TrimmedString),
   linkPreviewCommand: Schema.optionalKey(TrimmedString),
   voiceReadingCommand: Schema.optionalKey(TrimmedString),
+  voiceVocabulary: Schema.optionalKey(VoiceVocabulary),
   webPushEnabled: Schema.optionalKey(Schema.Boolean),
   webPushStuckMinutes: Schema.optionalKey(StuckThreadMinutes),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
@@ -2324,9 +2350,15 @@ export const ServerSettingsPatch = Schema.Struct({
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
-/** The theme service sets theme defaults after it validates them, so clients cannot. */
+/** Theme and vocabulary updates use dedicated server methods. */
 export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
-  Struct.omit(["defaultTheme", "defaultThemeSetAt", "defaultAppearance", "defaultAppearanceSetAt"]),
+  Struct.omit([
+    "defaultTheme",
+    "defaultThemeSetAt",
+    "defaultAppearance",
+    "defaultAppearanceSetAt",
+    "voiceVocabulary",
+  ]),
 );
 
 /** The host runs saved project scripts, some without anyone asking: on worktree creation and on settle. */

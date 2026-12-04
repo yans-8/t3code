@@ -17,6 +17,7 @@ import {
   type WorkflowStep,
   AuthSessionId,
   AuthSourceControlWriteScope,
+  AuthSettingsWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
@@ -1301,6 +1302,113 @@ it.effect.each([
         ),
       ),
     ),
+);
+
+it.effect("publishes confirmed vocabulary to both authenticated config subscribers", () =>
+  Effect.gen(function* () {
+    const configRpcs = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<
+          keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+          typeof WS_METHODS.subscribeServerConfig | typeof WS_METHODS.serverUpdateVoiceVocabulary
+        > =>
+          tag !== WS_METHODS.subscribeServerConfig &&
+          tag !== WS_METHODS.serverUpdateVoiceVocabulary,
+      ),
+    );
+    const dependencies = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({
+        resolveAvailableEditors: () => Effect.succeed([]),
+        resolveFileManagerRevealKind: () => Effect.undefined,
+      }),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({
+        getProviders: Effect.succeed([]),
+        streamChanges: Stream.never,
+      }),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({ resolveTargets: () => Effect.succeed([]) }),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({
+        resolveAvailable: () => Effect.succeed([]),
+        resolve: () => Effect.succeed([]),
+      }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+        scratchRoot: Effect.succeedNone,
+        namedProjectsRoot: process.cwd(),
+      }),
+      Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getDescriptor: Effect.succeed({
+          environmentId: EnvironmentId.make("vocabulary-test"),
+          label: "Vocabulary test",
+          platform: { os: "macos", arch: "arm64" },
+          serverVersion: "0.0.0",
+          capabilities: { repositoryIdentity: false, voiceVocabulary: true },
+        }),
+      }),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+        getDescriptor: () =>
+          Effect.succeed({
+            policy: "loopback-browser",
+            bootstrapMethods: [],
+            sessionMethods: ["browser-session-cookie"],
+            sessionCookieName: "vocabulary-test-session",
+          }),
+      }),
+    );
+    const browser = yield* ServerBrowser.ServerBrowser;
+    const connect = Effect.fnUntraced(function* (subject: string) {
+      const client = yield* RpcTest.makeClient(configRpcs).pipe(
+        Effect.provide(
+          layerWsRpc(
+            {
+              sessionId: AuthSessionId.make(subject),
+              subject,
+              method: "bearer-access-token",
+              scopes: [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+            },
+            {},
+            browser,
+            () => Effect.void,
+            { secretReferences: true },
+          ).pipe(Layer.provide(dependencies)),
+        ),
+      );
+      const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
+      yield* client[WS_METHODS.subscribeServerConfig]({}).pipe(
+        Stream.filter((event) => event.type === "snapshot" || event.type === "settingsUpdated"),
+        Stream.runForEach((event) => Queue.offer(events, event)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const first = yield* Queue.take(events);
+      if (first.type !== "snapshot") return yield* Effect.die("Missing config snapshot");
+      return { events, client, vocabulary: first.config.settings.voiceVocabulary };
+    });
+
+    const duo = yield* connect("duo");
+    const pro = yield* connect("pro");
+    assert.deepEqual(duo.vocabulary, pro.vocabulary);
+    const confirmed = { ...duo.vocabulary, enabled: true, manual: ["Scale AI"] };
+    assert.deepEqual(
+      yield* duo.client[WS_METHODS.serverUpdateVoiceVocabulary]({
+        expected: duo.vocabulary,
+        vocabulary: confirmed,
+      }),
+      confirmed,
+    );
+    for (const { events } of [duo, pro]) {
+      const update = yield* Queue.take(events);
+      if (update.type !== "settingsUpdated") return yield* Effect.die("Missing vocabulary update");
+      assert.deepEqual(update.payload.settings.voiceVocabulary, confirmed);
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(Layer.fresh(layerConfigSources), Layer.mock(ServerBrowser.ServerBrowser)({})),
+    ),
+  ),
 );
 
 it.effect("access changes made while the snapshot loads reach the client after it", () =>
