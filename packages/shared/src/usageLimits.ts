@@ -311,20 +311,17 @@ export interface LimitAccount {
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
   return [...presentations].flatMap(([environmentId, presentation]) =>
-    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
-      source.kind !== "cliproxy" && source.quotaAccounts?.length
-        ? [
-            {
-              ...source,
-              key: `${environmentId}:${source.id}`,
-              label:
-                presentations.size > 1
-                  ? `${presentation.entry.target.label} · ${source.label}`
-                  : source.label,
-            },
-          ]
-        : [],
-    ),
+    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) => {
+      if (source.kind === "cliproxy" || !source.quotaAccounts?.length) return [];
+      const label = source.kind === "agy" ? "Antigravity" : source.label;
+      return [
+        {
+          ...source,
+          key: `${environmentId}:${source.id}`,
+          label: presentations.size > 1 ? `${presentation.entry.target.label} · ${label}` : label,
+        },
+      ];
+    }),
   );
 }
 
