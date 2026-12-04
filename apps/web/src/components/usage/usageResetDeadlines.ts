@@ -56,6 +56,17 @@ export function upcomingGlobalReset(
   return Number.isFinite(refill) && refill <= at ? null : at;
 }
 
+/** The first banked reset still to expire, however far off. */
+export function nextBankedResetExpiry(
+  credits: ServerProviderResetCredits | undefined,
+  now: number,
+): number | null {
+  const earliest = bankedResetExpirations(credits)
+    .map(({ at }) => (at === undefined ? NaN : Date.parse(at)))
+    .reduce((next, at) => (at > now ? Math.min(next, at) : next), Infinity);
+  return Number.isFinite(earliest) ? earliest : null;
+}
+
 export function collectUsageResetDeadlines(
   accounts: readonly LimitAccount[],
   quotaSources: ReturnType<typeof collectHttpQuotaSources>,

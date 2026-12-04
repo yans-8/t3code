@@ -41,6 +41,8 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { UsageApiGrants } from "./UsageApiGrants";
+import { limitDay } from "./UsageBarMeta";
+import { useApiGrants } from "./useApiGrants";
 import { openThreadAccountSwap } from "../ThreadAccountSwapDialog";
 import { UsageDefaultModel } from "./UsageDefaultModel";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
@@ -404,6 +406,22 @@ export function UsageLimitsSection({
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const gt = useGT();
+  const grants = useApiGrants(now);
+  const expiringCredits = hiddenProviders.has("codex")
+    ? []
+    : grants.flatMap(({ label, remainingUsd, endsAt }) =>
+        remainingUsd && endsAt !== null && endsAt > now && endsAt - now <= 7 * 86_400_000
+          ? [
+              gt("{label} API credit {amount}, ends {date}", {
+                label,
+                amount: `$${remainingUsd.toFixed(2)}`,
+                // Grant ends are calendar days; noon keeps the day in any timezone.
+                date: limitDay(endsAt + 12 * 3_600_000),
+              }),
+            ]
+          : [],
+      );
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
@@ -432,8 +450,10 @@ export function UsageLimitsSection({
         now={now}
         hiddenLimits={hiddenLimits}
         onHiddenLimitsChange={onHiddenLimitsChange}
+        expiringCredits={expiringCredits}
+        showSpare={!defaultEnvironment?.serverConfig}
       />
-      {!hiddenProviders.has("codex") && <UsageApiGrants />}
+      {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
       {[...scoped].flatMap(([environmentId, presentation]) => {
         const providers = presentation.serverConfig?.providers;
         if (!providers?.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)) return [];

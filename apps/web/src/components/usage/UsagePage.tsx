@@ -79,6 +79,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageLimitsSection } from "./UsageLimits";
+import { refreshApiGrants } from "./useApiGrants";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -324,6 +325,7 @@ export function UsagePage({
     if (showingLimits) {
       refreshingRef.current = true;
       setIsRefreshing(true);
+      if (!hiddenProviders.has("codex")) void refreshApiGrants();
       void refreshLimits().finally(() => {
         refreshingRef.current = false;
         setIsRefreshing(false);

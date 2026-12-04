@@ -1,181 +1,155 @@
-import { elapsedShare, paceOf } from "@t3tools/shared/usageLimits";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
-import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
+
+import { usePrimarySettings } from "../../hooks/useSettings";
 import { ensureLocalApi } from "../../localApi";
+import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { BAR_ROW, BarMeta, LIMIT_ROW, limitWhen } from "./UsageBarMeta";
+import { usePaceMark } from "./UsageLimits";
+import { useApiGrantRefresh, useApiGrants } from "./useApiGrants";
 
 const billing = "https://platform.openai.com/settings/organization/billing/credit-grants";
-const accounts = [
-  ["yan", "Yan"],
-  ["sonam", "Sonam"],
-] as const;
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-const date = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
+// Grant dates are calendar days, so read them in UTC.
 const grantDate = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
   timeZone: "UTC",
 });
 
-export function UsageApiGrants() {
+export function UsageApiGrants({ now }: { readonly now: number }) {
   const gt = useGT();
-  const snapshots = useClientSettings((settings) => settings.apiGrantSnapshots);
-  const [refreshing, setRefreshing] = useState(false);
-  const [status, setStatus] = useState<Partial<Record<"yan" | "sonam", "sign-in" | "unavailable">>>(
-    {},
-  );
-  const canRefresh =
-    typeof window !== "undefined" && Boolean(window.desktopBridge?.refreshDiaApiGrant);
-
-  async function refresh(account: "yan" | "sonam") {
-    if (!window.desktopBridge?.refreshDiaApiGrant || refreshing) return;
-    setRefreshing(true);
-    try {
-      const result = await window.desktopBridge.refreshDiaApiGrant(account);
-      if (result.status === "ok") {
-        await persistClientSettingsPatch({
-          apiGrantSnapshots: {
-            ...snapshots,
-            [account]: {
-              remainingUsd: result.remainingUsd,
-              checkedAt: result.checkedAt,
-              ...(result.expiresOn ? { expiresOn: result.expiresOn } : {}),
-              ...(result.startsOn && result.totalUsd !== undefined
-                ? { startsOn: result.startsOn, totalUsd: result.totalUsd }
-                : {}),
-            },
-          },
-        });
-        setStatus((old) => ({ ...old, [account]: undefined }));
-      } else {
-        setStatus((old) => ({ ...old, [account]: result.status }));
-      }
-    } catch {
-      setStatus((old) => ({ ...old, [account]: "unavailable" }));
-    }
-    setRefreshing(false);
-  }
+  const grants = useApiGrants(now);
+  const { refreshing, failed } = useApiGrantRefresh();
 
   return (
-    <section
-      className="rounded-xl border border-border p-4"
-      aria-label={gt("ChatGPT Pro API credits")}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">
+    <section aria-label={gt("ChatGPT Pro API credits")}>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5">
+        <h2 className="text-sm font-medium">
           <T>ChatGPT Pro API credits</T>
-        </h3>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void ensureLocalApi().shell.openExternal(billing)}
-        >
-          <T>Open Credit grants</T>
-        </Button>
+        </h2>
+        <div className="flex items-center gap-2">
+          {refreshing ? (
+            <span role="status" className="text-xs text-muted-foreground">
+              <T>Reading balances…</T>
+            </span>
+          ) : null}
+          <Button
+            variant="ghost-muted"
+            size="xs"
+            onClick={() => void ensureLocalApi().shell.openExternal(billing)}
+          >
+            <T>Open Credit grants</T>
+          </Button>
+        </div>
       </div>
-      <div className="divide-y divide-border">
-        {accounts.map(([id, label]) => {
-          const snapshot = snapshots[id];
-          const checked = Date.parse(snapshot?.checkedAt ?? "");
-          const recorded = snapshot && Number.isFinite(checked);
-          const expires = Date.parse(snapshot?.expiresOn ?? "");
-          const starts = Date.parse(snapshot?.startsOn ?? "");
-          const total = snapshot?.totalUsd;
-          const window =
-            recorded &&
-            total !== undefined &&
-            total > 0 &&
-            snapshot.remainingUsd <= total &&
-            checked >= starts &&
-            checked < expires
-              ? {
-                  id: "api-grant",
-                  kind: "monthly" as const,
-                  label,
-                  usedPercent: ((total - snapshot.remainingUsd) / total) * 100,
-                  resetsAt: snapshot.expiresOn,
-                  windowDurationMins: (expires - starts) / 60_000,
-                }
-              : null;
-          const elapsed = window ? elapsedShare(window, checked) : null;
-          const pace = window ? paceOf(window, checked) : null;
-          return (
-            <div key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div>
-                <div className="text-sm">{label}</div>
-                <div className="text-xs text-muted-foreground">
-                  {recorded
-                    ? Number.isFinite(expires)
-                      ? gt("Grant ends {expires} · Verified {checked}", {
-                          expires: grantDate.format(expires),
-                          checked: date.format(checked),
-                        })
-                      : gt("Verified {checked}", { checked: date.format(checked) })
-                    : gt("Balance unverified")}
-                </div>
-                {window && elapsed !== null && pace && (
-                  <div className="text-xs text-muted-foreground">
-                    {pace === "ahead"
-                      ? gt("Over pace")
-                      : pace === "under"
-                        ? gt("Under pace")
-                        : gt("On pace")}
-                    {" · "}
-                    {gt("{spent}% spent · {elapsed}% of grant period elapsed · {days}d left", {
-                      spent: Math.round(window.usedPercent),
-                      elapsed: Math.round(elapsed * 100),
-                      days: Math.ceil((expires - checked) / 86_400_000),
-                    })}
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {recorded && (
-                  <span className="text-sm tabular-nums">
-                    {dollars.format(snapshot.remainingUsd)}
-                  </span>
-                )}
-                {status[id] === "sign-in" && (
-                  <span role="status" className="text-xs">
-                    {id === "sonam" ? (
-                      <T>Sign in to OpenAI in Chrome</T>
-                    ) : (
-                      <T>Sign in to OpenAI in Dia</T>
-                    )}
-                  </span>
-                )}
-                {status[id] === "unavailable" && (
-                  <span role="status" className="text-xs">
-                    {id === "sonam" ? (
-                      <T>Could not verify the balance in Chrome</T>
-                    ) : (
-                      <T>Could not verify the balance in Dia</T>
-                    )}
-                  </span>
-                )}
-                {canRefresh && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={refreshing}
-                    aria-label={gt("Refresh {label}’s balance", { label })}
-                    onClick={() => void refresh(id)}
-                  >
-                    <T>Refresh</T>
-                  </Button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {grants.map((grant) => (
+        <GrantRow key={grant.id} grant={grant} now={now} failure={failed[grant.id]} />
+      ))}
     </section>
+  );
+}
+
+function GrantRow({
+  grant,
+  now,
+  failure,
+}: {
+  readonly grant: ReturnType<typeof useApiGrants>[number];
+  readonly now: number;
+  readonly failure: "sign-in" | "unavailable" | undefined;
+}) {
+  const gt = useGT();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const { label, remainingUsd, totalUsd, startsAt, endsAt, checkedAt, stale } = grant;
+  const remaining =
+    remainingUsd !== null && totalUsd !== null ? Math.round((remainingUsd / totalUsd) * 100) : null;
+  const timeLeft =
+    startsAt !== null && endsAt !== null && endsAt > startsAt
+      ? Math.round(Math.max(0, Math.min(1, (endsAt - now) / (endsAt - startsAt))) * 100)
+      : null;
+  const [barRef, paceMark] = usePaceMark(timeLeft);
+  const days = endsAt === null ? null : Math.ceil((endsAt - now) / 86_400_000);
+  const browser = grant.id === "sonam" ? "Chrome" : "Dia";
+
+  return (
+    <div className={LIMIT_ROW}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
+        <span className="font-medium">{label}</span>
+        <span className="font-semibold tabular-nums">
+          {remainingUsd === null
+            ? gt("Balance unverified")
+            : gt("{amount} left", { amount: dollars.format(remainingUsd) })}
+        </span>
+        {failure ? (
+          <span role="status" className="basis-full text-warning-foreground">
+            {failure === "sign-in"
+              ? gt("Sign in to OpenAI in {browser}", { browser })
+              : gt("Could not verify the balance in {browser}", { browser })}
+          </span>
+        ) : null}
+      </div>
+      <div className="@container/pool min-w-0">
+        <div className={BAR_ROW}>
+          {remaining === null ? (
+            <span className="block h-6 rounded-md border border-dashed border-border" />
+          ) : (
+            <div
+              ref={barRef}
+              role="meter"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={remaining}
+              aria-label={gt("{label} API credit remaining", { label })}
+              className="relative h-6 min-w-0 rounded-md bg-muted"
+              style={paceMark?.gappedTrack}
+            >
+              <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
+                <div className="absolute inset-0" style={paceMark?.gap}>
+                  <div
+                    className="absolute inset-y-0 left-0 rounded-md bg-success opacity-50"
+                    style={{ width: `${remaining}%` }}
+                  />
+                </div>
+              </div>
+              {paceMark ? (
+                <span
+                  aria-hidden
+                  className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+                  style={paceMark.tick}
+                />
+              ) : null}
+            </div>
+          )}
+          <BarMeta
+            when={endsAt === null ? null : gt("Ends {date}", { date: grantDate.format(endsAt) })}
+            countdown={
+              days === null
+                ? null
+                : days > 0
+                  ? gt("{days, plural, one {{days} day left} other {{days} days left}}", { days })
+                  : gt("Ended")
+            }
+          >
+            {totalUsd !== null ? (
+              <span className="text-muted-foreground">
+                {gt("of {amount}", { amount: dollars.format(totalUsd) })}
+              </span>
+            ) : null}
+            {checkedAt !== null ? (
+              <span
+                className={cn(
+                  stale ? "font-medium text-warning-foreground" : "text-muted-foreground",
+                )}
+              >
+                {gt("As of {when}", {
+                  when: limitWhen(new Date(checkedAt).toISOString(), now, timestampFormat),
+                })}
+              </span>
+            ) : null}
+          </BarMeta>
+        </div>
+      </div>
+    </div>
   );
 }

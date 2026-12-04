@@ -21,6 +21,7 @@ import { randomUUID } from "~/lib/utils";
 
 import {
   useEnvironmentModelPresets,
+  usePrimarySettings,
   useUpdateEnvironmentModelPresets,
 } from "../../hooks/useSettings";
 import { resolveNewChatDefault } from "../../lib/newChatDefault";
@@ -47,6 +48,7 @@ import { useScopedSettings, useUpdateScopedSettings } from "../settings/useScope
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { limitWhen } from "./UsageBarMeta";
 import { modelAccountRecommendationCapacity } from "./usageLimitVisibility";
 
 interface UsageDefaultModelProps {
@@ -56,6 +58,31 @@ interface UsageDefaultModelProps {
   readonly now?: number;
   readonly recommendationAccounts?: ReadonlySet<ProviderInstanceId>;
   readonly environmentLabel?: string | undefined;
+}
+
+function RefillWhen({
+  entry,
+  now,
+}: {
+  readonly entry: { readonly displayName: string; readonly snapshot: ServerProvider };
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const weekly = entry.snapshot.usageLimits?.windows.find(
+    (window) => window.kind === "weekly" && !window.modelIds,
+  );
+  if (!weekly?.resetsAt || Date.parse(weekly.resetsAt) <= now) return null;
+  return (
+    <>
+      {" "}
+      ·{" "}
+      {gt("{name} refills {when}", {
+        name: entry.displayName,
+        when: limitWhen(weekly.resetsAt, now, timestampFormat),
+      })}
+    </>
+  );
 }
 
 export function UsageDefaultModel(props: UsageDefaultModelProps) {
@@ -230,6 +257,9 @@ function DefaultModelControls({
                 {" "}
                 · <T>Upcoming reset</T>
               </>
+            ) : null}
+            {now !== undefined && recommendations[0] ? (
+              <RefillWhen entry={recommendations[0].entry} now={now} />
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">

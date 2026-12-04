@@ -77,7 +77,7 @@ export interface CapacityLimit {
 }
 
 // Quota-only sources omit a window duration. Use the same known periods as iOS.
-function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
+export function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
   const direct = paceRemainingPercent(window, now);
   if (direct !== null) return direct;
   const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;

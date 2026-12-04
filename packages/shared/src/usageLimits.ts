@@ -328,6 +328,26 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
   );
 }
 
+/** Providers on one environment that resolve to the same login, so they render as a single row. */
+export function collectSharedLogins(presentations: LimitPresentations) {
+  const resolveKey = limitAccountKeyResolver(presentations);
+  return [...presentations].flatMap(([environmentId, presentation]) => {
+    const logins = new Map<string, ServerProvider[]>();
+    for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+      if (!provider.usageLimits || limitsNotice(provider.usageLimits) !== null) continue;
+      const key = nativeRowKey(resolveKey, environmentId, provider);
+      logins.set(key, [...(logins.get(key) ?? []), provider]);
+    }
+    return [...logins]
+      .filter(([, providers]) => providers.length > 1)
+      .map(([key, providers]) => ({
+        key: `${environmentId}:${key}`,
+        names: providers.map((provider) => provider.displayName?.trim() || provider.instanceId),
+        environmentLabel: presentation.entry.target.label,
+      }));
+  });
+}
+
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
