@@ -39,6 +39,7 @@ interface AppleSpeechModule {
     locale: string,
     allowBluetoothRecording?: boolean,
     preferredInputUid?: string | null,
+    vocabulary?: readonly string[],
   ) => Promise<void>;
   finishAppleLiveSpeech?: (id: number) => Promise<string>;
   cancelAppleLiveSpeech?: (id: number) => Promise<void>;
@@ -286,12 +287,15 @@ async function prepareVoiceTranscription(
           signal.addEventListener("abort", abort, { once: true });
           removeAbortListener = () => signal.removeEventListener("abort", abort);
           const audioConfig = getLiveSpeechAudioConfig();
-          await native.startAppleLiveSpeech!(
+          const args = [
             id,
             locale,
             audioConfig.allowBluetoothRecording,
             audioConfig.preferredInputUid,
-          );
+          ] as const;
+          await (audioConfig.vocabulary?.length
+            ? native.startAppleLiveSpeech!(...args, audioConfig.vocabulary)
+            : native.startAppleLiveSpeech!(...args));
           throwIfVoiceTranscriptionAborted(signal);
         },
         finish: async () => {

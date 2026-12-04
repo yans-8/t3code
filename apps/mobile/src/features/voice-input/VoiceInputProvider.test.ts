@@ -32,6 +32,10 @@ vi.mock("../../state/preferences", async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   return { mobilePreferencesAtom: Atom.make(AsyncResult.initial()) };
 });
+vi.mock("../../state/server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { environmentServerConfigsAtom: Atom.make(new Map()) };
+});
 vi.mock("./voiceDestination", async () => {
   const { Atom } = await import("effect/reactivity");
   return { voiceGrantAtom: Atom.make(null), voiceRouteAtom: Atom.make(null) };

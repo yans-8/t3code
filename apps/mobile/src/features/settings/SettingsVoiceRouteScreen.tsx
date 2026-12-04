@@ -32,6 +32,7 @@ import {
   voiceGrantAtom,
   hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
+import { PersonalVocabularySection } from "./PersonalVocabularySection";
 import { LocalModelChoice } from "./VoiceModelSection";
 import { CloudVoiceChoice } from "./CloudVoiceSection";
 import type { VoiceGrant } from "../voice-input/voiceGrantStorage";
@@ -330,6 +331,18 @@ export function SettingsVoiceRouteScreen() {
             />
           ) : null}
         </SettingsSection>
+        {Platform.OS === "ios" &&
+          environments
+            .filter(
+              (environment) =>
+                environment.serverConfig?.environment.capabilities.voiceVocabulary === true,
+            )
+            .map((environment) => (
+              <PersonalVocabularySection
+                key={environment.environmentId}
+                environment={environment}
+              />
+            ))}
         {hasEnvironmentVoiceCapture && methodEnvironment ? (
           <EnvironmentMethodSection
             environment={methodEnvironment}

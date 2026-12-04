@@ -86,7 +86,7 @@ public final class T3NativeControlsModule: Module {
     }
 
     AsyncFunction("pickAttachmentGallery") {
-      (limit: Int, allowsVideos: Bool, sendLabel: String?, promise: Promise) in
+      (limit: Int, allowsVideos: Bool, sendLabel: String?, vocabulary: [String]?, promise: Promise) in
       Task { @MainActor in
         guard limit > 0, !self.attachmentPickerPending,
           let presenter = self.appContext?.utilities?.currentViewController(),
@@ -134,6 +134,7 @@ public final class T3NativeControlsModule: Module {
         }
         let gallery = T3DraftPhotoPickerController(
           limit: limit, allowsVideos: allowsVideos, limitedAccess: access == .limited, sendLabel: sendLabel,
+          vocabulary: vocabulary ?? [],
           speech: self.appContext?.moduleRegistry.get(moduleWithName: "T3VoiceTranscription") as? T3VoiceTranscriptionModule,
           onFinish: { assets, failed, caption, send in
             complete(assets, failed: failed, caption: caption, send: send)

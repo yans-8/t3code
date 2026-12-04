@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { VoiceInputController, VoiceTranscriptionError } from "@t3tools/client-runtime/voice-input";
 import { resetVoiceInputGlobalsForTests } from "../../../../packages/client-runtime/src/voice-input/controller";
+import { setLiveSpeechAudioConfig } from "../features/voice-input/appleSpeechLiveState";
 
 const mocks = vi.hoisted(() => ({
   isAvailable: vi.fn<() => boolean>(),
   prepare: vi.fn<(locale: string) => Promise<string | null>>(),
   transcribe: vi.fn<(uri: string, locale: string) => Promise<string>>(),
   preferredLanguages: [] as unknown,
+  supportsLiveCapture: false,
+  startLiveCapture: vi.fn(async () => {}),
 }));
 
 // iOS exposes the user's ordered Language & Region list through NSUserDefaults.
@@ -20,6 +23,12 @@ vi.mock("expo", () => ({
     isAppleSpeechAvailable: mocks.isAvailable,
     prepareAppleSpeech: mocks.prepare,
     transcribeWithAppleSpeech: mocks.transcribe,
+    get startAppleLiveSpeech() {
+      return mocks.supportsLiveCapture ? mocks.startLiveCapture : undefined;
+    },
+    finishAppleLiveSpeech: async () => "",
+    cancelAppleLiveSpeech: async () => {},
+    addListener: () => ({ remove() {} }),
   }),
 }));
 
@@ -87,6 +96,8 @@ beforeEach(() => {
   mocks.isAvailable.mockReturnValue(true);
   mocks.prepare.mockResolvedValue("sv-SE");
   mocks.transcribe.mockResolvedValue("Hej världen.");
+  mocks.supportsLiveCapture = false;
+  setLiveSpeechAudioConfig({ allowBluetoothRecording: false, preferredInputUid: null });
 });
 
 afterEach(() => {
@@ -94,6 +105,36 @@ afterEach(() => {
 });
 
 describe("getLocalVoiceTranscriber", () => {
+  it("uses confirmed vocabulary for live capture and drops it when disabled", async () => {
+    mocks.supportsLiveCapture = true;
+    const transcriber = (await getLocalVoiceTranscriber())!;
+    const signal = new AbortController().signal;
+    const route = { allowBluetoothRecording: true, preferredInputUid: "airpods" };
+
+    setLiveSpeechAudioConfig({ ...route, vocabulary: ["Scale AI"] });
+    const hinted = await transcriber.prepare({ signal });
+    await hinted.streaming!.start!({ signal, onPartial: () => {} });
+    expect(mocks.startLiveCapture).toHaveBeenLastCalledWith(
+      expect.any(Number),
+      "sv-SE",
+      true,
+      "airpods",
+      ["Scale AI"],
+    );
+    await hinted.streaming!.finish({ signal });
+
+    setLiveSpeechAudioConfig(route);
+    const standard = await transcriber.prepare({ signal });
+    await standard.streaming!.start!({ signal, onPartial: () => {} });
+    expect(mocks.startLiveCapture).toHaveBeenLastCalledWith(
+      expect.any(Number),
+      "sv-SE",
+      true,
+      "airpods",
+    );
+    await standard.streaming!.finish({ signal });
+  });
+
   it.each([
     {
       case: "a spoken language ahead of the English app locale",

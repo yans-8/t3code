@@ -213,7 +213,8 @@ final class T3DraftPhotoPickerController: UIHostingController<T3DraftPhotoPicker
   private var onFinish: (([[String: Any]], Int, String, Bool) -> Void)?
 
   init(
-    limit: Int, allowsVideos: Bool, limitedAccess: Bool, sendLabel: String?, speech: T3VoiceTranscriptionModule?,
+    limit: Int, allowsVideos: Bool, limitedAccess: Bool, sendLabel: String?,
+    vocabulary: [String], speech: T3VoiceTranscriptionModule?,
     onFinish: @escaping ([[String: Any]], Int, String, Bool) -> Void,
     onUseSystemPicker: @escaping () -> Void
   ) {
@@ -221,7 +222,7 @@ final class T3DraftPhotoPickerController: UIHostingController<T3DraftPhotoPicker
     let actions = T3DraftPhotoPickerActions()
     super.init(rootView: T3DraftPhotoPicker(
       limit: limit, allowsVideos: allowsVideos, limitedAccess: limitedAccess, sendLabel: sendLabel,
-      speech: speech, actions: actions
+      vocabulary: vocabulary, speech: speech, actions: actions
     ))
     actions.finish = { [weak self] assets, failed, caption, send in
       guard let self else { return }
@@ -264,6 +265,7 @@ struct T3DraftPhotoPicker: View {
   let sendLabel: String?
   let actions: T3DraftPhotoPickerActions
   private let speech: T3VoiceTranscriptionModule?
+  private let vocabulary: [String]
   @State private var selected = [PHAsset]()
   @State private var preview: Preview?
   // Starts at the bottom edge; onAppear then lands exactly on the newest item, since a lazy
@@ -296,9 +298,10 @@ struct T3DraftPhotoPicker: View {
 
   init(
     limit: Int, allowsVideos: Bool, limitedAccess: Bool, sendLabel: String?,
-    speech: T3VoiceTranscriptionModule?, actions: T3DraftPhotoPickerActions
+    vocabulary: [String], speech: T3VoiceTranscriptionModule?, actions: T3DraftPhotoPickerActions
   ) {
     self.speech = speech
+    self.vocabulary = vocabulary
     self.limit = limit
     self.limitedAccess = limitedAccess
     self.sendLabel = sendLabel
@@ -647,6 +650,7 @@ struct T3DraftPhotoPicker: View {
         }
         try await speech.startCaptionDictation(
           locale: Locale.current,
+          vocabulary: vocabulary,
           onText: { text in
             if dictationPhase != .idle && dictationPhase != .cancelling { dictatedText = text }
           },

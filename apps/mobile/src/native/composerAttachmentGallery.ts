@@ -10,6 +10,7 @@ export interface ComposerAttachmentGallery {
     limit: number,
     allowsVideos: boolean,
     sendLabel: string | null,
+    vocabulary?: readonly string[],
   ) => Promise<{
     readonly assets: readonly GalleryAsset[];
     readonly failed?: number;

@@ -19,6 +19,8 @@ import {
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { environmentServerConfigsAtom } from "../../state/server";
+import { sharedVocabularyHints } from "./voiceVocabulary";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
   voiceInputBlocksSubmission,
@@ -188,7 +190,12 @@ export const voiceInputAtom = Atom.make((get) => {
             }
             preferredInputUid = preferredMicrophoneInput(inputs, order)?.uid ?? null;
           }
-          setLiveSpeechAudioConfig({ allowBluetoothRecording, preferredInputUid });
+          const hints = sharedVocabularyHints(registry.get(environmentServerConfigsAtom));
+          setLiveSpeechAudioConfig({
+            allowBluetoothRecording,
+            preferredInputUid,
+            ...(hints.length > 0 ? { vocabulary: hints } : {}),
+          });
         }
       } catch (error) {
         await releaseAudioSession(token).catch(() => {});

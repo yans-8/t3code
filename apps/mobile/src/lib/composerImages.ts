@@ -20,6 +20,7 @@ import {
 } from "../native/composerAttachmentGallery";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
+import { sharedVocabularyHints } from "../features/voice-input/voiceVocabulary";
 import { estimateBase64ByteSize } from "./base64";
 import {
   COMPOSER_ATTACHMENT_DIRECTORY,
@@ -475,11 +476,15 @@ export async function pickComposerMedia(input: {
   let send = false;
   try {
     if (gallery?.pickAttachmentGallery) {
-      const result = await gallery.pickAttachmentGallery(
-        remainingSlots,
-        allowsVideos,
-        input.sendLabel ?? null,
-      );
+      const [{ appAtomRegistry }, { environmentServerConfigsAtom }] = await Promise.all([
+        import("../state/atom-registry"),
+        import("../state/server"),
+      ]);
+      const vocabulary = sharedVocabularyHints(appAtomRegistry.get(environmentServerConfigsAtom));
+      const args = [remainingSlots, allowsVideos, input.sendLabel ?? null] as const;
+      const result = await (vocabulary.length
+        ? gallery.pickAttachmentGallery(...args, vocabulary)
+        : gallery.pickAttachmentGallery(...args));
       assets = result.assets;
       failed = result.failed ?? 0;
       caption = result.caption?.trim();

@@ -1342,7 +1342,7 @@ it.effect("publishes confirmed vocabulary to both authenticated config subscribe
         getDescriptor: Effect.succeed({
           environmentId: EnvironmentId.make("vocabulary-test"),
           label: "Vocabulary test",
-          platform: { os: "macos", arch: "arm64" },
+          platform: { os: "darwin", arch: "arm64" },
           serverVersion: "0.0.0",
           capabilities: { repositoryIdentity: false, voiceVocabulary: true },
         }),
@@ -1358,6 +1358,7 @@ it.effect("publishes confirmed vocabulary to both authenticated config subscribe
       }),
     );
     const browser = yield* ServerBrowser.ServerBrowser;
+    const scopes = [AuthOrchestrationReadScope, AuthSettingsWriteScope];
     const connect = Effect.fnUntraced(function* (subject: string) {
       const client = yield* RpcTest.makeClient(configRpcs).pipe(
         Effect.provide(
@@ -1366,13 +1367,13 @@ it.effect("publishes confirmed vocabulary to both authenticated config subscribe
               sessionId: AuthSessionId.make(subject),
               subject,
               method: "bearer-access-token",
-              scopes: [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+              scopes,
             },
             {},
             browser,
             () => Effect.void,
             { secretReferences: true },
-          ).pipe(Layer.provide(dependencies)),
+          ).pipe(Layer.provide(dependencies), Layer.merge(RpcAuthorization.layer(scopes))),
         ),
       );
       const events = yield* Queue.unbounded<ServerConfigStreamEvent>();

@@ -25,6 +25,7 @@ public class T3VoiceTranscriptionModule: Module {
     locale: String,
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
+    vocabulary: [String] = [],
     onText: @escaping @MainActor (String) -> Void,
     onError: @escaping @MainActor (String, String) -> Void
   ) async throws {
@@ -40,6 +41,7 @@ public class T3VoiceTranscriptionModule: Module {
     let capture = LiveAppleSpeechCapture(
       id: id,
       speech: speech,
+      vocabulary: vocabulary,
       allowBluetoothRecording: allowBluetoothRecording,
       preferredInputUid: preferredInputUid,
       liveLevel: liveLevel,
@@ -81,6 +83,7 @@ public class T3VoiceTranscriptionModule: Module {
   @available(iOS 26, *)
   @MainActor public func startCaptionDictation(
     locale: Locale,
+    vocabulary: [String] = [],
     onText: @escaping @MainActor (String) -> Void,
     onError: @escaping @MainActor (String, String) -> Void
   ) async throws {
@@ -91,6 +94,7 @@ public class T3VoiceTranscriptionModule: Module {
       locale: supported,
       allowBluetoothRecording: true,
       preferredInputUid: nil,
+      vocabulary: vocabulary,
       onText: onText,
       onError: onError
     )
@@ -121,13 +125,15 @@ public class T3VoiceTranscriptionModule: Module {
     }
 
     AsyncFunction("startAppleLiveSpeech") {
-      (id: Int, locale: String, allowBluetoothRecording: Bool?, preferredInputUid: String?) async throws in
+      (id: Int, locale: String, allowBluetoothRecording: Bool?, preferredInputUid: String?,
+      vocabulary: [String]?) async throws in
       guard #available(iOS 26, *) else { throw CocoaError(.featureUnsupported) }
       try await self.beginCapture(
         id: id,
         locale: locale,
         allowBluetoothRecording: allowBluetoothRecording ?? false,
         preferredInputUid: preferredInputUid,
+        vocabulary: vocabulary ?? [],
         onText: { [weak self] text in
           self?.sendEvent("appleSpeechPartial", ["id": id, "text": text])
         },
@@ -376,19 +382,45 @@ private final class LiveAudioTapBridge: @unchecked Sendable {
 @MainActor
 private final class LiveAppleSpeechAnalyzer {
   let locale: String
-  let transcriber: SpeechTranscriber
+  let transcriber: any SpeechModule
   let analyzer: SpeechAnalyzer
   let preparation: Task<AVAudioFormat?, Never>?
+  let collect: (@escaping @MainActor (String) -> Void) async throws -> String
 
-  init(locale: String, prewarm: Bool) {
-    self.locale = locale
+  convenience init(locale: String, prewarm: Bool) {
     let transcriber = AppleSpeechEngine.makeTranscriber(
       for: Locale(identifier: locale),
       reportingOptions: [.volatileResults, .fastResults]
     )
+    self.init(locale: locale, transcriber: transcriber, prewarm: prewarm, text: { $0.text })
+  }
+
+  private init<Transcriber: SpeechModule>(
+    locale: String,
+    transcriber: Transcriber,
+    prewarm: Bool,
+    text: @escaping (Transcriber.Result) -> AttributedString
+  ) {
+    self.locale = locale
     let analyzer = SpeechAnalyzer(modules: [transcriber])
     self.transcriber = transcriber
     self.analyzer = analyzer
+    collect = { onText in
+      var final: [String] = []
+      var lastVolatile = ""
+      for try await result in transcriber.results {
+        let segment = String(text(result).characters).trimmingCharacters(in: .whitespacesAndNewlines)
+        if segment.isEmpty { continue }
+        if result.isFinal {
+          final.append(segment)
+          lastVolatile = ""
+        } else {
+          lastVolatile = segment
+        }
+        onText(AppleSpeechEngine.joinTranscriptSegments(result.isFinal ? final : final + [segment]))
+      }
+      return final.isEmpty ? lastVolatile : AppleSpeechEngine.joinTranscriptSegments(final)
+    }
     preparation = prewarm ? Task {
       guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(
         compatibleWith: [transcriber]
@@ -401,6 +433,43 @@ private final class LiveAppleSpeechAnalyzer {
       }
     } : nil
   }
+
+  @MainActor private static var vocabularyModelDownload: Task<Void, Never>?
+
+  static func withVocabulary(locale: String, terms: [String]) async -> LiveAppleSpeechAnalyzer? {
+    let phrases = Array(terms.lazy.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }.prefix(100))
+    guard !phrases.isEmpty,
+      let supported = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: locale))
+    else { return nil }
+    let transcriber = DictationTranscriber(locale: supported, preset: .progressiveLongDictation)
+    switch await AssetInventory.status(forModules: [transcriber]) {
+    case .installed:
+      let speech = LiveAppleSpeechAnalyzer(
+        locale: locale, transcriber: transcriber, prewarm: false, text: { $0.text }
+      )
+      let context = AnalysisContext()
+      context.contextualStrings = [.general: phrases]
+      do {
+        try await speech.analyzer.setContext(context)
+        return speech
+      } catch {
+        return nil
+      }
+    case .supported:
+      if vocabularyModelDownload == nil {
+        vocabularyModelDownload = Task {
+          defer { vocabularyModelDownload = nil }
+          if let request = try? await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try? await request.downloadAndInstall()
+          }
+        }
+      }
+      return nil
+    default:
+      return nil
+    }
+  }
 }
 
 @available(iOS 26, *)
@@ -410,7 +479,8 @@ private final class LiveAppleSpeechCapture {
   private let allowBluetoothRecording: Bool
   private let preferredInputUid: String?
   private let liveLevel: OSAllocatedUnfairLock<Double?>
-  private let speech: LiveAppleSpeechAnalyzer
+  private var speech: LiveAppleSpeechAnalyzer
+  private let vocabulary: [String]
   private let engine = AVAudioEngine()
   private let deactivatesAudio: Bool
   private var tapBridge: LiveAudioTapBridge?
@@ -424,6 +494,7 @@ private final class LiveAppleSpeechCapture {
   init(
     id: Int,
     speech: LiveAppleSpeechAnalyzer,
+    vocabulary: [String],
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
     liveLevel: OSAllocatedUnfairLock<Double?>,
@@ -435,6 +506,7 @@ private final class LiveAppleSpeechCapture {
     self.preferredInputUid = preferredInputUid
     self.liveLevel = liveLevel
     self.speech = speech
+    self.vocabulary = vocabulary
   }
 
   private func configureAudioSession() throws {
@@ -487,6 +559,11 @@ private final class LiveAppleSpeechCapture {
     try engine.start()
     observeAudioInterruptions(onError: onError)
 
+    if let hinted = await LiveAppleSpeechAnalyzer.withVocabulary(locale: speech.locale, terms: vocabulary) {
+      guard !cancelled else { throw CancellationError() }
+      speech.preparation?.cancel()
+      speech = hinted
+    }
     let transcriber = speech.transcriber
     guard
       let format = await SpeechAnalyzer.bestAvailableAudioFormat(
@@ -511,22 +588,7 @@ private final class LiveAppleSpeechCapture {
     let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(
       bufferingPolicy: .bufferingNewest(500)
     )
-    results = Task { [transcriber] in
-      var final: [String] = []
-      var lastVolatile = ""
-      for try await result in transcriber.results {
-        let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { continue }
-        if result.isFinal {
-          final.append(text)
-          lastVolatile = ""
-        } else {
-          lastVolatile = text
-        }
-        onText(AppleSpeechEngine.joinTranscriptSegments(result.isFinal ? final : final + [text]))
-      }
-      return final.isEmpty ? lastVolatile : AppleSpeechEngine.joinTranscriptSegments(final)
-    }
+    results = Task { [speech] in try await speech.collect(onText) }
     analysis = Task { [speech] in
       let preparedFormat = await speech.preparation?.value
       try Task.checkCancellation()
