@@ -6,10 +6,31 @@ import { composerImageGallery } from "./composerImageGallery";
 import { contextImageGallery } from "./contextImageGallery";
 import { messageImageGallery, viewedImageGallery } from "../features/threads/messageImageGallery";
 import { filePreviewGallery, filePreviewKey, filePreviewName } from "./filePreviewGallery";
+import { resolveMarkdownMediaPreview } from "./markdownMedia";
 
 vi.mock("./uuid", () => ({}));
 
 describe("image preview groups", () => {
+  it("pages between images a reply cites as links, and leaves other links out", () => {
+    const context = {
+      environmentId: EnvironmentId.make("test"),
+      threadId: ThreadId.make("thread"),
+      workspaceRoot: "/repo",
+    };
+    const group = messageImageGallery(
+      {
+        text: "[site](https://example.com/) [Before](</repo/East River/model-before.jpg>) · [After](</repo/East River/model-after.jpg>) [notes](/repo/notes.md)",
+      },
+      context,
+    );
+    expect(group.map((item) => item.name)).toEqual(["model-before.jpg", "model-after.jpg"]);
+    const tapped = resolveMarkdownMediaPreview("/repo/East%20River/model-after.jpg", context);
+    expect(tapped?.kind).toBe("image");
+    const pages = filePreviewGallery(tapped!.source as FilePreviewItem, group);
+    expect(pages).toHaveLength(2);
+    expect(pages[1]).toBe(tapped!.source);
+  });
+
   it("keeps viewed tool images in display order and skips an unfinished read", () => {
     const context = {
       environmentId: EnvironmentId.make("test"),

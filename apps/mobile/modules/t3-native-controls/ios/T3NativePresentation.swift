@@ -490,7 +490,7 @@ struct T3DraftPhotoPicker: View {
 
   private func completeSelection(send: Bool) {
     if #available(iOS 26, *), let speech, dictationPhase == .recording {
-      finishDictation(speech, addToDraft: true, send: send)
+      finishDictation(speech, attach: true, send: send)
     } else {
       addAttachmentsToDraft(send: send)
     }
@@ -567,7 +567,7 @@ struct T3DraftPhotoPicker: View {
             cancelDictation()
           } else if value.time.timeIntervalSince(started) >= 0.17 {
             if dictationPhase == .recording {
-              finishDictation(speech, addToDraft: true)
+              finishDictation(speech, attach: true)
             } else if dictationPhase == .starting {
               addAfterStarting = true
             }
@@ -631,7 +631,7 @@ struct T3DraftPhotoPicker: View {
         dictationPhase = .recording
         if addAfterStarting {
           addAfterStarting = false
-          finishDictation(speech, addToDraft: true)
+          finishDictation(speech, attach: true)
         }
       } catch {
         guard !Task.isCancelled else { return }
@@ -643,7 +643,7 @@ struct T3DraftPhotoPicker: View {
 
   @available(iOS 26, *)
   private func finishDictation(
-    _ speech: T3VoiceTranscriptionModule, addToDraft: Bool = false, send: Bool? = nil
+    _ speech: T3VoiceTranscriptionModule, attach: Bool = false, send: Bool? = nil
   ) {
     dictationPhase = .finishing
     dictationTask = Task {
@@ -658,7 +658,10 @@ struct T3DraftPhotoPicker: View {
         if hasWords {
           if T3AppHaptics.enabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         }
-        if addToDraft && (hasWords || send != nil) { addAttachmentsToDraft(send: send ?? false) }
+        // No explicit button means a released hold: it sends, or queues or steers, like the composer's.
+        if attach && (hasWords || send != nil) {
+          addAttachmentsToDraft(send: send ?? (sendLabel != nil))
+        }
         return
       } catch {
         guard !Task.isCancelled else { return }
