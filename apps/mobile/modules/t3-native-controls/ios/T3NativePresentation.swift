@@ -401,7 +401,7 @@ struct T3DraftPhotoPicker: View {
                 .disabled(exporting)
             } else {
               // Runs on under the mic row, which is drawn over the bottom corner.
-              liveTranscript(clearing: Self.controlsClearance)
+              liveTranscript(clearing: CGSize(width: 104, height: 44))
                 .padding(.bottom, -44)
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
@@ -524,30 +524,11 @@ struct T3DraftPhotoPicker: View {
     return caption + separator + transcript
   }
 
-  /// The mic and send arrow's footprint, kept free at the end of the newest line.
-  private static let controlsClearance = CGSize(width: 96, height: 30)
-
-  /// Words start at the top and fill the box, then scroll to keep the newest in view.
-  private func liveTranscript(clearing: CGSize? = nil) -> some View {
+  /// Words start at the top and fill the box; `clearing` is the buttons' bottom corner.
+  private func liveTranscript(clearing: CGSize = .zero) -> some View {
     let transcript = combinedCaption(dictatedText)
-    let words = transcript.isEmpty ? "Listening…" : transcript
-    var text = Text(words)
-    if let clearing {
-      // A blank inline image wraps like a last word, so no real word lands under the buttons.
-      text = text + Text(Image(uiImage: UIGraphicsImageRenderer(size: clearing).image { _ in }))
-    }
-    return ScrollView {
-      text
-        .accessibilityLabel(words)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-    }
-    .defaultScrollAnchor(.top, for: .alignment)
-    .defaultScrollAnchor(.bottom, for: .initialOffset)
-    .defaultScrollAnchor(.bottom, for: .sizeChanges)
-    .frame(height: 124)
+    return T3DictationText(text: transcript.isEmpty ? "Listening…" : transcript, corner: clearing)
+      .frame(height: 124)
   }
 
   private func addAttachmentsToDraft(send: Bool = false) {
@@ -805,6 +786,60 @@ struct T3DraftPhotoPicker: View {
     .accessibilityValue(number.map { String($0) } ?? "")
     .accessibilityAddTraits(number == nil ? [] : .isSelected)
     .disabled(exporting || (number == nil && selected.count >= limit))
+  }
+}
+
+/// SwiftUI text cannot wrap around a corner, and the newest lines share theirs with the buttons.
+private struct T3DictationText: UIViewRepresentable {
+  let text: String
+  let corner: CGSize
+
+  func makeUIView(context: Context) -> T3CornerWrappingTextView {
+    let view = T3CornerWrappingTextView()
+    view.isEditable = false
+    view.isSelectable = false
+    view.backgroundColor = .clear
+    view.font = .preferredFont(forTextStyle: .body)
+    view.adjustsFontForContentSizeCategory = true
+    view.textColor = .label
+    view.textContainerInset = UIEdgeInsets(top: 12, left: 11, bottom: 8, right: 11)
+    return view
+  }
+
+  func updateUIView(_ view: T3CornerWrappingTextView, context: Context) {
+    view.text = text
+    view.corner = corner
+    // A held mic covers the text, so scrolling is only for hands-free dictation.
+    view.isUserInteractionEnabled = corner == .zero
+    view.setNeedsLayout()
+  }
+}
+
+private final class T3CornerWrappingTextView: UITextView {
+  var corner = CGSize.zero
+  private var laidOut: (text: String, size: CGSize, corner: CGSize)?
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard bounds.width > 0 else { return }
+    if let laidOut, laidOut == (text, bounds.size, corner) { return }
+    laidOut = (text, bounds.size, corner)
+    textContainer.exclusionPaths = []
+    var height = bounds.height
+    // The corner sits at the end of the content, which wrapping around it can push down.
+    for _ in 0..<4 {
+      let fitted = max(height, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
+      if fitted == height && !textContainer.exclusionPaths.isEmpty { break }
+      height = fitted
+      guard corner != .zero else { break }
+      let width = bounds.width - textContainerInset.left - textContainerInset.right
+      let reserved = corner.width - textContainerInset.right
+      textContainer.exclusionPaths = [UIBezierPath(rect: CGRect(
+        x: width - reserved, y: height - corner.height - textContainerInset.top,
+        width: reserved, height: corner.height))]
+    }
+    layoutIfNeeded()
+    contentOffset.y = max(0, contentSize.height - bounds.height)
   }
 }
 
