@@ -457,7 +457,7 @@ index 6d26c72148005a36361168310dca6ebdeead8d85..040092bd069216bd7e55d923962e2c31
            deactivateSessionOnFailure: deactivateSessionOnFailure
          )
          recordSessionActive(true)
-@@ -895,11 +907,15 @@ public class AudioModule: Module {
+@@ -895,11 +907,20 @@ public class AudioModule: Module {
          if !mode.shouldRouteThroughEarpiece {
            categoryOptions.insert(.defaultToSpeaker)
          }
@@ -465,6 +465,11 @@ index 6d26c72148005a36361168310dca6ebdeead8d85..040092bd069216bd7e55d923962e2c31
  #if compiler(>=6.2) // Xcode 26
 -        categoryOptions.insert(.allowBluetoothHFP)
 +          categoryOptions.insert(.allowBluetoothHFP)
++#if os(iOS) && !targetEnvironment(macCatalyst)
++          if #available(iOS 26.0, *) {
++            categoryOptions.insert(.bluetoothHighQualityRecording)
++          }
++#endif
  #else
 -        categoryOptions.insert(.allowBluetooth)
 +          categoryOptions.insert(.allowBluetooth)
@@ -475,7 +480,7 @@ index 6d26c72148005a36361168310dca6ebdeead8d85..040092bd069216bd7e55d923962e2c31
        }
  #endif
  
-@@ -960,6 +976,7 @@ public class AudioModule: Module {
+@@ -960,6 +981,7 @@ public class AudioModule: Module {
      sessionQueue.asyncAfter(deadline: .now() + .milliseconds(100)) { [weak self] in
        guard let self,
          self.sessionIsActive,
