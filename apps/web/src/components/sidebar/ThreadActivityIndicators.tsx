@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -11,11 +12,11 @@ import { useHasPlayingReadingThread, usePlayingThread } from "../../speech/readi
 import { useHasPlayingMediaThread, usePlayingMediaThreads } from "../../speech/threadMediaPlayback";
 import { useQuietThreadShells } from "../../state/entities";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
-import { useConnectedEnvironmentIds } from "../../state/environments";
+import { computerUseThreadKeysAtom } from "../../state/computerUseActivity";
 
 const activities = ["computer", "audio"] as const;
 type ThreadActivity = (typeof activities)[number];
-type ActivityThread = Pick<EnvironmentThreadShell, "environmentId" | "id" | "computerUseActive">;
+type ActivityThread = Pick<EnvironmentThreadShell, "environmentId" | "id">;
 
 function ActivityIcon({ activity }: { activity: ThreadActivity }) {
   const Icon = activity === "computer" ? MousePointer2Icon : Volume2Icon;
@@ -40,9 +41,9 @@ export function ThreadActivityIndicators({
   hiddenThreads?: readonly ActivityThread[] | undefined;
 }) {
   const gt = useGT();
-  const connected = useConnectedEnvironmentIds();
+  const computerThreadKeys = useAtomValue(computerUseThreadKeysAtom);
   const usesComputer = (candidate: ActivityThread) =>
-    candidate.computerUseActive === true && connected.includes(candidate.environmentId);
+    computerThreadKeys.has(scopedThreadKey(scopeThreadRef(candidate.environmentId, candidate.id)));
   const matches = (ref: ScopedThreadRef) => {
     const isOwner = (candidate: ActivityThread) =>
       ref.environmentId === candidate.environmentId && ref.threadId === candidate.id;
@@ -77,19 +78,20 @@ export function ThreadActivityShortcuts() {
   const router = useRouter();
   const path = useLocation({ select: (location) => location.pathname });
   const threads = useQuietThreadShells();
-  const connected = useConnectedEnvironmentIds();
+  const computerThreadKeys = useAtomValue(computerUseThreadKeysAtom);
   const playing = usePlayingThread();
   const media = usePlayingMediaThreads();
   const audioRefs = new Map([...media.values()].map((ref) => [scopedThreadKey(ref), ref]));
   if (playing) audioRefs.set(scopedThreadKey(playing), playing);
   const targets: Record<ThreadActivity, Target[]> = { computer: [], audio: [] };
   for (const thread of threads) {
-    if (!thread.computerUseActive && audioRefs.size === 0) continue;
+    if (computerThreadKeys.size === 0 && audioRefs.size === 0) break;
     const ref = scopeThreadRef(thread.environmentId, thread.id);
-    if (thread.computerUseActive && connected.includes(thread.environmentId)) {
+    const key = scopedThreadKey(ref);
+    if (computerThreadKeys.has(key)) {
       targets.computer.push({ ref, title: thread.title });
     }
-    if (audioRefs.delete(scopedThreadKey(ref))) {
+    if (audioRefs.delete(key)) {
       targets.audio.push({ ref, title: thread.title });
     }
   }

@@ -16,10 +16,11 @@ import { setThreadMediaPlaying } from "~/speech/threadMediaPlayback";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  publishThread,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 
 vi.mock("~/environments/primary/auth", { spy: true });
@@ -35,7 +36,12 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 });
 
 it("shows activity on threads and collapsed folders, and opens the active thread from Search", async () => {
-  const computer = { ...threadWithHistory("computer-activity", 1), computerUseActive: true };
+  const finished = threadWithHistory("computer-activity", 1);
+  const computer = {
+    ...finished,
+    runs: finished.runs.map((run) => ({ ...run, status: "running" as const, completedAt: null })),
+    computerUseActive: true,
+  };
   const audio = threadWithHistory("audio-activity", 1);
   const other = threadWithHistory("other", 1);
   using _environment = installFakeEnvironment([computer, audio, other]);
@@ -108,4 +114,24 @@ it("shows activity on threads and collapsed folders, and opens the active thread
     setThreadMediaPlaying(attachment, null);
   }
   await expect.element(audioShortcut).not.toBeInTheDocument();
+
+  using _timers = fakeTimers();
+  const betweenCalls = { ...computer, computerUseActive: false };
+  await act(() => publishThread(betweenCalls));
+  await act(() => vi.advanceTimersByTime(1_000));
+  await expect.element(computerShortcut).toBeVisible();
+
+  await act(() => publishThread(computer));
+  await act(() => vi.advanceTimersByTime(2_000));
+  await expect.element(computerShortcut).toBeVisible();
+
+  await act(() => publishThread(betweenCalls));
+  await act(() => vi.advanceTimersByTime(2_000));
+  await expect.element(computerShortcut).not.toBeInTheDocument();
+
+  await act(() => publishThread(computer));
+  await expect.element(computerShortcut).toBeVisible();
+  await act(() => publishThread(betweenCalls));
+  await act(() => publishThread(finished));
+  await expect.element(computerShortcut).not.toBeInTheDocument();
 });

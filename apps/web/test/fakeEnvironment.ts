@@ -358,10 +358,10 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
           latestRunCompletedAt: latest.completedAt,
         }
       : {}),
-    activeRunId: null,
+    activeRunId: latest?.status === "running" ? latest.id : null,
     computerUseActive: thread.computerUseActive ?? false,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
+    status: latest?.status ?? "idle",
     pendingRuntimeRequest: null,
     latestVisibleMessage: null,
     latestUserMessageAt: AT,
@@ -750,10 +750,13 @@ export async function emitThreadEvent(
   );
 }
 
-/** Publishes a newly created thread on the shell and serves it to detail subscribers. */
+/** Publishes a new or updated thread on the shell and serves it to detail subscribers. */
 export async function publishThread(thread: FakeThread): Promise<void> {
   if (!shellSubscriber) throw new Error("No live shell subscription");
-  threads = [...threads, thread];
+  const existing = threads.some(({ id }) => id === thread.id);
+  threads = existing
+    ? threads.map((entry) => (entry.id === thread.id ? thread : entry))
+    : [...threads, thread];
   sequence += 1;
   await Effect.runPromise(
     Queue.offer(shellSubscriber, {
