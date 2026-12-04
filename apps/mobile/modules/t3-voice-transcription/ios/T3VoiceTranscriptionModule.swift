@@ -440,10 +440,16 @@ private final class LiveAppleSpeechCapture {
   private func configureAudioSession() throws {
     let session = AVAudioSession.sharedInstance()
     var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker]
+    let mode: AVAudioSession.Mode
     if allowBluetoothRecording {
       options.insert(.allowBluetoothHFP)
+      options.insert(.bluetoothHighQualityRecording)
+      mode = .default
+    } else {
+      options.insert(.allowBluetoothA2DP)
+      mode = .measurement
     }
-    try session.setCategory(.playAndRecord, mode: .measurement, options: options)
+    try session.setCategory(.playAndRecord, mode: mode, options: options)
     if let uid = preferredInputUid,
       let preferred = session.availableInputs?.first(where: { $0.uid == uid })
     {
