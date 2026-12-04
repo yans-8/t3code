@@ -365,6 +365,7 @@ function PoolSegment({
   readonly showAccountName: boolean;
   readonly accountCode?: string | undefined;
   readonly stacked?: boolean | undefined;
+  readonly halfTrack?: boolean | undefined;
 }) {
   return account.redeem ? (
     <RedeemableSegment account={account} redeemAt={account.redeem} {...props} />
@@ -414,6 +415,7 @@ function SegmentTriggers({
   showAccountName,
   accountCode,
   stacked,
+  halfTrack,
 }: SegmentPayload & {
   readonly refillPercent: number;
   readonly color: string;
@@ -422,6 +424,7 @@ function SegmentTriggers({
   readonly showAccountName: boolean;
   readonly accountCode?: string | undefined;
   readonly stacked?: boolean | undefined;
+  readonly halfTrack?: boolean | undefined;
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
@@ -514,40 +517,47 @@ function SegmentTriggers({
           />
         }
       >
-        <span
-          ref={segmentRef}
-          style={paceMark?.gappedTrack}
-          className="relative block h-6 min-w-0 rounded-md bg-muted"
-        >
-          <span aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
-            {/* Clipped inside the rounded clip so the bar's own corners keep their antialiasing. */}
-            <span className="absolute inset-0" style={paceMark?.gap}>
-              <span
-                aria-hidden
-                className="absolute inset-y-0 left-0 rounded-md opacity-35"
-                style={{ width: `${remaining}%`, backgroundColor: color }}
-              />
-              {remaining < 100 && reset && refillPercent > 0 ? (
+        <span className="relative block h-6 min-w-0">
+          <span
+            ref={segmentRef}
+            data-testid="quota-track"
+            aria-hidden
+            style={paceMark?.gappedTrack}
+            className={cn(
+              "absolute inset-y-0 left-0 rounded-md bg-muted",
+              halfTrack ? "w-1/2" : "w-full",
+            )}
+          >
+            <span aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
+              {/* Clipped inside the rounded clip so the bar's own corners keep their antialiasing. */}
+              <span className="absolute inset-0" style={paceMark?.gap}>
                 <span
                   aria-hidden
-                  className="absolute inset-y-0 right-0 opacity-20"
-                  style={{
-                    width: `${Math.min(100 - remaining, refillPercent)}%`,
-                    // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
-                    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
-                    backgroundSize: "7px 7px",
-                  }}
+                  className="absolute inset-y-0 left-0 rounded-md opacity-35"
+                  style={{ width: `${remaining}%`, backgroundColor: color }}
                 />
-              ) : null}
+                {remaining < 100 && reset && refillPercent > 0 ? (
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-0 right-0 opacity-20"
+                    style={{
+                      width: `${Math.min(100 - remaining, refillPercent)}%`,
+                      // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
+                      backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
+                      backgroundSize: "7px 7px",
+                    }}
+                  />
+                ) : null}
+              </span>
             </span>
+            {paceMark ? (
+              <span
+                aria-hidden
+                className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+                style={paceMark.tick}
+              />
+            ) : null}
           </span>
-          {paceMark ? (
-            <span
-              aria-hidden
-              className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-              style={paceMark.tick}
-            />
-          ) : null}
           <span
             aria-hidden
             className={cn(
@@ -689,6 +699,9 @@ function LegendRow({
   );
 }
 
+const CODEX_PRO_100 = "ChatGPT Pro 100 Subscription";
+const CODEX_PRO_200 = "ChatGPT Pro 200 Subscription";
+
 const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
 
 function PoolBar({
@@ -703,6 +716,11 @@ function PoolBar({
   readonly accountCodes?: ReadonlyMap<string, string> | undefined;
 }) {
   const restores = new Map(pool.resets.map((reset) => [reset.member.account.key, reset]));
+  const compareCodexPlans =
+    pool.kind === "weekly" &&
+    pool.members.some(
+      ({ account }) => account.driver === "codex" && account.plan === CODEX_PRO_200,
+    );
   const gt = useGT();
   return (
     <div className="@container/pool min-w-0">
@@ -728,6 +746,11 @@ function PoolBar({
               showAccountName={pool.columns.length > 1 || accountCodes !== undefined}
               accountCode={
                 member.account.displayName ? undefined : accountCodes?.get(member.account.key)
+              }
+              halfTrack={
+                compareCodexPlans &&
+                member.account.driver === "codex" &&
+                member.account.plan === CODEX_PRO_100
               }
               stacked={accountCodes !== undefined || pool.columns.length === 1}
             />

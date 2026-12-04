@@ -88,6 +88,60 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
   });
 });
 
+it("compares Codex Pro 100 and Pro 200 weekly tracks on the same scale", async () => {
+  function account(name: string, plan: string, usedPercent: number): ServerProvider {
+    return {
+      ...managedChatGpt(name.toLowerCase(), name),
+      auth: { status: "authenticated", label: plan },
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "weekly",
+            label: "Weekly",
+            kind: "weekly",
+            usedPercent,
+            resetsAt: "2026-10-29T04:00:00.000Z",
+            windowDurationMins: 10_080,
+          },
+        ],
+      },
+    };
+  }
+  const presentations = new Map([
+    [
+      EnvironmentId.make("desk"),
+      {
+        entry: { target: { label: "Desk" } },
+        serverConfig: {
+          providers: [
+            account("Yan", "ChatGPT Pro 200 Subscription", 89),
+            account("Sonam", "ChatGPT Pro 100 Subscription", 78),
+          ],
+        },
+      },
+    ],
+  ]);
+  await using screen = await render(
+    <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+  );
+  const yan = screen.getByRole("button", { name: /Yan: 11% left.*50% of the window left/ });
+  const sonam = screen.getByRole("button", { name: /Sonam: 22% left.*50% of the window left/ });
+  await expect.element(yan).toBeVisible();
+  await expect.element(sonam).toBeVisible();
+
+  const yanTrack = yan.getByTestId("quota-track").element();
+  const sonamTrack = sonam.getByTestId("quota-track").element();
+  const width = (element: Element) => element.getBoundingClientRect().width;
+  const fill = (track: Element) => track.querySelector(".opacity-35")!;
+  expect(width(sonamTrack)).toBeCloseTo(width(yanTrack) / 2, 0);
+  expect(width(fill(sonamTrack))).toBeCloseTo(width(fill(yanTrack)), 0);
+  const tickPosition = (track: Element) =>
+    track.querySelector(".bg-foreground")!.getBoundingClientRect().x -
+    track.getBoundingClientRect().x;
+  expect(tickPosition(sonamTrack) + 0.5).toBeCloseTo((tickPosition(yanTrack) + 0.5) / 2, 0);
+});
+
 describe("UsageLimitsPooled next refill", () => {
   it("shows an expiring banked reset separately from the automatic refill on a lightly used account", async () => {
     const checkedAt = "2026-12-01T01:50:00Z";
