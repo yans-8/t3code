@@ -313,6 +313,8 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
     ? Math.max(1, Math.floor((minuteNowMs - stuck.lastEventAt) / 60_000))
     : 0;
   const reason = resolveNeedsYouReason(thread);
+  // A finished run with nothing else to say is just unread: a red dot, no words.
+  const unreadOnly = isCompletion && reason === null && props.entry.heldReason === undefined;
   const reasonText =
     props.entry.heldReason ??
     (isStuck
@@ -424,6 +426,8 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
       size={12}
       tintColorClassName="accent-danger-foreground"
     />
+  ) : unreadOnly ? (
+    <View className="size-2.5 shrink-0 rounded-full bg-danger-foreground" />
   ) : isCompletion ? (
     <SymbolView name="checkmark.circle" size={12} tintColorClassName="accent-primary" />
   ) : (
@@ -475,19 +479,21 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
           <View className="flex-row items-center gap-1.5">
             <View className="w-3 shrink-0 items-center justify-center">{statusIndicator}</View>
             <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
-              <Text
-                className={
-                  isStuck
-                    ? "font-t3-medium text-sm text-danger-foreground"
-                    : isCompletion
-                      ? "text-sm text-foreground-muted"
-                      : "font-t3-medium text-sm text-warning-foreground"
-                }
-              >
-                {reasonText}
-              </Text>
-              {projectName ? ` · ${projectName}` : ""}
-              {" · "}
+              {unreadOnly ? null : (
+                <Text
+                  className={
+                    isStuck
+                      ? "font-t3-medium text-sm text-danger-foreground"
+                      : isCompletion
+                        ? "text-sm text-foreground-muted"
+                        : "font-t3-medium text-sm text-warning-foreground"
+                  }
+                >
+                  {reasonText}
+                </Text>
+              )}
+              {projectName ? `${unreadOnly ? "" : " · "}${projectName}` : ""}
+              {unreadOnly && !projectName ? "" : " · "}
               <RelativeTime timestamp={sinceIso} />
             </Text>
           </View>

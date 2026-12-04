@@ -1709,6 +1709,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 {gt("Woke", { $context: "thread came back from snooze" })}
               </Text>
             </Pressable>
+          ) : isUnread ? (
+            // An unseen reply is a plain red dot; the row's accessibility label still says Done.
+            <View testID="unread-dot" className="size-2.5 rounded-full bg-danger-foreground" />
           ) : statusLabel ? (
             <View className="flex-row items-center gap-1">
               {activeComputerUse && status === "working" ? null : (
