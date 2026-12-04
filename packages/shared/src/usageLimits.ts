@@ -309,6 +309,36 @@ export interface LimitAccount {
   readonly limits: ServerProviderUsageLimits;
 }
 
+// Display estimates in units of one Codex Pro 100 week.
+export function weeklyPlanCapacity(
+  account: Pick<LimitAccount, "driver" | "plan">,
+  window: Pick<ServerProviderUsageWindow, "kind" | "id" | "modelIds" | "providerIds">,
+): number {
+  if (window.kind !== "weekly" || window.modelIds?.length || window.providerIds?.length) return 0;
+  if (account.driver === "codex") {
+    switch (account.plan) {
+      case "ChatGPT Pro 100 Subscription":
+        return 1;
+      case "ChatGPT Pro 200 Subscription":
+        return 2;
+    }
+  }
+  if (account.driver === "claudeAgent" && window.id === "seven_day") {
+    if (account.plan === "Max") return 2;
+    if (account.plan === "Ultra") return 4;
+  }
+  return 0;
+}
+
+// The built-in Antigravity source reports the model group, not the subscription tier.
+export function geminiWeeklyCapacity(kind: string, group: string, windowKind: string): number {
+  return kind === "agy" && group === "gemini-models" && windowKind === "weekly" ? 0.2 : 0;
+}
+
+export function usageTrackWidth(capacity: number, maximum: number): `${number}%` {
+  return capacity > 0 && maximum > 0 ? `${Math.min(100, (100 * capacity) / maximum)}%` : "100%";
+}
+
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
   return [...presentations].flatMap(([environmentId, presentation]) =>
     (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) => {

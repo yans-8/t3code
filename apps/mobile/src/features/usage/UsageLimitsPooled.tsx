@@ -11,6 +11,9 @@ import {
   paceRemainingPercent,
   usagePaceWindow as providerPaceWindow,
   remainingPercent,
+  geminiWeeklyCapacity,
+  weeklyPlanCapacity,
+  usageTrackWidth,
   type LimitAccount,
   type LimitPoolMember,
   type LimitPoolWindow,
@@ -558,15 +561,12 @@ function shortPillLabel(raw: string): string {
     .trim();
 }
 
-const CODEX_PRO_100 = "ChatGPT Pro 100 Subscription";
-const CODEX_PRO_200 = "ChatGPT Pro 200 Subscription";
-
 function CockpitPaceBar(props: {
   readonly remaining: number;
   readonly pacePercent: number | null;
   readonly color: string;
   readonly slim?: boolean;
-  readonly halfTrack?: boolean | undefined;
+  readonly trackWidth?: `${number}%` | undefined;
 }) {
   const remaining = Math.max(0, Math.min(100, props.remaining));
   const pace =
@@ -575,7 +575,7 @@ function CockpitPaceBar(props: {
 
   return (
     <View
-      style={props.halfTrack ? { width: "50%" } : undefined}
+      style={{ width: props.trackWidth }}
       className={
         props.slim
           ? "relative h-1.5 overflow-hidden rounded-full bg-subtle"
@@ -617,7 +617,7 @@ function CockpitQuotaRow(props: {
   readonly pacePercent: number | null;
   readonly paceDelta: number | null;
   readonly resetCompact: string | null;
-  readonly halfTrack?: boolean | undefined;
+  readonly trackWidth?: `${number}%` | undefined;
   readonly inlineSubNote?: string | null;
   readonly subWindow?: {
     readonly label: string;
@@ -704,7 +704,7 @@ function CockpitQuotaRow(props: {
         remaining={props.remaining}
         pacePercent={props.pacePercent}
         color={props.color}
-        halfTrack={props.halfTrack}
+        trackWidth={props.trackWidth}
       />
       {props.subWindow ? (
         <View className="gap-1 pt-0.5">
@@ -950,6 +950,17 @@ export function UsageLimitsSection({
     accounts.filter((account) => account.driver === "codex"),
   );
   const pools = collectLimitPools(accounts, now);
+  const maxWeeklyCapacity = Math.max(
+    0,
+    ...pools.flatMap((pool) =>
+      displayLimitWindows(pool).flatMap((window) =>
+        window.members
+          .filter(({ account }) => !hiddenKeys.has(`account:${account.driver}:${account.key}`))
+          .filter(() => !hiddenKeys.has(`window:${pool.driver}:${window.kind}:${window.id}`))
+          .map((member) => weeklyPlanCapacity(member.account, member.window)),
+      ),
+    ),
+  );
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
   const notices = collectLimitNotices(selected, m);
@@ -1134,7 +1145,7 @@ export function UsageLimitsSection({
         const title = quotaSourceTitle(source.label, driver);
         const barColor =
           colors[driver ? (usageProviderKind(driver) ?? "antigravity") : "antigravity"];
-        if (compact) {
+        if (compact || (PERSONAL_SHELL && source.kind === "agy" && maxWeeklyCapacity > 0)) {
           const visibleAccounts = (source.quotaAccounts ?? []).filter(
             (account) => !hiddenKeys.has(`quota:${driver ?? source.id}:${account.id}`),
           );
@@ -1165,6 +1176,10 @@ export function UsageLimitsSection({
                       title={shortPillLabel(account.label)}
                       remaining={remaining}
                       pacePercent={pacePercent}
+                      trackWidth={usageTrackWidth(
+                        geminiWeeklyCapacity(source.kind, account.id, primary.kind),
+                        maxWeeklyCapacity,
+                      )}
                       paceDelta={paceDelta}
                       resetCompact={reset?.compact ?? null}
                       inlineSubNote={inlineShortNote}
@@ -1252,12 +1267,10 @@ export function UsageLimitsSection({
               column.window !== null &&
               !hiddenKeys.has(`account:${pool.driver}:${column.account.key}`),
           ) ?? [];
-        const compareCodexPlans =
-          pool.driver === "codex" &&
-          primaryPoolWindow?.kind === "weekly" &&
-          visibleMembers.some(({ account }) => account.plan === CODEX_PRO_100) &&
-          visibleMembers.some(({ account }) => account.plan === CODEX_PRO_200);
-        if (compact || (PERSONAL_SHELL && compareCodexPlans)) {
+        const comparePlans = windows.some((window) =>
+          window.members.some((member) => weeklyPlanCapacity(member.account, member.window) > 0),
+        );
+        if (compact || (PERSONAL_SHELL && comparePlans)) {
           if (pool.accounts.length > 1) {
             if (!primaryPoolWindow) return null;
             if (visibleMembers.length === 0) return null;
@@ -1315,7 +1328,10 @@ export function UsageLimitsSection({
                         accessibilityTitle={name}
                         remaining={remaining}
                         pacePercent={pacePercent}
-                        halfTrack={compareCodexPlans && member.account.plan === CODEX_PRO_100}
+                        trackWidth={usageTrackWidth(
+                          weeklyPlanCapacity(member.account, member.window),
+                          maxWeeklyCapacity,
+                        )}
                         paceDelta={paceDelta}
                         resetCompact={resetCompact}
                         subWindow={
@@ -1425,6 +1441,10 @@ export function UsageLimitsSection({
                         title={title}
                         remaining={remaining}
                         pacePercent={pacePercent}
+                        trackWidth={usageTrackWidth(
+                          weeklyPlanCapacity(account, window),
+                          maxWeeklyCapacity,
+                        )}
                         paceDelta={paceDelta}
                         resetCompact={resetCompact}
                         color={segmentColor}
