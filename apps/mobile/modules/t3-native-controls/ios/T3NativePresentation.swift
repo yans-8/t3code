@@ -400,7 +400,9 @@ struct T3DraftPhotoPicker: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .disabled(exporting)
             } else {
-              liveTranscript
+              // Runs on under the mic row, which is drawn over the bottom corner.
+              liveTranscript(clearing: Self.controlsClearance)
+                .padding(.bottom, -44)
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
               HStack(spacing: 0) {
@@ -420,7 +422,7 @@ struct T3DraftPhotoPicker: View {
           }
           .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         } else if #available(iOS 26, *), let speech {
-          liveTranscript
+          liveTranscript()
             .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
           HStack {
             Button("Cancel dictation", systemImage: "xmark") { cancelDictation() }
@@ -522,16 +524,30 @@ struct T3DraftPhotoPicker: View {
     return caption + separator + transcript
   }
 
-  private var liveTranscript: some View {
+  /// The mic and send arrow's footprint, kept free at the end of the newest line.
+  private static let controlsClearance = CGSize(width: 96, height: 30)
+
+  /// Words start at the top and fill the box, then scroll to keep the newest in view.
+  private func liveTranscript(clearing: CGSize? = nil) -> some View {
     let transcript = combinedCaption(dictatedText)
+    let words = transcript.isEmpty ? "Listening…" : transcript
+    var text = Text(words)
+    if let clearing {
+      // A blank inline image wraps like a last word, so no real word lands under the buttons.
+      text = text + Text(Image(uiImage: UIGraphicsImageRenderer(size: clearing).image { _ in }))
+    }
     return ScrollView {
-      Text(transcript.isEmpty ? "Listening…" : transcript)
+      text
+        .accessibilityLabel(words)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
     }
-    .defaultScrollAnchor(.bottom)
-    .frame(height: 80)
+    .defaultScrollAnchor(.top, for: .alignment)
+    .defaultScrollAnchor(.bottom, for: .initialOffset)
+    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+    .frame(height: 124)
   }
 
   private func addAttachmentsToDraft(send: Bool = false) {
