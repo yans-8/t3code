@@ -94,7 +94,7 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
   });
 });
 
-it("compares Codex Pro 100 and Pro 200 weekly tracks on the same scale", async () => {
+it("compares Codex, Claude Max and Gemini weekly tracks on the same scale", async () => {
   function account(name: string, plan: string, usedPercent: number): ServerProvider {
     return {
       ...managedChatGpt(name.toLowerCase(), name),
@@ -114,6 +114,7 @@ it("compares Codex Pro 100 and Pro 200 weekly tracks on the same scale", async (
       },
     };
   }
+  const claude = account("Claude", "Max", 89);
   const presentations = new Map([
     [
       EnvironmentId.make("desk"),
@@ -123,6 +124,32 @@ it("compares Codex Pro 100 and Pro 200 weekly tracks on the same scale", async (
           providers: [
             account("Yan", "ChatGPT Pro 200 Subscription", 89),
             account("Sonam", "ChatGPT Pro 100 Subscription", 78),
+            {
+              ...claude,
+              driver: ProviderDriverKind.make("claudeAgent"),
+              usageLimits: {
+                checkedAt,
+                windows: [{ ...claude.usageLimits!.windows[0]!, id: "seven_day" }],
+              },
+            },
+          ],
+          usageLimitSources: [
+            {
+              id: UsageLimitSourceId.make("agy"),
+              label: "Antigravity",
+              kind: "agy" as const,
+              checkedAt,
+              accounts: [],
+              quotaAccounts: [
+                {
+                  id: "gemini-models",
+                  label: "Gemini Models",
+                  windows: [
+                    { id: "weekly", label: "Weekly", kind: "weekly" as const, usedPercent: 50 },
+                  ],
+                },
+              ],
+            },
           ],
         },
       },
@@ -140,6 +167,15 @@ it("compares Codex Pro 100 and Pro 200 weekly tracks on the same scale", async (
   const sonamTrack = sonam.getByTestId("quota-track").element();
   const width = (element: Element) => element.getBoundingClientRect().width;
   const fill = (track: Element) => track.querySelector(".opacity-35")!;
+  const claudeTrack = screen
+    .getByRole("button", { name: /Claude: 11% left/ })
+    .getByTestId("quota-track")
+    .element();
+  const geminiTrack = screen
+    .getByRole("meter", { name: "Gemini Models Weekly quota remaining" })
+    .element();
+  expect(width(claudeTrack)).toBeCloseTo(width(yanTrack), 0);
+  expect(width(geminiTrack)).toBeCloseTo(width(yanTrack) / 10, 0);
   expect(width(sonamTrack)).toBeCloseTo(width(yanTrack) / 2, 0);
   expect(width(fill(sonamTrack))).toBeCloseTo(width(fill(yanTrack)), 0);
   const tickPosition = (track: Element) =>

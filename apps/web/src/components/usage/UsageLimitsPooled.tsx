@@ -14,6 +14,9 @@ import {
   usagePaceWindow,
   providersWithLimits,
   remainingPercent,
+  geminiWeeklyCapacity,
+  weeklyPlanCapacity,
+  usageTrackWidth,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages } from "gt-react";
@@ -365,7 +368,7 @@ function PoolSegment({
   readonly showAccountName: boolean;
   readonly accountCode?: string | undefined;
   readonly stacked?: boolean | undefined;
-  readonly halfTrack?: boolean | undefined;
+  readonly trackWidth?: `${number}%` | undefined;
 }) {
   return account.redeem ? (
     <RedeemableSegment account={account} redeemAt={account.redeem} {...props} />
@@ -415,7 +418,7 @@ function SegmentTriggers({
   showAccountName,
   accountCode,
   stacked,
-  halfTrack,
+  trackWidth,
 }: SegmentPayload & {
   readonly refillPercent: number;
   readonly color: string;
@@ -424,7 +427,7 @@ function SegmentTriggers({
   readonly showAccountName: boolean;
   readonly accountCode?: string | undefined;
   readonly stacked?: boolean | undefined;
-  readonly halfTrack?: boolean | undefined;
+  readonly trackWidth?: `${number}%` | undefined;
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
@@ -522,11 +525,8 @@ function SegmentTriggers({
             ref={segmentRef}
             data-testid="quota-track"
             aria-hidden
-            style={paceMark?.gappedTrack}
-            className={cn(
-              "absolute inset-y-0 left-0 rounded-md bg-muted",
-              halfTrack ? "w-1/2" : "w-full",
-            )}
+            style={{ ...paceMark?.gappedTrack, width: trackWidth }}
+            className="absolute inset-y-0 left-0 w-full rounded-md bg-muted"
           >
             <span aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
               {/* Clipped inside the rounded clip so the bar's own corners keep their antialiasing. */}
@@ -699,35 +699,33 @@ function LegendRow({
   );
 }
 
-const CODEX_PRO_100 = "ChatGPT Pro 100 Subscription";
-const CODEX_PRO_200 = "ChatGPT Pro 200 Subscription";
-
 const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
 
 function PoolBar({
   pool,
+  maxWeeklyCapacity,
   color,
   now,
   accountCodes,
 }: {
+  readonly maxWeeklyCapacity: number;
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
   readonly accountCodes?: ReadonlyMap<string, string> | undefined;
 }) {
   const restores = new Map(pool.resets.map((reset) => [reset.member.account.key, reset]));
-  const compareCodexPlans =
-    pool.kind === "weekly" &&
-    pool.members.some(
-      ({ account }) => account.driver === "codex" && account.plan === CODEX_PRO_200,
-    );
+  const stacked =
+    accountCodes !== undefined ||
+    pool.columns.length === 1 ||
+    pool.members.some(({ account, window }) => weeklyPlanCapacity(account, window) > 0);
   const gt = useGT();
   return (
     <div className="@container/pool min-w-0">
       <div
         className="grid gap-x-1 gap-y-1"
         style={{
-          gridTemplateColumns: accountCodes
+          gridTemplateColumns: stacked
             ? "minmax(0, 1fr)"
             : `repeat(${pool.columns.length}, minmax(0, 1fr))`,
         }}
@@ -747,19 +745,18 @@ function PoolBar({
               accountCode={
                 member.account.displayName ? undefined : accountCodes?.get(member.account.key)
               }
-              halfTrack={
-                compareCodexPlans &&
-                member.account.driver === "codex" &&
-                member.account.plan === CODEX_PRO_100
-              }
-              stacked={accountCodes !== undefined || pool.columns.length === 1}
+              trackWidth={usageTrackWidth(
+                weeklyPlanCapacity(member.account, member.window),
+                maxWeeklyCapacity,
+              )}
+              stacked={stacked}
             />
           ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
             <div
               key={member.account.key}
               style={{
-                gridColumn: accountCodes ? 1 : position + 1,
-                gridRow: accountCodes ? position + 1 : 1,
+                gridColumn: stacked ? 1 : position + 1,
+                gridRow: stacked ? position + 1 : 1,
               }}
               className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
             >
@@ -778,6 +775,7 @@ function PoolBar({
 
 function PoolWindowCard({
   pool,
+  maxWeeklyCapacity,
   color,
   now,
   label,
@@ -785,6 +783,7 @@ function PoolWindowCard({
   accountCodes,
   separateAccounts,
 }: {
+  readonly maxWeeklyCapacity: number;
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
@@ -812,17 +811,25 @@ function PoolWindowCard({
         ) : null
       }
     >
-      <PoolBar pool={pool} color={color} now={now} accountCodes={accountCodes} />
+      <PoolBar
+        maxWeeklyCapacity={maxWeeklyCapacity}
+        pool={pool}
+        color={color}
+        now={now}
+        accountCodes={accountCodes}
+      />
     </LimitWindowRow>
   );
 }
 
 function QuotaMeter({
   group,
+  trackWidth,
   window,
   now,
 }: {
   readonly group: string;
+  readonly trackWidth: `${number}%`;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
 }) {
@@ -838,7 +845,7 @@ function QuotaMeter({
       aria-valuenow={remaining}
       aria-label={gt("{group} {window} quota remaining", { group, window: window.label })}
       className="relative h-6 min-w-0 rounded-md bg-muted"
-      style={paceMark?.gappedTrack}
+      style={{ ...paceMark?.gappedTrack, width: trackWidth }}
     >
       <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
         <div className="absolute inset-0" style={paceMark?.gap}>
@@ -948,9 +955,11 @@ function LimitServiceHeading({
 
 function PoolSection({
   pool,
+  maxWeeklyCapacity,
   now,
   accountCodes,
 }: {
+  readonly maxWeeklyCapacity: number;
   readonly pool: LimitPool;
   readonly now: number;
   readonly accountCodes: ReadonlyMap<string, string>;
@@ -976,6 +985,7 @@ function PoolSection({
           <PoolWindowCard
             key={`${window.kind}:${window.id}`}
             pool={window}
+            maxWeeklyCapacity={maxWeeklyCapacity}
             color={color}
             now={now}
             label={details?.label}
@@ -1117,6 +1127,14 @@ export function UsageLimitsPooled({
     });
     return quotaAccounts.length ? [{ ...source, quotaAccounts }] : [];
   });
+  const maxWeeklyCapacity = Math.max(
+    0,
+    ...pools.flatMap((pool) =>
+      pool.windows.flatMap((window) =>
+        window.members.map((member) => weeklyPlanCapacity(member.account, member.window)),
+      ),
+    ),
+  );
   const notices = collectLimitNotices(visiblePresentations, m);
   const externalLinks = collectExternalUsageLinks(visiblePresentations, m);
   const capacity = new Map<string, CapacityLimit>();
@@ -1212,7 +1230,15 @@ export function UsageLimitsPooled({
                     <LimitWindowRow key={window.id} label={window.label} remaining={remaining}>
                       <div className="@container/pool min-w-0">
                         <div className={BAR_ROW}>
-                          <QuotaMeter group={account.label} window={window} now={now} />
+                          <QuotaMeter
+                            group={account.label}
+                            trackWidth={usageTrackWidth(
+                              geminiWeeklyCapacity(source.kind, account.id, window.kind),
+                              maxWeeklyCapacity,
+                            )}
+                            window={window}
+                            now={now}
+                          />
                           <BarMeta
                             when={
                               window.resetsAt
@@ -1233,7 +1259,13 @@ export function UsageLimitsPooled({
       ))}
       <SegmentPopoverContext value={segmentPopover}>
         {pools.map((pool) => (
-          <PoolSection key={pool.driver} pool={pool} now={now} accountCodes={accountCodes} />
+          <PoolSection
+            key={pool.driver}
+            maxWeeklyCapacity={maxWeeklyCapacity}
+            pool={pool}
+            now={now}
+            accountCodes={accountCodes}
+          />
         ))}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
