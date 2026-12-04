@@ -232,6 +232,7 @@ import {
 import {
   checkThreadTitleDrift,
   loadJevTitleDriftKey,
+  isSubstantiveTitleDriftPrompt,
   titleDriftPrompt,
   TITLE_DRIFT_PROMPT_LIMIT,
 } from "./ThreadTitleDrift.ts";
@@ -17427,7 +17428,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       !latest ||
       latest.runId !== run.id ||
-      !prompts.slice(0, -1).some(({ text }) => text.toLowerCase() !== latest.text.toLowerCase())
+      !prompts.slice(0, -1).some(({ text }) => text.toLowerCase() !== latest.text.toLowerCase()) ||
+      !prompts.some(({ text }) => isSubstantiveTitleDriftPrompt(text))
     )
       return;
 

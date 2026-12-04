@@ -134,6 +134,7 @@ function createThread(input: {
   readonly command: string;
   readonly thread: string;
   readonly worktreePath?: string;
+  readonly title?: string;
 }) {
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -143,7 +144,7 @@ function createThread(input: {
       commandId: CommandId.make(input.command),
       threadId,
       projectId,
-      title: "Seed title",
+      title: input.title ?? "Seed title",
       modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -555,6 +556,59 @@ describe("ThreadTitleRegenerationService", () => {
           }).pipe(Effect.provide(harness.layer));
         }
       }),
+  );
+
+  it.effect("uses a short PE outreach follow-up to detect drift from a growth site update", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness({ titleDriftFixtureKey: "fixture-key" });
+      const prompts = [
+        "Can you update all the growth initiatives? Maybe we can update the growth initiative site.",
+        "Can you also check for me like how many open P contacts to reach out to?",
+        "PE",
+        "Okay, can let's just focus on tier one or tier two. Can you list all of them here for me?",
+        "Just give me all 75 here, in line.",
+      ];
+      const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+        const request = JSON.parse(String(init?.body));
+        assert.deepEqual(request.state.recentUserRequests, prompts);
+        return Response.json({
+          answers: { sustained_topic_change: { choice: "yes", probabilities: { yes: 0.95 } } },
+        });
+      });
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = yield* createThread({
+          command: "pe:create",
+          thread: "pe:thread",
+          title: "Update Growth Initiatives Site",
+        });
+        const afterSequence = yield* eventSink.latestSequence();
+        for (const [index, user] of prompts.entries()) {
+          yield* recordRun({
+            threadId,
+            runId: RunId.make(`pe:run:${index + 1}`),
+            ordinal: index + 1,
+            user,
+            assistant: "Here is the reply.",
+            publishCompletion: index === prompts.length - 1,
+          });
+        }
+        const requestId = CommandId.make("command:auto-title:pe:run:5");
+        const event = yield* eventSink.stream({ threadId, afterSequence }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "thread.metadata-updated" &&
+              event.payload.titleRegeneration?.requestId === requestId,
+          ),
+          Stream.runHead,
+        );
+        assert.isTrue(Option.isSome(event));
+        assert.equal(fetch.mock.calls.length, 1);
+      }).pipe(
+        Effect.provide(harness.layer),
+        Effect.ensuring(Effect.sync(() => fetch.mockRestore())),
+      );
+    }),
   );
 
   it.effect("queues a confirmed title change and titles only the captured requests", () =>

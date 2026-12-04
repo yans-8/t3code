@@ -29,6 +29,9 @@ const sustainedTopicChange = {
   },
 };
 
+export const isSubstantiveTitleDriftPrompt = (text: string) =>
+  text.length >= 40 && text.split(" ").length >= 8;
+
 export const titleDriftPrompt = (message: OrchestrationV2ConversationMessage | undefined) => {
   if (
     message?.role !== "user" ||
@@ -44,7 +47,7 @@ export const titleDriftPrompt = (message: OrchestrationV2ConversationMessage | u
     return undefined;
   }
   const text = message.text.trimStart().slice(0, 2000).trimEnd().replace(/\s+/gu, " ");
-  return text.length >= 40 && text.split(" ").length >= 8 ? text.slice(0, 850) : undefined;
+  return text ? text.slice(0, 850) : undefined;
 };
 
 export const loadJevTitleDriftKey = Effect.fn("ThreadTitleDrift.loadKey")(
