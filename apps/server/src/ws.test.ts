@@ -1374,7 +1374,12 @@ it.effect("publishes confirmed vocabulary to both authenticated config subscribe
             browser,
             () => Effect.void,
             { secretReferences: true },
-          ).pipe(Layer.provide(dependencies)),
+          ).pipe(
+            Layer.provide(dependencies),
+            Layer.merge(
+              RpcAuthorization.layer([AuthOrchestrationReadScope, AuthSettingsWriteScope]),
+            ),
+          ),
         ),
       );
       const events = yield* Queue.unbounded<ServerConfigStreamEvent>();
