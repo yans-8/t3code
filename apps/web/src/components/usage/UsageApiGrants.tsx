@@ -21,6 +21,8 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
   const gt = useGT();
   const grants = useApiGrants(now);
   const { refreshing, failed } = useApiGrantRefresh();
+  // Tracks share one dollar scale, so a $65 grant draws a third the length of a $200 one.
+  const largestUsd = Math.max(0, ...grants.map((grant) => grant.totalUsd ?? 0));
 
   return (
     <section aria-label={gt("ChatGPT Pro API credits")}>
@@ -44,7 +46,13 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
         </div>
       </div>
       {grants.map((grant) => (
-        <GrantRow key={grant.id} grant={grant} now={now} failure={failed[grant.id]} />
+        <GrantRow
+          key={grant.id}
+          grant={grant}
+          now={now}
+          failure={failed[grant.id]}
+          largestUsd={largestUsd}
+        />
       ))}
     </section>
   );
@@ -54,10 +62,12 @@ function GrantRow({
   grant,
   now,
   failure,
+  largestUsd,
 }: {
   readonly grant: ReturnType<typeof useApiGrants>[number];
   readonly now: number;
   readonly failure: "sign-in" | "unavailable" | undefined;
+  readonly largestUsd: number;
 }) {
   const gt = useGT();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
@@ -68,6 +78,8 @@ function GrantRow({
     startsAt !== null && endsAt !== null && endsAt > startsAt
       ? Math.round(Math.max(0, Math.min(1, (endsAt - now) / (endsAt - startsAt))) * 100)
       : null;
+  const trackWidth =
+    totalUsd !== null && largestUsd > 0 ? `${(totalUsd / largestUsd) * 100}%` : undefined;
   const [barRef, paceMark] = usePaceMark(timeLeft);
   const days = endsAt === null ? null : Math.ceil((endsAt - now) / 86_400_000);
   const browser = grant.id === "sonam" ? "Chrome" : "Dia";
@@ -102,7 +114,7 @@ function GrantRow({
               aria-valuenow={remaining}
               aria-label={gt("{label} API credit remaining", { label })}
               className="relative h-6 min-w-0 rounded-md bg-muted"
-              style={paceMark?.gappedTrack}
+              style={{ ...paceMark?.gappedTrack, width: trackWidth }}
             >
               <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
                 <div className="absolute inset-0" style={paceMark?.gap}>
