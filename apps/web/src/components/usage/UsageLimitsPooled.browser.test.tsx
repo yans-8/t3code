@@ -13,7 +13,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+
 import { fakeTimers, render, stubGlobal } from "../../../test/render";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "../../hooks/useSettings";
 import { page } from "vite-plus/test/browser";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 
@@ -419,12 +425,28 @@ it("shows live reset warnings and opens Limits from a timed pop-up", async () =>
     },
   );
   const at = new Date(now + 38 * 60_000).toISOString();
+  // A model's weekly window and the five-hour window must add no pop-ups of their own.
+  const modelAt = new Date(now + 38 * 60_000 - 200).toISOString();
   const provider = {
     ...managedChatGpt("sonam", "Sonam"),
     usageLimits: {
       checkedAt: new Date(now).toISOString(),
       windows: [
         { id: "weekly", label: "Weekly", kind: "weekly" as const, usedPercent: 90, resetsAt: at },
+        {
+          id: "weekly_model",
+          label: "Weekly · Model",
+          kind: "weekly" as const,
+          usedPercent: 40,
+          resetsAt: modelAt,
+        },
+        {
+          id: "session",
+          label: "Session",
+          kind: "session" as const,
+          usedPercent: 50,
+          resetsAt: at,
+        },
       ],
       resetCredits: { availableCount: 4, nextExpiresAt: at, expiresAt: [at] },
     },
@@ -451,38 +473,31 @@ it("shows live reset warnings and opens Limits from a timed pop-up", async () =>
   try {
     const banner = screen.getByRole("group", { name: "Upcoming usage resets" });
     await expect.element(banner.getByText("Banked reset expires in 38 min")).toBeVisible();
-    await expect.element(banner.getByText("Quota refills in 38 min")).toBeVisible();
+    // The Limits countdown starts at 38 minutes; the first pop-up waits until 30.
+    expect(document.querySelectorAll('[data-slot="toast-title"]')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(8 * 60_000);
     const action = screen.getByRole("button", { name: "View limits" });
     await expect.element(action.first()).toBeVisible();
     await action.first().click();
     expect(navigate).toHaveBeenCalledWith({ to: "/usage", search: { view: "limits" } });
+    // "Sound only" keeps reminders inside the app.
+    expect(systemAlerts).toEqual([]);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      notificationMode: "notifications",
+    });
     const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     try {
-      for (const [previous, minutes] of [
-        [38, 30],
-        [30, 15],
-        [15, 5],
-        [5, 2],
-      ] as const) {
-        await vi.advanceTimersByTimeAsync((previous - minutes) * 60_000);
-        await expect
-          .element(banner.getByText(`Banked reset expires in ${minutes} min`))
-          .toBeVisible();
-        await expect
-          .element(
-            page
-              .elementLocator(document.querySelector('[data-slot="toast-viewport"]')!)
-              .getByText(`Banked reset expires in ${minutes} min`, { exact: true }),
-          )
-          .toBeVisible();
-        expect(
-          systemAlerts.filter((alert) => alert.title === `Banked reset expires in ${minutes} min`),
-        ).toEqual([{ title: `Banked reset expires in ${minutes} min`, body: "Codex · Sonam" }]);
-      }
+      await vi.advanceTimersByTimeAsync(25 * 60_000);
+      await expect.element(banner.getByText("Banked reset expires in 5 min")).toBeVisible();
+      expect(systemAlerts).toEqual([
+        { title: "Banked reset expires in 5 min", body: "Codex · Sonam" },
+      ]);
     } finally {
       focus.mockRestore();
+      __resetClientSettingsPersistenceForTests();
     }
-    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
     await expect.element(banner).not.toBeInTheDocument();
   } finally {
     stop();

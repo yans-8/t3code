@@ -3,13 +3,14 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { collectHttpQuotaSources, collectLimitAccounts } from "@t3tools/shared/usageLimits";
 import { msg } from "gt-react";
 
+import { getClientSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";
 import { environmentPresentations } from "../../state/presentation";
+import { hasDesktopNotifications } from "../../threadNotifications";
 import { toastManager } from "../ui/toast";
 import {
   collectUsageResetDeadlines,
   RESET_MINUTE,
-  RESET_REMINDER_MINUTES,
   usageResetMessage,
   type UsageResetDeadline,
 } from "./usageResetDeadlines";
@@ -42,6 +43,7 @@ export function startUsageResetNotifications(
     });
     if (
       (document.visibilityState === "visible" && document.hasFocus()) ||
+      !hasDesktopNotifications(getClientSettings().notificationMode) ||
       typeof Notification === "undefined" ||
       Notification.permission !== "granted"
     )
@@ -74,12 +76,12 @@ export function startUsageResetNotifications(
     for (const deadline of deadlines) {
       const remaining = deadline.at - now;
       if (remaining <= 0) continue;
-      const minutes = RESET_REMINDER_MINUTES.find((value) => remaining <= value * RESET_MINUTE);
+      const minutes = deadline.reminderMinutes.find((value) => remaining <= value * RESET_MINUTE);
       if (minutes !== undefined && minutes < (delivered.get(deadline.key)?.minutes ?? Infinity)) {
         delivered.set(deadline.key, { minutes, at: deadline.at });
         present(deadline, now);
       }
-      for (const threshold of RESET_REMINDER_MINUTES) {
+      for (const threshold of deadline.reminderMinutes) {
         const at = deadline.at - threshold * RESET_MINUTE;
         if (at > now) next = Math.min(next, at);
       }
