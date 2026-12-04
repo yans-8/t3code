@@ -281,7 +281,6 @@ struct T3DraftPhotoPicker: View {
   private let micDownFeedback = UIImpactFeedbackGenerator(style: .heavy)
   private let micUpFeedback = UIImpactFeedbackGenerator(style: .rigid)
   @Environment(\.scenePhase) private var scenePhase
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   private enum DictationPhase {
     case idle, starting, recording, finishing, cancelling
@@ -375,9 +374,20 @@ struct T3DraftPhotoPicker: View {
     }
   }
 
-  private var footer: some View {
+  private var showsCaption: Bool {
+    preview != nil || !selected.isEmpty || dictationPhase != .idle
+  }
+
+  @ViewBuilder private var footer: some View {
+    // A sending picker has no button below the caption, so it has no footer until a selection.
+    if sendLabel == nil || showsCaption || exporting {
+      footerContent
+    }
+  }
+
+  private var footerContent: some View {
     VStack(spacing: 10) {
-      if preview != nil || !selected.isEmpty || dictationPhase != .idle {
+      if showsCaption {
         if dictationPhase == .idle || micTouch != nil {
           VStack(alignment: .trailing, spacing: 0) {
             if dictationPhase == .idle {
@@ -393,7 +403,12 @@ struct T3DraftPhotoPicker: View {
               liveTranscript
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
-              dictationZone(speech)
+              HStack(spacing: 0) {
+                dictationZone(speech)
+                if let sendLabel { sendButton(sendLabel) }
+              }
+            } else if let sendLabel {
+              sendButton(sendLabel)
             } else {
               Spacer(minLength: 4).frame(height: 4)
             }
@@ -423,11 +438,13 @@ struct T3DraftPhotoPicker: View {
             .labelStyle(.iconOnly)
             .frame(minWidth: 44, minHeight: 44)
             .disabled(dictationPhase != .recording)
+            if let sendLabel { sendButton(sendLabel) }
           }
         }
         if micTouch != nil && dictationPhase != .idle {
-          Text(micCancelArmed ? "Release to cancel" : "Swipe left to cancel · Swipe up to lock")
+          Text(micCancelArmed ? "Release to cancel" : holdHint)
             .font(.footnote)
+            .multilineTextAlignment(.center)
             .foregroundStyle(micCancelArmed ? Color.red : Color.secondary)
         }
         if let dictationError {
@@ -437,28 +454,7 @@ struct T3DraftPhotoPicker: View {
       if exporting {
         ProgressView("Preparing attachments")
           .frame(maxWidth: .infinity, minHeight: 44)
-      } else if let sendLabel {
-        if !selected.isEmpty {
-          Text("Includes any existing composer text and attachments.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        let layout = dynamicTypeSize.isAccessibilitySize
-          ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-          Button { completeSelection(send: false) } label: { draftButtonLabel }
-            .buttonStyle(.bordered)
-          Button { completeSelection(send: true) } label: {
-            Text(sendLabel)
-              .font(.headline)
-              .frame(maxWidth: .infinity, minHeight: 28)
-          }
-          .buttonStyle(.borderedProminent)
-        }
-        .controlSize(.large)
-        .disabled(selectionActionsDisabled)
-      } else {
+      } else if sendLabel == nil {
         Button { completeSelection(send: false) } label: { draftButtonLabel }
           .buttonStyle(.borderedProminent)
           .controlSize(.large)
@@ -473,7 +469,7 @@ struct T3DraftPhotoPicker: View {
 
   private var draftButtonLabel: some View {
     Group {
-      if selected.count > 1 && sendLabel == nil {
+      if selected.count > 1 {
         Text("Add \(selected.count) to draft")
       } else {
         Text("Add to draft")
@@ -481,6 +477,30 @@ struct T3DraftPhotoPicker: View {
     }
     .font(.headline)
     .frame(maxWidth: .infinity, minHeight: 28)
+  }
+
+  private var holdHint: String {
+    let gestures = "Swipe left to cancel · Swipe up to lock"
+    return sendLabel.map { "Release to \($0) · \(gestures)" } ?? gestures
+  }
+
+  /// The composer's round send arrow; `label` says whether it sends, queues or steers.
+  private func sendButton(_ label: String) -> some View {
+    let disabled = selectionActionsDisabled || exporting
+    return Button { completeSelection(send: true) } label: {
+      Image(systemName: "arrow.up")
+        .font(.system(size: 16, weight: .semibold))
+        .foregroundStyle(.white)
+        .frame(width: 36, height: 36)
+        .background(Color.accentColor, in: Circle())
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .opacity(disabled ? 0.4 : 1)
+    .disabled(disabled)
+    .accessibilityLabel(label)
+    .padding(.trailing, 4)
   }
 
   private var selectionActionsDisabled: Bool {
@@ -534,9 +554,13 @@ struct T3DraftPhotoPicker: View {
       Color.clear
       Image(systemName: "mic.fill")
         .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(.white)
+        .foregroundStyle(sendLabel == nil || pressed ? Color.white : Color.primary)
         .frame(width: 36, height: 36)
-        .background(micCancelArmed ? Color.red : Color.accentColor, in: Circle())
+        .background(
+          micCancelArmed
+            ? Color.red
+            : sendLabel == nil || pressed ? Color.accentColor : Color(.secondarySystemFill),
+          in: Circle())
         .scaleEffect(pressed ? 1.18 : 1)
         .padding(.trailing, 8)
     }
