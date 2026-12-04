@@ -76,7 +76,7 @@ export function AssistantCitationSheet(props: {
           <ListSection title={gt("Comment", { $context: "noun" })}>
             <TextInput
               accessibilityLabel={gt("Comment on quote")}
-              placeholder={gt("Add an optional comment…")}
+              placeholder={gt("Add a comment…")}
               placeholderTextColorClassName="accent-foreground-muted"
               multiline
               maxLength={ASSISTANT_CITATION_MAX_COMMENT_LENGTH}
