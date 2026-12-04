@@ -2365,6 +2365,27 @@ code {
   overflow-wrap: break-word;
 }
 
+/* File panes are often narrower than chat. Wrap prose cells and contain the scroll
+   within the table when several short columns still need more room. */
+[data-file-markdown-reader] {
+  container-type: inline-size;
+}
+
+[data-file-markdown-reader] .chat-markdown :is(th, td):not(:has([data-markdown-math])) {
+  max-width: min(17rem, max(11rem, 50cqi));
+  overflow-wrap: break-word;
+  padding-inline: 0.5rem;
+}
+
+/* On a split panel, scroll multicolumn tables rather than breaking short labels. */
+[data-file-markdown-reader] .chat-markdown table:has(tr > :nth-child(3)) :is(th, td) {
+  min-inline-size: 5.75rem;
+}
+
+[data-file-markdown-reader] .chat-markdown table:has(tr > :nth-child(3)) :is(th, td):last-child {
+  min-inline-size: 11rem;
+}
+
 .chat-markdown [data-markdown-math] {
   font-weight: normal;
   font-style: normal;

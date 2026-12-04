@@ -184,10 +184,9 @@ import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
 function setup() {
-  const keys = ["t3code.fileExplorerOpen", "t3code.renderMarkdown"];
+  const keys = ["t3code.fileExplorerOpen"];
   const previous = keys.map((key) => localStorage.getItem(key));
   localStorage.setItem(keys[0]!, "false");
-  localStorage.setItem(keys[1]!, "true");
   state.file = null;
   state.optimistic = null;
   state.assetUrl = { _tag: "Loading" };
@@ -559,7 +558,6 @@ describe("source file scroll", () => {
       expectedIncludedLine,
     }) => {
       using _settings = setup();
-      localStorage.setItem("t3code.renderMarkdown", "false");
       const style = document.createElement("style");
       style.textContent = appCss;
       document.head.append(style);
@@ -582,6 +580,14 @@ describe("source file scroll", () => {
         </div>,
       );
 
+      // Enter Source without moving the mouse for the drag fixture.
+      await act(async () => {
+        const source = [...screen.container.querySelectorAll("button")].find(
+          (button) => button.textContent === "Source",
+        );
+        expect(source).toBeDefined();
+        source!.click();
+      });
       const shadowRoot = () => screen.container.querySelector("diffs-container")?.shadowRoot;
       const rows = () => shadowRoot()?.querySelectorAll<HTMLElement>("[data-line]") ?? [];
       await vi.waitFor(() =>
@@ -717,6 +723,62 @@ describe("source file scroll", () => {
         .map((row) => Number(row.getAttribute("data-line")));
     };
     await vi.waitFor(() => expect(visibleLines()).toContain(801));
+  });
+});
+
+describe("Markdown reading mode", () => {
+  it("opens rendered tables by default and keeps the outline section across modes", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const contents = [
+      "# iPhone Duo app inventory",
+      ...Array.from({ length: 32 }, (_, index) => `Paragraph ${index}.\n`),
+      "## Offloaded app review",
+      "",
+      "| App | Recommendation |",
+      "| --- | --- |",
+      "| Google Assistant | Remove |",
+      "",
+      ...Array.from({ length: 42 }, (_, index) => `App note ${index}.\n`),
+    ].join("\n");
+    const headingLine = contents.split("\n").indexOf("## Offloaded app review") + 1;
+    await using screen = await render(
+      sized(markdownPreview(false, contents, "iphone-inventory.md")),
+    );
+    const read = screen.getByRole("button", { name: "Read", exact: true });
+    const source = screen.getByRole("button", { name: "Source", exact: true });
+    await expect.element(read).toHaveAttribute("aria-pressed", "true");
+    await expect.element(screen.getByRole("cell", { name: "Recommendation" })).toBeInTheDocument();
+    await screen.getByRole("button", { name: "Document outline" }).click();
+    await screen.getByRole("button", { name: "Offloaded app review" }).click();
+    const readingViewport = () =>
+      screen.container.querySelector<HTMLElement>(
+        "[data-file-markdown-reader] .scrollbar-gutter-both",
+      )!;
+    const headingAtTop = () => {
+      const viewport = readingViewport();
+      const heading = viewport.querySelector("h2")!;
+      expect(
+        Math.abs(heading.getBoundingClientRect().top - viewport.getBoundingClientRect().top),
+      ).toBeLessThan(8);
+    };
+    await vi.waitFor(headingAtTop);
+    await source.click();
+    await expect.element(source).toHaveAttribute("aria-pressed", "true");
+    await vi.waitFor(() => {
+      const viewport = screen.container
+        .querySelector(".file-preview-virtualizer")!
+        .getBoundingClientRect();
+      const row = screen.container
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector(`[data-line="${headingLine}"]`);
+      expect(row).not.toBeUndefined();
+      const bounds = row!.getBoundingClientRect();
+      expect(bounds.top).toBeGreaterThanOrEqual(viewport.top);
+      expect(bounds.bottom).toBeLessThanOrEqual(viewport.bottom);
+    });
+    await read.click();
+    await vi.waitFor(headingAtTop);
   });
 });
 

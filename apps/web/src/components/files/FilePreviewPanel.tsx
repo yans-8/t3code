@@ -47,7 +47,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
-import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
+import { FolderTree, Globe2, ListTreeIcon, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
   lazy,
@@ -103,7 +103,7 @@ import FileBrowserPanel from "./FileBrowserPanel";
 import { FileExplorerPane } from "./FileExplorerPane";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./filePath";
-import { ChunkedMarkdown } from "./ChunkedMarkdown";
+import { ChunkedMarkdown, visibleMarkdownSourceLine } from "./ChunkedMarkdown";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import {
@@ -179,7 +179,6 @@ const MermaidFilePreview = lazy(() =>
 );
 
 const FILE_EXPLORER_STORAGE_KEY = "t3code.fileExplorerOpen";
-const RENDER_MARKDOWN_STORAGE_KEY = "t3code.renderMarkdown";
 const RENDER_BROWSER_FILE_STORAGE_KEY = "t3code.renderBrowserFile";
 const RENDER_TABLE_STORAGE_KEY = "t3code.renderTable";
 type FilePostRender = <LAnnotation>(
@@ -634,6 +633,7 @@ function useFileLineReveal(
   positionKey: string | null,
   revealLine: number | null,
   revealRequestId: number,
+  highlight = true,
 ): (scroller: "virtualizer" | "codeView") => FilePostRender {
   const [revealStatesByPath] = useState(() => new Map<string, FileRevealState>());
 
@@ -687,7 +687,7 @@ function useFileLineReveal(
     const contents = instance.file?.contents;
     const targetLine =
       revealLine === null || contents === undefined ? null : clampFileLine(contents, revealLine);
-    updateFileLinkReveal(fileContainer, targetLine);
+    updateFileLinkReveal(fileContainer, highlight ? targetLine : null);
 
     if (!(instance instanceof VirtualizedFile)) return;
 
@@ -699,7 +699,7 @@ function useFileLineReveal(
 
     if (scrollContainer && state.scrollContainer !== scrollContainer) {
       state.scrollContainer = scrollContainer;
-      const savedScrollTop = state.scrollTop;
+      const savedScrollTop = !highlight && revealLine === null ? 0 : state.scrollTop;
       // A pending line reveal owns the scroll position.
       if (
         savedScrollTop > 0 &&
@@ -754,6 +754,7 @@ function useFileLineReveal(
       const renderedLineRect = renderedLineElement?.getBoundingClientRect();
 
       return resolveCenteredFileLineScrollTop({
+        align: highlight ? "center" : "start",
         scrollTop: scrollContainer.scrollTop,
         scrollHeight: scrollContainer.scrollHeight,
         viewportTop: scrollContainerRect.top,
@@ -837,13 +838,13 @@ function useFileLineReveal(
           if (attempt < REVEAL_MAX_ATTEMPTS) scheduleReveal(attempt + 1);
           return;
         }
-        updateFileLinkReveal(fileContainer, line);
+        updateFileLinkReveal(fileContainer, highlight ? line : null);
 
         state.handledRequestId = revealRequestId;
         if (scroller === "codeView") {
           // That window's geometry cannot place the line, so the viewer scrolls to it.
           // It centers its estimate of the line, and rows it mounts on arrival can still move it.
-          instance.scrollToLine(line, "center", (result) => {
+          instance.scrollToLine(line, highlight ? "center" : "start", (result) => {
             if (result !== "settled") return;
             state.revealedScrollTop = scrollContainer.scrollTop;
             guardScrollTarget(line);
@@ -1196,6 +1197,19 @@ function selectRenderedContentOnSelectAll(event: ReactKeyboardEvent<HTMLElement>
   window.getSelection()?.selectAllChildren(event.currentTarget);
 }
 
+function visibleSourceLine(body: HTMLElement | null): number | null {
+  const viewport = body?.querySelector(".file-preview-virtualizer");
+  const rows = body?.querySelector("diffs-container")?.shadowRoot?.querySelectorAll("[data-line]");
+  if (!viewport || !rows) return null;
+  const top = viewport.getBoundingClientRect().top;
+  for (const row of rows) {
+    const rect = row.getBoundingClientRect();
+    const line = Number(row.getAttribute("data-line"));
+    if (line > 0 && rect.height > 0 && rect.bottom > top + 1) return line;
+  }
+  return null;
+}
+
 function RenderedMarkdownSurface({
   environmentId,
   cwd,
@@ -1205,6 +1219,9 @@ function RenderedMarkdownSurface({
   workspaceMutationId,
   readOnly,
   onPendingChange,
+  document,
+  sourceLine,
+  outlineOpen,
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
@@ -1218,6 +1235,9 @@ function RenderedMarkdownSurface({
   threadRef: ScopedThreadRef;
   readOnly: boolean;
   workspaceMutationId: string | null;
+  document: ReturnType<typeof splitMarkdown>;
+  sourceLine?: number | undefined;
+  outlineOpen: boolean;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1234,7 +1254,10 @@ function RenderedMarkdownSurface({
 
   return (
     <ChunkedMarkdown
-      {...splitMarkdown(contents)}
+      {...document}
+      reader
+      outlineOpen={outlineOpen}
+      sourceLine={sourceLine}
       cwd={cwd}
       relativePath={relativePath}
       threadRef={threadRef}
@@ -1246,14 +1269,12 @@ function RenderedMarkdownSurface({
 }
 
 function renderedToggleLabel(
-  mode: "markdown" | "mermaid" | "html" | "table",
+  mode: "mermaid" | "html" | "table",
   rendered: boolean,
   resolve: MessageResolver,
 ): string {
   if (mode === "mermaid")
     return rendered ? resolve(msg("Show Mermaid source")) : resolve(msg("Show rendered diagram"));
-  if (mode === "markdown")
-    return rendered ? resolve(msg("Show markdown source")) : resolve(msg("Show rendered markdown"));
   if (mode === "table") return rendered ? resolve(msg("Show source")) : resolve(msg("Show table"));
   return rendered ? resolve(msg("Show HTML source")) : resolve(msg("Show rendered page"));
 }
@@ -1378,11 +1399,14 @@ function FilePreviewPanelContent({
     explorerOpen,
     attachmentOpen: attachment !== undefined,
   });
-  const [renderMarkdownPreferred, setRenderMarkdownPreferred] = useLocalStorage(
-    RENDER_MARKDOWN_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
+  const [markdownMode, setMarkdownMode] = useState<{
+    path: string;
+    request: number;
+    mode: "read" | "source";
+    line: number | null;
+    sequence: number;
+  } | null>(null);
+  const [outlinePath, setOutlinePath] = useState<string | null>(null);
   const [renderBrowserFilePreferred, setRenderBrowserFilePreferred] = useLocalStorage(
     RENDER_BROWSER_FILE_STORAGE_KEY,
     true,
@@ -1411,7 +1435,15 @@ function FilePreviewPanelContent({
     revealLine === null ||
     (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
-  const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
+  const markdownOverride =
+    markdownMode?.path === relativePath && markdownMode.request === revealRequestId
+      ? markdownMode
+      : null;
+  const renderMarkdown =
+    markdownRenderable && (markdownOverride ? markdownOverride.mode === "read" : revealHandled);
+  const markdownContents =
+    renderMarkdown && !file.data?.truncated ? file.data?.contents : undefined;
+  const markdownDocument = markdownContents === undefined ? null : splitMarkdown(markdownContents);
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
@@ -1478,6 +1510,25 @@ function FilePreviewPanelContent({
       }),
   });
   const contentFocusRef = useRef<HTMLDivElement>(null);
+  const fileBodyRef = useRef<HTMLDivElement>(null);
+  const setMarkdownView = (mode: "read" | "source") => {
+    if (!relativePath || (mode === "read") === renderMarkdown) return;
+    const body = fileBodyRef.current;
+    const line =
+      mode === "source" && markdownDocument
+        ? visibleMarkdownSourceLine(body, markdownDocument.chunks)
+        : (visibleSourceLine(body) ?? revealLine ?? 1);
+    setMarkdownMode({
+      path: relativePath,
+      request: revealRequestId,
+      mode,
+      line:
+        mode === "read" && markdownOverride?.mode === "source" && markdownOverride.line === line
+          ? null
+          : line,
+      sequence: (markdownMode?.sequence ?? 0) + 1,
+    });
+  };
   const fileEditorRef = useRef<FileEditor | null>(null);
   const focusEditorFromContent = () => {
     const editor = fileEditorRef.current;
@@ -1523,11 +1574,9 @@ function FilePreviewPanelContent({
         : renderBrowserFile;
   const setRenderedPreferred = isMermaid
     ? setRenderMermaidPreferred
-    : isMarkdown
-      ? setRenderMarkdownPreferred
-      : tableDelimiter
-        ? setRenderTablePreferred
-        : setRenderBrowserFilePreferred;
+    : tableDelimiter
+      ? setRenderTablePreferred
+      : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
     canOperatePreview &&
     previewPath !== null &&
@@ -1550,7 +1599,15 @@ function FilePreviewPanelContent({
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
   const positionKey = useContext(PreviewPositionKey);
-  const fileLineReveal = useFileLineReveal(relativePath, positionKey, revealLine, revealRequestId);
+  const markdownSource =
+    isMarkdown && markdownOverride?.mode === "source" ? markdownOverride : null;
+  const fileLineReveal = useFileLineReveal(
+    relativePath,
+    positionKey,
+    markdownSource ? ((markdownSource.line ?? 1) > 1 ? markdownSource.line : null) : revealLine,
+    markdownSource ? -markdownSource.sequence : revealRequestId,
+    markdownSource === null,
+  );
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&
@@ -1670,7 +1727,29 @@ function FilePreviewPanelContent({
               fileManagerAction={fileManagerAction}
             />
           ) : null}
-          {canToggleRendered && renderedMode ? (
+          {canToggleRendered && renderedMode === "markdown" ? (
+            <div className="inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5">
+              {(["read", "source"] as const).map((mode) => {
+                const selected = (mode === "read") === renderMarkdown;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={selected}
+                    className={cn(
+                      "h-full rounded px-2 text-xs font-medium focus-visible:outline focus-visible:-outline-offset-1",
+                      selected
+                        ? "bg-background text-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                    onClick={() => setMarkdownView(mode)}
+                  >
+                    {mode === "read" ? gt("Read") : gt("Source")}
+                  </button>
+                );
+              })}
+            </div>
+          ) : canToggleRendered && renderedMode !== null && renderedMode !== "markdown" ? (
             <FileSurfaceAction
               label={renderedToggleLabel(renderedMode, rendered, m)}
               pressed={rendered}
@@ -1691,6 +1770,15 @@ function FilePreviewPanelContent({
               ) : (
                 <EyeIcon className="size-3.5" />
               )}
+            </FileSurfaceAction>
+          ) : null}
+          {markdownDocument ? (
+            <FileSurfaceAction
+              label={gt("Document outline")}
+              pressed={outlinePath === relativePath}
+              onPress={() => setOutlinePath(outlinePath === relativePath ? null : relativePath)}
+            >
+              <ListTreeIcon className="size-3.5" />
             </FileSurfaceAction>
           ) : null}
           {showsRawText ? (
@@ -1759,6 +1847,7 @@ function FilePreviewPanelContent({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
+          ref={fileBodyRef}
           className={cn("min-w-0 flex-1 flex-col overflow-hidden", previewPath ? "flex" : "hidden")}
         >
           {mayOpenEditor ? (
@@ -1904,7 +1993,7 @@ function FilePreviewPanelContent({
               <Suspense fallback={<FileSurfaceLoading />}>
                 <MermaidFilePreview text={file.data.contents} />
               </Suspense>
-            ) : isMarkdown && renderMarkdown ? (
+            ) : markdownDocument ? (
               <RenderedMarkdownSurface
                 key={relativePath}
                 environmentId={environmentId}
@@ -1912,6 +2001,13 @@ function FilePreviewPanelContent({
                 relativePath={relativePath}
                 threadRef={threadRef}
                 contents={file.data.contents}
+                document={markdownDocument}
+                outlineOpen={outlinePath === relativePath}
+                sourceLine={
+                  markdownOverride?.mode === "read"
+                    ? (markdownOverride.line ?? undefined)
+                    : undefined
+                }
                 workspaceMutationId={workspaceMutationId}
                 readOnly={
                   file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
@@ -1981,7 +2077,7 @@ function FilePreviewPanelContent({
                 selectedPathRevealId={revealRequestId}
                 onOpenFile={onOpenFile}
                 onOpenFilePreview={(path) => {
-                  setRenderMarkdownPreferred(true);
+                  if (path === relativePath) setMarkdownView("read");
                   onOpenFile(path);
                 }}
                 answersPanelFind={!previewPath}
