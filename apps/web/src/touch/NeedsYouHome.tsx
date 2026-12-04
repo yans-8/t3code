@@ -104,21 +104,29 @@ function NeedsYouHomeRow({ entry }: { readonly entry: NeedsYouEntry }) {
             </span>
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-sm">
-            <span className="min-w-0 truncate text-warning-foreground">
-              {reason !== null ? (
-                messages(reason)
-              ) : stuck !== null ? (
-                <StuckForLabel thread={shell} stuck={stuck} />
-              ) : entry.kind === "review" ? (
-                gt("New reply")
-              ) : null}
-            </span>
+            {reason !== null || stuck !== null ? (
+              <span className="min-w-0 truncate text-warning-foreground">
+                {reason !== null ? (
+                  messages(reason)
+                ) : stuck !== null ? (
+                  <StuckForLabel thread={shell} stuck={stuck} />
+                ) : null}
+              </span>
+            ) : null}
             {projectName ? (
-              <span className="min-w-0 shrink truncate text-muted-foreground">· {projectName}</span>
+              <span className="min-w-0 shrink truncate text-muted-foreground">
+                {reason !== null || stuck !== null ? "· " : null}
+                {projectName}
+              </span>
             ) : null}
           </span>
         </span>
         <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{age}</span>
+        {reason === null && stuck === null && entry.kind === "review" ? (
+          <span className="size-2.5 shrink-0 rounded-full bg-destructive">
+            <span className="sr-only">{gt("New reply")}</span>
+          </span>
+        ) : null}
         <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60" />
       </button>
     </li>

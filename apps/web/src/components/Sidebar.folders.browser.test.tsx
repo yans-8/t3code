@@ -230,8 +230,6 @@ describe("sidebar personal folders", () => {
 
       const { screen } = await renderSidebar([published]);
       await using _ownedScreen = screen;
-      const entry = screen.getByText("New reply", { exact: true });
-      await expect.element(entry).toBeVisible();
       const row = screen.getByRole("button", {
         name: "Publish REI Catalog, workspace",
         exact: true,

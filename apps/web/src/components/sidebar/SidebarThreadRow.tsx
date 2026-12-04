@@ -614,11 +614,16 @@ const TOP_STATUS_ICONS = {
   request: UserRoundIcon,
   approval: ShieldQuestionIcon,
   failed: CircleAlertIcon,
-  done: CircleCheckIcon,
   woke: AlarmClockIcon,
 } as const;
 
-function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
+function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS | "done"; className: string }) {
+  // An unseen reply is a plain red dot, like an unread badge on a phone.
+  if (props.icon === "done") {
+    return (
+      <span aria-hidden data-unread-dot className="size-2 shrink-0 rounded-full bg-destructive" />
+    );
+  }
   // Working spins; the other statuses are still glyphs.
   if (props.icon === "working") {
     return <Spinner aria-hidden role={undefined} className={cn("shrink-0", props.className)} />;
@@ -922,7 +927,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const touch = props.touch === true;
   const isWokeStatus = topStatus?.icon === "woke";
   // The spinner already says Working; the row keeps the word only for Goal and Setting up.
-  const statusWordHidden = status === "working" && thread.goal?.status !== "active";
+  const statusWordHidden =
+    topStatus?.icon === "done" || (status === "working" && thread.goal?.status !== "active");
   const compactWorkingStatus =
     !touch &&
     topStatus?.icon === "working" &&
@@ -1641,15 +1647,15 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     const needsYouLine = needsYou ? (
       // Indented past the favicon so the reason lines up with the title.
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 ps-5.5 text-xs">
-        <span className="min-w-0 truncate text-warning-foreground">
-          {needsYouReason !== null ? (
-            messages(needsYouReason)
-          ) : stuckRun !== null ? (
-            <StuckForLabel thread={thread} stuck={stuckRun} />
-          ) : props.needsYouEntry?.kind === "review" ? (
-            gt("New reply")
-          ) : null}
-        </span>
+        {needsYouReason !== null || stuckRun !== null ? (
+          <span className="min-w-0 truncate text-warning-foreground">
+            {needsYouReason !== null ? (
+              messages(needsYouReason)
+            ) : stuckRun !== null ? (
+              <StuckForLabel thread={thread} stuck={stuckRun} />
+            ) : null}
+          </span>
+        ) : null}
         {props.needsYouEntry && props.needsYouEntry.sinceMs > 0 && stuckRun === null ? (
           <span className="shrink-0 tabular-nums text-secondary-label">
             <RelativeTimeLabel timestamp={new Date(props.needsYouEntry.sinceMs).toISOString()} />
