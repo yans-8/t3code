@@ -8,6 +8,13 @@
       "noticeFile": "apps/mobile/assets/thread-title-illustrations/LICENSE.twemoji"
     },
     {
+      "bundles": ["mobile"],
+      "license": "CC-BY-4.0",
+      "name": "TwemojiMozilla color font from Twemoji artwork by Twitter, Inc. and other contributors",
+      "sourceUrl": "https://github.com/poppingmoon/twemoji-colr/releases/tag/v0.7.0%2B2026.12.03",
+      "noticeFile": "apps/mobile/assets/thread-title-illustrations/LICENSE.twemoji"
+    },
+    {
       "bundles": ["desktop", "mobile"],
       "license": "MIT",
       "name": "Apple Speech engine (adapted from @react-native-ai/apple)",

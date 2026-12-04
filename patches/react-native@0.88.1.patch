@@ -1,0 +1,62 @@
+diff --git a/React/Views/RCTFont.h b/React/Views/RCTFont.h
+--- a/React/Views/RCTFont.h
++++ b/React/Views/RCTFont.h
+@@ -22,6 +22,7 @@
+  */
+ RCT_EXTERN void RCTSetDefaultFontHandler(RCTFontHandler handler) __attribute__((deprecated));
+ RCT_EXTERN BOOL RCTHasFontHandlerSet(void);
++RCT_EXTERN UIFont *RCTFontWithT3EmojiCascade(UIFont *font);
+ RCT_EXTERN RCTFontWeight RCTGetFontWeight(UIFont *font);
+ 
+ @interface RCTFont : NSObject
+diff --git a/React/Views/RCTFont.mm b/React/Views/RCTFont.mm
+--- a/React/Views/RCTFont.mm
++++ b/React/Views/RCTFont.mm
+@@ -12,6 +12,27 @@
+ #import "RCTLog.h"
+ 
+ #import <CoreText/CoreText.h>
++
++UIFont *RCTFontWithT3EmojiCascade(UIFont *font)
++{
++  static UIFontDescriptor *emoji;
++  static dispatch_once_t onceToken;
++  dispatch_once(&onceToken, ^{
++    emoji = [UIFont fontWithName:@"TwemojiMozilla" size:16].fontDescriptor;
++  });
++  if (!emoji || !font) {
++    return font;
++  }
++
++  UIFontDescriptorAttributeName key = (UIFontDescriptorAttributeName)kCTFontCascadeListAttribute;
++  NSArray *existing = [font.fontDescriptor objectForKey:key];
++  if ([existing.firstObject isEqual:emoji]) {
++    return font;
++  }
++  NSArray *cascade = [@[ emoji ] arrayByAddingObjectsFromArray:existing ?: @[]];
++  UIFontDescriptor *descriptor = [font.fontDescriptor fontDescriptorByAddingAttributes:@{key : cascade}];
++  return [UIFont fontWithDescriptor:descriptor size:font.pointSize] ?: font;
++}
+ 
+ RCTFontWeight RCTGetFontWeight(UIFont *font)
+ {
+@@ -507,7 +528,7 @@
+     font = [UIFont fontWithDescriptor:fontDescriptor size:fontSize];
+   }
+ 
+-  return font;
++  return RCTFontWithT3EmojiCascade(font);
+ }
+ 
+ + (UIFont *)updateFont:(UIFont *)font withFamily:(NSString *)family
+diff --git a/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTFontUtils.mm b/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTFontUtils.mm
+--- a/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTFontUtils.mm
++++ b/ReactCommon/react/renderer/textlayoutmanager/platform/ios/react/renderer/textlayoutmanager/RCTFontUtils.mm
+@@ -465,5 +465,5 @@
+     font = [UIFont fontWithDescriptor:fontDescriptor size:effectiveFontSize];
+   }
+ 
+-  return font;
+-}
++  return RCTFontWithT3EmojiCascade(font);
++}

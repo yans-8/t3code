@@ -1,3 +1,4 @@
+import CoreText
 import ExpoModulesCore
 import UIKit
 import UniformTypeIdentifiers
@@ -1210,9 +1211,20 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     return nil
   }
 
+  private func composerFont() -> UIFont {
+    let font = UIFont(name: fontFamily, size: fontSize) ?? UIFont.systemFont(ofSize: fontSize)
+    guard let emoji = UIFont(name: "TwemojiMozilla", size: fontSize) else { return font }
+
+    let cascadeKey = UIFontDescriptor.AttributeName(rawValue: kCTFontCascadeListAttribute as String)
+    let existing = font.fontDescriptor.object(forKey: cascadeKey) as? [UIFontDescriptor] ?? []
+    let descriptor = font.fontDescriptor.addingAttributes([
+      cascadeKey: [emoji.fontDescriptor] + existing,
+    ])
+    return UIFont(descriptor: descriptor, size: fontSize)
+  }
+
   private func baseAttributes() -> [NSAttributedString.Key: Any] {
-    let font = UIFont(name: fontFamily, size: fontSize)
-      ?? UIFont.systemFont(ofSize: fontSize)
+    let font = composerFont()
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = lineHeight
     paragraph.maximumLineHeight = lineHeight
@@ -1224,8 +1236,7 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   private func applyTypography() {
-    let font = UIFont(name: fontFamily, size: fontSize)
-      ?? UIFont.systemFont(ofSize: fontSize)
+    let font = composerFont()
     textView.font = font
     restoreBaseTypingAttributes()
     placeholderLabel.font = font

@@ -352,6 +352,7 @@ const config: ExpoConfig = {
             dmSansFonts.bold,
             mesloFonts.regular,
             mesloFonts.bold,
+            ...(isIosPersonalTeamBuild ? ["./assets/TwemojiMozilla.ttf"] : []),
           ],
         },
         android: {
@@ -477,6 +478,8 @@ const config: ExpoConfig = {
         },
         ios: {
           deploymentTarget: "18.0",
+          // The personal build uses patched React Native font resolution for bundled Twemoji.
+          buildReactNativeFromSource: isIosPersonalTeamBuild,
           // AppCheckCore 11.3+ includes Swift and needs module maps for these Objective-C dependencies.
           extraPods: [
             { name: "GoogleUtilities", modular_headers: true },
