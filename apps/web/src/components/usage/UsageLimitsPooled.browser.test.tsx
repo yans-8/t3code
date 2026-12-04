@@ -383,6 +383,9 @@ it("hides and restores quota windows, model groups, and providers independently"
   await using screen = await render(<Limits />);
   const weekly = screen.getByRole("meter", { name: "Gemini Models Weekly quota remaining" });
   const session = screen.getByRole("meter", { name: "Gemini Models 5-hour quota remaining" });
+  await expect
+    .element(screen.getByRole("heading", { name: "Antigravity", exact: true }))
+    .toBeVisible();
   await expect.element(weekly).toBeVisible();
   await expect.element(screen.getByRole("heading", { name: "Watch" })).toBeVisible();
   await screen.getByRole("button", { name: "Visible limits" }).click();

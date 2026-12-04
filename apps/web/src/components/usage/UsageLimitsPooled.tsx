@@ -1073,7 +1073,10 @@ export function UsageLimitsPooled({
       options.set(key, {
         key,
         label: current?.label ?? "Antigravity",
-        children: [...(current?.children ?? []), quotaOption],
+        children: [
+          ...(current?.children ?? []),
+          source.label === "Antigravity" ? { ...quotaOption, label: gt("Models") } : quotaOption,
+        ],
       });
     } else {
       options.set(sourceKey, quotaOption);
