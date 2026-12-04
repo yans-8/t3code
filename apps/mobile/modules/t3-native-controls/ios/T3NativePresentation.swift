@@ -528,7 +528,8 @@ struct T3DraftPhotoPicker: View {
   private func liveTranscript(clearing: CGSize = .zero) -> some View {
     let transcript = combinedCaption(dictatedText)
     return T3DictationText(text: transcript.isEmpty ? "Listening…" : transcript, corner: clearing)
-      .frame(height: 124)
+      // Padding plus five body lines.
+      .frame(height: 128)
   }
 
   private func addAttachmentsToDraft(send: Bool = false) {
@@ -795,51 +796,81 @@ private struct T3DictationText: UIViewRepresentable {
   let corner: CGSize
 
   func makeUIView(context: Context) -> T3CornerWrappingTextView {
-    let view = T3CornerWrappingTextView()
+    let view = T3CornerWrappingTextView(usingTextLayoutManager: false)
     view.isEditable = false
     view.isSelectable = false
+    view.isUserInteractionEnabled = false
     view.backgroundColor = .clear
     view.font = .preferredFont(forTextStyle: .body)
     view.adjustsFontForContentSizeCategory = true
     view.textColor = .label
-    view.textContainerInset = UIEdgeInsets(top: 12, left: 11, bottom: 8, right: 11)
+    view.textContainerInset = UIEdgeInsets(top: 10, left: 11, bottom: 8, right: 11)
     return view
   }
 
   func updateUIView(_ view: T3CornerWrappingTextView, context: Context) {
-    view.text = text
+    view.transcript = text
+    view.accessibilityLabel = text
     view.corner = corner
-    // A held mic covers the text, so scrolling is only for hands-free dictation.
-    view.isUserInteractionEnabled = corner == .zero
     view.setNeedsLayout()
   }
 }
 
+/// Shows the newest whole lines of `transcript`, wrapped around `corner`.
 private final class T3CornerWrappingTextView: UITextView {
+  var transcript = ""
   var corner = CGSize.zero
-  private var laidOut: (text: String, size: CGSize, corner: CGSize)?
+  private var laidOut: (transcript: String, size: CGSize, corner: CGSize)?
 
   override func layoutSubviews() {
     super.layoutSubviews()
     guard bounds.width > 0 else { return }
-    if let laidOut, laidOut == (text, bounds.size, corner) { return }
-    laidOut = (text, bounds.size, corner)
+    if let laidOut, laidOut == (transcript, bounds.size, corner) { return }
+    laidOut = (transcript, bounds.size, corner)
+    // Scrolling stays enabled so lines past the box are still laid out and counted.
+    defer { contentOffset = .zero }
+    text = transcript
+    let overflow = wrap() - bounds.height
+    guard overflow > 0.5 else { return }
+    // Drop the lines that do not fit rather than scroll, which would cut one in half. Lines
+    // break the same way when the text starts at a former line start.
+    var start: Int?
+    let all = NSRange(location: 0, length: layoutManager.numberOfGlyphs)
+    layoutManager.enumerateLineFragments(forGlyphRange: all) { rect, _, _, glyphs, stop in
+      if rect.minY >= overflow - 0.5 {
+        start = self.layoutManager.characterIndexForGlyph(at: glyphs.location)
+        stop.pointee = true
+      }
+    }
+    guard let start else { return }
+    text = (transcript as NSString).substring(from: start)
+    _ = wrap()
+  }
+
+  /// Wraps the current text around the bottom corner and returns the height it needs.
+  private func wrap() -> CGFloat {
     textContainer.exclusionPaths = []
     var height = bounds.height
+    var needed = fittedHeight()
     // The corner sits at the end of the content, which wrapping around it can push down.
     for _ in 0..<4 {
-      let fitted = max(height, sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height)
-      if fitted == height && !textContainer.exclusionPaths.isEmpty { break }
-      height = fitted
+      height = max(height, needed)
       guard corner != .zero else { break }
       let width = bounds.width - textContainerInset.left - textContainerInset.right
       let reserved = corner.width - textContainerInset.right
       textContainer.exclusionPaths = [UIBezierPath(rect: CGRect(
         x: width - reserved, y: height - corner.height - textContainerInset.top,
         width: reserved, height: corner.height))]
+      needed = fittedHeight()
+      if needed <= height + 0.5 { break }
     }
-    layoutIfNeeded()
-    contentOffset.y = max(0, contentSize.height - bounds.height)
+    return needed
+  }
+
+  private func fittedHeight() -> CGFloat {
+    layoutManager.ensureLayout(for: textContainer)
+    return layoutManager.usedRect(for: textContainer).maxY + textContainerInset.top
+      + textContainerInset.bottom
   }
 }
 
