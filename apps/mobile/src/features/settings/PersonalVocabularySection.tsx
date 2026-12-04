@@ -52,9 +52,10 @@ export function PersonalVocabularySection({
       const result = await update({ environmentId, input: { expected, vocabulary: next } });
       if (AsyncResult.isSuccess(result)) setPending(null);
       else setNotice("failed");
-    } finally {
-      setBusy(false);
+    } catch {
+      setNotice("failed");
     }
+    setBusy(false);
   };
   const refresh = async () => {
     setPending(null);
@@ -62,19 +63,20 @@ export function PersonalVocabularySection({
     setBusy(true);
     try {
       const result = await load({ environmentId, input: {} });
-      if (!AsyncResult.isSuccess(result)) {
+      if (AsyncResult.isSuccess(result)) {
+        const preview = previewVocabularyRefresh(vocabulary, result.value.terms);
+        if (JSON.stringify(preview.next.imported) === JSON.stringify(vocabulary.imported)) {
+          setNotice("unchanged");
+        } else {
+          setPending({ expected: vocabulary, preview });
+        }
+      } else {
         setNotice("failed");
-        return;
       }
-      const preview = previewVocabularyRefresh(vocabulary, result.value.terms);
-      if (JSON.stringify(preview.next.imported) === JSON.stringify(vocabulary.imported)) {
-        setNotice("unchanged");
-        return;
-      }
-      setPending({ expected: vocabulary, preview });
-    } finally {
-      setBusy(false);
+    } catch {
+      setNotice("failed");
     }
+    setBusy(false);
   };
 
   return (
