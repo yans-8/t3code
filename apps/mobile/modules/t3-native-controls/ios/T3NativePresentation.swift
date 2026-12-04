@@ -401,14 +401,21 @@ struct T3DraftPhotoPicker: View {
                 .disabled(exporting)
             } else {
               // Runs on under the mic row, which is drawn over the bottom corner.
-              liveTranscript(clearing: CGSize(width: 104, height: 44))
+              liveTranscript(clearing: CGSize(width: 56, height: 44))
                 .padding(.bottom, -44)
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
-              HStack(spacing: 0) {
-                dictationZone(speech)
-                if let sendLabel { sendButton(sendLabel) }
-              }
+              // The mic keeps the corner. Send sits beside it, over the wide hold target, and
+              // hides during a hold, when releasing is what sends.
+              dictationZone(speech)
+                .overlay(alignment: .trailing) {
+                  if let sendLabel {
+                    sendButton(sendLabel)
+                      .padding(.trailing, 48)
+                      .opacity(micTouch == nil ? 1 : 0)
+                      .accessibilityHidden(micTouch != nil)
+                  }
+                }
             } else if let sendLabel {
               sendButton(sendLabel)
             } else {
