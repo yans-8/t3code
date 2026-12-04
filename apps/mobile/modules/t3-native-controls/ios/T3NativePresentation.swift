@@ -391,7 +391,7 @@ struct T3DraftPhotoPicker: View {
         if dictationPhase == .idle || micTouch != nil {
           VStack(alignment: .trailing, spacing: 0) {
             if dictationPhase == .idle {
-              TextField("Message (optional)", text: $caption, axis: .vertical)
+              TextField("Message", text: $caption, axis: .vertical)
                 .focused($captionFocused)
                 .lineLimit(1...3)
                 .padding(.horizontal, 16)
