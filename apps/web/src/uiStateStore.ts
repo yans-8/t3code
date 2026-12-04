@@ -21,6 +21,7 @@ const LEGACY_PERSISTED_STATE_KEYS = [
 export interface PersistedUiState {
   projectExpandedById?: Record<string, boolean>;
   projectOrder?: string[];
+  sidebarFolderOrder?: string[] | undefined;
   threadLastVisitedAtById?: Record<string, string>;
   collapsedProjectCwds?: string[];
   expandedProjectCwds?: string[];
@@ -34,6 +35,7 @@ export interface PersistedUiState {
 export interface UiProjectState {
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
+  sidebarFolderOrder?: string[] | undefined;
   sidebarProjectScopeKeys: string[];
 }
 
@@ -139,6 +141,9 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
   return {
     projectExpandedById,
     projectOrder,
+    ...(parsed.sidebarFolderOrder === undefined
+      ? {}
+      : { sidebarFolderOrder: sanitizeStringArray(parsed.sidebarFolderOrder) }),
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
     defaultAdvertisedEndpointKey: sanitizeOptionalKey(parsed.defaultAdvertisedEndpointKey),
     sidebarProjectScopeKeys: sanitizeStringArray(
@@ -182,6 +187,7 @@ export function persistState(state: UiState): void {
       JSON.stringify({
         projectExpandedById: state.projectExpandedById,
         projectOrder: state.projectOrder,
+        sidebarFolderOrder: state.sidebarFolderOrder,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,

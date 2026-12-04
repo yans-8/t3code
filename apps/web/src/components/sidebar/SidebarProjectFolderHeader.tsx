@@ -48,6 +48,7 @@ type FolderContextMenuHandler = (
 export type SidebarFolderPlacement = "before" | "after";
 type FolderReorder = (fromId: string, toId: string, placement: SidebarFolderPlacement) => boolean;
 
+const FOLDER_ORDER_DRAG_TYPE = "application/x-t3-sidebar-folder";
 const FOLDER_ORDER_TARGET = "data-sidebar-folder-order-target";
 let folderOrderTarget: HTMLElement | null = null;
 let folderMoveAccepted = false;
@@ -81,7 +82,7 @@ function SidebarFolder(props: {
   onToggle: () => void;
   onContextMenu: FolderContextMenuHandler;
   action?: ReactNode;
-  reorder?: { kind: "personal" | "project"; id: string; move: FolderReorder } | undefined;
+  reorder?: FolderReorder | undefined;
 }) {
   const m = useMessages();
   const { rowId, collapsed, hiddenThreads } = props;
@@ -103,7 +104,6 @@ function SidebarFolder(props: {
   const hasCount = collapsed && hiddenThreads.length > 0;
   const hasAction = props.action !== undefined;
   const { reorder } = props;
-  const dragType = reorder ? `application/x-t3-sidebar-${reorder.kind}-folder` : null;
   return (
     <li
       {...folderDropTargetProps(props.dropFolderId)}
@@ -117,13 +117,13 @@ function SidebarFolder(props: {
           draggable={reorder !== undefined}
           onClick={props.onToggle}
           onDragStart={(event) => {
-            if (!dragType || !reorder) return;
+            if (!reorder) return;
             folderMoveAccepted = false;
             event.dataTransfer.effectAllowed = "move";
-            event.dataTransfer.setData(dragType, reorder.id);
+            event.dataTransfer.setData(FOLDER_ORDER_DRAG_TYPE, rowId);
           }}
           onDragOver={(event) => {
-            if (!dragType || !event.dataTransfer.types.includes(dragType)) return;
+            if (!reorder || !event.dataTransfer.types.includes(FOLDER_ORDER_DRAG_TYPE)) return;
             event.preventDefault();
             event.dataTransfer.dropEffect = "move";
             const target = event.currentTarget;
@@ -147,13 +147,13 @@ function SidebarFolder(props: {
             if (!folderMoveAccepted) props.onMoveCancelled(props.label);
           }}
           onDrop={(event) => {
-            if (!dragType || !reorder) return;
-            const fromId = event.dataTransfer.getData(dragType);
+            if (!reorder) return;
+            const fromId = event.dataTransfer.getData(FOLDER_ORDER_DRAG_TYPE);
             if (!fromId) return;
             event.preventDefault();
             clearFolderOrderTarget();
-            if (fromId !== reorder.id) {
-              folderMoveAccepted = reorder.move(fromId, reorder.id, folderPlacement(event));
+            if (fromId !== rowId) {
+              folderMoveAccepted = reorder(fromId, rowId, folderPlacement(event));
             }
           }}
           onContextMenu={(event) => {
@@ -254,7 +254,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       onToggle={() => props.onToggle(group)}
       onContextMenu={(position, source) => props.onContextMenu(group, position, source)}
       onMoveCancelled={props.onMoveCancelled}
-      reorder={props.onReorder && { kind: "project", id: group.projectKey, move: props.onReorder }}
+      reorder={props.onReorder}
       action={
         <SharedTooltipTrigger
           render={
@@ -312,7 +312,7 @@ export const SidebarPersonalFolderHeader = memo(function SidebarPersonalFolderHe
       onToggle={() => props.onToggle(folder.id)}
       onContextMenu={(position, source) => props.onContextMenu(folder, position, source)}
       onMoveCancelled={props.onMoveCancelled}
-      reorder={props.onReorder && { kind: "personal", id: folder.id, move: props.onReorder }}
+      reorder={props.onReorder}
     />
   );
 });

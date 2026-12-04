@@ -31,6 +31,7 @@ import { useThreadUndoNotice } from "../hooks/showThreadUndoNotice";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import { useThreadFolders } from "../hooks/useThreadFolders";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import {
   readThreadShell,
@@ -46,7 +47,12 @@ import {
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
-import { PERSISTED_STATE_KEY, useUiStateStore } from "../uiStateStore";
+import {
+  parsePersistedState,
+  persistState,
+  PERSISTED_STATE_KEY,
+  useUiStateStore,
+} from "../uiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
@@ -63,6 +69,7 @@ vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
+vi.mock("../hooks/useThreadFolders", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
@@ -406,6 +413,81 @@ it("keeps a folder dropped above a pinned project in Manual order", async () => 
     )
     .toBeInTheDocument();
   await expect.element(source).toHaveFocus();
+});
+
+it("interleaves a project with personal folders and restores the mixed order", async () => {
+  using cleanup = new DisposableStack();
+  const previousSettings = getClientSettings();
+  const previousOrder = useUiStateStore.getState().sidebarFolderOrder;
+  cleanup.defer(() => __setClientSettingsForTests(previousSettings));
+  cleanup.defer(() => useUiStateStore.setState({ sidebarFolderOrder: previousOrder }));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+  useUiStateStore.setState({ sidebarFolderOrder: [] });
+
+  const general = project("General");
+  vi.mocked(useProjects).mockReturnValue([general]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(general.id, 0)]);
+  const { useThreadFolders: useActualThreadFolders } = await vi.importActual<
+    typeof import("../hooks/useThreadFolders")
+  >("../hooks/useThreadFolders");
+
+  await vi.mocked(useThreadFolders).withImplementation(
+    () => ({
+      ...useActualThreadFolders(),
+      available: true,
+      folders: [
+        { id: "one", name: "First folder" },
+        { id: "two", name: "Second folder" },
+      ],
+    }),
+    async () => {
+      const sidebar = (
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      );
+      const assertOrder = (screen: Awaited<ReturnType<typeof render>>) => {
+        const headers = ["First folder", "General", "Second folder"].map((name) =>
+          screen.getByRole("button", { name, exact: true }).element(),
+        );
+        for (const [index, header] of headers.slice(1).entries()) {
+          expect(
+            headers[index]!.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ).toBeTruthy();
+        }
+      };
+      {
+        await using screen = await render(sidebar);
+        const source = screen.getByRole("button", { name: "General", exact: true });
+        const target = screen.getByRole("button", { name: "Second folder", exact: true });
+        const dataTransfer = new DataTransfer();
+        await act(() => {
+          source
+            .element()
+            .dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer }));
+          target.element().dispatchEvent(
+            new DragEvent("drop", {
+              bubbles: true,
+              cancelable: true,
+              clientY: target.element().getBoundingClientRect().top,
+              dataTransfer,
+            }),
+          );
+        });
+        assertOrder(screen);
+        persistState(useUiStateStore.getState());
+      }
+      const persisted = parsePersistedState(
+        JSON.parse(localStorage.getItem(PERSISTED_STATE_KEY) ?? "{}"),
+      );
+      useUiStateStore.setState({ sidebarFolderOrder: persisted.sidebarFolderOrder });
+      await using screen = await render(sidebar);
+      await expect
+        .element(screen.getByRole("button", { name: "General", exact: true }))
+        .toBeVisible();
+      assertOrder(screen);
+    },
+  );
 });
 
 it("keeps pinned cards to one line without the project label", async () => {

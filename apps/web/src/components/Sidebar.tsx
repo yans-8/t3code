@@ -549,6 +549,7 @@ function useSidebarThreads(input: {
   );
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
+  const sidebarFolderOrder = useUiStateStore((store) => store.sidebarFolderOrder);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [collapsedSessions, setCollapsedSessions] = useState<ReadonlySet<string>>(() => new Set());
@@ -705,6 +706,25 @@ function useSidebarThreads(input: {
             folder.threads,
           ),
         }));
+  const folderRows = [
+    ...(personalFolderList ?? []).map((folder) => ({
+      kind: "personal" as const,
+      rowId: sidebarFolderRowId(sidebarPersonalFolderKey(folder.folder.id)),
+      folder,
+    })),
+    ...(projectFolders ?? []).map((folder) => ({
+      kind: "project" as const,
+      rowId: sidebarFolderRowId(folder.group.projectKey),
+      folder,
+    })),
+  ];
+  if (sidebarFolderOrder?.length) {
+    const positions = new Map(sidebarFolderOrder.map((id, index) => [id, index]));
+    folderRows.sort(
+      (left, right) =>
+        (positions.get(left.rowId) ?? Infinity) - (positions.get(right.rowId) ?? Infinity),
+    );
+  }
   const withSessionLanes = (thread: EnvironmentThreadShell): EnvironmentThreadShell[] => [
     thread,
     ...(visibleLanes.get(threadShellKey(thread)) ?? []).flatMap(withSessionLanes),
@@ -715,11 +735,7 @@ function useSidebarThreads(input: {
     ),
     ...(projectFolders === null
       ? activeThreads
-      : [
-          ...needsYouThreads,
-          ...(personalFolderList ?? []).flatMap((folder) => folder.threads),
-          ...projectFolders.flatMap((folder) => folder.threads),
-        ]
+      : [...needsYouThreads, ...folderRows.flatMap(({ folder }) => folder.threads)]
     ).flatMap(withSessionLanes),
     ...visibleWorkingThreads.flatMap(withSessionLanes),
     ...visibleSnoozedThreads,
@@ -777,7 +793,7 @@ function useSidebarThreads(input: {
     projectFolders,
     reviewQueue,
     needsYouEntries,
-    personalFolders: personalFolderList,
+    folderRows,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
@@ -1643,7 +1659,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders,
     reviewQueue,
     needsYouEntries,
-    personalFolders,
+    folderRows,
     toggleProjectFolder,
     togglePersonalFolder,
     toggleProjectFolderShowAll,
@@ -1680,6 +1696,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     personalFolders: threadFolders.folders,
   });
 
+  const reorderSidebarFolder = useStableCallback(
+    (fromId: string, toId: string, placement: SidebarFolderPlacement) => {
+      const source = folderRows.find((row) => row.rowId === fromId);
+      const target = folderRows.find((row) => row.rowId === toId);
+      if (!source || !target || source === target) return false;
+
+      const savedOrder = useUiStateStore.getState().sidebarFolderOrder;
+      if (!savedOrder?.length) {
+        if (source.kind === "project" && target.kind === "project") {
+          return reorderProjectFolder(
+            source.folder.group.projectKey,
+            target.folder.group.projectKey,
+            placement,
+          );
+        }
+        if (source.kind === "personal" && target.kind === "personal") {
+          return reorderPersonalFolder(source.folder.folder.id, target.folder.folder.id, placement);
+        }
+      }
+
+      const order = [
+        ...new Set([
+          ...(savedOrder ?? []),
+          ...threadFolders.folders.map((folder) =>
+            sidebarFolderRowId(sidebarPersonalFolderKey(folder.id)),
+          ),
+          ...scopeGroups.map((group) => sidebarFolderRowId(group.projectKey)),
+          ...folderRows.map((row) => row.rowId),
+        ]),
+      ].filter((id) => id !== fromId);
+      const targetIndex = order.indexOf(toId);
+      order.splice(targetIndex + (placement === "after" ? 1 : 0), 0, fromId);
+      useUiStateStore.setState({ sidebarFolderOrder: order });
+      const nameOf = (row: (typeof folderRows)[number]) =>
+        row.kind === "personal" ? row.folder.folder.name : row.folder.group.displayName;
+      announceFolderMove(nameOf(source), nameOf(target), placement);
+      return true;
+    },
+  );
+
+  const movableFolderIds = folderRows.flatMap((row) =>
+    (row.kind === "project" ? !row.folder.group.archived : threadFolders.available)
+      ? [row.rowId]
+      : [],
+  );
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1689,10 +1750,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       void (async () => {
-        const neighbors = folderMoveNeighbors(
-          projectFolders?.flatMap(({ group }) => (group.archived ? [] : [group.projectKey])) ?? [],
-          group.projectKey,
-        );
+        const rowId = sidebarFolderRowId(group.projectKey);
+        const neighbors = folderMoveNeighbors(movableFolderIds, rowId);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
@@ -1739,10 +1798,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             const neighbor = up ? neighbors.up : neighbors.down;
             if (
               neighbor !== undefined &&
-              reorderProjectFolder(group.projectKey, neighbor, up ? "before" : "after") &&
+              reorderSidebarFolder(rowId, neighbor, up ? "before" : "after") &&
               source === "keyboard"
             )
-              focusMovedFolder(sidebarFolderRowId(group.projectKey));
+              focusMovedFolder(rowId);
             return;
           }
           case "project-settings":
@@ -1758,10 +1817,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       void (async () => {
-        const neighbors = folderMoveNeighbors(
-          personalFolders?.map(({ folder }) => folder.id) ?? [],
-          folder.id,
-        );
+        const rowId = sidebarFolderRowId(sidebarPersonalFolderKey(folder.id));
+        const neighbors = folderMoveNeighbors(movableFolderIds, rowId);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
@@ -1803,10 +1860,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             const neighbor = up ? neighbors.up : neighbors.down;
             if (
               neighbor !== undefined &&
-              reorderPersonalFolder(folder.id, neighbor, up ? "before" : "after") &&
+              reorderSidebarFolder(rowId, neighbor, up ? "before" : "after") &&
               source === "keyboard"
             )
-              focusMovedFolder(sidebarFolderRowId(sidebarPersonalFolderKey(folder.id)));
+              focusMovedFolder(rowId);
             return;
           }
           case "delete":
@@ -2583,12 +2640,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Only order, section, or draft changes need layout reads and motion.
   const listMotionLayoutKey = [
     sidebarListItemsKey,
-    projectFolders
-      ?.map(
-        (folder) =>
-          `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
+    folderRows
+      .map(
+        ({ rowId, folder }) =>
+          `${rowId}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
       )
-      .join("\n") ?? "",
+      .join("\n"),
     visibleDraftSessionCount,
     routeDraftIdForRows ?? "",
   ].join("\0");
@@ -4663,31 +4720,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             );
                           }
                         }
-                        for (const folder of personalFolders ?? []) {
-                          const folderKey = sidebarPersonalFolderKey(folder.folder.id);
-                          items.push(
-                            <SidebarPersonalFolderHeader
-                              key={folderKey}
-                              folder={folder.folder}
-                              collapsed={folder.collapsed}
-                              hiddenThreads={folder.hiddenThreads}
-                              hiddenActivityThreads={folder.hiddenThreads.flatMap(
-                                withSessionDescendants,
-                              )}
-                              onToggle={togglePersonalFolder}
-                              onContextMenu={handlePersonalFolderContextMenu}
-                              onMoveCancelled={announceMoveCancelled}
-                              onReorder={
-                                !touch && threadFolders.available
-                                  ? reorderPersonalFolder
-                                  : undefined
-                              }
-                            >
-                              {renderFolderThreads(folderKey, folder)}
-                            </SidebarPersonalFolderHeader>,
-                          );
-                        }
-                        for (const folder of projectFolders) {
+                        for (const row of folderRows) {
+                          if (row.kind === "personal") {
+                            const { folder } = row;
+                            const folderKey = sidebarPersonalFolderKey(folder.folder.id);
+                            items.push(
+                              <SidebarPersonalFolderHeader
+                                key={folderKey}
+                                folder={folder.folder}
+                                collapsed={folder.collapsed}
+                                hiddenThreads={folder.hiddenThreads}
+                                hiddenActivityThreads={folder.hiddenThreads.flatMap(
+                                  withSessionDescendants,
+                                )}
+                                onMoveCancelled={announceMoveCancelled}
+                                onToggle={togglePersonalFolder}
+                                onContextMenu={handlePersonalFolderContextMenu}
+                                onReorder={
+                                  !touch && threadFolders.available
+                                    ? reorderSidebarFolder
+                                    : undefined
+                                }
+                              >
+                                {renderFolderThreads(folderKey, folder)}
+                              </SidebarPersonalFolderHeader>,
+                            );
+                            continue;
+                          }
+                          const { folder } = row;
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
@@ -4702,7 +4762,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onContextMenu={handleProjectFolderContextMenu}
                               onMoveCancelled={announceMoveCancelled}
                               onReorder={
-                                !touch && !folder.group.archived ? reorderProjectFolder : undefined
+                                !touch && !folder.group.archived ? reorderSidebarFolder : undefined
                               }
                             >
                               {renderFolderThreads(folder.group.projectKey, folder)}
