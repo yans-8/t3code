@@ -410,18 +410,29 @@ export function UsageLimitsSection({
   const grants = useApiGrants(now);
   const expiringCredits = hiddenProviders.has("codex")
     ? []
-    : grants.flatMap(({ label, remainingUsd, endsAt }) =>
-        remainingUsd && endsAt !== null && endsAt > now && endsAt - now <= 7 * 86_400_000
-          ? [
-              gt("{label} API credit {amount}, ends {date}", {
-                label,
-                amount: `$${remainingUsd.toFixed(2)}`,
-                // Grant ends are calendar days; noon keeps the day in any timezone.
-                date: limitDay(endsAt + 12 * 3_600_000),
-              }),
-            ]
-          : [],
-      );
+    : grants.flatMap(({ label, remainingUsd, endsAt, projection }) => {
+        if (!remainingUsd || endsAt === null || endsAt <= now) return [];
+        // Grant ends are calendar days; noon keeps the day in any timezone.
+        const date = limitDay(endsAt + 12 * 3_600_000);
+        // Credit on course to lapse is listed however far off its end is.
+        if (projection) {
+          return [
+            gt("{label} API credit: about {amount} will go unused on {date}", {
+              label,
+              amount: `$${projection.unusedUsd.toFixed(0)}`,
+              date,
+            }),
+          ];
+        }
+        if (endsAt - now > 7 * 86_400_000) return [];
+        return [
+          gt("{label} API credit {amount}, ends {date}", {
+            label,
+            amount: `$${remainingUsd.toFixed(2)}`,
+            date,
+          }),
+        ];
+      });
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );

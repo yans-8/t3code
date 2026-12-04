@@ -559,6 +559,10 @@ const ApiGrantSnapshot = Schema.Struct({
   checkedAt: Schema.String,
   expiresOn: Schema.optionalKey(Schema.String),
   startsOn: Schema.optionalKey(Schema.String),
+  /** An older reading of the same grant, to measure the recent spending rate. */
+  earlier: Schema.optionalKey(
+    Schema.Struct({ remainingUsd: Schema.Number, checkedAt: Schema.String }),
+  ),
 });
 const ApiGrantSnapshots = Schema.Struct({
   yan: Schema.optionalKey(ApiGrantSnapshot),

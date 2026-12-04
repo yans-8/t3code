@@ -61,7 +61,7 @@ function GrantRow({
 }) {
   const gt = useGT();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const { label, remainingUsd, totalUsd, startsAt, endsAt, checkedAt, stale } = grant;
+  const { label, remainingUsd, totalUsd, startsAt, endsAt, checkedAt, stale, projection } = grant;
   const remaining =
     remainingUsd !== null && totalUsd !== null ? Math.round((remainingUsd / totalUsd) * 100) : null;
   const timeLeft =
@@ -150,6 +150,18 @@ function GrantRow({
           </BarMeta>
         </div>
       </div>
+      {projection ? (
+        <p className="text-xs font-medium text-warning-foreground sm:col-start-2">
+          {gt(
+            "Behind pace: about {unused} will go unused at {rate} a day. Using it all takes {needed} a day.",
+            {
+              unused: dollars.format(projection.unusedUsd),
+              rate: dollars.format(projection.perDayUsd),
+              needed: dollars.format(projection.neededPerDayUsd),
+            },
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }
