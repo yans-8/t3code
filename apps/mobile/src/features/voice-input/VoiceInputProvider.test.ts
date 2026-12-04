@@ -32,10 +32,9 @@ vi.mock("../../state/preferences", async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   return { mobilePreferencesAtom: Atom.make(AsyncResult.initial()) };
 });
-vi.mock("../../state/server", async () => {
-  const { Atom } = await import("effect/reactivity");
-  return { environmentServerConfigsAtom: Atom.make(new Map()) };
-});
+vi.mock("../../state/offline-voice-vocabulary", () => ({
+  readOfflineVocabularyHints: async () => ["Scale AI"],
+}));
 vi.mock("./voiceDestination", async () => {
   const { Atom } = await import("effect/reactivity");
   return { voiceGrantAtom: Atom.make(null), voiceRouteAtom: Atom.make(null) };
@@ -46,6 +45,7 @@ import type { MicrophoneEntry } from "../../lib/microphonePriority";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { localVoiceTranscriberAtom, voiceInputAtom } from "./VoiceInputProvider";
+import { getLiveSpeechAudioConfig } from "./appleSpeechLiveState";
 import { createVoiceInputTarget } from "./voiceInputSession";
 
 it("uses the loaded microphone order when recording starts before preferences hydrate", async () => {
@@ -112,6 +112,7 @@ it("uses the loaded microphone order when recording starts before preferences hy
       expect.objectContaining({ allowsRecording: true, allowBluetoothRecording: false }),
     );
     expect(setInput).toHaveBeenCalledWith("iphone");
+    expect(getLiveSpeechAudioConfig().vocabulary).toEqual(["Scale AI"]);
   } finally {
     await session.controller.cancel();
     registry.dispose();

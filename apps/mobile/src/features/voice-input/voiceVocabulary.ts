@@ -67,15 +67,25 @@ export function previewVocabularyRefresh(vocabulary: VoiceVocabulary, terms: rea
   };
 }
 
-export function sharedVocabularyHints(
+export function reconcileVocabularyCache(
+  cached: Readonly<Record<string, readonly string[]>>,
+  enabledIds: Iterable<string>,
   configs: ReadonlyMap<
     string,
     { readonly settings: { readonly voiceVocabulary?: VoiceVocabulary } }
   >,
-): readonly string[] {
-  const vocabulary = [...configs]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([, config]) => config.settings.voiceVocabulary)
-    .find((entry) => entry?.enabled);
-  return vocabulary ? vocabularyHints(vocabulary) : [];
+): Readonly<Record<string, readonly string[]>> {
+  const next = new Map<string, readonly string[]>();
+  for (const id of [...enabledIds].sort()) {
+    const config = configs.get(id);
+    const vocabulary = config?.settings.voiceVocabulary;
+    if (vocabulary?.enabled) next.set(id, vocabularyHints(vocabulary));
+    else if (!config && Object.hasOwn(cached, id)) next.set(id, cached[id]!);
+  }
+  return Object.fromEntries(next);
+}
+
+export function selectVocabularyHints(cache: Readonly<Record<string, readonly string[]>>) {
+  const id = Object.keys(cache).sort((left, right) => left.localeCompare(right))[0];
+  return id === undefined ? [] : (cache[id] ?? []);
 }

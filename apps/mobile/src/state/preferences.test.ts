@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { vi } from "vite-plus/test";
 import { ProviderInstanceId } from "@t3tools/contracts";
@@ -31,6 +32,8 @@ vi.mock("../lib/runtime", async () => {
 import { createMobilePreferencesState } from "./preferences";
 import { useAtomCommand } from "./use-atom-command";
 import * as MobilePreferences from "../persistence/mobile-preferences";
+import * as MobileDatabase from "../persistence/mobile-database";
+import * as MobileSecureStorage from "../persistence/mobile-secure-storage";
 
 function deferred<A>() {
   let resolve!: (value: A) => void;
@@ -234,3 +237,32 @@ describe("mobile preferences state", () => {
     }),
   );
 });
+
+it.effect("loads confirmed vocabulary from a new preferences store without a host connection", () =>
+  Effect.gen(function* () {
+    let stored: MobileDatabase.StoredPreferencesJson | undefined;
+    const storage = Layer.mergeAll(
+      Layer.mock(MobileDatabase.MobileDatabase)({
+        loadPreferencesJson: Effect.sync(() => Option.fromUndefinedOr(stored)),
+        savePreferencesJson: (payload, updatedAt) =>
+          Effect.sync(() => {
+            stored = { payload, updatedAt };
+          }),
+      }),
+      Layer.mock(MobileSecureStorage.MobileSecureStorage)({
+        getItem: () => Effect.succeed(null),
+        removeItem: () => Effect.void,
+      }),
+    );
+    const preferences = MobilePreferences.layer.pipe(Layer.provide(storage));
+    yield* Effect.gen(function* () {
+      const store = yield* MobilePreferences.MobilePreferencesStore;
+      yield* store.savePatch({ offlineVoiceVocabulary: { mac: ["Scale AI"] } });
+    }).pipe(Effect.provide(Layer.fresh(preferences)));
+    const restored = yield* Effect.gen(function* () {
+      const store = yield* MobilePreferences.MobilePreferencesStore;
+      return yield* store.load;
+    }).pipe(Effect.provide(Layer.fresh(preferences)));
+    expect(restored.offlineVoiceVocabulary).toEqual({ mac: ["Scale AI"] });
+  }),
+);

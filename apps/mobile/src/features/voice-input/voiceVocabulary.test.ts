@@ -3,6 +3,8 @@ import type { VoiceVocabulary } from "@t3tools/contracts";
 import {
   addVocabularyTerm,
   previewVocabularyRefresh,
+  reconcileVocabularyCache,
+  selectVocabularyHints,
   removeVocabularyTerm,
   vocabularyHints,
   vocabularyTerms,
@@ -50,4 +52,28 @@ describe("personal vocabulary", () => {
     expect(vocabularyHints(vocabulary).slice(0, 2)).toEqual(saved.manual);
     expect(vocabularyHints({ ...vocabulary, enabled: false })).toEqual([]);
   });
+});
+
+it("restores confirmed hints after an offline restart and replaces them when the host returns", () => {
+  const online = new Map([["mac", { settings: { voiceVocabulary: saved } }]]);
+  const initial = reconcileVocabularyCache({}, ["mac"], online);
+  const restored: typeof initial = JSON.parse(JSON.stringify(initial));
+  expect(selectVocabularyHints(reconcileVocabularyCache(restored, ["mac"], new Map()))).toEqual(
+    vocabularyTerms(saved),
+  );
+  const changed = { ...saved, imported: [], manual: ["New term"] };
+  const reconnected = reconcileVocabularyCache(
+    restored,
+    ["mac"],
+    new Map([["mac", { settings: { voiceVocabulary: changed } }]]),
+  );
+  expect(selectVocabularyHints(reconnected)).toEqual(["New term"]);
+  expect(reconcileVocabularyCache(reconnected, [], new Map())).toEqual({});
+  expect(
+    reconcileVocabularyCache(
+      reconnected,
+      ["mac"],
+      new Map([["mac", { settings: { voiceVocabulary: { ...changed, enabled: false } } }]]),
+    ),
+  ).toEqual({});
 });
