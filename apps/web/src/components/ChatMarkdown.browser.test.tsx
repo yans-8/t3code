@@ -209,6 +209,19 @@ function buttonsLabelled(container: HTMLElement, label: string) {
 
 const USER_MESSAGE = { userMessage: true };
 
+it.each([true, false])(
+  "uses the app emoji font for message text (user=%s)",
+  async (userMessage) => {
+    setup();
+    const text = "Text with 👍🏽 and 🚀.";
+    await using screen = await renderText(text, { extensions: { userMessage } });
+    const paragraph = screen.container.querySelector("p")!;
+    expect(paragraph.textContent).toBe(text);
+    const { fontFamily } = getComputedStyle(paragraph);
+    expect(fontFamily).toMatch(/^"?T3 Twemoji"?[, ]/);
+  },
+);
+
 it("keeps decimal markers in nested user lists while documents keep their counter styles", async () => {
   setup();
   const text = "1. Outer\n   1. Nested\n   7. Skipped\n      1. Deeper\n      4. Fourth";

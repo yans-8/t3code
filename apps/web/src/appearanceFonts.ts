@@ -84,7 +84,7 @@ export function applyAppearanceFontVariables(
     if (list === null) {
       root.style.removeProperty(variable);
     } else {
-      root.style.setProperty(variable, `${list}, ${fallback}`);
+      root.style.setProperty(variable, `var(--font-emoji), ${list}, ${fallback}`);
     }
   }
 

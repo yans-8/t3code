@@ -148,6 +148,42 @@ async function mountEditor(...props: Parameters<typeof composer>) {
   });
 }
 
+it("renders typed emoji in Twemoji while keeping the prompt as Unicode text", async () => {
+  const samples = ["😀", "👍🏽", "🇺🇸", "👨‍👩‍👧‍👦"];
+  const emoji = samples.join(" ");
+  await using screen = await mountEditor("Row 123: ");
+  const { editor } = screen;
+  await act(async () => {
+    editor.commands.focus("end");
+  });
+  await vi.waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+
+  const session = cdp();
+  await session.send("Input.insertText", { text: emoji });
+  await vi.waitFor(() =>
+    expect(serializeEditorDoc(editor.state.doc).value).toBe(`Row 123: ${emoji}`),
+  );
+  const { fontFamily } = getComputedStyle(editor.view.dom);
+  await document.fonts.load(`24px ${fontFamily}`, emoji);
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d")!;
+  function rasterize(text: string, family: string) {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.font = `24px ${family}`;
+    context.fillText(text, 0, 26);
+    return context.getImageData(0, 0, canvas.width, 32).data.join(",");
+  }
+
+  for (const sample of samples) {
+    const rendered = rasterize(sample, fontFamily);
+    expect(rendered === rasterize(sample, '"T3 Twemoji"'), sample).toBe(true);
+    expect(rendered === rasterize(sample, "system-ui"), sample).toBe(false);
+  }
+  expect(rasterize("Row 123: ", fontFamily) !== rasterize("Row 123: ", '"T3 Twemoji", serif')).toBe(
+    true,
+  );
+});
+
 async function replaceDomText(editor: Editor, text: string, isComposing = false) {
   await act(async () => {
     const node = editor.view.dom.querySelector("p")?.firstChild;

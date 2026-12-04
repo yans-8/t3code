@@ -2,6 +2,15 @@
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 
+@font-face {
+  font-family: "T3 Twemoji";
+  src: url("./assets/twemoji.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 100 900;
+  /* Keep ASCII digits, keycap bases, and basic punctuation in the text face. */
+  unicode-range: U+200D, U+203C-3299, U+FE0F, U+1F000-1FFFF, U+E0020-E007F;
+}
+
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */
@@ -169,10 +178,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
+  --font-emoji: "T3 Twemoji";
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+    var(--font-emoji), -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui,
+    sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    var(--font-emoji), ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas,
+    "Liberation Mono", monospace;
 }
 
 @theme inline {

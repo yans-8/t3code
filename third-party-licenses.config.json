@@ -2,6 +2,13 @@
   "customNotices": [
     {
       "bundles": ["desktop", "web"],
+      "license": "Apache-2.0 AND CC-BY-4.0",
+      "name": "Twemoji Mozilla color font (repackaged as WOFF2)",
+      "sourceUrl": "https://github.com/poppingmoon/twemoji-colr/releases/tag/v0.7.0%2B2026.12.03",
+      "noticeFile": "apps/web/src/assets/LICENSE.twemoji-colr"
+    },
+    {
+      "bundles": ["desktop", "web"],
       "license": "CC-BY-4.0",
       "name": "Twemoji artwork by Twitter, Inc. and other contributors",
       "sourceUrl": "https://github.com/jdecked/twemoji/tree/b6b55fef1e8636b540a6d016a4729ca8cdf2e60b",
