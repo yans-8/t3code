@@ -558,11 +558,15 @@ function shortPillLabel(raw: string): string {
     .trim();
 }
 
+const CODEX_PRO_100 = "ChatGPT Pro 100 Subscription";
+const CODEX_PRO_200 = "ChatGPT Pro 200 Subscription";
+
 function CockpitPaceBar(props: {
   readonly remaining: number;
   readonly pacePercent: number | null;
   readonly color: string;
   readonly slim?: boolean;
+  readonly halfTrack?: boolean | undefined;
 }) {
   const remaining = Math.max(0, Math.min(100, props.remaining));
   const pace =
@@ -571,6 +575,7 @@ function CockpitPaceBar(props: {
 
   return (
     <View
+      style={props.halfTrack ? { width: "50%" } : undefined}
       className={
         props.slim
           ? "relative h-1.5 overflow-hidden rounded-full bg-subtle"
@@ -612,6 +617,7 @@ function CockpitQuotaRow(props: {
   readonly pacePercent: number | null;
   readonly paceDelta: number | null;
   readonly resetCompact: string | null;
+  readonly halfTrack?: boolean | undefined;
   readonly inlineSubNote?: string | null;
   readonly subWindow?: {
     readonly label: string;
@@ -698,6 +704,7 @@ function CockpitQuotaRow(props: {
         remaining={props.remaining}
         pacePercent={props.pacePercent}
         color={props.color}
+        halfTrack={props.halfTrack}
       />
       {props.subWindow ? (
         <View className="gap-1 pt-0.5">
@@ -1237,17 +1244,22 @@ export function UsageLimitsSection({
         const poolColor = colors[usageProviderKind(pool.driver) ?? "codex"];
         const providerTitle = providerClients.get(pool.driver)?.label ?? pool.driver;
 
-        if (compact) {
-          const isMultiAccount = pool.accounts.length > 1;
-          if (isMultiAccount) {
-            const primaryPoolWindow =
-              windows.find((window) => !isShortRollingWindow(window)) ?? windows[0];
+        const primaryPoolWindow =
+          windows.find((window) => !isShortRollingWindow(window)) ?? windows[0];
+        const visibleMembers =
+          primaryPoolWindow?.columns.filter(
+            (column): column is LimitPoolMember =>
+              column.window !== null &&
+              !hiddenKeys.has(`account:${pool.driver}:${column.account.key}`),
+          ) ?? [];
+        const compareCodexPlans =
+          pool.driver === "codex" &&
+          primaryPoolWindow?.kind === "weekly" &&
+          visibleMembers.some(({ account }) => account.plan === CODEX_PRO_100) &&
+          visibleMembers.some(({ account }) => account.plan === CODEX_PRO_200);
+        if (compact || (PERSONAL_SHELL && compareCodexPlans)) {
+          if (pool.accounts.length > 1) {
             if (!primaryPoolWindow) return null;
-            const visibleMembers = primaryPoolWindow.columns.filter(
-              (column): column is LimitPoolMember =>
-                column.window !== null &&
-                !hiddenKeys.has(`account:${pool.driver}:${column.account.key}`),
-            );
             if (visibleMembers.length === 0) return null;
             return (
               <View key={pool.driver} className="gap-1.5">
@@ -1258,7 +1270,7 @@ export function UsageLimitsSection({
                       {providerTitle}
                     </Text>
                   </View>
-                  {visibleMembers.length > 1 ? (
+                  {visibleMembers.length > 1 && pool.driver !== "codex" ? (
                     <Text className="text-xs tabular-nums text-foreground-tertiary">
                       {gt("{percent}% pool", { percent: primaryPoolWindow.remainingPercent })}
                     </Text>
@@ -1303,6 +1315,7 @@ export function UsageLimitsSection({
                         accessibilityTitle={name}
                         remaining={remaining}
                         pacePercent={pacePercent}
+                        halfTrack={compareCodexPlans && member.account.plan === CODEX_PRO_100}
                         paceDelta={paceDelta}
                         resetCompact={resetCompact}
                         subWindow={
