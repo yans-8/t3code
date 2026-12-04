@@ -442,6 +442,9 @@ import {
   ServerSettings,
   ServerSettingsError,
   ClientServerSettingsPatch,
+  SuperwhisperVocabularyError,
+  VoiceVocabulary,
+  VoiceVocabularyTerms,
   ListTextGeneratorModelsInput,
   ListTextGeneratorModelsResult,
   TextGeneratorError,
@@ -637,6 +640,8 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  serverGetSuperwhisperVocabulary: "server.getSuperwhisperVocabulary",
+  serverUpdateVoiceVocabulary: "server.updateVoiceVocabulary",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchConversations: "server.searchConversations",
@@ -1087,6 +1092,18 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
     providerInstanceMutation: Schema.optionalKey(ProviderInstanceMutation),
   }),
   success: ServerSettings,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetSuperwhisperVocabularyRpc = Rpc.make(WS_METHODS.serverGetSuperwhisperVocabulary, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ terms: VoiceVocabularyTerms }),
+  error: Schema.Union([SuperwhisperVocabularyError, EnvironmentAuthorizationError]),
+});
+
+const WsServerUpdateVoiceVocabularyRpc = Rpc.make(WS_METHODS.serverUpdateVoiceVocabulary, {
+  payload: Schema.Struct({ expected: VoiceVocabulary, vocabulary: VoiceVocabulary }),
+  success: VoiceVocabulary,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
@@ -2640,6 +2657,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsServerGetSuperwhisperVocabularyRpc,
+  WsServerUpdateVoiceVocabularyRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsPeerLinksLinkRpc,

@@ -16,6 +16,7 @@ import {
   ServerSettings,
   ServerSettingsError,
   type ServerSettingsPatch,
+  type VoiceVocabulary,
   type ManagedPolicySummary,
   globalIdleCompaction,
   isSecretReference,
@@ -284,6 +285,11 @@ export class ServerSettingsService extends Context.Service<
       patch: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    readonly updateVoiceVocabulary: (
+      expected: VoiceVocabulary,
+      vocabulary: VoiceVocabulary,
+    ) => Effect.Effect<VoiceVocabulary, ServerSettingsError>;
+
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
       patch?: ServerSettingsPatch,
@@ -303,6 +309,29 @@ export class ServerSettingsService extends Context.Service<
     overrides: DeepPartial<ServerSettings> = {},
     managedPolicy?: ManagedPolicySummary,
   ) => layerTest(overrides, managedPolicy);
+}
+
+function replaceVoiceVocabulary(
+  current: ServerSettings,
+  expected: VoiceVocabulary,
+  vocabulary: VoiceVocabulary,
+  settingsPath: string,
+): Effect.Effect<ServerSettings, ServerSettingsError> {
+  const stored = current.voiceVocabulary;
+  const sameTerms = (key: "manual" | "imported" | "excluded") =>
+    stored[key].length === expected[key].length &&
+    stored[key].every((term, index) => term === expected[key][index]);
+  if (
+    stored.enabled !== expected.enabled ||
+    !sameTerms("manual") ||
+    !sameTerms("imported") ||
+    !sameTerms("excluded")
+  ) {
+    return Effect.fail(
+      new ServerSettingsError({ settingsPath, operation: "voice-vocabulary-conflict" }),
+    );
+  }
+  return Effect.succeed({ ...current, voiceVocabulary: vocabulary });
 }
 
 const makeTest = Effect.fn("serverSettings.makeTest")(function* (
@@ -346,6 +375,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
       ),
+    updateVoiceVocabulary: (expected, vocabulary) =>
+      updateTestSettings((current) =>
+        replaceVoiceVocabulary(current, expected, vocabulary, "test settings"),
+      ).pipe(Effect.map((settings) => settings.voiceVocabulary)),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
@@ -1456,6 +1489,10 @@ const make = Effect.gen(function* () {
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
+    updateVoiceVocabulary: (expected, vocabulary) =>
+      updateAndPersistSettings({ voiceVocabulary: vocabulary }, (current) =>
+        replaceVoiceVocabulary(current, expected, vocabulary, settingsPath),
+      ).pipe(Effect.map((settings) => settings.voiceVocabulary)),
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {

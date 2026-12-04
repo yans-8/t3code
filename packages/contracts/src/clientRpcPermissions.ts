@@ -33,6 +33,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
+  [WS_METHODS.serverGetSuperwhisperVocabulary]: AuthSettingsWriteScope,
+  [WS_METHODS.serverUpdateVoiceVocabulary]: AuthSettingsWriteScope,
   // Runs the command chosen in settings as the server's OS user.
   [WS_METHODS.serverSearchConversations]: AuthOrchestrationOperateScope,
   [WS_METHODS.linkPreviewFetch]: AuthOrchestrationOperateScope,
