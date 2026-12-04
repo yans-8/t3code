@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { use, useId, useState, type ReactNode } from "react";
+import { use, useId, useState, Fragment, type ReactNode } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "../../state/queries";
@@ -80,6 +80,55 @@ function RevisionText({ previous, current }: { previous: string | undefined; cur
       {change.after}
     </>
   );
+}
+
+function emailBodyParts(body: string) {
+  return body
+    .split(/(<strong>[^<>]+<\/strong>|\*\*[^*\r\n]+\*\*|<br\s*\/?>)/gi)
+    .map((part, index) => {
+      if (index % 2 === 0) return { text: part, bold: false };
+      if (part.startsWith("**")) return { text: part.slice(2, -2), bold: true };
+      if (/^<strong>/i.test(part)) return { text: part.slice(8, -9), bold: true };
+      return { text: "\n", bold: false };
+    });
+}
+
+function EmailBody({ previous, current }: { previous?: string | undefined; current: string }) {
+  const parts = emailBodyParts(current);
+  const change =
+    previous === undefined
+      ? undefined
+      : changedWords(
+          emailBodyParts(previous)
+            .map(({ text }) => text)
+            .join(""),
+          parts.map(({ text }) => text).join(""),
+        );
+  const highlightStart = change?.before.length ?? 0;
+  const highlightEnd = highlightStart + (change?.added.length ?? 0);
+  let offset = 0;
+
+  return parts
+    .filter(({ text }) => text.length > 0)
+    .map(({ text, bold }) => {
+      const key = offset;
+      const start = Math.max(0, highlightStart - offset);
+      const end = Math.min(text.length, highlightEnd - offset);
+      offset += text.length;
+      const content =
+        start < end ? (
+          <>
+            {text.slice(0, start)}
+            <mark className="rounded-sm bg-success/15 text-foreground">
+              {text.slice(start, end)}
+            </mark>
+            {text.slice(end)}
+          </>
+        ) : (
+          text
+        );
+      return bold ? <strong key={key}>{content}</strong> : <Fragment key={key}>{content}</Fragment>;
+    });
 }
 
 export function EmailCard({
@@ -359,7 +408,7 @@ export function EmailCard({
           </dl>
           {editing === null || confirmed ? (
             <div className="px-3 pt-2 pb-2.5 text-sm whitespace-pre-wrap text-foreground">
-              <RevisionText previous={previous?.body} current={draft.body} />
+              <EmailBody previous={previous?.body} current={draft.body} />
             </div>
           ) : (
             <div className="flex flex-col gap-2 px-3 pt-2 pb-2.5">
@@ -394,7 +443,9 @@ export function EmailCard({
                 </EmailField>
                 <EmailField label={gt("Attachments")}>{previous.attachments.join(", ")}</EmailField>
               </dl>
-              <p className="whitespace-pre-wrap">{previous.body}</p>
+              <p className="whitespace-pre-wrap">
+                <EmailBody current={previous.body} />
+              </p>
             </details>
           ) : null}
           {draft.attachments.length > 0 ? (

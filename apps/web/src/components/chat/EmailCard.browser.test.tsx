@@ -46,6 +46,26 @@ describe("email approval across clients", () => {
     await expect.element(screen.getByText("Samples ship Dec 10.")).toBeVisible();
     expect(send).not.toHaveBeenCalled();
   });
+  it("renders bold labels and line breaks without interpreting arbitrary HTML", async () => {
+    const body = "Hi,<br><br><strong>Parcel shipping.</strong> Rates.\n\n**Storage.** <img src=x>";
+    await using screen = await render(
+      <EmailCard
+        storageKey="fixture:formatted"
+        draft={{ ...draft, body }}
+        onSend={vi.fn()}
+        onOpenLink={vi.fn()}
+        approveAllDrafts={null}
+      />,
+    );
+
+    expect(
+      Array.from(screen.container.querySelectorAll("strong"), (node) => node.textContent),
+    ).toEqual(["Parcel shipping.", "Storage."]);
+    expect(screen.container.textContent).toContain("Hi,\n\nParcel shipping.");
+    expect(screen.container.textContent).toContain("<img src=x>");
+    expect(screen.container.querySelector("img")).toBeNull();
+  });
+
   it("renders a full changed draft and marks inserted words without authorizing it", async () => {
     const next = { ...draft, body: "Samples ship Dec 9." };
     const send = vi.fn();
