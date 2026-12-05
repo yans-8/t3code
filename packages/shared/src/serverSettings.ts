@@ -29,6 +29,7 @@ import {
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { recordApiGrantReading } from "./apiGrants.ts";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection, readCustomModelEntries } from "./model.ts";
@@ -437,6 +438,8 @@ export function applyServerSettingsPatch(
     setProviderModelOrder,
     renameModelPreset,
     playbookMutation,
+    recordApiGrantReading: apiGrantReading,
+    migrateApiGrantSnapshots,
     providerModelPreferences,
     automaticGitFetchInterval,
     providerHealthRefreshInterval,
@@ -561,6 +564,13 @@ export function applyServerSettingsPatch(
         : applyPlaybookMutation(next.playbooks, playbookMutation),
     favorites,
     providerModelPreferences: nextModelPreferences,
+    apiGrantSnapshots: apiGrantReading
+      ? recordApiGrantReading(
+          current.apiGrantSnapshots ?? migrateApiGrantSnapshots ?? null,
+          apiGrantReading.account,
+          apiGrantReading.reading,
+        )
+      : (current.apiGrantSnapshots ?? migrateApiGrantSnapshots ?? null),
     ...(worktreeCleanupPatch === undefined
       ? {}
       : {

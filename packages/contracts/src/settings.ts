@@ -553,24 +553,7 @@ export const ThreadMenuLayout = Schema.Struct({
 });
 export type ThreadMenuLayout = typeof ThreadMenuLayout.Type;
 
-const ApiGrantSnapshot = Schema.Struct({
-  remainingUsd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
-  totalUsd: Schema.optionalKey(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
-  checkedAt: Schema.String,
-  expiresOn: Schema.optionalKey(Schema.String),
-  startsOn: Schema.optionalKey(Schema.String),
-  /** An older reading of the same grant, to measure the recent spending rate. */
-  earlier: Schema.optionalKey(
-    Schema.Struct({ remainingUsd: Schema.Number, checkedAt: Schema.String }),
-  ),
-});
-const ApiGrantSnapshots = Schema.Struct({
-  yan: Schema.optionalKey(ApiGrantSnapshot),
-  sonam: Schema.optionalKey(ApiGrantSnapshot),
-});
-
 export const ClientSettingsSchema = Schema.Struct({
-  apiGrantSnapshots: ApiGrantSnapshots.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -1654,6 +1637,30 @@ export class SuperwhisperVocabularyError extends Schema.TaggedError<Superwhisper
   { message: Schema.String },
 ) {}
 
+/** A ChatGPT Pro API credit grant balance, read from the OpenAI billing page on Refresh. */
+export const ApiGrantAccount = Schema.Literals(["yan", "sonam"]);
+export type ApiGrantAccount = typeof ApiGrantAccount.Type;
+export const ApiGrantReading = Schema.Struct({
+  remainingUsd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  totalUsd: Schema.optionalKey(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
+  checkedAt: Schema.String,
+  expiresOn: Schema.optionalKey(Schema.String),
+  startsOn: Schema.optionalKey(Schema.String),
+});
+export const ApiGrantSnapshot = Schema.Struct({
+  ...ApiGrantReading.fields,
+  /** An older reading of the same grant, to measure the recent spending rate. */
+  earlier: Schema.optionalKey(
+    Schema.Struct({ remainingUsd: Schema.Number, checkedAt: Schema.String }),
+  ),
+});
+export type ApiGrantSnapshot = typeof ApiGrantSnapshot.Type;
+export const ApiGrantSnapshots = Schema.Struct({
+  yan: Schema.optionalKey(ApiGrantSnapshot),
+  sonam: Schema.optionalKey(ApiGrantSnapshot),
+});
+export type ApiGrantSnapshots = typeof ApiGrantSnapshots.Type;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1708,6 +1715,13 @@ export const ServerSettings = Schema.Struct({
   enableProviderUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Runs `agy /quota` (the terminal agy sign-in) only when a client asks for it; never polled. */
   antigravityCliQuota: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * The host's saved API credit grant balances, so every client shows the same bars. Null until
+   * the copy the desktop app once kept in its client settings has been moved here.
+   */
+  apiGrantSnapshots: Schema.NullOr(ApiGrantSnapshots).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   continueThreadsAfterServerUpdate: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -2205,6 +2219,12 @@ export const ServerSettingsPatch = Schema.Struct({
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   antigravityCliQuota: Schema.optionalKey(Schema.Boolean),
+  /** A fresh balance; the host keeps the earlier reading that measures the spending rate. */
+  recordApiGrantReading: Schema.optionalKey(
+    Schema.Struct({ account: ApiGrantAccount, reading: ApiGrantReading }),
+  ),
+  // Applied under the settings service's write lock, only while still unset.
+  migrateApiGrantSnapshots: Schema.optionalKey(ApiGrantSnapshots),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
@@ -2430,7 +2450,6 @@ export function requiredScopesForProjectMutation(
 }
 
 export const ClientSettingsPatch = Schema.Struct({
-  apiGrantSnapshots: Schema.optionalKey(ApiGrantSnapshots),
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   notificationAttentionSound: Schema.optionalKey(NotificationSound),

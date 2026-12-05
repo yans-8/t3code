@@ -1,3 +1,4 @@
+import { apiGrantBar, type ApiGrantRow } from "@t3tools/shared/apiGrants";
 import { T, useGT } from "gt-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -21,7 +22,6 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
   const gt = useGT();
   const grants = useApiGrants(now);
   const { refreshing, failed } = useApiGrantRefresh();
-  // Tracks share one dollar scale, so a $65 grant draws a third the length of a $200 one.
   const largestUsd = Math.max(0, ...grants.map((grant) => grant.totalUsd ?? 0));
 
   return (
@@ -64,24 +64,17 @@ function GrantRow({
   failure,
   largestUsd,
 }: {
-  readonly grant: ReturnType<typeof useApiGrants>[number];
+  readonly grant: ApiGrantRow;
   readonly now: number;
   readonly failure: "sign-in" | "unavailable" | undefined;
   readonly largestUsd: number;
 }) {
   const gt = useGT();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const { label, remainingUsd, totalUsd, startsAt, endsAt, checkedAt, stale, projection } = grant;
-  const remaining =
-    remainingUsd !== null && totalUsd !== null ? Math.round((remainingUsd / totalUsd) * 100) : null;
-  const timeLeft =
-    startsAt !== null && endsAt !== null && endsAt > startsAt
-      ? Math.round(Math.max(0, Math.min(1, (endsAt - now) / (endsAt - startsAt))) * 100)
-      : null;
-  const trackWidth =
-    totalUsd !== null && largestUsd > 0 ? `${(totalUsd / largestUsd) * 100}%` : undefined;
+  const { label, remainingUsd, totalUsd, endsAt, checkedAt, stale, projection } = grant;
+  const { remaining, timeLeft, trackShare, daysLeft: days } = apiGrantBar(grant, largestUsd, now);
+  const trackWidth = trackShare === null ? undefined : `${trackShare * 100}%`;
   const [barRef, paceMark] = usePaceMark(timeLeft);
-  const days = endsAt === null ? null : Math.ceil((endsAt - now) / 86_400_000);
   const browser = grant.id === "sonam" ? "Chrome" : "Dia";
 
   return (

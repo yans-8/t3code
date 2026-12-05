@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { earlierReading, grantProjection } from "./useApiGrants";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+
+import {
+  apiGrantProjection as grantProjection,
+  earlierApiGrantReading as earlierReading,
+} from "./apiGrants.ts";
+import { applyServerSettingsPatch } from "./serverSettings.ts";
 
 const grant = {
   remainingUsd: 53.3,
@@ -37,5 +43,31 @@ describe("API grant pacing", () => {
     expect(
       earlierReading(previous, { ...grant, startsOn: "2026-12-08", remainingUsd: 200 }),
     ).toBeUndefined();
+  });
+
+  it("moves the desktop copy to the host once, then records readings with the earlier one", () => {
+    const earlier = { remainingUsd: 62.34, checkedAt: "2026-12-01T08:16:00Z" };
+    const migrated = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      migrateApiGrantSnapshots: { yan: { ...grant, earlier } },
+    });
+    expect(migrated.apiGrantSnapshots?.yan?.earlier).toEqual(earlier);
+    // A second migration never overwrites what the host already has.
+    const again = applyServerSettingsPatch(migrated, {
+      migrateApiGrantSnapshots: { yan: { ...grant, remainingUsd: 1 } },
+    });
+    expect(again.apiGrantSnapshots?.yan?.remainingUsd).toBe(53.3);
+    const recorded = applyServerSettingsPatch(again, {
+      recordApiGrantReading: {
+        account: "yan",
+        reading: { ...grant, remainingUsd: 50, checkedAt: "2026-12-04T05:00:00Z" },
+      },
+    });
+    expect(recorded.apiGrantSnapshots?.yan).toEqual({
+      ...grant,
+      remainingUsd: 50,
+      checkedAt: "2026-12-04T05:00:00Z",
+      earlier,
+    });
+    expect(recorded.apiGrantSnapshots?.sonam).toBeUndefined();
   });
 });

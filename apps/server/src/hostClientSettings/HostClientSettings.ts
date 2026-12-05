@@ -1,4 +1,5 @@
 import {
+  ApiGrantSnapshots,
   ClientSettingsSchema,
   type HostClientSettings as HostClientSettingsValue,
 } from "@t3tools/contracts";
@@ -11,6 +12,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import * as Settings from "../serverSettings.ts";
 
 /** Where the desktop app keeps its client settings: the same state directory the server uses. */
 export const HOST_CLIENT_SETTINGS_FILE_NAME = "client-settings.json";
@@ -19,6 +21,7 @@ const decodeDocument = Schema.decodeEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
 );
 const decodeSettings = Schema.decodeUnknownEffect(ClientSettingsSchema);
+const decodeApiGrantSnapshots = Schema.decodeUnknownEffect(ApiGrantSnapshots);
 
 export class HostClientSettings extends Context.Service<
   HostClientSettings,
@@ -28,18 +31,25 @@ export class HostClientSettings extends Context.Service<
      * them. Null when the desktop app never saved any here or the file does not decode.
      */
     readonly read: Effect.Effect<HostClientSettingsValue>;
+    /**
+     * The API grant balances older desktop builds kept in their client settings, before the host
+     * owned them. Empty when there are none or they do not decode.
+     */
+    readonly readLegacyApiGrantSnapshots: Effect.Effect<ApiGrantSnapshots>;
   }
 >()("t3/hostClientSettings/HostClientSettings") {}
 
 export const make = Effect.fnUntraced(function* (filePath: string) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const read: HostClientSettings["Service"]["read"] = Effect.gen(function* () {
+  // The desktop app reads both shapes: the settings alone, or wrapped under `settings`.
+  const readDocument = Effect.gen(function* () {
     if (!(yield* fileSystem.exists(filePath))) return null;
     const document = yield* decodeDocument(yield* fileSystem.readFileString(filePath));
-    // The desktop app reads both shapes: the settings alone, or wrapped under `settings`.
-    return yield* decodeSettings(
-      Object.hasOwn(document, "settings") ? document.settings : document,
-    );
+    return Object.hasOwn(document, "settings") ? document.settings : document;
+  });
+  const read: HostClientSettings["Service"]["read"] = Effect.gen(function* () {
+    const document = yield* readDocument;
+    return document === null ? null : yield* decodeSettings(document);
   }).pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("reading the desktop app's client settings failed", { cause }).pipe(
@@ -47,7 +57,19 @@ export const make = Effect.fnUntraced(function* (filePath: string) {
       ),
     ),
   );
-  return HostClientSettings.of({ read });
+  const readLegacyApiGrantSnapshots = readDocument.pipe(
+    Effect.flatMap((document) =>
+      document !== null && typeof document === "object" && "apiGrantSnapshots" in document
+        ? decodeApiGrantSnapshots(document.apiGrantSnapshots)
+        : Effect.succeed({}),
+    ),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("reading the desktop app's saved API grant balances failed", {
+        cause,
+      }).pipe(Effect.as({})),
+    ),
+  );
+  return HostClientSettings.of({ read, readLegacyApiGrantSnapshots });
 });
 
 export const layer = Layer.effect(
@@ -57,4 +79,20 @@ export const layer = Layer.effect(
     const path = yield* Path.Path;
     return yield* make(path.join(config.stateDir, HOST_CLIENT_SETTINGS_FILE_NAME));
   }),
+);
+
+/**
+ * Moves the API grant balances an older desktop build saved in its client settings into the host's
+ * settings once, so the readings and the earlier one behind the spending rate survive.
+ */
+export const migrateApiGrantSnapshots = Effect.gen(function* () {
+  const serverSettings = yield* Settings.ServerSettingsService;
+  if ((yield* serverSettings.getSettings).apiGrantSnapshots !== null) return;
+  const legacy = yield* (yield* HostClientSettings).readLegacyApiGrantSnapshots;
+  yield* serverSettings.updateSettings({ migrateApiGrantSnapshots: legacy });
+}).pipe(
+  Effect.asVoid,
+  Effect.catchCause((cause) =>
+    Effect.logWarning("Failed to move saved API grant balances.", cause),
+  ),
 );
