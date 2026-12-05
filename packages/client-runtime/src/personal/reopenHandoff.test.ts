@@ -31,6 +31,17 @@ describe("leadOfMessage", () => {
 });
 
 describe("nextStepOfMessage", () => {
+  it("reads past a bold lead-in that continues the label", () => {
+    expect(
+      nextStepOfMessage(
+        "All five are live.\n\n**What's next, for the Albo feel:** I'd make a visual card grid.",
+      ),
+    ).toBe("I'd make a visual card grid.");
+    expect(nextStepOfMessage("Deployed.\n\nNext, I'll check the logs.")).toBe(
+      "I'll check the logs.",
+    );
+  });
+
   it("reads the item under a next steps heading", () => {
     expect(
       nextStepOfMessage("Done with the API.\n\n## Next steps\n\n1. Wire the **UI** to it\n2. Ship"),
