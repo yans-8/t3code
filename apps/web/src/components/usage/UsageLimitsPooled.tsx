@@ -1053,13 +1053,19 @@ export function UsageLimitsPooled({
                 options.get(key)?.label ??
                 pool.driver,
             }))),
-        ...displayLimitWindows(pool).map((window) => ({
-          key: limitWindowKey(pool.driver, window),
-          label:
-            pool.driver === "cursor"
-              ? (cursorUsageWindowDetails(window.id, pool, m)?.label ?? window.label)
-              : window.label,
-        })),
+        // A lone window (Codex Pro is weekly only) is already covered by the provider switch.
+        ...displayLimitWindows(pool)
+          .filter(
+            (window, _, windows) =>
+              windows.length > 1 || hidden.has(limitWindowKey(pool.driver, window)),
+          )
+          .map((window) => ({
+            key: limitWindowKey(pool.driver, window),
+            label:
+              pool.driver === "cursor"
+                ? (cursorUsageWindowDetails(window.id, pool, m)?.label ?? window.label)
+                : window.label,
+          })),
       ],
     });
   }
