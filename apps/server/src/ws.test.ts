@@ -2014,7 +2014,6 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       ),
       Layer.mock(UsageLimitSources.UsageLimitSources)({
         current: Effect.succeed([]),
-        refreshOnDemand: Effect.void,
         refresh: Deferred.succeed(sourcesStarted, undefined).pipe(
           Effect.andThen(Deferred.await(releaseLimits)),
         ),

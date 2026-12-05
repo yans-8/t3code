@@ -532,17 +532,16 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
   }),
 );
 
-it.effect("runs the agy CLI only on a user's request and keeps its reading in between", () => {
+it.effect("reads the agy CLI on every refresh and keeps its last reading when a read fails", () => {
   let runs = 0;
+  let failing = false;
   return Effect.gen(function* () {
     const sources = yield* UsageLimitSources.make;
     yield* sources.refresh;
-    expect(runs).toBe(0);
-    expect(yield* sources.current).toEqual([]);
-
-    yield* sources.refreshOnDemand;
+    const before = runs;
+    failing = true;
     yield* sources.refresh;
-    expect(runs).toBe(1);
+    expect(runs).toBe(before + 1);
     expect(yield* sources.current).toMatchObject([
       {
         id: "agy-cli",
@@ -568,15 +567,20 @@ it.effect("runs the agy CLI only on a user's request and keeps its reading in be
       ),
       NodeCrypto.layer,
       Layer.mock(AntigravityCliQuota.AntigravityCliQuota)({
-        read: Effect.sync(() => {
+        read: Effect.suspend(() => {
           runs += 1;
-          return [
+          if (failing) {
+            return Effect.fail(
+              new AntigravityCliQuota.AntigravityCliQuotaError({ reason: "failed" }),
+            );
+          }
+          return Effect.succeed([
             {
               id: "gemini-models",
               label: "Gemini Models",
               windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 24 }],
             },
-          ];
+          ]);
         }),
       }),
     ]),
@@ -586,7 +590,7 @@ it.effect("runs the agy CLI only on a user's request and keeps its reading in be
 it.effect("reports an agy failure as the source's error", () =>
   Effect.gen(function* () {
     const sources = yield* UsageLimitSources.make;
-    yield* sources.refreshOnDemand;
+    yield* sources.refresh;
     expect(yield* sources.current).toMatchObject([
       {
         kind: "agy",

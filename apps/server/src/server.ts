@@ -965,6 +965,23 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
+  // API credit balances move a few dollars a day, so the host reads them hourly; each
+  // account is skipped while its saved reading is under 30 minutes old.
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const refreshApiGrants = (yield* ServerBrowser.ServerBrowser).refreshApiGrants;
+      if (!refreshApiGrants) return;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const policy = yield* BackgroundPolicy.BackgroundPolicy;
+      yield* Effect.sleep("60 minutes").pipe(
+        Effect.andThen(policy.shouldRunScopeWork({ type: "provider-status" })),
+        Effect.flatMap((run) => (run ? refreshApiGrants(settings) : Effect.void)),
+        Effect.ignoreCause({ log: true }),
+        Effect.forever,
+        Effect.forkScoped,
+      );
+    }),
+  ),
 ).pipe(
   Layer.provide(
     PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),

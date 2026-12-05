@@ -2663,11 +2663,7 @@ export const layerWsRpc = (
               }
               yield* Effect.all(
                 [
-                  input.instanceId !== undefined
-                    ? Effect.void
-                    : input.cliQuota === true
-                      ? usageLimitSources.refreshOnDemand
-                      : usageLimitSources.refresh,
+                  input.instanceId !== undefined ? Effect.void : usageLimitSources.refresh,
                   providerRegistry.refreshUsageLimits(input.instanceId),
                 ],
                 { concurrency: "unbounded", discard: true },
