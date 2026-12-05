@@ -25,12 +25,12 @@ const THREAD_MENU_SLOTS = [
 
 export type ThreadMenuSlot = (typeof THREAD_MENU_SLOTS)[number];
 
-/** Rename, archive and delete can be moved but never hidden. */
-export const THREAD_MENU_ESSENTIAL_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
-  "rename",
-  "archive",
-  "delete",
-]);
+/**
+ * Rename can be moved but never hidden. Archive and delete can be hidden: the thread row has its
+ * own archive gesture and the command palette keeps both (Yan, 2026-12-03). The Mac and iOS menus
+ * both read this one set.
+ */
+export const THREAD_MENU_ESSENTIAL_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>(["rename"]);
 
 /**
  * On touch the menu is reached with a long press, so the triage actions a swipe would otherwise

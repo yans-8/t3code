@@ -61,7 +61,7 @@ export function ThreadMenuLayoutRow() {
     <SettingsRow
       {...searchableSetting("thread-menu-layout")}
       description={gt(
-        "Reorder or hide items in the thread right-click menu. Items that do not apply to a thread stay out of its menu. Rename, Archive and Delete can move but not hide. The command palette keeps every action.",
+        "Reorder or hide items in the thread right-click menu. Items that do not apply to a thread stay out of its menu. Rename can move but not hide. The command palette keeps every action.",
       )}
       resetAction={
         isDefault ? null : (

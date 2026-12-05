@@ -6,6 +6,7 @@ import {
   markdownWithFileEmbeds,
   markdownWithTextDirection,
   parseMarkdownDocument,
+  chatTableRowQuote,
   splitChatTables,
   withReferenceDefinitions,
 } from "./markdownDocument";
@@ -72,6 +73,22 @@ describe("iPhone chat tables", () => {
       },
       { kind: "markdown", offset: intro.length + grid.length, markdown: outro },
     ]);
+  });
+
+  it("quotes one table row by its visible text, skipping empty cells", () => {
+    const blocks = splitChatTables(
+      [
+        "| Deal | Status | Next |",
+        "| --- | --- | --- |",
+        "| [Lola](https://example.com) | `waiting` |  |",
+        "|  |  |  |",
+      ].join("\n"),
+    );
+    const table = blocks?.find((block) => block.kind === "table");
+    if (table?.kind !== "table") throw new Error("expected a table");
+    expect(chatTableRowQuote(table, 0)).toBe("> Deal: Lola · Status: waiting\n\n");
+    expect(chatTableRowQuote(table, 1)).toBeNull();
+    expect(chatTableRowQuote(table, 5)).toBeNull();
   });
 
   it("leaves fenced examples and streaming headers without rows alone", () => {

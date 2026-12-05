@@ -312,7 +312,7 @@ function ThreadMenuSection(props: { readonly layout: ThreadMenuLayout }) {
     <SettingsSection
       title={gt("Thread menu")}
       footer={gt(
-        "The thread actions menu, top first. Items that do not apply to a thread stay out of its menu. Rename, Archive and Delete can move but not hide.",
+        "The thread actions menu, top first. Items that do not apply to a thread stay out of its menu. Rename can move but not hide.",
       )}
     >
       <Pressable

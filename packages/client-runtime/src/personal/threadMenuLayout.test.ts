@@ -52,13 +52,15 @@ describe("applyThreadMenuLayout on a flat touch menu", () => {
     ]);
   });
 
-  it("hides hidden slots but never Rename, Archive or Delete", () => {
+  it("hides hidden slots, Archive and Delete included, but never Rename", () => {
     const laidOut = applyThreadMenuLayout(items, {
       order: [],
-      hidden: ["copy", "pin", "archive", "rename"],
+      hidden: ["copy", "pin", "archive", "delete", "rename"],
     });
     expect(ids(laidOut)).not.toContain("copy-thread");
     expect(ids(laidOut)).not.toContain("pin");
-    expect(ids(laidOut)).toEqual(expect.arrayContaining(["archive", "rename", "delete"]));
+    expect(ids(laidOut)).not.toContain("archive");
+    expect(ids(laidOut)).not.toContain("delete");
+    expect(ids(laidOut)).toContain("rename");
   });
 });

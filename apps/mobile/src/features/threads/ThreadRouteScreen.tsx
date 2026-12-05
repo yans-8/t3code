@@ -125,6 +125,7 @@ import {
 import { ThreadHeader } from "./ThreadHeader";
 import { openThreadTabsFrame } from "../personal/OpenThreadTabs";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { useStarredJumpTargets } from "./personal/starredMessages";
 import { resumeThread } from "./resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -1021,6 +1022,11 @@ function ThreadRouteContent(
     selectedThread === null ? "" : scopedThreadKey(selectedThread.environmentId, selectedThread.id),
     connectionStatusLabel !== null ? connectionStatusLabel : threadSyncLabel,
   );
+  const starredTargets = useStarredJumpTargets(
+    selectedThread?.environmentId ?? "",
+    selectedThread?.id ?? "",
+    composer.selectedThreadFeed,
+  );
   const inspectorHeader = props.inspectorPresentation ? (
     <ThreadInspectorHeader
       title={selectedThread?.title ?? gt("Thread")}
@@ -1070,6 +1076,7 @@ function ThreadRouteContent(
                   ? () => setFindThreadKey(routeThreadIdentity)
                   : undefined
               }
+              starred={starredTargets}
               title={selectedThread.title}
               subtitle={threadStatusLabel ?? headerSubtitle}
               gitControls={threadGitControlProps}
