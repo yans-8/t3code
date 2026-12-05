@@ -88,6 +88,7 @@ import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
+import { makeApiGrantRefresh, type GrantSettings } from "../hostClientSettings/ApiGrantRefresh.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
@@ -403,6 +404,8 @@ export class ServerBrowser extends Context.Service<
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
+    /** Paired devices request a silent read through the local desktop browser channel. */
+    readonly refreshApiGrants?: (settings: GrantSettings) => Effect.Effect<void>;
   }
 >()("t3/preview/ServerBrowser") {}
 
@@ -710,6 +713,9 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+  const refreshGrants = desktopChannel.readApiGrant
+    ? makeApiGrantRefresh(desktopChannel.readApiGrant)
+    : undefined;
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -3926,6 +3932,16 @@ const make = Effect.gen(function* () {
     profileReporter,
     openDownload,
     answerFileChooser,
+    ...(refreshGrants
+      ? {
+          // The page can close or the phone can disconnect while a hidden balance read
+          // is running. Finish and record it on the host, not in the socket's scope.
+          refreshApiGrants: (settings: GrantSettings) =>
+            Effect.sync(() => {
+              runFork(refreshGrants(settings));
+            }),
+        }
+      : {}),
   });
 });
 

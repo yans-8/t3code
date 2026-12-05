@@ -2654,6 +2654,13 @@ export const layerWsRpc = (
               return { providers: [] };
             }
             if (input.limitsOnly === true) {
+              if (
+                input.instanceId === undefined &&
+                input.cliQuota === true &&
+                input.skipApiGrantRefresh !== true
+              ) {
+                yield* serverBrowser.refreshApiGrants?.(serverSettings) ?? Effect.void;
+              }
               yield* Effect.all(
                 [
                   input.instanceId !== undefined

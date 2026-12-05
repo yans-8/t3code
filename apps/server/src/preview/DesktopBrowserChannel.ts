@@ -6,10 +6,13 @@ import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
+  type ApiGrantAccount,
+  type DesktopApiGrantResult,
   type PreviewAutomationLoadError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -40,6 +43,7 @@ export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
   {
     readonly available: boolean;
+    readonly readApiGrant?: (account: ApiGrantAccount) => Effect.Effect<DesktopApiGrantResult>;
     /** Subscribe before checking so concurrent attaches cannot be missed. */
     readonly awaitAttached: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     readonly detached: Stream.Stream<DesktopTabKey>;
@@ -73,6 +77,7 @@ const make = Effect.gen(function* () {
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
   const writeLock = yield* Semaphore.make(1);
+  const pendingGrants = new Map<string, Deferred.Deferred<DesktopApiGrantResult>>();
 
   if (inputFd === undefined || controlFd === undefined) {
     return DesktopBrowserChannel.of({
@@ -127,6 +132,10 @@ const make = Effect.gen(function* () {
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if (event.type === "apiGrantResult") {
+        const pending = pendingGrants.get(event.requestId);
+        return pending ? Deferred.succeed(pending, event.result).pipe(Effect.asVoid) : Effect.void;
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -232,8 +241,27 @@ const make = Effect.gen(function* () {
 
   const isShown = (key: DesktopTabKey) => shownTabs.get(keyOf(key)) ?? true;
 
+  const readApiGrant = Effect.fn("DesktopBrowserChannel.readApiGrant")(function* (
+    account: ApiGrantAccount,
+  ) {
+    const requestId = NodeCrypto.randomUUID();
+    const pending = yield* Deferred.make<DesktopApiGrantResult>();
+    pendingGrants.set(requestId, pending);
+    return yield* command({ type: "apiGrantRead", requestId, account }).pipe(
+      Effect.andThen(Deferred.await(pending)),
+      Effect.timeoutOption("50 seconds"),
+      Effect.map(Option.getOrElse((): DesktopApiGrantResult => ({ status: "unavailable" }))),
+      Effect.ensuring(
+        Effect.sync(() => {
+          pendingGrants.delete(requestId);
+        }),
+      ),
+    );
+  });
+
   return DesktopBrowserChannel.of({
     available: true,
+    readApiGrant,
     awaitAttached: Effect.fn("DesktopBrowserChannel.awaitAttached")(function (key, timeout) {
       return Effect.scoped(
         Effect.gen(function* () {

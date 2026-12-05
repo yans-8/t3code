@@ -841,6 +841,8 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
      * agy CLI), which no background refresh starts.
      */
     cliQuota: Schema.optional(Schema.Boolean),
+    /** Local desktop reads grants through its bridge; paired clients ask the host on entry. */
+    skipApiGrantRefresh: Schema.optional(Schema.Boolean),
     /** Read secret references again; unlocking a vault can prompt on the host, so only explicit user refreshes ask. */
     reloadSecrets: Schema.optional(Schema.Boolean),
     /**

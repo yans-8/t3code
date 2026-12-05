@@ -103,4 +103,15 @@ describe("API credit reads", () => {
     expect(await refreshDiaApiGrant("yan", true)).toMatchObject({ status: "ok" });
     expect(opened[0]?.show).toBe(true);
   });
+  it("shares a completed automatic read between the desktop and paired-device trigger", async () => {
+    replies.push("verified", grant);
+    const first = await refreshDiaApiGrant("yan");
+    expect(first).toMatchObject({ status: "ok" });
+    expect(await refreshDiaApiGrant("yan", false, true)).toEqual(first);
+    expect(opened).toHaveLength(1);
+    // Explicit refresh bypasses the completed cache.
+    replies.push("verified", { ...grant, remainingUsd: 52 });
+    expect(await refreshDiaApiGrant("yan")).toMatchObject({ status: "ok", remainingUsd: 52 });
+    expect(opened).toHaveLength(2);
+  });
 });

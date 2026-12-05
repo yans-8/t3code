@@ -14,6 +14,7 @@ const origin = "https://platform.openai.com";
 const profilePath = "/settings/profile/user";
 const billingPath = "/settings/organization/billing/credit-grants";
 const inFlight = new Map<Account, Promise<Result>>();
+const lastRead = new Map<Account, { attemptedAt: number; result: Result }>();
 
 function platformPage(url: string): boolean {
   try {
@@ -176,10 +177,24 @@ async function readGrant(account: Account, connect: boolean): Promise<Result> {
   }
 }
 
-export function refreshDiaApiGrant(account: Account, connect = false): Promise<Result> {
+export function refreshDiaApiGrant(
+  account: Account,
+  connect = false,
+  automatic = false,
+): Promise<Result> {
   const previous = inFlight.get(account);
   if (previous) return previous;
-  const result = readGrant(account, connect).finally(() => inFlight.delete(account));
+  const now = Date.now();
+  const cached = lastRead.get(account);
+  if (automatic && !connect && cached && now - cached.attemptedAt < 30 * 60_000)
+    return Promise.resolve(cached.result);
+  const result = readGrant(account, connect)
+    .catch((): Result => ({ status: "unavailable" }))
+    .then((result) => {
+      lastRead.set(account, { attemptedAt: now, result });
+      return result;
+    })
+    .finally(() => inFlight.delete(account));
   inFlight.set(account, result);
   return result;
 }

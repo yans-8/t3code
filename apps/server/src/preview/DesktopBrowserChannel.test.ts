@@ -10,6 +10,11 @@ import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
+import { writeAllToFileDescriptor } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+
+vi.mock("../resourceTelemetry/DesktopTelemetryReceiver.ts", () => ({
+  writeAllToFileDescriptor: vi.fn(() => Effect.void),
+}));
 
 vi.mock("@effect/platform-node/NodeStream", () => ({ fromReadable: vi.fn() }));
 vi.mock("node:net", () => ({
@@ -106,6 +111,51 @@ it.live("closes a tab's relay connection when the desktop detaches the tab", () 
   }).pipe(
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), { prefix: "desktop-browser-channel-" }).pipe(
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
+  ),
+);
+
+it.effect("correlates a paired-device grant read with the desktop's balance-only reply", () =>
+  Effect.gen(function* () {
+    const input = yield* Queue.unbounded<Uint8Array>();
+    vi.mocked(NodeStream.fromReadable).mockReturnValue(Stream.fromQueue(input));
+    const commands = yield* Queue.unbounded<Buffer>();
+    vi.mocked(writeAllToFileDescriptor).mockImplementation((_fd, bytes) =>
+      Queue.offer(commands, bytes).pipe(Effect.asVoid),
+    );
+    const config = yield* ServerConfig.ServerConfig;
+    yield* Effect.gen(function* () {
+      const channel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+      const read = yield* channel.readApiGrant!("sonam").pipe(Effect.forkChild);
+      const command = JSON.parse((yield* Queue.take(commands)).toString());
+      expect(command).toMatchObject({ type: "apiGrantRead", account: "sonam" });
+      const result = {
+        status: "ok",
+        remainingUsd: 58.78,
+        totalUsd: 65,
+        checkedAt: "2026-12-05T06:00:00Z",
+      };
+      yield* Queue.offer(
+        input,
+        new TextEncoder().encode(
+          JSON.stringify({ type: "apiGrantResult", requestId: command.requestId, result }) + "\n",
+        ),
+      );
+      expect(yield* Fiber.join(read)).toEqual(result);
+    }).pipe(
+      Effect.provide(
+        DesktopBrowserChannel.layer.pipe(
+          Layer.provide(
+            ServerConfig.layer({ ...config, desktopBrowserFd: 41, desktopBrowserControlFd: 42 }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(
+    Effect.provide(
+      ServerConfig.layerTest(process.cwd(), { prefix: "desktop-grant-channel-" }).pipe(
         Layer.provide(NodeServices.layer),
       ),
     ),

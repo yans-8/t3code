@@ -277,7 +277,16 @@ export function UsagePage({
             return refreshUsageLimits(
               environmentId,
               () =>
-                refreshProviders({ environmentId, input: { limitsOnly: true, cliQuota: true } }),
+                refreshProviders({
+                  environmentId,
+                  input: {
+                    limitsOnly: true,
+                    cliQuota: true,
+                    skipApiGrantRefresh:
+                      Boolean(globalThis.window.desktopBridge?.refreshDiaApiGrant) ||
+                      hiddenProviders.has("codex"),
+                  },
+                }),
               automatic,
             );
           }

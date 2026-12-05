@@ -1958,6 +1958,13 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
     const sourcesStarted = yield* Deferred.make<void>();
     const providersStarted = yield* Deferred.make<void>();
     const releaseLimits = yield* Deferred.make<void>();
+    let grantRequests = 0;
+    const browser = Object.assign(Object.create(yield* ServerBrowser.ServerBrowser), {
+      refreshApiGrants: () =>
+        Effect.sync(() => {
+          grantRequests += 1;
+        }),
+    }) as ServerBrowser.ServerBrowser["Service"];
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
       Layer.mock(ProviderRegistry.ProviderRegistry)({
@@ -2007,6 +2014,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
       ),
       Layer.mock(UsageLimitSources.UsageLimitSources)({
         current: Effect.succeed([]),
+        refreshOnDemand: Effect.void,
         refresh: Deferred.succeed(sourcesStarted, undefined).pipe(
           Effect.andThen(Deferred.await(releaseLimits)),
         ),
@@ -2043,7 +2051,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
             scopes: [],
           },
           {},
-          yield* ServerBrowser.ServerBrowser,
+          browser,
           () => Effect.void,
           { secretReferences: true },
         ).pipe(Layer.provide(services)),
@@ -2080,6 +2088,28 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
     yield* Deferred.await(providersStarted);
     yield* Deferred.succeed(releaseLimits, undefined);
     assert.deepEqual(yield* Queue.take(responses), { providers: [] });
+    assert.equal(grantRequests, 0, "an ordinary limits probe doesn't request browser grants");
+
+    // The installed iPhone already sends this exact payload when Usage opens.
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("phone-usage-open"),
+      tag: WS_METHODS.serverRefreshProviders,
+      payload: { limitsOnly: true, cliQuota: true },
+      headers: Headers.empty,
+    });
+    assert.deepEqual(yield* Queue.take(responses), { providers: [] });
+    assert.equal(grantRequests, 1);
+
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("mac-usage-open"),
+      tag: WS_METHODS.serverRefreshProviders,
+      payload: { limitsOnly: true, cliQuota: true, skipApiGrantRefresh: true },
+      headers: Headers.empty,
+    });
+    assert.deepEqual(yield* Queue.take(responses), { providers: [] });
+    assert.equal(grantRequests, 1, "the local bridge owns the desktop read");
   }).pipe(
     Effect.provide(
       Layer.mergeAll(

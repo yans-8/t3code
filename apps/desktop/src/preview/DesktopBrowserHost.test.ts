@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Stands in for an Electron debugger.
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { DesktopBrowserEvent } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -10,6 +11,11 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeEvents from "node:events";
 
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
+import { refreshDiaApiGrant } from "../app/DiaApiGrant.ts";
+
+vi.mock("../app/DiaApiGrant.ts", () => ({
+  refreshDiaApiGrant: vi.fn(async () => ({ status: "sign-in" })),
+}));
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(DesktopBrowserEvent));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -203,6 +209,21 @@ const watchPainting = (host: DesktopBrowserHost.DesktopBrowserHost["Service"]) =
   });
 
 describe("DesktopBrowserHost", () => {
+  it.effect("a paired Usage request only asks for an automatic hidden grant read", () =>
+    Effect.gen(function* () {
+      const host = yield* DesktopBrowserHost.make;
+      const reader = yield* takeEvents(host, 1).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+      yield* host.handleCommandLine(
+        encodeJson({ type: "apiGrantRead", requestId: "phone-1", account: "yan" }),
+      );
+      expect(yield* Fiber.join(reader)).toEqual([
+        { type: "apiGrantResult", requestId: "phone-1", result: { status: "sign-in" } },
+      ]);
+      expect(refreshDiaApiGrant).toHaveBeenCalledWith("yan", false, true);
+    }),
+  );
+
   it.effect("announces tabs already attached to a backend that starts later", () =>
     Effect.gen(function* () {
       const host = yield* makeDrawnHost;
@@ -1789,8 +1810,7 @@ describe("DesktopBrowserHost", () => {
       tabs[1]!.emit("Page.loadEventFired", { timestamp: 1 });
       const [detached, next] = yield* Queue.takeN(events, 2);
 
-      const { type, threadId, tabId } = detached!;
-      expect({ type, threadId, tabId }).toEqual({ type: "detached", ...key });
+      expect(detached).toEqual({ type: "detached", ...key });
       expect(send).toHaveBeenCalledWith("Target.setAutoAttach", {
         autoAttach: false,
         waitForDebuggerOnStart: false,
