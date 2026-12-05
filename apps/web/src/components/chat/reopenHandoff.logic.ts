@@ -2,6 +2,10 @@ const MAX_LINE_CHARS = 200;
 
 const NEXT_HEADING =
   /^(?:#{1,6}\s*)?(?:\*\*|__)?\s*(?:next(?: steps?| up)?|what'?s next|remaining(?: work)?|to ?do|follow[- ]ups?|open questions?)\s*(?:\*\*|__)?\s*[:\-–—]?\s*(?:\*\*|__)?\s*(.*)$/i;
+const NEXT_WORDS =
+  /^(?:next(?: steps?| up)?|what'?s next|remaining(?: work)?|to ?do|follow[- ]ups?|open questions?)\b/i;
+// A bold lead-in such as "**What's next, for the cards:** build them": the label is the whole bold span.
+const BOLD_LEAD = /^(?:[-*+]\s+)?(?:#{1,6}\s*)?(\*\*|__)(.+?)\1\s*[:\-–—]?\s*(.*)$/;
 
 function stripCodeBlocks(text: string): string {
   return text.replace(/```[\s\S]*?(?:```|$)/g, "\n");
@@ -51,9 +55,15 @@ export function leadOfMessage(text: string): string | null {
 export function nextStepOfMessage(text: string): string | null {
   const lines = contentLines(text);
   for (let index = 0; index < lines.length; index++) {
-    const match = NEXT_HEADING.exec(plainLine(lines[index]!));
+    const line = lines[index]!;
+    const bold = BOLD_LEAD.exec(line);
+    const match =
+      bold && NEXT_WORDS.test(plainLine(bold[2]!))
+        ? [line, bold[3]]
+        : NEXT_HEADING.exec(plainLine(line));
     if (!match) continue;
-    const inline = plainLine(match[1] ?? "");
+    // "Next, deploy it" reads as "deploy it".
+    const inline = plainLine(match[1] ?? "").replace(/^[,;]\s*/, "");
     if (/[\p{L}\p{N}]/u.test(inline)) return cap(inline);
     const following = lines.slice(index + 1).find((line) => /[\p{L}\p{N}]/u.test(plainLine(line)));
     if (following !== undefined) return cap(plainLine(following));
