@@ -138,10 +138,13 @@ export function CompactChatGrid({
   const sticky = use(ChatTableStickyContext);
   const tableRef = useAnimatedRef<View>();
   const headerHeight = useSharedValue(0);
+  // A resize or reflow moves the table without a scroll; re-measure the pin after each layout.
+  const tableLayouts = useSharedValue(0);
   // Pin the header row to the top of the visible conversation while the table passes under it.
   const headerStyle = useAnimatedStyle(() => {
     if (!sticky || !globalThis._WORKLET) return { transform: [{ translateY: 0 }] };
     sticky.scrollY.get();
+    tableLayouts.get();
     const tableFrame = measure(tableRef);
     const feedFrame = measure(sticky.scrollRef);
     if (!tableFrame || !feedFrame) return { transform: [{ translateY: 0 }] };
@@ -157,7 +160,10 @@ export function CompactChatGrid({
   return (
     <Reanimated.View
       ref={tableRef}
-      onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
+      onLayout={(event) => {
+        setMeasuredWidth(event.nativeEvent.layout.width);
+        tableLayouts.set(tableLayouts.get() + 1);
+      }}
       style={{
         borderWidth: StyleSheet.hairlineWidth,
         borderColor: textStyle.dividerColor,
