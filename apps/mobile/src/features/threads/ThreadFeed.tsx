@@ -376,7 +376,10 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import {
   THREAD_FEED_MAINTAIN_SCROLL_AT_END,
   THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
+  holdsReplyStart,
+  replyHoldStep,
 } from "./threadFeedEndFollow";
+import { usePersonalClientSetting } from "../personal/host-client-settings";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
 import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
 
@@ -4099,9 +4102,22 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const scrubberRef = useRef<MessageScrubberHandle | null>(null);
   const [overflowingListKey, setOverflowingListKey] = useState<string | null>(null);
   const lastOverflowingListKey = useRef<string | null>(null);
+  // "Stay at the start of the reply" (the desktop's replyScroll): with end maintenance off, the
+  // sent message stays where the send put it while its reply grows below.
+  const replyScroll = usePersonalClientSetting("replyScroll");
+  const [releasedReplyHold, setReleasedReplyHold] = useState<MessageId | null>(null);
+  const replyHoldLeftEnd = useRef<{ anchor: MessageId; leftEnd: boolean } | null>(null);
+  const { anchorMessageId } = props;
+  const holdingReplyStart = holdsReplyStart(replyScroll, anchorMessageId, releasedReplyHold);
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
     if (!state) return;
+    if (holdingReplyStart && anchorMessageId !== null && ready && !settling) {
+      const previous = replyHoldLeftEnd.current;
+      const step = replyHoldStep(previous?.anchor === anchorMessageId && previous.leftEnd, state);
+      replyHoldLeftEnd.current = { anchor: anchorMessageId, leftEnd: step.leftEnd };
+      if (step.release) setReleasedReplyHold(anchorMessageId);
+    }
     const scrollRange = state.contentLength - state.scrollLength;
     const overflowing = ready && state.scrollLength > 0 && scrollRange > 1 ? feedThreadKey : null;
     if (lastOverflowingListKey.current !== overflowing) {
@@ -4119,7 +4135,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
     // user leaving the end; only a scroll away stops end following.
-    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
+    // A held reply keeps the list's end-follow intent while maintenance is off; only the real end counts.
+    onIsAtEndChange?.(settling || state.isAtEnd || (state.isFollowingEnd && !holdingReplyStart));
   };
   const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -4756,7 +4773,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               keyboardOffset={props.keyboardOffset}
               {...(usesNativeAutomaticInsets ? { contentInset: { top: anchorTopInset } } : {})}
               freeze={props.freeze}
-              maintainScrollAtEnd={jumpReady ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END}
+              maintainScrollAtEnd={
+                jumpReady || holdingReplyStart ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END
+              }
               maintainScrollAtEndThreshold={THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD}
               maintainVisibleContentPosition
               data={groupedFeed}
