@@ -56,6 +56,11 @@ export function acquireAudioSession(
   return token;
 }
 
+/** True while dictation holds the microphone, so nothing else should make a sound. */
+export function isRecordingAudio(): boolean {
+  return owner?.kind === "recording" && !owner.released;
+}
+
 export function isAudioSessionOwner(token: AudioSessionToken): boolean {
   return owner === token && !token.released;
 }
