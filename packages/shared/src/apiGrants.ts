@@ -74,6 +74,10 @@ export function recordApiGrantReading(
   reading: Omit<ApiGrantSnapshot, "earlier">,
 ): ApiGrantSnapshots {
   const current = snapshots ?? {};
+  // Paired and desktop clients can receive the same single-flight result; never
+  // replace the earlier sample (or a more recent reading) with a duplicate.
+  const previous = current[account];
+  if (previous && Date.parse(previous.checkedAt) >= Date.parse(reading.checkedAt)) return current;
   const earlier = earlierApiGrantReading(current[account], reading);
   return { ...current, [account]: earlier ? { ...reading, earlier } : reading };
 }

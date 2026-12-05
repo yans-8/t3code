@@ -1211,6 +1211,7 @@ export interface DesktopBridge {
   refreshDiaApiGrant?: (
     account: "yan" | "sonam",
     connect?: boolean,
+    automatic?: boolean,
   ) => Promise<
     | {
         status: "ok";

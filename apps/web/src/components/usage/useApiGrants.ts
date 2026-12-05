@@ -43,12 +43,13 @@ export const useApiGrantRefresh = () =>
 
 /** Page entry skips fresh accounts. Explicit Refresh ignores the throttle. */
 export async function refreshStaleApiGrants(snapshots: ApiGrantSnapshots): Promise<void> {
-  return refreshApiGrants(dueApiGrantAccounts(snapshots, Date.now(), attemptedAt));
+  return refreshApiGrants(dueApiGrantAccounts(snapshots, Date.now(), attemptedAt), false, true);
 }
 
 export async function refreshApiGrants(
   accounts: readonly ApiGrantAccount[] = API_GRANT_ACCOUNTS.map(([account]) => account),
   connect = false,
+  automatic = false,
 ): Promise<void> {
   const bridge = window.desktopBridge;
   const environmentId = readPrimaryEnvironmentId();
@@ -61,7 +62,7 @@ export async function refreshApiGrants(
     attemptedAt[account] = Date.now();
     let failure: "sign-in" | "unavailable" | null = null;
     try {
-      const result = await bridge.refreshDiaApiGrant(account, connect);
+      const result = await bridge.refreshDiaApiGrant(account, connect, automatic);
       if (result.status === "ok") {
         const saved = await runAtomCommand(
           appAtomRegistry,

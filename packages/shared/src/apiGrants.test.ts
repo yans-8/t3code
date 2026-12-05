@@ -5,6 +5,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import {
   apiGrantProjection as grantProjection,
   dueApiGrantAccounts,
+  recordApiGrantReading,
   earlierApiGrantReading as earlierReading,
 } from "./apiGrants.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
@@ -85,5 +86,13 @@ describe("API grant refresh freshness", () => {
   it("does not retry a failed attempt every time the page opens", () => {
     expect(dueApiGrantAccounts({}, now, { yan: now - 1000 })).toEqual(["sonam"]);
     expect(dueApiGrantAccounts({}, now, { yan: now - 30 * 60_000 })).toEqual(["yan", "sonam"]);
+  });
+  it("keeps the original pace sample on a duplicate or older host reading", () => {
+    const earlier = { remainingUsd: 62.34, checkedAt: "2026-12-01T08:16:00Z" };
+    const snapshots = { yan: { ...grant, earlier } };
+    expect(recordApiGrantReading(snapshots, "yan", grant)).toBe(snapshots);
+    expect(
+      recordApiGrantReading(snapshots, "yan", { ...grant, checkedAt: earlier.checkedAt }),
+    ).toBe(snapshots);
   });
 });

@@ -16,6 +16,7 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { refreshDiaApiGrant } from "../app/DiaApiGrant.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
 import {
   type FrameDetachWatch,
@@ -815,6 +816,19 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       const command = decodeCommand(line);
       if (Option.isNone(command)) return;
+      if (command.value.type === "apiGrantRead") {
+        const { requestId, account } = command.value;
+        // The server can only request a hidden read. An explicit desktop click is
+        // still required to show a sign-in window.
+        runFork(
+          Effect.promise(() => refreshDiaApiGrant(account, false, true)).pipe(
+            Effect.flatMap((result) =>
+              PubSub.publish(outbox, { type: "apiGrantResult", requestId, result }),
+            ),
+          ),
+        );
+        return;
+      }
       if (command.value.type === "turn") {
         if (command.value.active) agentTurns.add(command.value.threadId);
         else endAgentTurn(command.value.threadId);
