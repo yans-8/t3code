@@ -378,7 +378,7 @@ import { refreshDiaApiGrant as readDiaApiGrant } from "../../app/DiaApiGrant.ts"
 
 export const refreshDiaApiGrant = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.REFRESH_DIA_API_GRANT_CHANNEL,
-  payload: Schema.Literals(["yan", "sonam"]),
+  payload: Schema.Struct({ account: Schema.Literals(["yan", "sonam"]), connect: Schema.Boolean }),
   result: Schema.Union([
     Schema.Struct({
       status: Schema.Literal("ok"),
@@ -390,7 +390,7 @@ export const refreshDiaApiGrant = DesktopIpc.makeIpcMethod({
     }),
     Schema.Struct({ status: Schema.Literals(["sign-in", "unavailable"]) }),
   ]),
-  handler: (account) => Effect.promise(() => readDiaApiGrant(account)),
+  handler: ({ account, connect }) => Effect.promise(() => readDiaApiGrant(account, connect)),
 });
 
 export const openExternal = DesktopIpc.makeIpcMethod({

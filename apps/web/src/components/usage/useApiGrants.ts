@@ -1,6 +1,6 @@
-import type { ApiGrantAccount } from "@t3tools/contracts";
+import type { ApiGrantAccount, ApiGrantSnapshots } from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { API_GRANT_ACCOUNTS, apiGrantRows } from "@t3tools/shared/apiGrants";
+import { API_GRANT_ACCOUNTS, apiGrantRows, dueApiGrantAccounts } from "@t3tools/shared/apiGrants";
 import { useSyncExternalStore } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -25,6 +25,7 @@ interface RefreshState {
 
 let state: RefreshState = { refreshing: false, failed: {} };
 const listeners = new Set<() => void>();
+const attemptedAt: Partial<Record<ApiGrantAccount, number>> = {};
 const setState = (next: RefreshState) => {
   state = next;
   for (const listener of listeners) listener();
@@ -40,16 +41,27 @@ export const useApiGrantRefresh = () =>
     () => state,
   );
 
-/** Reads both balances through the desktop app into the host. Only an explicit Refresh calls this. */
-export async function refreshApiGrants(): Promise<void> {
+/** Page entry skips fresh accounts. Explicit Refresh ignores the throttle. */
+export async function refreshStaleApiGrants(snapshots: ApiGrantSnapshots): Promise<void> {
+  return refreshApiGrants(dueApiGrantAccounts(snapshots, Date.now(), attemptedAt));
+}
+
+export async function refreshApiGrants(
+  accounts: readonly ApiGrantAccount[] = API_GRANT_ACCOUNTS.map(([account]) => account),
+  connect = false,
+): Promise<void> {
   const bridge = window.desktopBridge;
   const environmentId = readPrimaryEnvironmentId();
-  if (!bridge?.refreshDiaApiGrant || !environmentId || state.refreshing) return;
-  setState({ refreshing: true, failed: {} });
-  for (const [account] of API_GRANT_ACCOUNTS) {
+  if (!bridge?.refreshDiaApiGrant || !environmentId || state.refreshing || accounts.length === 0)
+    return;
+  const failed = { ...state.failed };
+  for (const account of accounts) delete failed[account];
+  setState({ refreshing: true, failed });
+  for (const account of accounts) {
+    attemptedAt[account] = Date.now();
     let failure: "sign-in" | "unavailable" | null = null;
     try {
-      const result = await bridge.refreshDiaApiGrant(account);
+      const result = await bridge.refreshDiaApiGrant(account, connect);
       if (result.status === "ok") {
         const saved = await runAtomCommand(
           appAtomRegistry,

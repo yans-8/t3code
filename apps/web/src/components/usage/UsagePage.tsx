@@ -79,7 +79,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageLimitsSection } from "./UsageLimits";
-import { refreshApiGrants } from "./useApiGrants";
+import { refreshApiGrants, refreshStaleApiGrants } from "./useApiGrants";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
@@ -212,6 +212,7 @@ export function UsagePage({
   }));
   const metric = preferences.metric;
   const showingLimits = metric === "limits";
+  const apiGrantSnapshots = usePrimarySettings((settings) => settings.apiGrantSnapshots);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [limitsNow, setLimitsNow] = useState(() => Date.now());
   const refreshingRef = useRef(false);
@@ -365,6 +366,19 @@ export function UsagePage({
   useEffect(() => {
     if (showingLimits && connectedLimitsEnvironments) autoRefreshLimits();
   }, [showingLimits, connectedLimitsEnvironments]);
+
+  const autoRefreshApiGrants = useEffectEvent(() => {
+    if (apiGrantSnapshots !== null) void refreshStaleApiGrants(apiGrantSnapshots);
+  });
+  const grantRefreshReady =
+    showingLimits &&
+    !hiddenProviders.has("codex") &&
+    connectedLimitsEnvironments !== "" &&
+    apiGrantSnapshots !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- check stale credit readings once on Limits entry, not on a timer
+  useEffect(() => {
+    if (grantRefreshReady) autoRefreshApiGrants();
+  }, [grantRefreshReady]);
 
   const days = enumerateDays(shownWindow.sinceDay, shownWindow.untilDay);
   const hours =

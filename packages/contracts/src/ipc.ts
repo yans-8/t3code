@@ -1208,7 +1208,10 @@ export interface DesktopBridge {
   receiveProviderAuthCallback: (authorizationUrl: string) => Promise<string>;
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
-  refreshDiaApiGrant?: (account: "yan" | "sonam") => Promise<
+  refreshDiaApiGrant?: (
+    account: "yan" | "sonam",
+    connect?: boolean,
+  ) => Promise<
     | {
         status: "ok";
         remainingUsd: number;

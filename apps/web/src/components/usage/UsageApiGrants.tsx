@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { BAR_ROW, BarMeta, LIMIT_ROW, limitWhen } from "./UsageBarMeta";
 import { usePaceMark } from "./UsageLimits";
-import { useApiGrantRefresh, useApiGrants } from "./useApiGrants";
+import { refreshApiGrants, useApiGrantRefresh, useApiGrants } from "./useApiGrants";
 
 const billing = "https://platform.openai.com/settings/organization/billing/credit-grants";
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -51,6 +51,7 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
           grant={grant}
           now={now}
           failure={failed[grant.id]}
+          refreshing={refreshing}
           largestUsd={largestUsd}
         />
       ))}
@@ -62,11 +63,13 @@ function GrantRow({
   grant,
   now,
   failure,
+  refreshing,
   largestUsd,
 }: {
   readonly grant: ApiGrantRow;
   readonly now: number;
   readonly failure: "sign-in" | "unavailable" | undefined;
+  readonly refreshing: boolean;
   readonly largestUsd: number;
 }) {
   const gt = useGT();
@@ -75,7 +78,6 @@ function GrantRow({
   const { remaining, timeLeft, trackShare, daysLeft: days } = apiGrantBar(grant, largestUsd, now);
   const trackWidth = trackShare === null ? undefined : `${trackShare * 100}%`;
   const [barRef, paceMark] = usePaceMark(timeLeft);
-  const browser = grant.id === "sonam" ? "Chrome" : "Dia";
 
   return (
     <div className={LIMIT_ROW}>
@@ -89,8 +91,18 @@ function GrantRow({
         {failure ? (
           <span role="status" className="basis-full text-warning-foreground">
             {failure === "sign-in"
-              ? gt("Sign in to OpenAI in {browser}", { browser })
-              : gt("Could not verify the balance in {browser}", { browser })}
+              ? gt("Sign in to OpenAI in {browser}", { browser: "T3" })
+              : gt("Could not verify the balance in {browser}", { browser: "T3" })}
+            {window.desktopBridge?.refreshDiaApiGrant ? (
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                disabled={refreshing}
+                onClick={() => void refreshApiGrants([grant.id], true)}
+              >
+                <T>Sign in</T>
+              </Button>
+            ) : null}
           </span>
         ) : null}
       </div>

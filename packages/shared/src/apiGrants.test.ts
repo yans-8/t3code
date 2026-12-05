@@ -4,6 +4,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 
 import {
   apiGrantProjection as grantProjection,
+  dueApiGrantAccounts,
   earlierApiGrantReading as earlierReading,
 } from "./apiGrants.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
@@ -69,5 +70,20 @@ describe("API grant pacing", () => {
       earlier,
     });
     expect(recorded.apiGrantSnapshots?.sonam).toBeUndefined();
+  });
+});
+
+describe("API grant refresh freshness", () => {
+  it("checks each account separately on opening Limits, after thirty minutes", () => {
+    expect(dueApiGrantAccounts({ yan: grant }, now)).toEqual(["sonam"]);
+    expect(dueApiGrantAccounts({ yan: grant, sonam: grant }, now + 29 * 60_000)).toEqual([]);
+    expect(dueApiGrantAccounts({ yan: grant, sonam: grant }, now + 30 * 60_000)).toEqual([
+      "yan",
+      "sonam",
+    ]);
+  });
+  it("does not retry a failed attempt every time the page opens", () => {
+    expect(dueApiGrantAccounts({}, now, { yan: now - 1000 })).toEqual(["sonam"]);
+    expect(dueApiGrantAccounts({}, now, { yan: now - 30 * 60_000 })).toEqual(["yan", "sonam"]);
   });
 });
