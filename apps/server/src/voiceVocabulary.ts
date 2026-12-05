@@ -1,5 +1,9 @@
 import * as NodeOS from "node:os";
-import { SuperwhisperVocabularyError, VoiceVocabularyTerms } from "@t3tools/contracts";
+import {
+  SuperwhisperVocabularyError,
+  type VoiceVocabulary,
+  VoiceVocabularyTerms,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -40,3 +44,17 @@ export const readSuperwhisperVocabulary = Effect.fn("voiceVocabulary.readSuperwh
   );
   return { terms: vocabulary };
 });
+
+const termKey = (term: string) => term.trim().normalize("NFC").toLowerCase();
+
+/** The confirmed terms a client would hint with: manual first, then imported minus removed. */
+export function activeVoiceVocabularyTerms(vocabulary: VoiceVocabulary): ReadonlyArray<string> {
+  if (!vocabulary.enabled) return [];
+  const excluded = new Set(vocabulary.excluded.map(termKey));
+  const terms = new Map<string, string>();
+  for (const term of [...vocabulary.manual, ...vocabulary.imported]) {
+    const key = termKey(term);
+    if (key && !excluded.has(key) && !terms.has(key)) terms.set(key, term.trim());
+  }
+  return [...terms.values()];
+}

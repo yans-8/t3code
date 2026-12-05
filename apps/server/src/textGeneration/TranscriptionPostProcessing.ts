@@ -9,11 +9,16 @@ export function buildTranscriptionPostProcessingPrompt(
     readonly selection: { readonly start: number; readonly end: number };
   },
   correctionCue = "",
+  spellingHints: ReadonlyArray<string> = [],
 ): string {
   const cue = correctionCue.trim();
   const cueInstructions = cue
     ? `\n\nCorrection cue: ${quoteCue(cue)}. Only when this cue clearly marks a spoken self-correction, apply the correction the speaker made and omit the cue from the result. The correction may revise, add to, or retract earlier speech. Preserve everything else. If the cue is an intended part of the sentence, keep it. Use the surrounding context to decide; do not assume every occurrence is a correction.`
     : "";
+  const hintInstructions =
+    spellingHints.length > 0
+      ? `\n\nSpelling hints: names and terms the speaker uses. When a transcribed word or phrase sounds like one of them and fits the context, write it with this exact spelling. Never insert a term the speaker did not say.\n<spelling_hints>\n${spellingHints.join("\n")}\n</spelling_hints>`
+      : "";
   const cursor = Math.max(0, Math.min(draft.selection.start, draft.text.length));
   const selectionEnd = Math.max(cursor, Math.min(draft.selection.end, draft.text.length));
   const replacesSelection = selectionEnd > cursor;
@@ -23,7 +28,7 @@ export function buildTranscriptionPostProcessingPrompt(
   const selectionBlock = replacesSelection
     ? `\n<composer_selection>\n${draft.text.slice(cursor, selectionEnd)}\n</composer_selection>`
     : "";
-  return `${instructions}${cueInstructions}
+  return `${instructions}${cueInstructions}${hintInstructions}
 
 <transcript>
 ${transcript}
