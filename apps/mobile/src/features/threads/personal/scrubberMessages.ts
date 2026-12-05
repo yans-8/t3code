@@ -1,11 +1,9 @@
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 
 export interface ScrubberMessage {
-  readonly id: string;
   /** The row's index in the feed list. */
   readonly rowIndex: number;
   readonly text: string;
-  readonly starred: boolean;
 }
 
 function cleanScrubberPreviewText(raw: string): string {
@@ -22,7 +20,6 @@ function cleanScrubberPreviewText(raw: string): string {
 /** The user's messages in the feed list, in order, with their row indexes. */
 export function scrubberMessagesOf(
   rows: ReadonlyArray<{ readonly type: string; readonly id: string }>,
-  starred: ReadonlySet<string>,
 ): ReadonlyArray<ScrubberMessage> {
   const messages: ScrubberMessage[] = [];
   rows.forEach((row, rowIndex) => {
@@ -30,14 +27,11 @@ export function scrubberMessagesOf(
     const message = row.message as {
       readonly role: string;
       readonly text: string;
-      readonly id: string;
     };
     if (message.role !== "user") return;
     messages.push({
-      id: row.id,
       rowIndex,
       text: cleanScrubberPreviewText(message.text),
-      starred: starred.has(message.id),
     });
   });
   return messages;

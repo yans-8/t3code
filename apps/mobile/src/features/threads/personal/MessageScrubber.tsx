@@ -1,53 +1,43 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
 import {
   nearestScrubberIndex,
-  SCRUBBER_MIN_MESSAGES,
   scrubberFractionalIndex,
   scrubberScrollOffset,
   scrubberTickTopPercent,
 } from "@t3tools/client-runtime/personal/message-scrubber";
 import * as Haptics from "../../../lib/appHaptics";
 import { useGT } from "gt-react-native";
-import { useRef, useState, type RefObject } from "react";
-import { View, type GestureResponderEvent } from "react-native";
+import { useImperativeHandle, useRef, useState, type RefObject } from "react";
+import { Animated, View, type GestureResponderEvent } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
-import { cn } from "../../../lib/cn";
 import type { ScrubberMessage } from "./scrubberMessages";
 
-const RAIL_WIDTH = 18;
+const RAIL_WIDTH = 20;
 const RAIL_INSET = 12;
 const DRAG_CLAIM_THRESHOLD_PX = 6;
-const MAX_DISPLAY_TICKS = 24;
+const THUMB_HEIGHT = 32;
+const THUMB_LINGER_MS = 900;
 const PREVIEW_BUBBLE_ESTIMATED_HEIGHT = 56;
 
-function sampledTickIndices(
-  messages: ReadonlyArray<ScrubberMessage>,
-  activeIndex: number | null,
-): number[] {
-  const count = messages.length;
-  if (count <= MAX_DISPLAY_TICKS) {
-    return Array.from({ length: count }, (_, index) => index);
-  }
-  const indices = new Set<number>();
-  for (let step = 0; step < MAX_DISPLAY_TICKS; step += 1) {
-    indices.add(Math.round((step / (MAX_DISPLAY_TICKS - 1)) * (count - 1)));
-  }
-  for (let index = 0; index < count; index += 1) {
-    if (messages[index]?.starred) indices.add(index);
-  }
-  if (activeIndex !== null && activeIndex >= 0 && activeIndex < count) {
-    indices.add(activeIndex);
-  }
-  return [...indices].sort((a, b) => a - b);
+export interface MessageScrubberHandle {
+  readonly update: (progress: number) => void;
+  readonly show: () => void;
+  readonly continueScrolling: () => void;
+  readonly fade: () => void;
 }
 
-/**
- * The message scrubber on the conversation's right edge: ticks for the user's messages.
- * Dragging flies through the thread, moving the list in proportion between two messages; lifting
- * the finger lands on the nearest one, and a tap on the narrow rail jumps directly.
- */
-export function MessageScrubber(props: {
+export function MessageScrubber({
+  ref,
+  reduceMotion,
+  messages,
+  listRef,
+  top,
+  bottom,
+  contentTopInset,
+}: {
+  readonly ref: RefObject<MessageScrubberHandle | null>;
+  readonly reduceMotion: boolean;
   readonly messages: ReadonlyArray<ScrubberMessage>;
   readonly listRef: RefObject<LegendListRef | null>;
   readonly top: number;
@@ -57,16 +47,65 @@ export function MessageScrubber(props: {
 }) {
   const gt = useGT();
   const [railHeight, setRailHeight] = useState(0);
-  const [active, setActive] = useState<{ index: number; dragging: boolean } | null>(null);
-  const scrub = useRef<{ lastIndex: number; dragging: boolean } | null>(null);
+  const [active, setActive] = useState<number | null>(null);
+  const scrub = useRef<number | null>(null);
   const touchStart = useRef<{
     pageX: number;
     pageY: number;
-    locationY: number;
     claimed: boolean;
   } | null>(null);
-  const { messages } = props;
-  if (messages.length < SCRUBBER_MIN_MESSAGES) return null;
+  const [thumbOffset] = useState(() => new Animated.Value(0));
+  const [thumbOpacity] = useState(() => new Animated.Value(0));
+  const trackHeight = Math.max(0, railHeight - RAIL_INSET * 2);
+  const thumbHeight = Math.min(THUMB_HEIGHT, trackHeight);
+  const thumbTravel = trackHeight - thumbHeight;
+  const visible = useRef(false);
+  const progressRef = useRef(0);
+  const show = () => {
+    visible.current = true;
+    thumbOffset.setValue(thumbTravel * progressRef.current);
+    thumbOpacity.setValue(1);
+  };
+  const fade = () =>
+    Animated.timing(thumbOpacity, {
+      toValue: 0,
+      delay: THUMB_LINGER_MS,
+      duration: reduceMotion ? 0 : 180,
+      isInteraction: false,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) visible.current = false;
+    });
+  useImperativeHandle(ref, () => ({
+    update: (progress) => {
+      if (scrub.current === null && progress !== progressRef.current) {
+        progressRef.current = progress;
+        if (visible.current) thumbOffset.setValue(thumbTravel * progress);
+      }
+    },
+    show,
+    continueScrolling: () => {
+      if (visible.current) show();
+    },
+    fade: () => {
+      if (visible.current && scrub.current === null) fade();
+    },
+  }));
+
+  const dragAt = (locationY: number) => {
+    const progress = Math.min(1, Math.max(0, (locationY - RAIL_INSET) / (trackHeight || 1)));
+    thumbOffset.setValue(thumbTravel * progress);
+    if (messages.length < 2) {
+      const list = listRef.current;
+      if (list) {
+        const { contentLength, scrollLength } = list.getState();
+        void list.scrollToOffset({
+          offset: progress * Math.max(0, contentLength - scrollLength),
+          animated: false,
+        });
+      }
+    }
+  };
 
   const fractionAt = (locationY: number) =>
     scrubberFractionalIndex({
@@ -77,18 +116,18 @@ export function MessageScrubber(props: {
     });
   const land = (index: number, instant: boolean) => {
     const message = messages[index];
-    const list = props.listRef.current;
+    const list = listRef.current;
     if (!message || !list) return;
     void list.scrollToIndex({
       index: message.rowIndex,
       viewPosition: 0,
-      viewOffset: props.contentTopInset,
+      viewOffset: contentTopInset,
       animated: !instant,
     });
   };
   const flyTo = (fractional: number, nearestIndex: number, indexChanged: boolean) => {
-    const list = props.listRef.current;
-    if (!list) return;
+    const list = listRef.current;
+    if (!list || messages.length < 2) return;
     const state = list.getState();
     const last = messages.length - 1;
     const lower = Math.min(last, Math.max(0, Math.floor(fractional)));
@@ -110,14 +149,14 @@ export function MessageScrubber(props: {
     );
     if (offset === null) return;
     void list.scrollToOffset({
-      offset: Math.max(0, offset - props.contentTopInset),
+      offset: Math.max(0, offset - contentTopInset),
       animated: false,
     });
   };
 
   const onTouchStart = (event: GestureResponderEvent) => {
-    const { pageX, pageY, locationY } = event.nativeEvent;
-    touchStart.current = { pageX, pageY, locationY, claimed: false };
+    const { pageX, pageY } = event.nativeEvent;
+    touchStart.current = { pageX, pageY, claimed: false };
   };
   const onTouchEnd = (event: GestureResponderEvent) => {
     const start = touchStart.current;
@@ -126,8 +165,11 @@ export function MessageScrubber(props: {
     const { pageX, pageY, locationY } = event.nativeEvent;
     if (Math.hypot(pageX - start.pageX, pageY - start.pageY) > DRAG_CLAIM_THRESHOLD_PX) return;
     const index = nearestScrubberIndex(fractionAt(locationY), messages.length);
+    show();
+    fade();
     void Haptics.selectionAsync();
-    land(index, false);
+    if (messages.length < 2) dragAt(locationY);
+    else land(index, false);
   };
   const onTouchCancel = () => {
     touchStart.current = null;
@@ -142,25 +184,28 @@ export function MessageScrubber(props: {
   const onGrant = (event: GestureResponderEvent) => {
     if (touchStart.current) touchStart.current.claimed = true;
     const { locationY } = event.nativeEvent;
+    show();
+    dragAt(locationY);
     const fractional = fractionAt(locationY);
     const index = nearestScrubberIndex(fractional, messages.length);
-    scrub.current = { lastIndex: index, dragging: true };
-    setActive({ index, dragging: true });
+    scrub.current = index;
+    setActive(index);
     void Haptics.selectionAsync();
     flyTo(fractional, index, true);
   };
   const onMove = (event: GestureResponderEvent) => {
     const current = scrub.current;
-    if (!current) return;
+    if (current === null) return;
     const { locationY } = event.nativeEvent;
+    dragAt(locationY);
     const fractional = fractionAt(locationY);
     const index = nearestScrubberIndex(fractional, messages.length);
-    const indexChanged = index !== current.lastIndex;
+    const indexChanged = index !== current;
     flyTo(fractional, index, indexChanged);
     if (indexChanged) {
-      current.lastIndex = index;
+      scrub.current = index;
       void Haptics.selectionAsync();
-      setActive({ index, dragging: true });
+      setActive(index);
     }
   };
   const onRelease = (event: GestureResponderEvent) => {
@@ -168,21 +213,19 @@ export function MessageScrubber(props: {
     scrub.current = null;
     touchStart.current = null;
     setActive(null);
-    if (!current) return;
-    land(
-      nearestScrubberIndex(fractionAt(event.nativeEvent.locationY), messages.length),
-      current.dragging,
-    );
+    if (current === null) return;
+    fade();
+    if (messages.length < 2) return;
+    land(nearestScrubberIndex(fractionAt(event.nativeEvent.locationY), messages.length), true);
   };
   const onTerminate = () => {
     scrub.current = null;
     touchStart.current = null;
     setActive(null);
+    fade();
   };
 
-  const activeMessage = active === null ? null : (messages[active.index] ?? null);
-  const trackHeight = Math.max(0, railHeight - RAIL_INSET * 2);
-  const displayedIndices = sampledTickIndices(messages, active?.index ?? null);
+  const activeMessage = active === null ? null : (messages[active] ?? null);
   const bubbleTop =
     active === null
       ? 0
@@ -190,16 +233,11 @@ export function MessageScrubber(props: {
           Math.max(0, railHeight - PREVIEW_BUBBLE_ESTIMATED_HEIGHT),
           Math.max(
             0,
-            RAIL_INSET +
-              (scrubberTickTopPercent(active.index, messages.length) / 100) * trackHeight -
-              20,
+            RAIL_INSET + (scrubberTickTopPercent(active, messages.length) / 100) * trackHeight - 20,
           ),
         );
   return (
-    <View
-      pointerEvents="box-none"
-      style={{ position: "absolute", top: props.top, bottom: props.bottom, right: 0, left: 0 }}
-    >
+    <View pointerEvents="box-none" style={{ position: "absolute", top, bottom, right: 0, left: 0 }}>
       {active !== null && activeMessage !== null ? (
         <View
           pointerEvents="none"
@@ -207,7 +245,7 @@ export function MessageScrubber(props: {
           style={{ right: RAIL_WIDTH + 8, top: bubbleTop }}
         >
           <Text className="font-t3-medium text-2xs tabular-nums text-foreground-muted">
-            {`${active.index + 1} / ${messages.length}`}
+            {`${active + 1} / ${messages.length}`}
           </Text>
           {activeMessage.text.length > 0 ? (
             <Text numberOfLines={2} className="text-xs text-foreground">
@@ -217,17 +255,17 @@ export function MessageScrubber(props: {
         </View>
       ) : null}
       <View
-        accessible
+        accessible={messages.length > 1}
         accessibilityRole="adjustable"
         accessibilityLabel={gt("Message scrubber")}
         accessibilityValue={{
           min: 1,
           max: messages.length,
-          now: (active?.index ?? messages.length - 1) + 1,
+          now: (active ?? messages.length - 1) + 1,
         }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(event) => {
-          const from = active?.index ?? messages.length - 1;
+          const from = active ?? messages.length - 1;
           const to = event.nativeEvent.actionName === "increment" ? from + 1 : from - 1;
           land(Math.min(Math.max(to, 0), messages.length - 1), false);
         }}
@@ -246,35 +284,24 @@ export function MessageScrubber(props: {
       >
         <View
           pointerEvents="none"
-          className={cn(
-            "absolute right-1.5 w-0.5 rounded-full bg-border",
-            active === null ? "opacity-60" : "opacity-100",
-          )}
+          className="absolute right-[7px] w-px rounded-full bg-foreground opacity-15"
           style={{ top: RAIL_INSET, bottom: RAIL_INSET }}
         />
-        {displayedIndices.map((index) => {
-          const message = messages[index]!;
-          const highlighted = index === (active?.index ?? -1);
-          return (
-            <View
-              key={message.id}
-              pointerEvents="none"
-              className={cn(
-                "absolute h-0.5 rounded-full",
-                highlighted
-                  ? "w-3 bg-foreground"
-                  : message.starred
-                    ? "w-2.5 bg-warning-foreground"
-                    : "w-2 bg-foreground-muted",
-              )}
-              style={{
-                right: 3,
-                top:
-                  RAIL_INSET + (scrubberTickTopPercent(index, messages.length) / 100) * trackHeight,
-              }}
-            />
-          );
-        })}
+        <Animated.View
+          pointerEvents="none"
+          className="absolute rounded-full bg-foreground"
+          style={{
+            top: RAIL_INSET,
+            height: thumbHeight,
+            width: active === null ? 3 : 7,
+            right: active === null ? 6 : 4,
+            opacity: thumbOpacity.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, active === null ? 0.55 : 0.9],
+            }),
+            transform: [{ translateY: thumbOffset }],
+          }}
+        />
       </View>
     </View>
   );

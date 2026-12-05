@@ -42,16 +42,16 @@ describe("device marks", () => {
 });
 
 describe("scrubberMessagesOf", () => {
-  it("ticks the user's messages at their list rows and marks starred ones", () => {
+  it("keeps the user's message previews at their list rows", () => {
     const rows = [
       { type: "message", id: "r0", message: { id: "u1", role: "user", text: "First\n ask" } },
       { type: "message", id: "r1", message: { id: "a1", role: "assistant", text: "Reply" } },
       { type: "activity-group", id: "r2" },
       { type: "message", id: "r3", message: { id: "u2", role: "user", text: "Second" } },
     ];
-    expect(scrubberMessagesOf(rows, new Set(["u2"]))).toEqual([
-      { id: "r0", rowIndex: 0, text: "First ask", starred: false },
-      { id: "r3", rowIndex: 3, text: "Second", starred: true },
+    expect(scrubberMessagesOf(rows)).toEqual([
+      { rowIndex: 0, text: "First ask" },
+      { rowIndex: 3, text: "Second" },
     ]);
   });
 });

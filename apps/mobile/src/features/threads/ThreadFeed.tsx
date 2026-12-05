@@ -225,11 +225,11 @@ import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-rep
 import { markdownSpeechText } from "@t3tools/client-runtime/personal/read-aloud";
 import { emailCodeBlockRenderer } from "./personal/emailCodeBlocks";
 import { usePersonalThreadActions } from "./personal/PersonalThreadContext";
-import { MessageScrubber } from "./personal/MessageScrubber";
+import { MessageScrubber, type MessageScrubberHandle } from "./personal/MessageScrubber";
 import { scrubberMessagesOf } from "./personal/scrubberMessages";
 import { MessageMoreButton } from "./personal/MessageMoreButton";
 import { PinnedReplyCard } from "./personal/PinnedReplyCard";
-import { usePinnedReply, useStarredMessages } from "./personal/deviceMarks";
+import { usePinnedReply } from "./personal/deviceMarks";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 import {
@@ -4091,9 +4091,20 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // still leave it hundreds of points short of the end; isAtEnd stays true through that.
   const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrubberRef = useRef<MessageScrubberHandle | null>(null);
+  const [overflowingListKey, setOverflowingListKey] = useState<string | null>(null);
+  const lastOverflowingListKey = useRef<string | null>(null);
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
     if (!state) return;
+    const scrollRange = state.contentLength - state.scrollLength;
+    const overflowing = ready && state.scrollLength > 0 && scrollRange > 1 ? feedThreadKey : null;
+    if (lastOverflowingListKey.current !== overflowing) {
+      lastOverflowingListKey.current = overflowing;
+      setOverflowingListKey(overflowing);
+    }
+    const progress = scrollRange > 0 ? Math.min(1, Math.max(0, state.scroll / scrollRange)) : 0;
+    scrubberRef.current?.update(progress);
     if (
       settling &&
       ready &&
@@ -4112,6 +4123,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     );
     // Once landed, the isAtEnd and isFollowingEnd listeners below report every end change.
     if (settling) handleMetricsChange();
+    else {
+      const state = listRef.current?.getState();
+      const scrollRange = state ? state.contentLength - state.scrollLength : 0;
+      if (state && scrollRange > 0) {
+        scrubberRef.current?.update(Math.min(1, Math.max(0, state.scroll / scrollRange)));
+      }
+    }
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
   useLayoutEffect(() => {
@@ -4237,7 +4255,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   useEffect(() => {
     if (initialPassageIndex >= 0) restoreSavedPage();
   }, [initialPassageIndex]);
-  const starredMessages = useStarredMessages(props.environmentId, props.threadId);
   const pinnedItemId = usePinnedReply(scopedThreadKey(props.environmentId, props.threadId));
   const pinnedMessage =
     pinnedItemId === null
@@ -4255,7 +4272,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     pinnedMessage?.projectedItem?.item.id,
   );
   const pinnedText = pinnedLiveText ?? pinnedMessage?.text ?? "";
-  const scrubberMessages = scrubberMessagesOf(groupedFeed, starredMessages);
+  const scrubberMessages = scrubberMessagesOf(groupedFeed);
   const { contentInsetEndAdjustment } = props;
   const attachList = (list: LegendListRef | null) => {
     listRef.current = list;
@@ -4779,8 +4796,20 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                     },
                   }
                 : {})}
-              onScrollEndDrag={savePassage}
-              onMomentumScrollEnd={savePassage}
+              showsVerticalScrollIndicator={false}
+              onScrollBeginDrag={() => {
+                handleMetricsChange();
+                scrubberRef.current?.show();
+              }}
+              onScrollEndDrag={() => {
+                savePassage();
+                scrubberRef.current?.fade();
+              }}
+              onMomentumScrollBegin={() => scrubberRef.current?.continueScrolling()}
+              onMomentumScrollEnd={() => {
+                savePassage();
+                scrubberRef.current?.fade();
+              }}
               onReady={() => {
                 setLoadedListKey(feedThreadKey);
                 reportMetrics(true);
@@ -4886,13 +4915,18 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               </PinnedReplyCard>
             </View>
           ) : null}
-          <MessageScrubber
-            messages={scrubberMessages}
-            listRef={listRef}
-            top={anchorTopInset + 8}
-            bottom={bottomContentInset + 8}
-            contentTopInset={anchorTopInset + 8}
-          />
+          {!settling && overflowingListKey === feedThreadKey ? (
+            <MessageScrubber
+              key={feedThreadKey}
+              ref={scrubberRef}
+              reduceMotion={reduceMotion}
+              messages={scrubberMessages}
+              listRef={listRef}
+              top={anchorTopInset + 8}
+              bottom={bottomContentInset + 8}
+              contentTopInset={anchorTopInset + 8}
+            />
+          ) : null}
           {presentedFeed.length === 0 &&
           !props.worktreeSetup &&
           props.activeWorkStartedAt === null &&
