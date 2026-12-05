@@ -900,6 +900,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("push notification phone iphone ipad home screen needs you web push device")],
   },
   {
+    id: "ntfy-alerts",
+    title: msg("Phone alerts through ntfy"),
+    to: "/settings/general",
+    scope: "environment-defaults",
+    environmentOnly: true,
+    searchTerms: [
+      msg("ntfy phone iphone alert notification needs you finished topic push test app"),
+    ],
+  },
+  {
     id: "web-push-device",
     title: msg("Notify this device"),
     to: "/settings/general",

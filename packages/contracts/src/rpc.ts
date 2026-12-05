@@ -201,6 +201,7 @@ import {
   WebPushSubscribeInput,
   WebPushUnsubscribeInput,
 } from "./webPush.ts";
+import { NtfySendTestResult } from "./ntfy.ts";
 import {
   ConversationSearchError,
   ConversationSearchInput,
@@ -656,6 +657,7 @@ export const WS_METHODS = {
   webPushSubscribe: "webPush.subscribe",
   webPushUnsubscribe: "webPush.unsubscribe",
   webPushSendTest: "webPush.sendTest",
+  ntfySendTest: "ntfy.sendTest",
   serverGetHostClientSettings: "server.getHostClientSettings",
   serverSuggestThreadTitle: "server.suggestThreadTitle",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
@@ -1159,6 +1161,12 @@ const WsWebPushSendTestRpc = Rpc.make(WS_METHODS.webPushSendTest, {
   payload: WebPushSendTestInput,
   success: WebPushSendResult,
   error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
+});
+
+const WsNtfySendTestRpc = Rpc.make(WS_METHODS.ntfySendTest, {
+  payload: Schema.Struct({}),
+  success: NtfySendTestResult,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerGetHostClientSettingsRpc = Rpc.make(WS_METHODS.serverGetHostClientSettings, {
@@ -2687,6 +2695,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWebPushSubscribeRpc,
   WsWebPushUnsubscribeRpc,
   WsWebPushSendTestRpc,
+  WsNtfySendTestRpc,
   WsServerGetHostClientSettingsRpc,
   WsServerSuggestThreadTitleRpc,
   WsServerSearchAcpRegistryRpc,

@@ -53,6 +53,7 @@ export * from "./conversationSearch.ts";
 export * from "./linkPreview.ts";
 export * from "./voiceReading.ts";
 export * from "./webPush.ts";
+export * from "./ntfy.ts";
 export * from "./threadTags.ts";
 export * from "./sessionLanes.ts";
 export * from "./threadTitleSuggestion.ts";

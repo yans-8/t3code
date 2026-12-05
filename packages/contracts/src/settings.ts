@@ -340,6 +340,9 @@ const NotificationSoundSetting = Schema.Union([NotificationSound, RetiredNotific
 
 /** Minutes a running thread may go without a new event before it counts as stuck; 0 turns it off. */
 export const MAX_STUCK_THREAD_MINUTES = 1440;
+export const DEFAULT_NTFY_SERVER_URL = "https://ntfy.sh";
+/** Shortest topic a phone alert is sent to; a short one could be guessed on a public server. */
+export const MIN_NTFY_TOPIC_LENGTH = 24;
 export const StuckThreadMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_STUCK_THREAD_MINUTES }),
 );
@@ -1693,6 +1696,23 @@ export const ServerSettings = Schema.Struct({
   webPushEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Minutes a running thread may go without an event before it is pushed as stuck; 0 never. */
   webPushStuckMinutes: StuckThreadMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
+  /**
+   * Posts phone alerts to an ntfy topic (`ntfyServerUrl`/`ntfyTopic`) when a thread needs the user
+   * or finishes. Off sends nothing.
+   */
+  ntfyEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The ntfy topic. Anyone who knows it can read the alerts, so it is a long random secret. */
+  ntfyTopic: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** ntfy server; a self-hosted server works too. */
+  ntfyServerUrl: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_NTFY_SERVER_URL)),
+  ),
+  /** Alert when a thread waits for an approval or an answer. */
+  ntfyNeedsYou: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Alert when a thread's run finishes. */
+  ntfyFinished: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Send "A thread needs you" instead of the thread title. */
+  ntfyGenericText: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
@@ -2200,6 +2220,12 @@ export const ServerSettingsPatch = Schema.Struct({
   voiceVocabulary: Schema.optionalKey(VoiceVocabulary),
   webPushEnabled: Schema.optionalKey(Schema.Boolean),
   webPushStuckMinutes: Schema.optionalKey(StuckThreadMinutes),
+  ntfyEnabled: Schema.optionalKey(Schema.Boolean),
+  ntfyTopic: Schema.optionalKey(TrimmedString),
+  ntfyServerUrl: Schema.optionalKey(TrimmedString),
+  ntfyNeedsYou: Schema.optionalKey(Schema.Boolean),
+  ntfyFinished: Schema.optionalKey(Schema.Boolean),
+  ntfyGenericText: Schema.optionalKey(Schema.Boolean),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),

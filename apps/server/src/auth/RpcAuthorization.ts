@@ -104,6 +104,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.webPushSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.webPushUnsubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.webPushSendTest]: AuthOrchestrationReadScope,
+  // Sends to the configured topic only; anyone who can read settings already sees it.
+  [WS_METHODS.ntfySendTest]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetHostClientSettings]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.

@@ -197,6 +197,7 @@ import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
 import { readSuperwhisperVocabulary } from "./voiceVocabulary.ts";
 import * as WebPush from "./webPush/WebPush.ts";
+import * as NtfyAlerts from "./ntfy/NtfyAlerts.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as ThreadTitleRegeneration from "./orchestration-v2/ThreadTitleRegenerationService.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
@@ -1646,6 +1647,7 @@ export const layerWsRpc = (
       const linkPreview = yield* LinkPreview.LinkPreview;
       const voiceReading = yield* VoiceReading.VoiceReading;
       const webPush = yield* WebPush.WebPush;
+      const ntfyAlerts = yield* NtfyAlerts.NtfyAlerts;
       const hostClientSettings = yield* HostClientSettings.HostClientSettings;
       const threadTitles = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
       const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
@@ -2955,6 +2957,7 @@ export const layerWsRpc = (
         [WS_METHODS.webPushSubscribe]: (input) => webPush.subscribe(input),
         [WS_METHODS.webPushUnsubscribe]: (input) => webPush.unsubscribe(input),
         [WS_METHODS.webPushSendTest]: (input) => webPush.sendTest(input),
+        [WS_METHODS.ntfySendTest]: (_input) => ntfyAlerts.sendTest,
         [WS_METHODS.serverGetHostClientSettings]: (_input) => hostClientSettings.read,
         [WS_METHODS.serverSuggestThreadTitle]: (input) => threadTitles.suggest(input.threadId),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>

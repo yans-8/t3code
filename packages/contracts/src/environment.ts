@@ -127,6 +127,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   superwhisperVocabularyImport: Schema.optionalKey(Schema.Boolean),
   /** Serves the `webPush.*` methods and honors `webPushEnabled`. */
   webPush: Schema.optionalKey(Schema.Boolean),
+  /** Serves `ntfy.sendTest` and honors the `ntfy*` phone alert settings. */
+  ntfyAlerts: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.getHostClientSettings`. */
   hostClientSettings: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.suggestThreadTitle` and accepts `titleGenerated` renames. */
