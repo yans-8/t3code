@@ -52,7 +52,7 @@ function presetMode(name: string): Mode | undefined {
   }
 }
 
-function isSpeedOption(id: string) {
+export function isSpeedOption(id: string) {
   return id === "serviceTier" || id === "fastMode" || id === "speed";
 }
 

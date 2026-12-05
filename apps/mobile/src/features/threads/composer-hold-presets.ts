@@ -5,6 +5,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { withSupportedResponseSpeed } from "../../lib/providerOptions";
 import { modelPresetReadiness } from "../personal/playbooks/playbookLaunch";
 import {
+  isSpeedOption,
   preservePresetSpeed,
   resolveRecommendedModelPresets,
   sameSelection,
@@ -25,7 +26,11 @@ function summary(config: ServerConfig, selection: ModelSelection): string {
     ?.models.find((candidate) => candidate.slug === selection.model);
   return [
     model?.name ?? selection.model,
-    ...modelPresetOptionLabels(selection, model?.capabilities?.optionDescriptors ?? []),
+    // Speed belongs to the composer bolt, not to a pick.
+    ...modelPresetOptionLabels(
+      selection,
+      (model?.capabilities?.optionDescriptors ?? []).filter(({ id }) => !isSpeedOption(id)),
+    ),
   ].join(" · ");
 }
 
@@ -71,7 +76,8 @@ export function composerHoldPresets(input: {
       ) {
         return [];
       }
-      const selection = withSupportedResponseSpeed(preset.modelSelection, config.providers);
+      // A saved preset takes the bolt's current speed, so it never shows up as a speed variant.
+      const selection = preservePresetSpeed(preset.modelSelection, current, config.providers);
       const subtitle = summary(config, selection);
       // A saved copy of Quick, Work or Deep can differ only in options the row does not show.
       if (
