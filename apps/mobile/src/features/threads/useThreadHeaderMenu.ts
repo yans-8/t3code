@@ -7,7 +7,7 @@ import { effectiveSnoozed, canSnooze } from "@t3tools/client-runtime/state/threa
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { parseMoveToFolderChoice } from "@t3tools/client-runtime/state/thread-folders";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
+import { MessageId, type ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
 
@@ -17,6 +17,7 @@ import { useNowAfter } from "../../lib/clock";
 import { resolveThreadListV2SnoozeGateExpiryMs } from "./threadListV2";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { copyThreadReference } from "../../lib/copyThreadReference";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { threadCanArchive } from "../home/threadArchive";
 import type { useThreadListActions } from "../home/useThreadListActions";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
@@ -29,7 +30,9 @@ import {
 } from "../personal/folders/threadRowMenu";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { setSessionCoordinator } from "../personal/session/sessionState";
+import type { StarredJumpTarget } from "./personal/starredMessages";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
+import { requestThreadMessageJump } from "./threadMessageJump";
 
 export function useThreadHeaderMenu(props: {
   readonly thread: EnvironmentThreadShell | undefined;
@@ -37,6 +40,8 @@ export function useThreadHeaderMenu(props: {
   readonly capabilities: ExecutionEnvironmentCapabilities | undefined;
   readonly openSnooze: () => void;
   readonly openFind?: (() => void) | undefined;
+  /** This device's starred messages in the thread, listed in a submenu that jumps to each. */
+  readonly starred?: ReadonlyArray<StarredJumpTarget> | undefined;
   readonly actions: ReturnType<typeof useThreadListActions>;
 }): AppBarMenu | null {
   const continuation = useContext(ContinuationContext);
@@ -171,6 +176,32 @@ export function useThreadHeaderMenu(props: {
       },
     };
   };
+  const starred = props.starred ?? [];
+  const starredItem: AppBarMenuItem | null =
+    starred.length === 0
+      ? null
+      : {
+          id: "starred-messages",
+          title: gt("Starred messages"),
+          icon: "star",
+          items: starred.map((target) => ({
+            id: `starred:${target.messageId}`,
+            title: target.preview ?? gt("Earlier message"),
+            subtitle:
+              target.role === "user"
+                ? gt("You", { $context: "author of a starred message" })
+                : target.role === "assistant"
+                  ? gt("Reply", { $context: "noun, an assistant reply" })
+                  : gt("In earlier history"),
+            icon:
+              target.role === "user" ? "person" : target.role === null ? "clock" : "bubble.left",
+            onPress: () =>
+              requestThreadMessageJump(
+                scopedThreadKey(thread.environmentId, thread.id),
+                MessageId.make(target.messageId),
+              ),
+          })),
+        };
   return {
     title: gt("Thread actions"),
     icon: "ellipsis",
@@ -187,6 +218,7 @@ export function useThreadHeaderMenu(props: {
             },
           ]
         : []),
+      ...(starredItem ? [starredItem] : []),
       ...layoutThreadRowMenu(entries, layout, { nested: true }, m).map(menuItem),
       {
         id: "customize-menu",

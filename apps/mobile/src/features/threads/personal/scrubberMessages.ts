@@ -6,7 +6,7 @@ export interface ScrubberMessage {
   readonly text: string;
 }
 
-function cleanScrubberPreviewText(raw: string): string {
+export function cleanScrubberPreviewText(raw: string): string {
   const withoutPreviews = raw
     .replace(/<link-preview\b[^>]*>[\s\S]*?<\/link-preview>/giu, " ")
     .replace(/<link-preview\b[\s\S]*$/iu, " ");

@@ -6,6 +6,7 @@ import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
 import { useState } from "react";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useThreadHeaderMenu } from "./useThreadHeaderMenu";
+import type { StarredJumpTarget } from "./personal/starredMessages";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -54,6 +55,7 @@ export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly canOperateThread?: boolean;
   readonly onFind?: (() => void) | undefined;
+  readonly starred?: ReadonlyArray<StarredJumpTarget> | undefined;
   readonly capabilities?: ExecutionEnvironmentCapabilities | undefined;
   readonly title: string;
   readonly subtitle: string;
@@ -120,6 +122,7 @@ export function ThreadHeader(props: {
     capabilities: props.capabilities,
     openSnooze: () => setCustomSnoozeOpen(true),
     openFind: props.onFind,
+    starred: props.starred,
   });
   const menus = [
     threadMenu,
