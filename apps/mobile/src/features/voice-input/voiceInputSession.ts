@@ -86,6 +86,7 @@ export class VoiceInputSession {
     focusedOwners: new Set(),
   };
   private readonly listeners = new Set<() => void>();
+  private readonly levelListeners = new Set<(level: number) => void>();
   private audioLevels = SILENT_LEVELS;
   private releaseKeepAwake: (() => void) | null = null;
   private recordingStartedAt = 0;
@@ -129,6 +130,12 @@ export class VoiceInputSession {
 
   readonly getSnapshot = (): VoiceInputSnapshot => this.snapshot;
 
+  /** Each metering tick's normalized level (0-1) while recording, for end-of-speech detection. */
+  readonly subscribeLevel = (listener: (level: number) => void): (() => void) => {
+    this.levelListeners.add(listener);
+    return () => this.levelListeners.delete(listener);
+  };
+
   setOwnerFocused(ownerKey: string, focused: boolean): void {
     if (this.snapshot.focusedOwners.has(ownerKey) === focused) return;
     const focusedOwners = new Set(this.snapshot.focusedOwners);
@@ -156,6 +163,7 @@ export class VoiceInputSession {
     this.controller.dispose();
     this.stopRecordingActivity();
     this.listeners.clear();
+    this.levelListeners.clear();
   }
 
   private handleStateChange(state: VoiceInputState): void {
@@ -212,6 +220,7 @@ export class VoiceInputSession {
     if (level !== 0 || this.audioLevels.some((sample) => sample !== 0)) {
       this.setAudioLevels([...this.audioLevels.slice(1), level]);
     }
+    for (const listener of this.levelListeners) listener(level);
 
     const elapsedSeconds = Math.min(
       VOICE_RECORDING_LIMIT_SECONDS,

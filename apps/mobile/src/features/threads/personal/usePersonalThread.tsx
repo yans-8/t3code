@@ -29,10 +29,18 @@ import { requestLinkPreviews } from "./linkPreviewStore";
 import { MessageActionSheet } from "./MessageActionSheet";
 import type { MessageActionTarget, PersonalThreadActions } from "./PersonalThreadContext";
 import { readingKeyFor } from "./readingKey";
-import { toggleReadAloud, useReadingKey } from "./readAloudPlayer";
+import {
+  readAloud as readReplyAloud,
+  stopReading,
+  toggleReadAloud,
+  useReadingKey,
+} from "./readAloudPlayer";
 import { ReadingStopButton } from "./ReadingStopButton";
 import { ThreadReopenCard } from "./ThreadReopenCard";
 import { usePersonalThreadSettings } from "./useHostClientSettings";
+import { markdownSpeechText } from "@t3tools/client-runtime/personal/read-aloud";
+import type { VoiceConversationReply } from "../../voice-input/useVoiceConversation";
+import { spokenReplyText } from "../../voice-input/voiceConversation";
 
 // The phone's voice taking over is said once per app run, as the desktop app does.
 const fallbackWarned = { current: false };
@@ -137,6 +145,33 @@ export function usePersonalThread(input: {
   );
   const contextContinue = useContext(ContinuationContext);
 
+  // Hands-free voice conversation: the composer's loop reads the newest finished reply aloud.
+  const voiceReply: VoiceConversationReply = {
+    latestId: latestAssistant?.id ?? null,
+    speak: (onEnd) => {
+      if (!latestAssistant) {
+        onEnd();
+        return;
+      }
+      readReplyAloud({
+        key: readingKeyFor(input.threadKey, latestAssistant.id),
+        markdown: latestAssistant.text,
+        spokenText: spokenReplyText(
+          markdownSpeechText(latestAssistant.text),
+          gt("The full reply is in the thread."),
+        ),
+        environmentId: input.environmentId,
+        registry,
+        withCommand,
+        speed: settings.voiceReadingSpeed,
+        onEnd,
+      });
+    },
+    stopSpeaking: () => {
+      stopReading();
+    },
+  };
+
   const reopenShows =
     reopenRunId !== null && !reopenDismissed && input.shell.latestRun?.runId === reopenRunId;
   const feedFooter: ReactNode =
@@ -235,6 +270,7 @@ export function usePersonalThread(input: {
       </>
     ),
     readingPlayer,
+    voiceReply,
     sendAccessory,
     onPastedText,
     overlay,

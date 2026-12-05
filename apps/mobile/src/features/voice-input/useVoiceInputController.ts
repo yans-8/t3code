@@ -267,6 +267,14 @@ export function useVoiceInputController(input: {
     audioLevels: global.audioLevels,
     elapsedSeconds: global.elapsedSeconds,
     partialText: global.ownerKey === input.ownerKey ? global.partialText : "",
+    /** The live transcript so far, read outside render. */
+    readPartialText: () => {
+      const snapshot = session.getSnapshot();
+      return snapshot.ownerKey !== null && snapshot.ownerKey === latestInput.current.ownerKey
+        ? snapshot.partialText
+        : "";
+    },
+    subscribeLevel: session.subscribeLevel,
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,

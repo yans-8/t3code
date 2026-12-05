@@ -144,6 +144,12 @@ import {
   type VoiceSendDraft,
 } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
+import type { VoiceSendOutcome } from "../voice-input/voiceConversation";
+import { VoiceConversationPill } from "../voice-input/VoiceConversationPill";
+import {
+  useVoiceConversation,
+  type VoiceConversationReply,
+} from "../voice-input/useVoiceConversation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
@@ -226,6 +232,8 @@ export interface ThreadComposerProps {
   readonly sendAccessory?: ReactNode;
   /** Text the user pasted, with the draft before the paste, for link previews. */
   readonly onPastedText?: (pastedText: string, draftBefore: string) => void;
+  /** Reads the agent's replies aloud during a hands-free voice conversation. */
+  readonly voiceReply?: VoiceConversationReply | null;
 }
 
 const COMPOSER_ATTACHMENT_ENTERING =
@@ -801,13 +809,44 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       (await handleSend(undefined, draft)) !== true
     ) {
       draft.restore();
+      return false;
     }
+    return true;
   });
-  const finishAndSendVoice = async () => {
+  const finishAndSendVoice = async (): Promise<VoiceSendOutcome> => {
     if (voiceInput.liveDraft) await inputRef.current?.flushPendingInput(true);
     const draft = await voiceInput.finishForSend();
-    if (draft !== null) await sendVoiceDraft(composerDraftKey, draft);
+    if (draft === null || draft.text.trim() === "") {
+      draft?.restore();
+      return "empty";
+    }
+    return (await sendVoiceDraft(composerDraftKey, draft)) ? "sent" : "failed";
   };
+  const voiceConversation = useVoiceConversation({
+    threadKey:
+      PERSONAL_SHELL && !props.isDraft
+        ? scopedThreadKey(props.environmentId, props.selectedThread.id)
+        : null,
+    canListen:
+      voiceInput.isAvailable &&
+      !props.hidden &&
+      canSubmit &&
+      queuedEdit === null &&
+      (voicePhase === "idle" || voicePhase === "error"),
+    busy: props.activeThreadBusy,
+    dictationPhase: voicePhase,
+    startDictation: voiceInput.startLive,
+    cancelDictation: voiceInput.cancel,
+    finishAndSend: finishAndSendVoice,
+    readTranscript: voiceInput.readPartialText,
+    subscribeLevel: voiceInput.subscribeLevel,
+    reply: props.voiceReply ?? null,
+    onUnavailable: () =>
+      Dialog.alert(
+        gt("Voice conversation unavailable"),
+        gt("Dictation isn't available in this thread right now."),
+      ),
+  });
   const handledSendRequest = useRef<typeof sendRequest>(null);
   const sendCapturedDraft = useEffectEvent((request: NonNullable<typeof sendRequest>) => {
     if (handledSendRequest.current === request) return;
@@ -1090,6 +1129,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       >
         {props.draftControls}
         {props.topAccessory}
+        <VoiceConversationPill
+          status={voiceConversation.status}
+          openingMic={voiceConversation.openingMic}
+          onStop={voiceConversation.stop}
+        />
         {!voiceInput.isBusy && (
           <RecoveredDictation
             words={voiceInput.recovered}
