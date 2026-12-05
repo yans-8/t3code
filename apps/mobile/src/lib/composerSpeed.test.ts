@@ -1,6 +1,6 @@
 import { ProviderInstanceId, type ProviderOptionDescriptor } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { composerSpeed, withComposerSpeed } from "./composerSpeed";
+import { composerModelDescriptors, composerSpeed, withComposerSpeed } from "./composerSpeed";
 import { resolveProviderOptionDescriptors, withSupportedResponseSpeed } from "./providerOptions";
 
 describe("composer speed", () => {
@@ -102,6 +102,34 @@ describe("composer speed", () => {
       ],
       current: { id: false, kind: "standard" },
     });
+  });
+
+  it("keeps Standard-only and multi-speed options out of the model selector, regardless of descriptor order", () => {
+    const reasoning = {
+      id: "reasoning_effort",
+      label: "Reasoning",
+      type: "select",
+      options: [{ id: "high", label: "High" }],
+    } as const satisfies ProviderOptionDescriptor;
+    for (const options of [serviceTier.options.slice(0, 1), serviceTier.options.slice(0, 2)]) {
+      const speed = { ...serviceTier, options };
+      const descriptors = [speed, reasoning];
+      expect(composerModelDescriptors(descriptors)).toEqual([reasoning]);
+      expect(composerSpeed(descriptors)?.current.kind).toBe("standard");
+    }
+    expect(
+      composerModelDescriptors([
+        { ...serviceTier, options: serviceTier.options.slice(0, 2) },
+        { id: "fastMode", label: "Fast", type: "boolean" },
+        reasoning,
+      ]),
+    ).toEqual([reasoning]);
+  });
+
+  it("recognizes the fast alias used by the Mac selector", () => {
+    const fast = { ...serviceTier, id: "fast", options: serviceTier.options.slice(0, 2) };
+    expect(composerSpeed([fast])?.current.kind).toBe("standard");
+    expect(composerModelDescriptors([fast])).toEqual([]);
   });
 
   it("keeps unfamiliar tiers in the model picker", () => {

@@ -14,7 +14,7 @@ import {
 import type { ModelOption } from "../lib/modelOptions";
 import type { HoldPreset } from "../features/threads/composer-hold-presets";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
-import { composerSpeed, withComposerSpeed } from "../lib/composerSpeed";
+import { composerModelDescriptors, composerSpeed, withComposerSpeed } from "../lib/composerSpeed";
 import { Menu } from "./ui/Menu";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
@@ -44,9 +44,7 @@ export function ComposerModelControl(props: {
     selections: props.selection?.options,
   });
   const speed = composerSpeed(descriptors);
-  const modelDescriptors = speed
-    ? descriptors.filter((descriptor) => descriptor.id !== speed.id)
-    : descriptors;
+  const modelDescriptors = composerModelDescriptors(descriptors);
   const promptTraits = getPromptControlledTraits(modelDescriptors, props.prompt);
   const traitSummary = (options: typeof modelDescriptors) =>
     props.provider

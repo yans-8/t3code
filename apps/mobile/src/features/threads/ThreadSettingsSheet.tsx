@@ -47,7 +47,7 @@ import {
   applyProviderOptionSelection,
   resolveProviderOptionDescriptors,
 } from "../../lib/providerOptions";
-import { composerSpeed } from "../../lib/composerSpeed";
+import { composerModelDescriptors } from "../../lib/composerSpeed";
 import {
   rememberModelOptions,
   withRememberedModelOptions,
@@ -314,7 +314,8 @@ export function ThreadSettingsPickerScreen(
   };
 
   const descriptors = props.optionDescriptors;
-  const promptTraits = getPromptControlledTraits(descriptors, props.prompt);
+  const modelDescriptors = composerModelDescriptors(descriptors);
+  const promptTraits = getPromptControlledTraits(modelDescriptors, props.prompt);
   const reportedModelSelection = props.reportedModelSelection ?? null;
 
   const applyOption = (id: string, value: string | boolean) => {
@@ -373,7 +374,6 @@ export function ThreadSettingsPickerScreen(
     }));
   };
 
-  const speed = composerSpeed(descriptors);
   const reasoning = descriptors.find(
     (descriptor): descriptor is SelectDescriptor =>
       descriptor.type === "select" && descriptor.id === promptTraits.primarySelectDescriptor?.id,
@@ -382,7 +382,7 @@ export function ThreadSettingsPickerScreen(
   const otherDescriptors = descriptors.filter(
     (descriptor) =>
       descriptor.id !== reasoning?.id &&
-      (props.showSpeed === true || descriptor.id !== speed?.id) &&
+      (props.showSpeed === true || modelDescriptors.includes(descriptor)) &&
       // A hidden Ultracode still shows while it is on, so it can be turned off.
       !(hideUltracode && descriptor.id === "ultracode" && descriptor.currentValue !== true),
   );

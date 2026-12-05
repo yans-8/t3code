@@ -1,4 +1,4 @@
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useMemo, useState } from "react";
 import { useGT } from "gt-react-native";
 import type { AssistantCitation } from "@t3tools/contracts";
@@ -15,6 +15,8 @@ import {
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
+import { useWorkspaceSettledContentWidth } from "../features/layout/workspace-content-width";
+import { defaultChatTableGrid } from "./chatTableResponsive";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { ChatTableRowMenu } from "./ChatTableRowMenu";
 import { CompactChatGrid } from "./CompactChatGrid";
@@ -93,7 +95,7 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
 
 function SelectableMarkdownBody(props: SelectableMarkdownTextProps) {
   const split = useMemo(() => {
-    if (!props.chatTables || Platform.OS !== "ios" || Platform.isPad) return null;
+    if (!props.chatTables || Platform.OS !== "ios") return null;
     const blocks = splitChatTables(props.markdown);
     return blocks ? { blocks, definitions: markdownReferenceDefinitions(props.markdown) } : null;
   }, [props.chatTables, props.markdown]);
@@ -177,7 +179,12 @@ function ChatTable({
   readonly definitions: readonly string[];
   readonly textProps: SelectableMarkdownTextProps;
 }) {
-  const [grid, setGrid] = useState(false);
+  const { width: windowWidth } = useWindowDimensions();
+  const paneWidth = useWorkspaceSettledContentWidth();
+  const [measuredGrid, setMeasuredGrid] = useState<boolean | null>(null);
+  const autoGrid = measuredGrid ?? defaultChatTableGrid((paneWidth ?? windowWidth) - 32);
+  const [override, setOverride] = useState<{ autoGrid: boolean; grid: boolean } | null>(null);
+  const grid = override?.autoGrid === autoGrid ? override.grid : autoGrid;
   const gt = useGT();
   const { textStyle } = textProps;
   const { themeAppearance } = useAppearancePreferences();
@@ -186,11 +193,19 @@ function ChatTable({
     ...chatTableLabelColors(themeAppearance, index),
   }));
   return (
-    <View style={{ marginBottom: 8 }}>
+    <View
+      style={{ marginBottom: 8 }}
+      onLayout={({ nativeEvent }) => {
+        if (nativeEvent.layout.width <= 0) return;
+        const next = defaultChatTableGrid(nativeEvent.layout.width);
+        setMeasuredGrid(next);
+        setOverride((current) => (current?.autoGrid === next ? current : null));
+      }}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: grid }}
-        onPress={() => setGrid((current) => !current)}
+        onPress={() => setOverride({ autoGrid, grid: !grid })}
         style={{
           minHeight: 44,
           alignSelf: "flex-end",

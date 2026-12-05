@@ -17,7 +17,7 @@ export function composerSpeed(descriptors: ReadonlyArray<ProviderOptionDescripto
 } | null {
   const serviceTier = descriptors.find(
     (descriptor) =>
-      (descriptor.id === "serviceTier" || descriptor.id === "speed") &&
+      (descriptor.id === "serviceTier" || descriptor.id === "speed" || descriptor.id === "fast") &&
       descriptor.type === "select",
   );
   if (serviceTier?.type === "select") {
@@ -29,7 +29,12 @@ export function composerSpeed(descriptors: ReadonlyArray<ProviderOptionDescripto
       return [];
     });
     const standard = choices.find((choice) => choice.kind === "standard");
-    if (standard && choices.length === 2 && choices.length === serviceTier.options.length) {
+    if (
+      standard &&
+      choices.length > 0 &&
+      choices.length <= 2 &&
+      choices.length === serviceTier.options.length
+    ) {
       const value = getProviderOptionCurrentValue(serviceTier);
       const current = choices.find((choice) => choice.id === value) ?? standard;
       return { id: serviceTier.id, choices, current };
@@ -37,7 +42,8 @@ export function composerSpeed(descriptors: ReadonlyArray<ProviderOptionDescripto
   }
 
   const fastMode = descriptors.find(
-    (descriptor) => descriptor.id === "fastMode" && descriptor.type === "boolean",
+    (descriptor) =>
+      (descriptor.id === "fastMode" || descriptor.id === "fast") && descriptor.type === "boolean",
   );
   if (!fastMode) return null;
   const standard = { id: false, kind: "standard" } as const;
@@ -55,4 +61,9 @@ export function withComposerSpeed(
   value: ProviderOptionSelection["value"],
 ): ReadonlyArray<ProviderOptionSelection> {
   return [...(selection?.options ?? []).filter((option) => option.id !== id), { id, value }];
+}
+
+/** Speed controls belong to the bolt even when the provider only advertises Standard. */
+export function composerModelDescriptors(descriptors: ReadonlyArray<ProviderOptionDescriptor>) {
+  return descriptors.filter((descriptor) => composerSpeed([descriptor]) === null);
 }

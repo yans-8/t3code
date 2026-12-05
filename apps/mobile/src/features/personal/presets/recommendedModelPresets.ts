@@ -53,7 +53,7 @@ function presetMode(name: string): Mode | undefined {
 }
 
 export function isSpeedOption(id: string) {
-  return id === "serviceTier" || id === "fastMode" || id === "speed";
+  return id === "serviceTier" || id === "fastMode" || id === "speed" || id === "fast";
 }
 
 /** Speed belongs to the bolt, so preset matching ignores it. */

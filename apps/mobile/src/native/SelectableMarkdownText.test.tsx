@@ -1,7 +1,12 @@
-import { act, type ReactNode } from "react";
+import { act, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { SelectableMarkdownText } from "./SelectableMarkdownText";
+import { defaultChatTableGrid } from "./chatTableResponsive";
+
+const layoutHandlers = vi.hoisted(
+  () => new Set<(event: { nativeEvent: { layout: { width: number } } }) => void>(),
+);
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios", isPad: false },
@@ -42,9 +47,24 @@ vi.mock("react-native", () => ({
       {children}
     </span>
   ),
-  View: ({ children, style }: { children: ReactNode; style?: { width?: string } }) => (
-    <div data-width={style?.width}>{children}</div>
-  ),
+  View: ({
+    children,
+    style,
+    onLayout,
+  }: {
+    children: ReactNode;
+    style?: { width?: string };
+    onLayout?: (event: { nativeEvent: { layout: { width: number } } }) => void;
+  }) => {
+    useEffect(() => {
+      if (!onLayout) return;
+      layoutHandlers.add(onLayout);
+      return () => {
+        layoutHandlers.delete(onLayout);
+      };
+    }, [onLayout]);
+    return <div data-width={style?.width}>{children}</div>;
+  },
 }));
 vi.mock("react-native-reanimated", () => ({
   default: {
@@ -237,6 +257,59 @@ it("quotes a chat table row from its long-press menu in both views", () => {
     expect(onReplyTableRow).toHaveBeenLastCalledWith(
       "> Deal: Lola · Status: waiting · Next: Call\n\n",
     );
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("defaults to grid in wide panes and stacked in narrow panes, resetting manual overrides at a width-class change", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const table = "| App | Status |\n| --- | --- |\n| VLC | Keep |";
+  try {
+    act(() =>
+      root.render(
+        <SelectableMarkdownText
+          chatTables
+          markdown={table}
+          textStyle={
+            { linkColor: "#abc", fontSize: 14 } as Parameters<
+              typeof SelectableMarkdownText
+            >[0]["textStyle"]
+          }
+        />,
+      ),
+    );
+    const toggle = () =>
+      [...container.querySelectorAll("button")].find((button) =>
+        /View grid|View stacked rows/.test(button.textContent ?? ""),
+      )!;
+    const width = (value: number) =>
+      act(() => {
+        for (const handler of layoutHandlers)
+          handler({ nativeEvent: { layout: { width: value } } });
+      });
+    expect(defaultChatTableGrid(466)).toBe(false);
+    expect(defaultChatTableGrid(519)).toBe(false);
+    expect(defaultChatTableGrid(520)).toBe(true);
+    expect(defaultChatTableGrid(740)).toBe(true);
+    expect(toggle().textContent).toBe("View grid");
+    width(720);
+    expect(toggle().textContent).toBe("View stacked rows");
+    act(() => toggle().click());
+    expect(toggle().textContent).toBe("View grid");
+    width(680);
+    expect(toggle().textContent).toBe("View grid");
+    width(390);
+    expect(toggle().textContent).toBe("View grid");
+    act(() => toggle().click());
+    expect(toggle().textContent).toBe("View stacked rows");
+    width(720);
+    expect(toggle().textContent).toBe("View stacked rows");
+    width(400);
+    expect(toggle().textContent).toBe("View grid");
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();
