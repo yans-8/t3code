@@ -12120,7 +12120,7 @@
   ],
   "d7945feab13f1a3d": "New thread on branch",
   "6a97fd3aaafa6dce": "Filter by project",
-  "48535afd0de35eb2": "Reorder or hide items in the thread right-click menu. Items that do not apply to a thread stay out of its menu. Rename, Archive and Delete can move but not hide. The command palette keeps every action.",
+  "878bdb1e93c36635": "Reorder or hide items in the thread right-click menu. Items that do not apply to a thread stay out of its menu. Rename can move but not hide. The command palette keeps every action.",
   "a197c14512aba13b": "Reset thread menu order and visibility",
   "437e3c6005f8c6c0": "Thread menu items, top first",
   "06b1a84395629343": "Show {name} in the menu",

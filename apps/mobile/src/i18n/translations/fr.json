@@ -5890,7 +5890,7 @@
   "a31d477b13dbe6b5": "Read aloud button",
   "f6177644927da300": "Show a quick speaker button on assistant replies.",
   "7dd8eb2b755c22fd": "Thread menu",
-  "4d0915ec05a175f6": "The thread actions menu, top first. Items that do not apply to a thread stay out of its menu. Rename, Archive and Delete can move but not hide.",
+  "6f5d8a28cd2167ae": "The thread actions menu, top first. Items that do not apply to a thread stay out of its menu. Rename can move but not hide.",
   "2b321d884f46009a": "Customize thread menu",
   "1f63f68682de21a4": "Shown in main menu above · Overflow below",
   "d56b2743658fdb1e": "Hidden",
