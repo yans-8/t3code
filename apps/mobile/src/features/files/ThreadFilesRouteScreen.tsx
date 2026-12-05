@@ -2,7 +2,7 @@ import { FileContentSearch, useFileSearchMenu } from "./FileContentSearch";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
-import { environmentSession } from "../../state/session";
+import { environmentSession, useEnvironmentScope } from "../../state/session";
 import {
   StackActions,
   useNavigation,
@@ -10,12 +10,13 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
-import { type ComponentProps, type ReactNode, useId, useMemo, useState } from "react";
-import { Platform, View } from "react-native";
+import { type ComponentProps, type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { Platform, Pressable, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AssetResource,
+  AuthFilesystemWriteScope,
   EnvironmentId,
   ProjectReadFileError,
   type ProjectReadFileResult,
@@ -63,6 +64,8 @@ import {
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { ThreadRouteScreen } from "../threads/ThreadRouteScreen";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
+import { MarkdownFileEditor } from "./MarkdownFileEditor";
+import { AppText as Text } from "../../components/ui/AppText";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { FileTreeBrowser } from "./FileTreeBrowser";
 import { useFileTreeEntries } from "./useFileTreeEntries";
@@ -226,7 +229,8 @@ function normalizeRouteLine(value: string | null): number | null {
 
 function defaultViewMode(path: string | null): FileViewMode {
   return path !== null &&
-    (isWorkspaceBrowserPreviewPath(path) ||
+    (isMarkdownPreviewFile(path) ||
+      isWorkspaceBrowserPreviewPath(path) ||
       isWorkspaceImagePreviewPath(path) ||
       isVideoPreviewFile(path) ||
       isAudioPreviewFile(path) ||
@@ -278,6 +282,7 @@ function FileContent(props: {
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
   readonly initialLine: number | null;
+  readonly onVisibleLine?: (line: number) => void;
   readonly truncated: boolean;
   /** Renders Markdown in lazily parsed chunks; set for files past the 1 MB preview. */
   readonly selectable: boolean;
@@ -377,6 +382,9 @@ function FileContent(props: {
           cwd={props.cwd}
           environmentId={props.environmentId}
           markdown={props.fileContents}
+          initialLine={props.initialLine}
+          onVisibleLine={props.onVisibleLine}
+          outline
           relativePath={props.relativePath}
           threadId={props.threadId}
           onRefresh={props.onRefresh}
@@ -387,7 +395,8 @@ function FileContent(props: {
           contents={props.fileContents}
           path={props.relativePath}
           initialLine={props.initialLine}
-          headerInsetTop={props.truncated ? 0 : undefined}
+          onVisibleLine={props.onVisibleLine}
+          headerInsetTop={props.truncated || isMarkdown ? 0 : undefined}
           selectable={props.selectable}
           onRefresh={props.onRefresh}
         />
@@ -726,6 +735,15 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     readonly mode: FileViewMode;
     readonly targetLine: number | null;
   } | null>(null);
+  const [entryLine, setEntryLine] = useState<{
+    path: string;
+    target: number | null;
+    line: number;
+  } | null>(null);
+  const visibleLine = useRef<{ path: string; target: number | null; line: number } | null>(null);
+  const [editingPath, setEditingPath] = useState<string | null>(null);
+  const canWrite = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
+  const topInset = useContentTopInset();
   const [textSelectionPath, setTextSelectionPath] = useState<string | null>(null);
   const [previewRevision, setPreviewRevision] = useState(0);
   const previewKey = JSON.stringify([environmentId, cwd, relativePath, previewRevision]);
@@ -746,6 +764,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       isAudioFile ||
       isEpubFile ||
       filePreviewDelimiter({ name: relativePath }) !== null);
+  const isMarkdown = relativePath !== null && isMarkdownPreviewFile(relativePath);
   const activeMode =
     relativePath !== null &&
     modeOverride?.path === relativePath &&
@@ -756,6 +775,25 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         : defaultViewMode(relativePath);
   const resolvedActiveMode =
     isVideoFile || isAudioFile || isEpubFile ? "preview" : canPreview ? activeMode : "source";
+  const switchMode = (mode: FileViewMode) => {
+    if (relativePath === null || mode === resolvedActiveMode) return;
+    if (isMarkdown) {
+      const current = visibleLine.current;
+      setEntryLine({
+        path: relativePath,
+        target: targetLine,
+        line:
+          current?.path === relativePath && current.target === targetLine
+            ? current.line
+            : (targetLine ?? 1),
+      });
+    }
+    setModeOverride({ path: relativePath, targetLine, mode });
+  };
+  const initialLine =
+    entryLine?.path === relativePath && entryLine?.target === targetLine
+      ? entryLine.line
+      : targetLine;
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
   const needsFileContents = needsWorkspaceFileContents({
     relativePath,
@@ -949,7 +987,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
 
   const fileMenuActions = (() => {
     if (relativePath === null) return [];
-    const canToggleMode = canPreview && !isImageFile && !isVideoFile && !isAudioFile && !isEpubFile;
+    const canToggleMode =
+      !isMarkdown && canPreview && !isImageFile && !isVideoFile && !isAudioFile && !isEpubFile;
     return [
       canToggleMode
         ? ({
@@ -1197,6 +1236,37 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         actions={fileMenuActions}
       />
       <ScreenContent>
+        {isMarkdown && fileContents !== null && (
+          <View
+            style={{ paddingTop: topInset }}
+            className="bg-sheet border-b border-border flex-row items-center gap-2 px-4"
+          >
+            {(["preview", "source"] as const).map((mode) => (
+              <Pressable
+                key={mode}
+                accessibilityRole="button"
+                accessibilityState={{ selected: resolvedActiveMode === mode }}
+                onPress={() => switchMode(mode)}
+                className={`min-h-11 px-4 justify-center ${resolvedActiveMode === mode ? "bg-primary/10" : ""}`}
+              >
+                <Text className="text-sm font-t3-medium text-foreground">
+                  {mode === "preview"
+                    ? gt("Read")
+                    : gt("Source", { $context: "file view mode, raw source text" })}
+                </Text>
+              </Pressable>
+            ))}
+            {canWrite && !fileTruncated && !needsDecodedText && fileData?.truncated !== true ? (
+              <Pressable
+                accessibilityRole="button"
+                className="ml-auto min-h-11 justify-center px-3"
+                onPress={() => setEditingPath(relativePath)}
+              >
+                <Text className="text-sm font-t3-medium text-foreground">{gt("Edit")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
         <FileContent
           key={previewKey}
           activeMode={resolvedActiveMode}
@@ -1210,7 +1280,14 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           resolveVideoUri={assetPreview.refresh}
           fileContents={fileContents}
           fileError={decodedTextPending ? null : fileQuery.error}
-          initialLine={targetLine}
+          initialLine={initialLine}
+          onVisibleLine={
+            isMarkdown
+              ? (line) => {
+                  visibleLine.current = { path: relativePath, target: targetLine, line };
+                }
+              : undefined
+          }
           relativePath={relativePath}
           threadId={threadId}
           truncated={fileTruncated}
@@ -1221,6 +1298,25 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           }}
         />
       </ScreenContent>
+      {editingPath === relativePath &&
+      isMarkdown &&
+      fileContents !== null &&
+      !fileTruncated &&
+      !needsDecodedText &&
+      fileData?.truncated !== true ? (
+        <MarkdownFileEditor
+          key={relativePath}
+          contents={fileContents}
+          cwd={cwd}
+          environmentId={environmentId}
+          relativePath={relativePath}
+          canWrite={canWrite}
+          onClose={() => setEditingPath(null)}
+          onSaved={async () => {
+            setEditingPath(null);
+          }}
+        />
+      ) : null}
       <FilePreviewModal
         source={fullScreenPreview}
         onRequestClose={() => setFullScreenPreview(null)}

@@ -51,6 +51,7 @@ interface SourceFileSurfaceProps {
   readonly path: string;
   readonly embedded?: boolean;
   readonly initialLine?: number | null;
+  readonly onVisibleLine?: (line: number) => void;
   readonly headerInsetTop?: number;
   readonly selectable?: boolean;
   readonly onLongPressLine?: (line: number) => void;
@@ -265,7 +266,8 @@ function NativeSourceFileSurface(
 }
 
 function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
-  const usesAutomaticInsets = Platform.OS === "ios" && !props.embedded;
+  const usesAutomaticInsets =
+    Platform.OS === "ios" && !props.embedded && props.headerInsetTop !== 0;
   const appTheme = useUniwindTheme();
   const foreground = appTheme["--color-foreground"];
   const { codeSurface, codeWordBreak, monoFontFamily } = useAppearanceCodeSurface();
@@ -393,6 +395,10 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
   const list = (
     <LegendList
       ref={listRef}
+      onViewableItemsChanged={({ viewableItems }) => {
+        const first = viewableItems.find((item) => item.isViewable);
+        if (first?.index != null) props.onVisibleLine?.(first.index + 1);
+      }}
       // An embedded viewer sits inside another screen's scroll surface.
       renderScrollComponent={props.embedded ? undefined : NativeScrollView}
       contentInsetAdjustmentBehavior={usesAutomaticInsets ? "automatic" : "never"}
@@ -458,7 +464,7 @@ export function SourceFileSurface(props: SourceFileSurfaceProps) {
   const NativeView = resolveNativeReviewDiffView();
   const { codeWordBreak } = useAppearanceCodeSurface();
   const surface =
-    NativeView && !codeWordBreak && !props.selectable ? (
+    NativeView && !codeWordBreak && !props.selectable && !props.onVisibleLine ? (
       <NativeSourceFileSurface {...props} NativeView={NativeView} />
     ) : (
       <JavaScriptSourceFileSurface {...props} />

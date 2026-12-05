@@ -10,6 +10,7 @@ import {
   buildMarkdownFootnotesSection,
   findFootnoteRefChunkIndex,
   joinMarkdownChunks,
+  markdownFileHeadings,
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
   prepareMarkdownChunk,
   splitMarkdown,
@@ -775,5 +776,20 @@ describe("chunked Markdown footnotes", () => {
     // The unreferenced `[^a]` definition is dropped when the section renders.
     const section = buildMarkdownFootnotesSection(definitions, footnotes)!.text;
     expect(section.startsWith("[^1] [^2]\n\n")).toBe(true);
+  });
+});
+
+describe("Markdown file reader sections", () => {
+  it("splits at real headings and preserves exact source lines and table blocks", () => {
+    const text =
+      "# Top\nIntro\n\n```md\n# not a heading\n```\n\n## **Second**\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n### Third\nEnd";
+    const { chunks } = splitMarkdown(text, undefined, true);
+    expect(joinMarkdownChunks(chunks)).toBe(text);
+    expect(markdownFileHeadings(chunks)).toEqual([
+      { title: "Top", level: 1, line: 1, chunk: 0, ordinal: 0 },
+      { title: "Second", level: 2, line: 8, chunk: 1, ordinal: 0 },
+      { title: "Third", level: 3, line: 14, chunk: 2, ordinal: 0 },
+    ]);
+    expect(chunks[1]?.text).toContain("| 1 | 2 |");
   });
 });

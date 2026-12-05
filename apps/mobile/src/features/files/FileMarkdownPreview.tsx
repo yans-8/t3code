@@ -4,15 +4,17 @@ import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource"
 import { getBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { View } from "react-native";
-import { LegendList } from "@legendapp/list/react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import {
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
   splitMarkdown,
+  markdownFileHeadings,
   withMarkdownDefinitions,
 } from "@t3tools/shared/markdownChunks";
+import { useContentBottomInset } from "../../components/ui/useBarInset";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
@@ -97,7 +99,11 @@ export function FileMarkdownPreview(props: {
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
   readonly onRefresh?: () => Promise<void> | void;
+  readonly initialLine?: number | null;
+  readonly onVisibleLine?: (line: number) => void;
+  readonly outline?: boolean;
 }) {
+  const bottomInset = useContentBottomInset();
   const navigation = useNavigation();
   const gt = useGT();
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
@@ -268,10 +274,30 @@ export function FileMarkdownPreview(props: {
       <VideoPreviewModal source={expandedVideo} onRequestClose={() => setExpandedVideo(null)} />
     </>
   );
-  const markdown = maskMarkdownFrontmatter(props.markdown);
+  const { chunks, definitions } = useMemo(
+    () => splitMarkdown(maskMarkdownFrontmatter(props.markdown), undefined, Boolean(props.outline)),
+    [props.markdown, props.outline],
+  );
+  const headings = useMemo(
+    () => (props.outline ? markdownFileHeadings(chunks) : []),
+    [chunks, props.outline],
+  );
+  const starts = useMemo(() => {
+    const result: number[] = [];
+    let line = 1;
+    for (const chunk of chunks) {
+      result.push(line);
+      line += chunk.lines;
+    }
+    return result;
+  }, [chunks]);
+  const listRef = useRef<LegendListRef>(null);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const initialIndex = Math.max(
+    0,
+    starts.findLastIndex((line) => line <= (props.initialLine ?? 1)),
+  );
 
-  // Only chunks near the viewport mount, so only they pay for the JS rewrites and native parse.
-  const { chunks, definitions } = splitMarkdown(markdown);
   if (chunks.some((chunk) => chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS)) {
     return (
       <SourceFileSurface
@@ -283,9 +309,57 @@ export function FileMarkdownPreview(props: {
   }
   return (
     <View className="flex-1 bg-sheet">
+      {props.outline && headings.length > 0 ? (
+        <View className="border-b border-border bg-sheet px-4">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: outlineOpen }}
+            onPress={() => setOutlineOpen(!outlineOpen)}
+            className="min-h-11 justify-center"
+          >
+            <Text className="text-sm font-t3-medium text-foreground">
+              {gt("Outline")} {outlineOpen ? "▴" : "▾"}
+            </Text>
+          </Pressable>
+          {outlineOpen ? (
+            <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled">
+              {headings.map((heading) => (
+                <Pressable
+                  key={heading.line}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setOutlineOpen(false);
+                    props.onVisibleLine?.(heading.line);
+                    void listRef.current?.scrollToIndex({
+                      index: heading.chunk,
+                      animated: false,
+                      viewPosition: 0,
+                    });
+                  }}
+                  style={{
+                    paddingLeft: (heading.level - 1) * 12,
+                    minHeight: 44,
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text className="text-sm text-foreground" numberOfLines={2}>
+                    {heading.title}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+      ) : null}
       <LegendList
+        ref={listRef}
+        initialScrollIndex={initialIndex}
+        onViewableItemsChanged={({ viewableItems }) => {
+          const first = viewableItems.find((item) => item.isViewable);
+          if (first?.index != null) props.onVisibleLine?.(starts[first.index] ?? 1);
+        }}
         renderScrollComponent={NativeScrollView}
-        contentInsetAdjustmentBehavior="automatic"
+        contentInsetAdjustmentBehavior={props.outline ? "never" : "automatic"}
         refreshControl={refreshControl}
         data={chunks}
         keyExtractor={(_chunk, index) => String(index)}
@@ -295,7 +369,11 @@ export function FileMarkdownPreview(props: {
           chunks.length
         }
         recycleItems={false}
-        contentContainerStyle={{ paddingHorizontal: 18, paddingVertical: 18 }}
+        contentContainerStyle={{
+          paddingHorizontal: 18,
+          paddingTop: 18,
+          paddingBottom: 18 + (props.outline ? bottomInset : 0),
+        }}
         ItemSeparatorComponent={ChunkSeparator}
         renderItem={({ item }) => (
           <View className="mx-auto w-full max-w-[760px]">

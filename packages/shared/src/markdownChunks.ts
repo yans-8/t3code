@@ -438,7 +438,11 @@ export interface SplitMarkdown {
  * definitions and footnote definitions are collected so references resolve across pieces;
  * duplicate heading slugs still restart per piece.
  */
-export function splitMarkdown(text: string, targetChars = CHUNK_TARGET_CHARS): SplitMarkdown {
+export function splitMarkdown(
+  text: string,
+  targetChars = CHUNK_TARGET_CHARS,
+  splitAtHeadings = false,
+): SplitMarkdown {
   const mayHaveFootnotes = text.includes("[^") && text.includes("]:");
   const chunks: MarkdownChunk[] = [];
   const chunkLineRanges: Array<readonly [start: number, end: number]> = [];
@@ -577,7 +581,8 @@ export function splitMarkdown(text: string, targetChars = CHUNK_TARGET_CHARS): S
         if (chars >= WRAPPED_MAX_CHARS) openWrappers = 0;
         const cutPoint =
           !ambiguousHtml &&
-          chars >= targetChars &&
+          (chars >= targetChars ||
+            (splitAtHeadings && lineIndex > chunkStartLine && ATX_HEADING.test(line))) &&
           ((line.startsWith("#") && ATX_HEADING.test(line)) ||
             (afterBlankLine && BLOCK_START.test(line) && !LIST_ITEM.test(line)));
         if (cutPoint && openWrappers === 0) flush(lineIndex);
@@ -815,6 +820,54 @@ export function splitMarkdown(text: string, targetChars = CHUNK_TARGET_CHARS): S
   return footnotes
     ? { chunks, definitions: definitions.join("\n"), footnotes }
     : { chunks, definitions: definitions.join("\n") };
+}
+
+/** Source lines and per-chunk ordinals for the file reader's outline. */
+export interface MarkdownFileHeading {
+  readonly title: string;
+  readonly level: number;
+  readonly line: number;
+  readonly chunk: number;
+  readonly ordinal: number;
+}
+
+export function markdownFileHeadings(chunks: readonly MarkdownChunk[]): MarkdownFileHeading[] {
+  const headings: MarkdownFileHeading[] = [];
+  let precedingLines = 0;
+  for (const [chunkIndex, chunk] of chunks.entries()) {
+    let ordinal = 0;
+    if (chunk.text.length <= LARGE_MARKDOWN_CHUNK_MAX_CHARS) {
+      const tree = flowParser.parse(
+        chunkIndex === 0 ? maskMarkdownFrontmatter(chunk.text) : chunk.text,
+      );
+      const visit = (node: (typeof tree)["children"][number]) => {
+        if (node.type === "heading" && node.position) {
+          const text = (child: (typeof node)["children"][number]): string =>
+            "value" in child
+              ? child.value
+              : "children" in child
+                ? child.children.map(text).join("")
+                : "alt" in child
+                  ? (child.alt ?? "")
+                  : "";
+          headings.push({
+            title: node.children.map(text).join("").trim(),
+            level: node.depth,
+            line: precedingLines + node.position.start.line,
+            chunk: chunkIndex,
+            ordinal: ordinal++,
+          });
+        }
+        if (node.type === "blockquote") node.children.forEach(visit);
+        if (node.type === "list") {
+          for (const item of node.children) item.children.forEach(visit);
+        }
+      };
+      tree.children.forEach(visit);
+    }
+    precedingLines += chunk.lines;
+  }
+  return headings;
 }
 
 export function joinMarkdownChunks(chunks: readonly MarkdownChunk[]): string {
