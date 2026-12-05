@@ -3,9 +3,9 @@ import { msg } from "gt-react-native";
 export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
 /**
  * Built, but left out of the upstream tab bar: workflows are a soft launch on web, and the
- * personal tabs (Needs you, Session, Today) are listed only by the personal shell.
+ * personal tabs (Needs you, Session) are listed only by the personal shell.
  */
-type UnlistedTab = "workflows" | "needsYou" | "session" | "today";
+type UnlistedTab = "workflows" | "needsYou" | "session";
 export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
 
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
@@ -38,7 +38,6 @@ export const NAVIGATION_TAB_LABELS: Readonly<Record<NavigationTab, string>> = {
   usage: msg("Usage", { $context: "navigation tab, provider usage limits" }),
   needsYou: msg("Needs you", { $context: "navigation tab, threads waiting on the user" }),
   session: msg("Session", { $context: "navigation tab, session mode" }),
-  today: msg("Today", { $context: "navigation tab, end-of-day summary and recordings" }),
 };
 
 function isNavigationTab(value: unknown): value is NavigationTab {

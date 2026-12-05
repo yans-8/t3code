@@ -4,10 +4,15 @@ export { readSessionPlate, plateLaneIdentity, type SessionPlate } from "./sessio
  * Session mode, shared by web and mobile: a coordinator thread pins its plate, and the threads
  * tagged with its session open beside it as lanes. Everything here is pure; the clients render.
  */
-import { type OrchestrationV2ProjectedTurnItem, sessionThreadTag } from "@t3tools/contracts";
+import {
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2RunStatus,
+  SESSION_COORDINATOR_TAG,
+  sessionThreadTag,
+} from "@t3tools/contracts";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
-import type { EnvironmentThreadShell } from "../state/models.ts";
+import { type EnvironmentThreadShell, threadRuntimeIsActive } from "../state/models.ts";
 
 /**
  * Side-by-side lanes: Mac and web with a mouse, or an iPad. A phone pages one lane at a time.
@@ -409,4 +414,70 @@ export function windowLastExchange<T>(
   const earlierCount = visible.slice(0, start).filter(options.isMessage).length;
   if (earlierCount === 0) return { entries: visible, earlierCount: 0 };
   return { entries: visible.slice(start), earlierCount };
+}
+
+/** A fresh coordinator starts its reply with this when the live Plate has no items. */
+const SESSION_PLATE_EMPTY_MARKER = "<!-- t3:plate-empty -->";
+
+/**
+ * The first message of a fresh Atlas session: the usual start prompt, plus the instruction to
+ * publish only the current Plate while the open lanes of `sourceThreadId` stay put until the
+ * client moves them.
+ */
+export function freshAtlasSessionPrompt(startPrompt: string, sourceThreadId: string): string {
+  return (
+    (startPrompt.trim() || "Start Atlas in Session mode.") +
+    "\n\nLoad the current Atlas Plate. Read the existing open lanes tagged session:" +
+    sourceThreadId +
+    " so the Plate can mark work already open. T3 will move the lanes after your reply. " +
+    "Publish the current Plate only. Do not start or change lanes or Atlas records. " +
+    `If the live Plate is empty, start your reply with ${SESSION_PLATE_EMPTY_MARKER} and say so.`
+  );
+}
+
+type FreshSessionSource = Pick<EnvironmentThreadShell, "archivedAt" | "deletedAt" | "runtime"> & {
+  readonly source: { readonly tags?: ReadonlyArray<string> | undefined };
+};
+
+/**
+ * Whether a coordinator can hand its open lanes to a fresh Atlas session: it must be a live,
+ * tagged coordinator ("unavailable" otherwise) that is not working ("busy").
+ */
+export function freshAtlasSessionReadiness(
+  coordinator: FreshSessionSource | null,
+): "ready" | "busy" | "unavailable" {
+  if (
+    coordinator === null ||
+    coordinator.archivedAt !== null ||
+    coordinator.deletedAt !== null ||
+    coordinator.source.tags?.includes(SESSION_COORDINATOR_TAG) !== true
+  ) {
+    return "unavailable";
+  }
+  return threadRuntimeIsActive(coordinator.runtime) ? "busy" : "ready";
+}
+
+/** The fresh coordinator's opening run has stopped, one way or another. */
+export function freshAtlasSessionRunSettled(status: OrchestrationV2RunStatus | undefined): boolean {
+  return (
+    status !== undefined &&
+    status !== "queued" &&
+    status !== "preparing" &&
+    status !== "starting" &&
+    status !== "running"
+  );
+}
+
+/** The fresh coordinator replied with a Plate, or said the live Plate is empty. */
+export function freshAtlasSessionPlatePublished(
+  items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "item">>,
+): boolean {
+  if (pickLaneArtifact(items, "plate") !== null) return true;
+  return items.some(
+    ({ item }) =>
+      item.type === "assistant_message" &&
+      item.phase !== "commentary" &&
+      !item.delivery &&
+      item.text.trimStart().startsWith(SESSION_PLATE_EMPTY_MARKER),
+  );
 }

@@ -11,7 +11,7 @@ describe("personal tabs", () => {
   it("shows Threads for Needs you beside a column, and the first tab for an unlisted one", () => {
     expect(resolvePersonalSelectedTab("needsYou", false)).toBe("needsYou");
     expect(resolvePersonalSelectedTab("needsYou", true)).toBe("threads");
-    expect(resolvePersonalSelectedTab("today", true)).toBe("threads");
+    expect(resolvePersonalSelectedTab("workflows", true)).toBe("threads");
     expect(resolvePersonalSelectedTab("pullRequests", false)).toBe("needsYou");
     expect(resolvePersonalSelectedTab("usage", true)).toBe("usage");
   });

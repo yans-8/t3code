@@ -1,5 +1,7 @@
 import { useQueuedThreadKeys } from "../../../state/use-thread-outbox";
 import { scopedThreadKey } from "../../../lib/scopedEntities";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { freshAtlasSessionReadiness } from "@t3tools/client-runtime/personal/session-mode";
 import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
@@ -12,6 +14,10 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useEnvironmentScope } from "../../../state/session";
 import { useRemoteEnvironmentRuntime } from "../../../state/use-remote-environment-registry";
 import { useContextWindowContinue } from "../../threads/personal/ContextRing";
+import { useSelectWorkspaceTab } from "../../layout/workspace/useSelectWorkspaceTab";
+import { startFreshAtlasSession, useFreshAtlasSessionStarting } from "./freshAtlasSession";
+import { useOpenLaneThread } from "./SessionThreadPane";
+import { setSessionCoordinator } from "./sessionState";
 
 interface NavigationActions {
   readonly onOpenThread?: (() => void) | undefined;
@@ -42,6 +48,11 @@ export function SessionContinuation({
     continuation.supported &&
     canOperate &&
     (continuation.continuing || !continuation.disabledReason);
+  const coordinatorRef = scopeThreadRef(shell.environmentId, shell.id);
+  const freshStarting = useFreshAtlasSessionStarting(coordinatorRef);
+  const freshReadiness = freshAtlasSessionReadiness(shell);
+  const openThread = useOpenLaneThread();
+  const selectTab = useSelectWorkspaceTab();
   return (
     <SessionActionsMenu
       {...navigation}
@@ -52,6 +63,20 @@ export function SessionContinuation({
           : undefined
       }
       continueDisabled={continuation.continuing || continuation.disabledReason !== null}
+      onFreshSession={
+        canOperate && freshReadiness !== "unavailable"
+          ? () =>
+              void startFreshAtlasSession(coordinatorRef, {
+                openThread,
+                openSession: (target) => {
+                  setSessionCoordinator(target);
+                  selectTab("session");
+                },
+              })
+          : undefined
+      }
+      freshSessionDisabled={freshStarting || queued || freshReadiness !== "ready"}
+      freshSessionStarting={freshStarting}
     />
   );
 }
@@ -60,6 +85,9 @@ export function SessionActionsMenu(
   props: NavigationActions & {
     readonly onContinue?: (() => void) | undefined;
     readonly continueDisabled?: boolean;
+    readonly onFreshSession?: (() => void) | undefined;
+    readonly freshSessionDisabled?: boolean;
+    readonly freshSessionStarting?: boolean;
   },
 ) {
   const gt = useGT();
@@ -71,6 +99,14 @@ export function SessionActionsMenu(
       image: "plus.bubble",
       perform: props.onContinue,
     },
+    {
+      id: "fresh",
+      title: props.freshSessionStarting
+        ? gt("Preparing a fresh Atlas session…")
+        : gt("Start fresh Atlas session"),
+      image: "arrow.counterclockwise",
+      perform: props.onFreshSession,
+    },
     { id: "exit", title: gt("Exit session mode"), image: "xmark", perform: props.onExit },
   ].filter((item) => item.perform);
   if (items.length === 0) return null;
@@ -81,7 +117,11 @@ export function SessionActionsMenu(
         id,
         title,
         image,
-        attributes: { disabled: id === "continue" && props.continueDisabled === true },
+        attributes: {
+          disabled:
+            (id === "continue" && props.continueDisabled === true) ||
+            (id === "fresh" && props.freshSessionDisabled === true),
+        },
       }))}
       onPressAction={({ nativeEvent }) =>
         items.find((item) => item.id === nativeEvent.event)?.perform?.()

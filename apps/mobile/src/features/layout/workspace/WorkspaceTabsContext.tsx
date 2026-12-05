@@ -116,7 +116,6 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
     usage: 0,
     needsYou: 0,
     session: 0,
-    today: 0,
     settings: 0,
   };
   return {

@@ -18,13 +18,7 @@ export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 
 /** Tabs that are one page with no list search: they keep no query or search mode. */
 function isSinglePageTab(tab: WorkspaceSearchTab) {
-  return (
-    tab === "usage" ||
-    tab === "workflows" ||
-    tab === "needsYou" ||
-    tab === "session" ||
-    tab === "today"
-  );
+  return tab === "usage" || tab === "workflows" || tab === "needsYou" || tab === "session";
 }
 
 /** Settings, Chats, pull requests and issues pair a list with a detail column; the others are one page. */
@@ -69,7 +63,6 @@ export function initialWorkspaceTabsState(
       usage: emptyTab(),
       needsYou: emptyTab(),
       session: emptyTab(),
-      today: emptyTab(),
       settings: emptyTab(),
     },
   };

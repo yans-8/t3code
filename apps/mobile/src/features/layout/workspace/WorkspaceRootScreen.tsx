@@ -57,7 +57,6 @@ import { openSettings } from "../../settings/settings-navigation";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
 import { NeedsYouScreen } from "../../personal/NeedsYouScreen";
 import { SessionRouteScreen } from "../../personal/session/SessionRouteScreen";
-import { TodayRouteScreen } from "../../personal/today/TodayRouteScreen";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -173,7 +172,7 @@ function WorkspaceRootContent() {
     !settingsOpen &&
     !PERSONAL_SHELL &&
     !workspaceUsesColumns(state.selectedTab) &&
-    (state.selectedTab === "session" || state.selectedTab === "today");
+    state.selectedTab === "session";
   const workspaceState = useAtomValueWhileVisible(workspaceStateAtom, needsSectionConnectionTitle);
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
@@ -271,8 +270,6 @@ function WorkspaceRootContent() {
             <NeedsYouScreen />
           ) : state.selectedTab === "session" ? (
             <SessionRouteScreen />
-          ) : state.selectedTab === "today" ? (
-            <TodayRouteScreen />
           ) : state.selectedTab === "pullRequests" ? (
             <PullRequestsScreen />
           ) : state.selectedTab === "issues" ? (

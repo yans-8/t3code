@@ -122,19 +122,18 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     let labels = [
       "threads": "Threads", "pullRequests": "PRs", "issues": "Issues", "workflows": "Workflows",
       "usage": "Usage", "settings": "Settings",
-      "needsYou": "Needs you", "session": "Session", "today": "Today",
+      "needsYou": "Needs you", "session": "Session",
     ]
     let issueIcon = UIImage(named: "issue", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let symbols = [
       "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
       "usage": "chart.bar.xaxis", "settings": "gearshape",
-      "needsYou": "tray", "session": "square.split.2x1", "today": "sun.max",
+      "needsYou": "tray", "session": "square.split.2x1",
     ]
     let selectedSymbols = [
       "threads": "text.bubble.fill",
       "needsYou": "tray.fill",
       "session": "square.split.2x1.fill",
-      "today": "sun.max.fill",
       "settings": "gearshape.fill",
     ]
     for (tab, label) in labels {

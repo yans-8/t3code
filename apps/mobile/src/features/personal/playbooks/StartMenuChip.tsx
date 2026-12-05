@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { TIDY_REVIEW_PLAYBOOK } from "@t3tools/client-runtime/personal/playbooks";
 import type { EnvironmentId, ModelPreset, Playbook, ScopedProjectRef } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useGT } from "gt-react-native";
@@ -50,8 +51,9 @@ function useStartChoices() {
 }
 
 /**
- * The Threads list's start menu: a new thread, a playbook (its project, preset and first
- * message), or a new thread on a model preset. Hidden until there is a playbook or a preset.
+ * The Threads list's start menu: a new thread, a folder, a Tidy review, a playbook (its project,
+ * preset and first message), or a new thread on a model preset. Outside the personal shell it is
+ * hidden until there is a playbook or a preset.
  */
 export function StartMenuChip(props: {
   readonly filteredProject: ScopedProjectRef | null;
@@ -66,7 +68,15 @@ export function StartMenuChip(props: {
     () => [
       { id: "new-thread", title: gt("New thread"), image: "square.and.pencil" },
       ...(PERSONAL_SHELL
-        ? [{ id: "new-folder", title: gt("New folder…"), image: "folder.badge.plus" }]
+        ? [
+            { id: "new-folder", title: gt("New folder…"), image: "folder.badge.plus" },
+            {
+              id: "tidy-threads",
+              title: gt("Tidy threads"),
+              subtitle: gt("Starts a review thread"),
+              image: "paintbrush",
+            },
+          ]
         : []),
       ...(playbooks.length > 0
         ? [
@@ -118,6 +128,11 @@ export function StartMenuChip(props: {
     }
     if (id === "new-folder") {
       void createThreadFolder();
+      return;
+    }
+    if (id === "tidy-threads") {
+      // The same review the Mac's Tidy threads starts: the playbook's message, sent right away.
+      void launchPlaybook(TIDY_REVIEW_PLAYBOOK, props.filteredProject).then(open);
       return;
     }
     if (id.startsWith("playbook:")) {
