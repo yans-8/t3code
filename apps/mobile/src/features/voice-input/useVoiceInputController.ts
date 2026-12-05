@@ -14,6 +14,8 @@ import {
   saveInterruptedWords,
 } from "./interruptedWords";
 import { subscribeDeviceMark } from "../threads/personal/deviceMarks";
+import { cleanUpDictation, dictationCleanupEnabled } from "./dictationCleanup";
+import { locateDictation } from "./dictationSpan";
 import { useGlobalVoiceInput } from "./VoiceInputProvider";
 import { LiveDictationDraft } from "./liveDictationDraft";
 import { createVoiceInputTarget } from "./voiceInputSession";
@@ -101,6 +103,35 @@ export function useVoiceInputController(input: {
       editor: null as LiveDictationDraft | null,
     };
     recordingRef.current = recording;
+    // The raw words are already in the draft; cleanup replaces them only if nothing touched
+    // the draft since and no new dictation owns it, so a slow or failed cleanup loses nothing.
+    const cleanUpCommitted = (text: string, selection: ComposerEditorSelection) => {
+      if (!dictationCleanupEnabled()) return;
+      const span = locateDictation(
+        text,
+        recording.editor?.speechOnly() ?? text.slice(captured.selection.start, selection.end),
+        selection.end,
+      );
+      if (!span) return;
+      void cleanUpDictation(text, span).then((cleaned) => {
+        if (
+          cleaned === null ||
+          cleaned === text.slice(span.start, span.end) ||
+          captured.readDraftMessage() !== text ||
+          voiceInputBlocksSubmission(session.controller.currentState)
+        )
+          return;
+        const delta = cleaned.length - (span.end - span.start);
+        const shift = (offset: number) => (offset >= span.end ? offset + delta : offset);
+        captured.onChangeDraftMessage(text.slice(0, span.start) + cleaned + text.slice(span.end));
+        if (mounted.current && latestInput.current.ownerKey === owner) {
+          latestInput.current.onChangeSelection({
+            start: shift(selection.start),
+            end: shift(selection.end),
+          });
+        }
+      });
+    };
     const commitDraft = (text: string, selection: ComposerEditorSelection) => {
       const keep = () => {
         captured.onChangeDraftMessage(text);
@@ -108,6 +139,7 @@ export function useVoiceInputController(input: {
           latestInput.current.onChangeSelection(selection);
           acknowledgeHaptic();
         }
+        cleanUpCommitted(text, selection);
       };
       const request = pendingSend.current;
       const previousText = captured.readDraftMessage();

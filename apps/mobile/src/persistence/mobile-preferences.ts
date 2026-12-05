@@ -240,6 +240,8 @@ export interface Preferences {
   readonly nextNeedsYouAutoAdvance?: boolean;
   readonly readAloudButton?: boolean;
   readonly hapticsEnabled?: boolean;
+  /** Clean dictated words on the host after they land in the composer; off unless set. */
+  readonly dictationCleanup?: boolean;
   /** Ultracode stays out of the model controls unless set to false. */
   readonly hideUltracode?: boolean;
   /** Personal folders shown open in the thread list; the rest stay closed. */
@@ -359,6 +361,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     nextNeedsYouAutoAdvance?: boolean;
     readAloudButton?: boolean;
     hapticsEnabled?: boolean;
+    dictationCleanup?: boolean;
     hideUltracode?: boolean;
     collapsedThreadFolders?: readonly string[];
     hiddenUsageLimitKeys?: readonly string[];
@@ -594,6 +597,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.hapticsEnabled === "boolean") {
     preferences.hapticsEnabled = parsed.hapticsEnabled;
+  }
+  if (typeof parsed.dictationCleanup === "boolean") {
+    preferences.dictationCleanup = parsed.dictationCleanup;
   }
   if (typeof parsed.hideUltracode === "boolean") {
     preferences.hideUltracode = parsed.hideUltracode;

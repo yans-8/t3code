@@ -4,6 +4,15 @@ import { expect, it, vi } from "vite-plus/test";
 
 const harness = vi.hoisted(() => ({
   session: null as import("./voiceInputSession").VoiceInputSession | null,
+  cleanup: null as
+    | null
+    | ((text: string, span: { start: number; end: number }) => Promise<string | null>),
+}));
+
+vi.mock("./dictationCleanup", () => ({
+  dictationCleanupEnabled: () => harness.cleanup !== null,
+  cleanUpDictation: (text: string, span: { start: number; end: number }) =>
+    harness.cleanup?.(text, span) ?? Promise.resolve(null),
 }));
 
 vi.mock("@react-navigation/native", () => ({
@@ -285,3 +294,99 @@ it.each(["cancel", "keep", "send"] as const)(
     }
   },
 );
+
+function dictationProbe(transcript: string) {
+  const state = { text: "Note:", selection: { start: 5, end: 5 } };
+  const session = new VoiceInputSession({
+    recorder: {
+      uri: "file:///voice.m4a",
+      prepareToRecordAsync: async () => {},
+      record: () => {},
+      stop: async () => {},
+    },
+    getTranscriber: () => ({
+      prepare: async () => ({ locale: "en-US", transcribe: async () => transcript }),
+    }),
+    requestPermission: async () => ({ granted: true, canAskAgain: true }),
+    configureRecording: async () => {},
+    releaseRecording: async () => {},
+    deleteRecording: () => {},
+    sampleRecording: () => null,
+    publishAudioLevels: () => {},
+    keepAwake: () => () => {},
+  });
+  harness.session = session;
+  const latest: { current: ReturnType<typeof useVoiceInputController> | null } = { current: null };
+  function Probe() {
+    const controller = useVoiceInputController({
+      ownerKey: "thread-cleanup",
+      label: "Thread",
+      readDraftMessage: () => state.text,
+      selection: state.selection,
+      onChangeDraftMessage: (next) => {
+        state.text = next;
+      },
+      onChangeSelection: (next) => {
+        state.selection = next;
+      },
+    });
+    useEffect(() => {
+      latest.current = controller;
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(<Probe />));
+  return {
+    state,
+    session,
+    dictate: async () => {
+      latest.current!.start();
+      await vi.waitFor(() => expect(session.getSnapshot().state.phase).toBe("recording"));
+      await act(() => latest.current!.stop());
+    },
+    [Symbol.dispose]: () => {
+      act(() => root.unmount());
+      session.dispose();
+      harness.cleanup = null;
+    },
+  };
+}
+
+it("shows the raw dictation at once, then swaps in the cleaned words", async () => {
+  const cleaned = Promise.withResolvers<string | null>();
+  const requests: string[] = [];
+  harness.cleanup = (text, span) => {
+    requests.push(text.slice(span.start, span.end));
+    return cleaned.promise;
+  };
+  using probe = dictationProbe("open DEA and ask wolfers");
+
+  await probe.dictate();
+  expect(probe.state.text).toBe("Note: open DEA and ask wolfers");
+  expect(requests).toEqual(["open DEA and ask wolfers"]);
+
+  await act(async () => cleaned.resolve("Open Dia and ask Woofus."));
+  expect(probe.state.text).toBe("Note: Open Dia and ask Woofus.");
+  expect(probe.state.selection).toEqual({ start: 30, end: 30 });
+});
+
+it("keeps the edited draft when the draft changed before cleanup returned", async () => {
+  const cleaned = Promise.withResolvers<string | null>();
+  harness.cleanup = () => cleaned.promise;
+  using probe = dictationProbe("open DEA");
+
+  await probe.dictate();
+  probe.state.text = "Note: open DEA, typed more";
+  await act(async () => cleaned.resolve("Open Dia."));
+  expect(probe.state.text).toBe("Note: open DEA, typed more");
+});
+
+it("keeps the raw words when cleanup fails", async () => {
+  harness.cleanup = () => Promise.resolve(null);
+  using probe = dictationProbe("open DEA");
+
+  await probe.dictate();
+  await act(async () => {});
+  expect(probe.state.text).toBe("Note: open DEA");
+});

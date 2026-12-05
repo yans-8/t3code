@@ -42,6 +42,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { SettingsDragHandle } from "./components/SettingsDragHandle";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import {
   deviceMicrophoneOrder,
   localVoiceTranscriberAtom,
@@ -343,6 +344,22 @@ export function SettingsVoiceRouteScreen() {
                 environment={environment}
               />
             ))}
+        <SettingsSection
+          title={gt("Cleanup")}
+          footer={gt(
+            "Your words appear as soon as you stop. Your computer then tidies them and spells names from your personal vocabulary. If cleanup fails or you edit first, your words stay as spoken.",
+          )}
+        >
+          <SettingsSwitchRow
+            tapRow
+            label={gt("Clean up dictation")}
+            value={
+              AsyncResult.isSuccess(preferencesResult) &&
+              preferencesResult.value.dictationCleanup === true
+            }
+            onValueChange={(dictationCleanup) => void savePreferences({ dictationCleanup })}
+          />
+        </SettingsSection>
         {hasEnvironmentVoiceCapture && methodEnvironment ? (
           <EnvironmentMethodSection
             environment={methodEnvironment}
