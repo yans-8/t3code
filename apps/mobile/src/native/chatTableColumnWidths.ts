@@ -13,9 +13,9 @@ export interface ChatTableColumnBounds {
 const WRAP_SLACK = 1.1;
 
 /**
- * Fits grid columns to the pane, like the browser's auto table layout but aiming for two lines:
- * wrappable columns shrink to fit their longest value in `maxLines` lines (never below their
- * longest word), then leftover width goes to the columns that still overflow. Too wide: scroll.
+ * Fits grid columns to the pane, like the browser's auto table layout: the grid scrolls only when
+ * the columns' longest words cannot fit. Each wrappable column aims for its longest value in
+ * `maxLines` lines; when that is too wide, the columns with the most slack wrap further first.
  */
 export function fitChatTableColumns(
   columns: ReadonlyArray<ChatTableColumnBounds>,
@@ -32,7 +32,24 @@ export function fitChatTableColumns(
     return Math.min(full[index]!, Math.max(column.min, twoLine));
   });
   const room = available - sum(compact);
-  if (room <= 0) return compact;
+  if (room < 0) {
+    const least = columns.map((column, index) => Math.min(compact[index]!, column.min));
+    if (sum(least) > available) return compact;
+    // Short columns keep their lines: shrink the columns with the most slack, levelling them down.
+    const slack = compact.map((width, index) => width - least[index]!);
+    const levels = [...new Set(slack)].sort((x, y) => y - x);
+    let deficit = -room;
+    let level = levels[0]!;
+    for (const next of [...levels.slice(1), 0]) {
+      const shrinking = slack.filter((value) => value >= level).length;
+      const step = Math.min(level - next, deficit / shrinking);
+      level -= step;
+      deficit -= step * shrinking;
+      if (deficit <= 0) break;
+    }
+    const widths = compact.map((width, index) => width - Math.max(0, slack[index]! - level));
+    return widths.map(Math.floor);
+  }
   // Weigh by the uncapped overflow, so a column far wider than the pane takes most of the room.
   const growth = columns.map((column, index) => Math.max(0, column.max - compact[index]!));
   const totalGrowth = sum(growth);

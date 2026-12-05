@@ -28,6 +28,33 @@ describe("fitChatTableColumns", () => {
     expect(number! + feature! + fixes!).toBeLessThanOrEqual(650);
   });
 
+  it("fits a slightly too wide table by wrapping the long column, not the short ones", () => {
+    // Portrait Duo: the 60% cap on the description pushed the grid 30pt past the pane.
+    const columns = [
+      text(12, 12, 130, true),
+      text(80, 210, 260),
+      text(100, 1450, 260),
+      text(60, 60, 260),
+    ];
+    const widths = fitChatTableColumns(columns, 438, PAD);
+    const feature = PAD + Math.ceil((210 / 2) * 1.1);
+    expect(widths[0]).toBe(29);
+    expect(widths[1]).toBe(feature);
+    expect(widths[3]).toBe(77);
+    expect(widths.reduce((total, width) => total + width, 0)).toBeLessThanOrEqual(438);
+  });
+
+  it("shrinks two long columns together once they reach the same slack", () => {
+    const widths = fitChatTableColumns(
+      [text(50, 900, 300), text(50, 900, 300), text(40, 40)],
+      400,
+      PAD,
+    );
+    expect(widths[0]).toBe(widths[1]);
+    expect(widths[2]).toBe(57);
+    expect(widths.reduce((total, width) => total + width, 0)).toBeLessThanOrEqual(400);
+  });
+
   it("never squeezes a column below its longest word and scrolls instead", () => {
     const widths = fitChatTableColumns([text(150, 600), text(150, 600), text(150, 600)], 300, PAD);
     for (const width of widths) expect(width).toBeGreaterThanOrEqual(167);
