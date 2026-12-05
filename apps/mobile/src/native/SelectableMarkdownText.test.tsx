@@ -46,6 +46,15 @@ vi.mock("react-native", () => ({
     <div data-width={style?.width}>{children}</div>
   ),
 }));
+vi.mock("react-native-reanimated", () => ({
+  default: {
+    View: ({ children }: { children: ReactNode }) => <div data-row>{children}</div>,
+  },
+  measure: () => null,
+  useAnimatedRef: () => () => {},
+  useAnimatedStyle: () => ({}),
+  useSharedValue: (value: number) => ({ get: () => value, set: () => {} }),
+}));
 vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
 vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),

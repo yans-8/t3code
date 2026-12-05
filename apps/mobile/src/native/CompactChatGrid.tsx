@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { use, useMemo, useRef, useState } from "react";
 import { useGT } from "gt-react-native";
 import {
   Animated,
@@ -11,13 +11,22 @@ import {
   useAnimatedValue,
   useWindowDimensions,
 } from "react-native";
+import Reanimated, {
+  measure,
+  useAnimatedRef,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { Sheet } from "../components/ui/Sheet";
+import { ChatTableStickyContext, chatTableHeaderOffset } from "./chatTableSticky";
 import { type ChatTableBlock, withReferenceDefinitions } from "../lib/markdownDocument";
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
 const HORIZONTAL_PADDING = 8;
 const PINNED_WIDTH_INCREASES = [0, 3, 6, 9, 12] as const;
+// Longest values per column measured for width; character count only shortlists them.
+const MEASURED_VALUES_PER_COLUMN = 6;
 const NUMBER = /^(?:[<>≈~]\s*)?[+−-]?\s*[$€£¥₹]?\s*\d[\d,.]*(?:\s*(?:%|[\p{L}]{1,6}))?$/u;
 
 export function CompactChatGrid({
@@ -56,34 +65,67 @@ export function CompactChatGrid({
   const { textStyle } = textProps;
   const viewport = Math.max(1, measuredWidth || windowWidth - 32);
   const fontSize = textStyle.fontSize;
-  const columns = labels.map((label, column) => {
+  const headerTextStyle = {
+    fontFamily: textStyle.fontFamily,
+    fontSize,
+    lineHeight: textStyle.lineHeight,
+    fontWeight: "700",
+  } satisfies TextStyle;
+  const columnStats = labels.map((label, column) => {
     let longestValue = 0;
     let numeric = true;
+    const values = new Set<string>();
     for (const row of table.visibleRows) {
       const value = row[column];
       if (!value) continue;
       longestValue = Math.max(longestValue, value.length);
       numeric = numeric && NUMBER.test(value);
+      values.add(value);
     }
     numeric = numeric && longestValue > 0;
-    const longest = Math.max(label.text.length, longestValue);
-    const natural = Math.ceil(longest * fontSize * fontScale * 0.64) + HORIZONTAL_PADDING * 2;
+    // Headers wrap between words, so only their longest word has to fit.
+    const headerWords = label.text.split(/\s+/).filter(Boolean);
+    const longestHeaderWord = Math.max(0, ...headerWords.map((word) => word.length));
+    const candidates = [...values]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, MEASURED_VALUES_PER_COLUMN);
+    return { numeric, longestValue, longestHeaderWord, headerWords, candidates };
+  });
+  const measureSpec = columnStats.map((stats, column) => ({
+    header: stats.headerWords,
+    values: stats.candidates,
+    valueStyle: {
+      fontFamily: textStyle.fontFamily,
+      fontSize,
+      lineHeight: textStyle.lineHeight,
+      fontWeight: column === 0 ? "700" : "400",
+      fontVariant: stats.numeric ? ["tabular-nums"] : undefined,
+    } satisfies TextStyle,
+  }));
+  const widthKey = JSON.stringify([fontScale, headerTextStyle, measureSpec]);
+  const [measuredWidths, setMeasuredWidths] = useState<{
+    readonly key: string;
+    readonly widths: readonly number[];
+  } | null>(null);
+  // While rows stream in, keep the last measured widths until the new ones arrive.
+  const textWidths =
+    measuredWidths && measuredWidths.widths.length === labels.length ? measuredWidths.widths : null;
+  const columns = columnStats.map((stats, column) => {
+    const estimate = Math.ceil(
+      Math.max(stats.longestHeaderWord, stats.longestValue) * fontSize * fontScale * 0.6,
+    );
+    const natural = Math.ceil(textWidths?.[column] ?? estimate) + HORIZONTAL_PADDING * 2 + 1;
     const cap = viewport * (column === 0 ? 0.3 : 0.6);
     return {
-      width: Math.min(cap, Math.max(48, natural)),
-      numeric,
+      width: Math.min(cap, Math.max(40, natural)),
+      numeric: stats.numeric,
     };
   });
   const pinnedColumn = columns[0];
   const pinnedText = [labels[0]?.text, ...table.visibleRows.map((row) => row[0])]
     .filter(Boolean)
     .join("\n");
-  const pinnedTextStyle = {
-    fontFamily: textStyle.fontFamily,
-    fontSize,
-    lineHeight: textStyle.lineHeight,
-    fontWeight: "700",
-  } satisfies TextStyle;
+  const pinnedTextStyle = headerTextStyle;
   const measurementKey =
     measuredWidth && pinnedColumn && !pinnedColumn.numeric && pinnedColumn.width === viewport * 0.3
       ? JSON.stringify([pinnedColumn.width, fontScale, pinnedTextStyle, pinnedText])
@@ -93,8 +135,28 @@ export function CompactChatGrid({
   const detailRow = detail ? table.visibleRows[detail.row]?.[0] : undefined;
   const detailMarkdown = detail ? table.rows[detail.row]?.[detail.column] : undefined;
 
+  const sticky = use(ChatTableStickyContext);
+  const tableRef = useAnimatedRef<View>();
+  const headerHeight = useSharedValue(0);
+  // Pin the header row to the top of the visible conversation while the table passes under it.
+  const headerStyle = useAnimatedStyle(() => {
+    if (!sticky || !globalThis._WORKLET) return { transform: [{ translateY: 0 }] };
+    sticky.scrollY.get();
+    const tableFrame = measure(tableRef);
+    const feedFrame = measure(sticky.scrollRef);
+    if (!tableFrame || !feedFrame) return { transform: [{ translateY: 0 }] };
+    const translateY = chatTableHeaderOffset(
+      feedFrame.pageY + sticky.topInset.get(),
+      tableFrame.pageY,
+      tableFrame.height,
+      headerHeight.get(),
+    );
+    return { transform: [{ translateY }] };
+  });
+
   return (
-    <View
+    <Reanimated.View
+      ref={tableRef}
       onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)}
       style={{
         borderWidth: StyleSheet.hairlineWidth,
@@ -114,8 +176,16 @@ export function CompactChatGrid({
       >
         <View className="bg-card">
           {[labels.map((label) => label.text), ...table.visibleRows].map((row, index) => (
-            // oxlint-disable-next-line react/no-array-index-key -- Streaming appends rows in source order.
-            <View key={index} style={{ flexDirection: "row" }}>
+            <Reanimated.View
+              // oxlint-disable-next-line react/no-array-index-key -- Streaming appends rows in source order.
+              key={index}
+              onLayout={
+                index === 0
+                  ? (event) => headerHeight.set(event.nativeEvent.layout.height)
+                  : undefined
+              }
+              style={[{ flexDirection: "row" }, index === 0 && [styles.header, headerStyle]]}
+            >
               {columns.map((column, position) => {
                 const header = index === 0;
                 const label = labels[position]!;
@@ -174,10 +244,18 @@ export function CompactChatGrid({
                   </Animated.View>
                 );
               })}
-            </View>
+            </Reanimated.View>
           ))}
         </View>
       </Animated.ScrollView>
+      {measuredWidths?.key !== widthKey ? (
+        <ColumnWidthMeasurement
+          key={widthKey}
+          spec={measureSpec}
+          headerStyle={headerTextStyle}
+          onComplete={(widths) => setMeasuredWidths({ key: widthKey, widths })}
+        />
+      ) : null}
       {measurementKey && pinnedColumn && pinnedMeasurement?.key !== measurementKey ? (
         <PinnedColumnMeasurement
           key={measurementKey}
@@ -205,6 +283,71 @@ export function CompactChatGrid({
           </ScrollView>
         </Sheet>
       ) : null}
+    </Reanimated.View>
+  );
+}
+
+/** Measures each column's widest single-line value and longest header word. */
+function ColumnWidthMeasurement({
+  spec,
+  headerStyle,
+  onComplete,
+}: {
+  readonly spec: ReadonlyArray<{
+    readonly header: readonly string[];
+    readonly values: readonly string[];
+    readonly valueStyle: TextStyle;
+  }>;
+  readonly headerStyle: TextStyle;
+  readonly onComplete: (widths: readonly number[]) => void;
+}) {
+  const widths = useRef(new Map<string, number>());
+  const total = spec.reduce((sum, column) => sum + column.header.length + column.values.length, 0);
+  const report = (id: string, width: number) => {
+    widths.current.set(id, width);
+    if (widths.current.size !== total) return;
+    onComplete(
+      spec.map((column, index) =>
+        Math.max(
+          0,
+          ...[...column.header.keys()].map((at) => widths.current.get(`${index}:h${at}`) ?? 0),
+          ...[...column.values.keys()].map((at) => widths.current.get(`${index}:v${at}`) ?? 0),
+        ),
+      ),
+    );
+  };
+  if (total === 0) return null;
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={styles.widthMeasurement}
+    >
+      {spec.flatMap((column, index) => [
+        ...column.header.map((word, position) => (
+          <Text
+            // oxlint-disable-next-line react/no-array-index-key -- Repeated header words each report a width.
+            key={`${index}:h${position}`}
+            numberOfLines={1}
+            style={[headerStyle, styles.intrinsic]}
+            onLayout={(event) => report(`${index}:h${position}`, event.nativeEvent.layout.width)}
+          >
+            {word}
+          </Text>
+        )),
+        ...column.values.map((value, position) => (
+          <Text
+            // oxlint-disable-next-line react/no-array-index-key -- Values are distinct within a column; the index is the report slot.
+            key={`${index}:v${position}`}
+            numberOfLines={1}
+            style={[column.valueStyle, styles.intrinsic]}
+            onLayout={(event) => report(`${index}:v${position}`, event.nativeEvent.layout.width)}
+          >
+            {value}
+          </Text>
+        )),
+      ])}
     </View>
   );
 }
@@ -261,5 +404,8 @@ function PinnedColumnMeasurement({
 const styles = StyleSheet.create({
   value: { flex: 1, paddingHorizontal: HORIZONTAL_PADDING, paddingVertical: 5 },
   measurement: { position: "absolute", opacity: 0 },
+  widthMeasurement: { position: "absolute", left: 0, top: 0, width: 4000, opacity: 0 },
+  intrinsic: { alignSelf: "flex-start" },
+  header: { zIndex: 2 },
   detail: { paddingHorizontal: 20, paddingVertical: 14, gap: 8 },
 });

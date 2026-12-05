@@ -135,6 +135,7 @@ import { useDeviceType } from "../../native/native-layout-metrics";
 import { isDuoDevice } from "../../lib/device-type";
 import {
   memo,
+  use,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -196,7 +197,11 @@ import Animated, {
   FadeInDown,
   ReduceMotion,
   type SharedValue,
+  useAnimatedRef,
+  useScrollOffset,
+  useSharedValue,
 } from "react-native-reanimated";
+import { ChatTableStickyContext, type ChatTableStickyFeed } from "../../native/chatTableSticky";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
@@ -1226,10 +1231,24 @@ const THREAD_MEDIA_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 0 };
 
 // The composer and overlays beside the feed keep UIKit from finding it on its own, so
 // register it with the screen controller. Header minimization observes this scroll view.
-function ThreadFeedScrollView(props: ComponentPropsWithRef<typeof Animated.ScrollView>) {
+function ThreadFeedScrollView({
+  ref,
+  ...props
+}: ComponentPropsWithRef<typeof Animated.ScrollView>) {
+  const sticky = use(ChatTableStickyContext);
+  // Chat tables pin their header rows against this offset on the UI thread.
+  useScrollOffset(sticky?.scrollRef ?? null, sticky?.scrollY);
+  const attach = useCallback(
+    (node: Animated.ScrollView | null) => {
+      sticky?.scrollRef(node);
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref, sticky],
+  );
   return (
     <NativeScrollViewMarker style={{ flex: 1 }}>
-      <Animated.ScrollView {...props} />
+      <Animated.ScrollView {...props} ref={attach} />
     </NativeScrollViewMarker>
   );
 }
@@ -3474,6 +3493,18 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Without the native contentInset, a list-header spacer clears the bar the column lays content under.
   const topContentInset = usesNativeAutomaticInsets ? 0 : Math.max(columnTopInset, barInset);
   const anchorTopInset = usesNativeAutomaticInsets ? barInset : topContentInset;
+  const stickyScrollRef = useAnimatedRef<ScrollView>();
+  const stickyScrollY = useSharedValue(0);
+  const stickyTopInset = useSharedValue(anchorTopInset);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the bar inset into the UI-thread value chat tables read
+  useEffect(() => {
+    stickyTopInset.set(anchorTopInset);
+  }, [anchorTopInset, stickyTopInset]);
+  const [chatTableSticky] = useState<ChatTableStickyFeed>(() => ({
+    scrollRef: stickyScrollRef,
+    scrollY: stickyScrollY,
+    topInset: stickyTopInset,
+  }));
 
   const theme = useUniwindTheme();
   const iconSubtleColor = theme["--color-icon-subtle"];
@@ -4671,238 +4702,245 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   }
 
   return (
-    <PresentationSource identifier={fileShareSourceIdentifier} style={{ flex: 1 }}>
-      <View className="flex-1" onLayout={handleViewportLayout}>
-        {/* In a split, rows only re-wrap in the render that hands the list its new width. A native
+    <ChatTableStickyContext value={chatTableSticky}>
+      <PresentationSource identifier={fileShareSourceIdentifier} style={{ flex: 1 }}>
+        <View className="flex-1" onLayout={handleViewportLayout}>
+          {/* In a split, rows only re-wrap in the render that hands the list its new width. A native
             column resize would re-wrap them first, and the list would place the taller or shorter
             rows at their old offsets until their measurements came back. */}
-        <View
-          className="flex-1"
-          style={splitLayout && viewportWidth > 0 ? { width: viewportWidth } : undefined}
-        >
-          {perfProbe && !settling && props.feed.length > 0 ? (
-            <PerfContentMark key={feedThreadKey} probe={perfProbe} thread={feedThreadKey} />
-          ) : null}
-          {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- ThreadFeedScrollView is passed through the iOS-only spread below; the prop rejects undefined. */}
-          <KeyboardAwareLegendList
-            ref={attachList}
-            dataKey={feedThreadKey}
-            style={settling ? { flex: 1, opacity: 0 } : { flex: 1 }}
-            // RN 0.81+ drops inset-area touches (facebook/react-native#54123), making blank post-send space unscrollable.
-            applyWorkaroundForContentInsetHitTestBug
-            {...(Platform.OS === "ios" ? { ScrollViewComponent: ThreadFeedScrollView } : {})}
-            contentInsetAdjustmentBehavior="never"
-            automaticallyAdjustsScrollIndicatorInsets={usesNativeAutomaticInsets}
-            scrollIndicatorInsets={{
-              top: anchorTopInset,
-              bottom: Platform.OS === "ios" ? bottomContentInset : 0,
-            }}
-            {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
-            contentInsetEndAdjustment={props.contentInsetEndAdjustment}
-            keyboardOffset={props.keyboardOffset}
-            {...(usesNativeAutomaticInsets ? { contentInset: { top: anchorTopInset } } : {})}
-            freeze={props.freeze}
-            maintainScrollAtEnd={jumpReady ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END}
-            maintainScrollAtEndThreshold={THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD}
-            maintainVisibleContentPosition
-            data={groupedFeed}
-            extraData={listAppearanceData}
-            renderItem={renderItem}
-            viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
-            keyExtractor={(entry) => entry.id}
-            getItemType={(entry) => {
-              // Same container as the live fold that replaces it.
-              if (entry.type === "pending-fold") return "run-fold";
-              if (entry.type !== "message") return entry.type;
-              if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
-              // One type for every assistant reply: the row varies its own footer, so a reply that
-              // settles keeps its recycled container.
-              const { attribution } = resolveUserMessagePresentation(entry.message);
-              return attribution === "automation" || attribution === "agent"
-                ? `message:${attribution}`
-                : `message:${entry.message.role}`;
-            }}
-            getFixedItemSize={getFixedItemSize}
-            drawDistance={500}
-            {...(retainedMediaRowId ? { alwaysRender: { keys: [retainedMediaRowId] } } : {})}
-            keyboardShouldPersistTaps="always"
-            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
-            // Android scrolls a tapped selectable message into view when it takes focus, which reads
-            // as a user scroll and drops end following before the keyboard closes.
-            scrollsChildToFocus={false}
-            keyboardLiftBehavior={props.sendingWithKeyboard ? "persistent" : "whenAtEnd"}
-            // Seed the initial viewport before native onLayout.
-            {...(viewportHeight > 0 && viewportWidth > 0
-              ? { estimatedListSize: { height: viewportHeight, width: viewportWidth } }
-              : {})}
-            scrollToOverflowEnabled
-            estimatedItemSize={180}
-            alignItemsAtEnd
-            initialScrollAtEnd={initialPassageIndex < 0}
-            {...(readingMark && initialPassageIndex >= 0
-              ? {
-                  initialScrollIndex: {
-                    index: initialPassageIndex,
-                    viewOffset: -readingMark.inset,
-                  },
-                }
-              : {})}
-            onScrollEndDrag={savePassage}
-            onMomentumScrollEnd={savePassage}
-            onReady={() => {
-              setLoadedListKey(feedThreadKey);
-              reportMetrics(true);
-              // Never leave the feed hidden if end following stalls short of the end.
-              landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);
-            }}
-            onLayout={handleMetricsChange}
-            onItemSizeChanged={handleItemSizeChanged}
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-            ListHeaderComponent={
-              <>
-                {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
-                {setupAnchorIndex < 0 && props.worktreeSetup ? (
-                  <WorktreeSetupCard
-                    key={props.threadId}
-                    {...props.worktreeSetup}
-                    detailsOpen={setupDetailsOpen}
-                    onOpenDetails={openSetupDetails}
-                  />
-                ) : setupAnchorIndex < 0 && props.preparingWorktree ? (
-                  <WorktreePreparingHeader />
-                ) : null}
-                {props.historyControls ? (
-                  <ThreadFeedLoadEarlierControl {...props.historyControls} />
-                ) : null}
-              </>
-            }
-            ListFooterComponent={
-              props.pendingHandoff || props.statusLines?.length || props.listFooterAccessory ? (
+          <View
+            className="flex-1"
+            style={splitLayout && viewportWidth > 0 ? { width: viewportWidth } : undefined}
+          >
+            {perfProbe && !settling && props.feed.length > 0 ? (
+              <PerfContentMark key={feedThreadKey} probe={perfProbe} thread={feedThreadKey} />
+            ) : null}
+            {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- ThreadFeedScrollView is passed through the iOS-only spread below; the prop rejects undefined. */}
+            <KeyboardAwareLegendList
+              ref={attachList}
+              dataKey={feedThreadKey}
+              style={settling ? { flex: 1, opacity: 0 } : { flex: 1 }}
+              // RN 0.81+ drops inset-area touches (facebook/react-native#54123), making blank post-send space unscrollable.
+              applyWorkaroundForContentInsetHitTestBug
+              {...(Platform.OS === "ios" ? { ScrollViewComponent: ThreadFeedScrollView } : {})}
+              contentInsetAdjustmentBehavior="never"
+              automaticallyAdjustsScrollIndicatorInsets={usesNativeAutomaticInsets}
+              scrollIndicatorInsets={{
+                top: anchorTopInset,
+                bottom: Platform.OS === "ios" ? bottomContentInset : 0,
+              }}
+              {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
+              contentInsetEndAdjustment={props.contentInsetEndAdjustment}
+              keyboardOffset={props.keyboardOffset}
+              {...(usesNativeAutomaticInsets ? { contentInset: { top: anchorTopInset } } : {})}
+              freeze={props.freeze}
+              maintainScrollAtEnd={jumpReady ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END}
+              maintainScrollAtEndThreshold={THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD}
+              maintainVisibleContentPosition
+              data={groupedFeed}
+              extraData={listAppearanceData}
+              renderItem={renderItem}
+              viewabilityConfig={THREAD_MEDIA_VIEWABILITY_CONFIG}
+              keyExtractor={(entry) => entry.id}
+              getItemType={(entry) => {
+                // Same container as the live fold that replaces it.
+                if (entry.type === "pending-fold") return "run-fold";
+                if (entry.type !== "message") return entry.type;
+                if (isCompactionCommandFeedEntry(entry)) return "message:compaction";
+                // One type for every assistant reply: the row varies its own footer, so a reply that
+                // settles keeps its recycled container.
+                const { attribution } = resolveUserMessagePresentation(entry.message);
+                return attribution === "automation" || attribution === "agent"
+                  ? `message:${attribution}`
+                  : `message:${entry.message.role}`;
+              }}
+              getFixedItemSize={getFixedItemSize}
+              drawDistance={500}
+              {...(retainedMediaRowId ? { alwaysRender: { keys: [retainedMediaRowId] } } : {})}
+              keyboardShouldPersistTaps="always"
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "none"}
+              // Android scrolls a tapped selectable message into view when it takes focus, which reads
+              // as a user scroll and drops end following before the keyboard closes.
+              scrollsChildToFocus={false}
+              keyboardLiftBehavior={props.sendingWithKeyboard ? "persistent" : "whenAtEnd"}
+              // Seed the initial viewport before native onLayout.
+              {...(viewportHeight > 0 && viewportWidth > 0
+                ? { estimatedListSize: { height: viewportHeight, width: viewportWidth } }
+                : {})}
+              scrollToOverflowEnabled
+              estimatedItemSize={180}
+              alignItemsAtEnd
+              initialScrollAtEnd={initialPassageIndex < 0}
+              {...(readingMark && initialPassageIndex >= 0
+                ? {
+                    initialScrollIndex: {
+                      index: initialPassageIndex,
+                      viewOffset: -readingMark.inset,
+                    },
+                  }
+                : {})}
+              onScrollEndDrag={savePassage}
+              onMomentumScrollEnd={savePassage}
+              onReady={() => {
+                setLoadedListKey(feedThreadKey);
+                reportMetrics(true);
+                // Never leave the feed hidden if end following stalls short of the end.
+                landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);
+              }}
+              onLayout={handleMetricsChange}
+              onItemSizeChanged={handleItemSizeChanged}
+              onScroll={handleScroll}
+              scrollEventThrottle={16}
+              ListHeaderComponent={
                 <>
-                  {props.listFooterAccessory}
-                  {props.pendingHandoff ? (
-                    <ThreadHandoffDivider
-                      environmentId={props.environmentId}
-                      endpoints={props.pendingHandoff}
-                      iconColor={iconSubtleColor}
-                      surfaceColor={screenColor}
-                      label={gt("Context handoff pending")}
+                  {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
+                  {setupAnchorIndex < 0 && props.worktreeSetup ? (
+                    <WorktreeSetupCard
+                      key={props.threadId}
+                      {...props.worktreeSetup}
+                      detailsOpen={setupDetailsOpen}
+                      onOpenDetails={openSetupDetails}
                     />
+                  ) : setupAnchorIndex < 0 && props.preparingWorktree ? (
+                    <WorktreePreparingHeader />
                   ) : null}
-                  {props.statusLines?.map((line) => (
-                    <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
-                  ))}
+                  {props.historyControls ? (
+                    <ThreadFeedLoadEarlierControl {...props.historyControls} />
+                  ) : null}
                 </>
-              ) : null
-            }
-            contentContainerStyle={{
-              ...(props.fitShortFeedToViewport ? { minHeight: "100%" } : {}),
-              paddingTop: FEED_PADDING_TOP,
-              paddingLeft: contentHorizontalPadding + contentLeftInset,
-              paddingRight: contentHorizontalPadding + contentRightInset,
-            }}
-          />
-        </View>
-        {pinnedItemId !== null ? (
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: "absolute",
-              top: anchorTopInset + 4,
-              left: contentHorizontalPadding + contentLeftInset,
-              right: contentHorizontalPadding + contentRightInset + 24,
-            }}
-          >
-            <PinnedReplyCard
-              threadKey={feedThreadKey}
-              summary={markdownSpeechText(pinnedText).slice(0, 120)}
-              onJumpToMessage={
-                pinnedMessage === null
-                  ? undefined
-                  : () => {
-                      const rowIndex = groupedFeed.findIndex(
-                        (entry) =>
-                          entry.type === "message" && entry.message.id === pinnedMessage.id,
-                      );
-                      if (rowIndex === -1) return;
-                      void listRef.current?.scrollToIndex({
-                        index: rowIndex,
-                        viewPosition: 0,
-                        viewOffset: anchorTopInset + 8,
-                        animated: true,
-                      });
-                    }
               }
-            >
-              {pinnedMessage === null ? null : (
-                <MarkdownImageAvailableWidthContext value={Math.max(0, markdownContentWidth - 48)}>
-                  <AssistantMarkdownContent
-                    markdown={pinnedText}
-                    environmentId={props.environmentId}
-                    markdownStyles={markdownStyles.assistant}
-                    linkHandlers={markdownLinkHandlers}
-                    onUseArtifactTemplate={props.onUseArtifactTemplate}
-                    renderImage={renderMarkdownImage}
-                    skills={props.skills}
-                    streaming={pinnedMessage.streaming}
-                  />
-                </MarkdownImageAvailableWidthContext>
-              )}
-            </PinnedReplyCard>
-          </View>
-        ) : null}
-        <MessageScrubber
-          messages={scrubberMessages}
-          listRef={listRef}
-          top={anchorTopInset + 8}
-          bottom={bottomContentInset + 8}
-          contentTopInset={anchorTopInset + 8}
-        />
-        {presentedFeed.length === 0 &&
-        !props.worktreeSetup &&
-        props.activeWorkStartedAt === null &&
-        props.contentPresentation.kind === "ready" ? (
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { left: contentLeftInset, right: contentRightInset }]}
-          >
-            <ThreadFeedPlaceholder
-              title={gt("No conversation yet")}
-              detail={gt(
-                "Ask the agent to inspect the repo, run a command, or continue the active thread.",
-              )}
-              topInset={topContentInset}
-              bottomInset={bottomContentInset}
-              horizontalPadding={horizontalPadding}
+              ListFooterComponent={
+                props.pendingHandoff || props.statusLines?.length || props.listFooterAccessory ? (
+                  <>
+                    {props.listFooterAccessory}
+                    {props.pendingHandoff ? (
+                      <ThreadHandoffDivider
+                        environmentId={props.environmentId}
+                        endpoints={props.pendingHandoff}
+                        iconColor={iconSubtleColor}
+                        surfaceColor={screenColor}
+                        label={gt("Context handoff pending")}
+                      />
+                    ) : null}
+                    {props.statusLines?.map((line) => (
+                      <ThreadStatusLine key={line.key} line={line} iconColor={iconSubtleColor} />
+                    ))}
+                  </>
+                ) : null
+              }
+              contentContainerStyle={{
+                ...(props.fitShortFeedToViewport ? { minHeight: "100%" } : {}),
+                paddingTop: FEED_PADDING_TOP,
+                paddingLeft: contentHorizontalPadding + contentLeftInset,
+                paddingRight: contentHorizontalPadding + contentRightInset,
+              }}
             />
           </View>
-        ) : null}
-        {recordedPassage ? (
-          <Sheet title={gt("Recorded file evidence")} onClose={() => setRecordedPassage(null)}>
-            <ScrollView
-              contentInsetAdjustmentBehavior="automatic"
-              contentContainerClassName="gap-3 px-4 py-4"
+          {pinnedItemId !== null ? (
+            <View
+              pointerEvents="box-none"
+              style={{
+                position: "absolute",
+                top: anchorTopInset + 4,
+                left: contentHorizontalPadding + contentLeftInset,
+                right: contentHorizontalPadding + contentRightInset + 24,
+              }}
             >
-              <Text selectable className="font-t3-medium text-base text-foreground">
-                {recordedPassage.path} · {gt("Line {line}", { line: recordedPassage.line })}
-              </Text>
-              <Text selectable className="font-mono text-sm text-foreground">
-                {recordedPassage.text}
-              </Text>
-            </ScrollView>
-          </Sheet>
-        ) : null}
-        <VideoPreviewModal source={expandedVideo} onRequestClose={closeVideoPreview} />
-        {setupDetailsOpen && props.worktreeSetup ? (
-          <WorktreeSetupDetails
-            {...props.worktreeSetup}
-            onClose={() => setSetupDetailsThreadId(null)}
+              <PinnedReplyCard
+                threadKey={feedThreadKey}
+                summary={markdownSpeechText(pinnedText).slice(0, 120)}
+                onJumpToMessage={
+                  pinnedMessage === null
+                    ? undefined
+                    : () => {
+                        const rowIndex = groupedFeed.findIndex(
+                          (entry) =>
+                            entry.type === "message" && entry.message.id === pinnedMessage.id,
+                        );
+                        if (rowIndex === -1) return;
+                        void listRef.current?.scrollToIndex({
+                          index: rowIndex,
+                          viewPosition: 0,
+                          viewOffset: anchorTopInset + 8,
+                          animated: true,
+                        });
+                      }
+                }
+              >
+                {pinnedMessage === null ? null : (
+                  <MarkdownImageAvailableWidthContext
+                    value={Math.max(0, markdownContentWidth - 48)}
+                  >
+                    <AssistantMarkdownContent
+                      markdown={pinnedText}
+                      environmentId={props.environmentId}
+                      markdownStyles={markdownStyles.assistant}
+                      linkHandlers={markdownLinkHandlers}
+                      onUseArtifactTemplate={props.onUseArtifactTemplate}
+                      renderImage={renderMarkdownImage}
+                      skills={props.skills}
+                      streaming={pinnedMessage.streaming}
+                    />
+                  </MarkdownImageAvailableWidthContext>
+                )}
+              </PinnedReplyCard>
+            </View>
+          ) : null}
+          <MessageScrubber
+            messages={scrubberMessages}
+            listRef={listRef}
+            top={anchorTopInset + 8}
+            bottom={bottomContentInset + 8}
+            contentTopInset={anchorTopInset + 8}
           />
-        ) : null}
-        <FilePreviewModal source={expandedFile} onRequestClose={closeFilePreview} />
-      </View>
-    </PresentationSource>
+          {presentedFeed.length === 0 &&
+          !props.worktreeSetup &&
+          props.activeWorkStartedAt === null &&
+          props.contentPresentation.kind === "ready" ? (
+            <View
+              pointerEvents="none"
+              style={[
+                StyleSheet.absoluteFill,
+                { left: contentLeftInset, right: contentRightInset },
+              ]}
+            >
+              <ThreadFeedPlaceholder
+                title={gt("No conversation yet")}
+                detail={gt(
+                  "Ask the agent to inspect the repo, run a command, or continue the active thread.",
+                )}
+                topInset={topContentInset}
+                bottomInset={bottomContentInset}
+                horizontalPadding={horizontalPadding}
+              />
+            </View>
+          ) : null}
+          {recordedPassage ? (
+            <Sheet title={gt("Recorded file evidence")} onClose={() => setRecordedPassage(null)}>
+              <ScrollView
+                contentInsetAdjustmentBehavior="automatic"
+                contentContainerClassName="gap-3 px-4 py-4"
+              >
+                <Text selectable className="font-t3-medium text-base text-foreground">
+                  {recordedPassage.path} · {gt("Line {line}", { line: recordedPassage.line })}
+                </Text>
+                <Text selectable className="font-mono text-sm text-foreground">
+                  {recordedPassage.text}
+                </Text>
+              </ScrollView>
+            </Sheet>
+          ) : null}
+          <VideoPreviewModal source={expandedVideo} onRequestClose={closeVideoPreview} />
+          {setupDetailsOpen && props.worktreeSetup ? (
+            <WorktreeSetupDetails
+              {...props.worktreeSetup}
+              onClose={() => setSetupDetailsThreadId(null)}
+            />
+          ) : null}
+          <FilePreviewModal source={expandedFile} onRequestClose={closeFilePreview} />
+        </View>
+      </PresentationSource>
+    </ChatTableStickyContext>
   );
 });
 
