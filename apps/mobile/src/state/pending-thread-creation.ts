@@ -93,6 +93,19 @@ export function resolvePendingThreadCreation(input: {
   return creation;
 }
 
+/**
+ * A follow-up can join a thread this client is creating once the server has accepted the
+ * creation and the thread's shell is listed. The outbox then sends it to an existing thread,
+ * and the server queues it behind the first turn's setup. Waiting longer, for that turn to
+ * show up, held follow-ups for the whole worktree and provider startup.
+ */
+export function pendingThreadCreationAcceptsFollowUps(
+  creation: PendingThreadCreation | null,
+  serverShellListed: boolean,
+): boolean {
+  return creation === null || (creation.outcome?.kind === "delivered" && serverShellListed);
+}
+
 export const pendingThreadCreationOutcomesAtom = Atom.make<
   Readonly<Record<string, PendingThreadCreationOutcome>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:pending-thread-creation:outcomes"));

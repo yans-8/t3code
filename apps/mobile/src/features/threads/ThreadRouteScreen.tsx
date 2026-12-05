@@ -377,6 +377,7 @@ function ThreadRouteContent(
   const {
     selectedThread,
     selectedThreadCreation,
+    selectedThreadAcceptsFollowUps,
     selectedThreadDetailRef,
     selectedThreadProject,
     selectedEnvironmentConnection,
@@ -975,7 +976,7 @@ function ThreadRouteContent(
     return {
       kind: "preparing",
       preparingWorktree: selectedThreadCreation.message.creation?.workspaceMode === "worktree",
-      serverOwned: false,
+      serverOwned: selectedThreadAcceptsFollowUps,
     };
   })();
   // Queued creation displays its prompt before server creation; temporary not-found is expected.

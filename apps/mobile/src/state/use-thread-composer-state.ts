@@ -236,6 +236,7 @@ export function useThreadComposerState(input: {
   const {
     selectedThread: selectedThreadShell,
     selectedThreadCreation,
+    selectedThreadAcceptsFollowUps,
     selectedThreadDetailRef,
     selectedEnvironmentRuntime,
   } = useThreadSelection();
@@ -653,8 +654,9 @@ export function useThreadComposerState(input: {
     if (!selectedThreadShell) {
       return null;
     }
-    // Before thread creation succeeds, follow-ups could become orphaned and be dropped by the drain.
-    if (selectedThreadCreation !== null) {
+    // Before the server accepts the creation and lists the thread, follow-ups could become
+    // orphaned and be dropped by the drain.
+    if (!selectedThreadAcceptsFollowUps) {
       return null;
     }
 

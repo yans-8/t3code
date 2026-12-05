@@ -11,6 +11,7 @@ import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  pendingThreadCreationAcceptsFollowUps,
   pendingThreadCreationShell,
   resolvePendingThreadCreation,
   selectThreadCreationDetail,
@@ -140,6 +141,44 @@ describe("resolvePendingThreadCreation", () => {
         detail: null,
       }),
     ).toBeNull();
+  });
+});
+
+describe("pendingThreadCreationAcceptsFollowUps", () => {
+  const threadKey = `${creation.environmentId}:${creation.threadId}`;
+  const delivered: PendingThreadCreation = {
+    message: creation,
+    outcome: { kind: "delivered", message: creation },
+  };
+
+  it("takes a follow-up once the server accepted the creation, while setup is still running", () => {
+    // Worktree checkout: delivered, shell listed, detail loaded but no turn yet, so the
+    // creation still reads as pending.
+    const stillPending = resolvePendingThreadCreation({
+      threadKey,
+      pending: delivered,
+      previous: null,
+      detail: { messages: [], runs: [] },
+    });
+    expect(stillPending).not.toBeNull();
+    expect(pendingThreadCreationAcceptsFollowUps(stillPending, true)).toBe(true);
+  });
+
+  it("holds follow-ups until the server accepted the creation and lists the thread", () => {
+    expect(pendingThreadCreationAcceptsFollowUps({ message: creation, outcome: null }, true)).toBe(
+      false,
+    );
+    expect(pendingThreadCreationAcceptsFollowUps(delivered, false)).toBe(false);
+    expect(
+      pendingThreadCreationAcceptsFollowUps(
+        { message: creation, outcome: { kind: "failed", message: creation, reason: "no" } },
+        true,
+      ),
+    ).toBe(false);
+  });
+
+  it("never holds existing threads", () => {
+    expect(pendingThreadCreationAcceptsFollowUps(null, true)).toBe(true);
   });
 });
 

@@ -25,6 +25,7 @@ import { useProject, useQuietThreadShell } from "./entities";
 import { useEnvironmentThread } from "./threads";
 import {
   resolvePendingThreadCreation,
+  pendingThreadCreationAcceptsFollowUps,
   pendingThreadCreationOutcomesAtom,
   pendingThreadCreationShell,
   selectThreadCreationDetail,
@@ -187,6 +188,10 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
     setPreviousCreation(resolvedCreation);
   }
   const selectedThreadCreation = creationUnchanged ? previousCreation : resolvedCreation;
+  const selectedThreadAcceptsFollowUps = pendingThreadCreationAcceptsFollowUps(
+    selectedThreadCreation,
+    selectedThreadShell !== null,
+  );
   const selectedProjectRef: ScopedProjectRef | null =
     selectedThread === null
       ? null
@@ -203,6 +208,7 @@ function useResolvedThreadSelection(params: ThreadSelectionRouteParams | undefin
     selectedThreadRef,
     selectedThread,
     selectedThreadCreation,
+    selectedThreadAcceptsFollowUps,
     selectedThreadDetailRef,
     selectedThreadProject,
     selectedEnvironmentConnection,
