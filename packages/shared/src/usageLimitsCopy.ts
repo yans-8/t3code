@@ -89,6 +89,16 @@ export function collectLimitNotices(
   const notices = new Set<string>();
   // A failed hub read needs no notice when another report already shows the account's row.
   const failedAccounts = unshownFailedHubAccounts(presentations);
+  // A login that fails on one machine needs no notice while another machine shows its limits.
+  const shownElsewhere = new Set(
+    [...presentations.values()].flatMap((presentation) =>
+      providersWithLimits(presentation.serverConfig?.providers ?? []).flatMap((provider) =>
+        provider.usageLimits && limitsNotice(provider.usageLimits) === null
+          ? [`${provider.driver}:${provider.instanceId}`]
+          : [],
+      ),
+    ),
+  );
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
@@ -101,8 +111,15 @@ export function collectLimitNotices(
         continue;
       }
       const notice = limits ? limitsNotice(limits, resolve) : null;
+      if (!notice || shownElsewhere.has(`${provider.driver}:${provider.instanceId}`)) continue;
       const name = provider.displayName?.trim() || String(provider.driver);
-      if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
+      notices.add(
+        `${label(environmentLabel, name)}: ${
+          provider.auth.status === "unauthenticated"
+            ? resolve(msg("Not signed in on this machine."))
+            : notice
+        }`,
+      );
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       if (source.error) {

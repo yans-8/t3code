@@ -18,6 +18,7 @@ import {
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
   collectLimitAccounts,
+  collectHttpQuotaSources,
   collectExternalUsageLinks,
   collectLimitPools,
   elapsedShare,
@@ -1962,6 +1963,109 @@ describe("external usage settings", () => {
     ]);
     expect(collectLimitAccounts(presentations)).toEqual([]);
     expect(collectLimitNotices(presentations)).toEqual([]);
+  });
+
+  it("hides a machine's failed login when another machine shows that account", () => {
+    const sonam = (auth: ServerProvider["auth"], usageLimits: ServerProvider["usageLimits"]) =>
+      provider({
+        instanceId: ProviderInstanceId.make("codex_sonam"),
+        displayName: "Sonam",
+        auth,
+        usageLimits,
+      });
+    const signedOut = sonam(
+      { status: "unauthenticated" },
+      {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [],
+        unavailable: { reason: "probeFailed", message: "Codex CLI is not authenticated." },
+      },
+    );
+    const working = sonam(
+      { status: "authenticated", email: "sonam@example.com" },
+      {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 28 }],
+      },
+    );
+    const host = (label: string, providers: ServerProvider[]) => ({
+      entry: { target: { label } },
+      serverConfig: { providers },
+    });
+    expect(
+      collectLimitNotices(
+        new Map([
+          [EnvironmentId.make("m4"), host("M4", [working])],
+          [EnvironmentId.make("m5"), host("M5", [signedOut])],
+        ]),
+      ),
+    ).toEqual([]);
+    expect(
+      collectLimitNotices(
+        new Map([
+          [EnvironmentId.make("m4"), host("M4", [])],
+          [EnvironmentId.make("m5"), host("M5", [signedOut])],
+        ]),
+      ),
+    ).toEqual(["M5 · Sonam: Not signed in on this machine."]);
+  });
+
+  it("shows one Antigravity block when every machine reads the same Google account", () => {
+    const agy = (checkedAt: string, weeklyReset: string) => ({
+      id: UsageLimitSourceId.make("agy"),
+      kind: "agy" as const,
+      label: "Antigravity · agy CLI sign-in",
+      checkedAt,
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "gemini",
+          label: "Gemini Models",
+          windows: [
+            {
+              id: "gemini-weekly",
+              kind: "weekly" as const,
+              label: "Weekly",
+              usedPercent: 35,
+              resetsAt: weeklyReset,
+            },
+          ],
+        },
+        {
+          id: "claude-gpt",
+          label: "Claude and GPT models",
+          windows: [
+            {
+              id: "cg-weekly",
+              kind: "weekly" as const,
+              label: "Weekly",
+              usedPercent: 0,
+              resetsAt: "1970-01-01T00:00:00Z",
+            },
+          ],
+        },
+      ],
+    });
+    const host = (label: string, source: ReturnType<typeof agy>) => ({
+      entry: { target: { label } },
+      serverConfig: { providers: [], usageLimitSources: [source] },
+    });
+    const same = collectHttpQuotaSources(
+      new Map([
+        [EnvironmentId.make("m4"), host("M4", agy("2026-12-05T15:00:00Z", "2026-12-08T06:13:57Z"))],
+        [EnvironmentId.make("m5"), host("M5", agy("2026-12-05T15:04:00Z", "2026-12-08T06:14:02Z"))],
+      ]),
+    );
+    expect(same.map(({ key, label, checkedAt }) => ({ key, label, checkedAt }))).toEqual([
+      { key: "m4:agy", label: "Antigravity", checkedAt: "2026-12-05T15:04:00Z" },
+    ]);
+    const different = collectHttpQuotaSources(
+      new Map([
+        [EnvironmentId.make("m4"), host("M4", agy("2026-12-05T15:00:00Z", "2026-12-08T06:13:57Z"))],
+        [EnvironmentId.make("m5"), host("M5", agy("2026-12-05T15:04:00Z", "2026-12-09T10:00:00Z"))],
+      ]),
+    );
+    expect(different.map(({ label }) => label)).toEqual(["M4 · Antigravity", "M5 · Antigravity"]);
   });
 
   it("shows a notice once when environments with one label report the same failure", () => {

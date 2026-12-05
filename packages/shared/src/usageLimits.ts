@@ -339,20 +339,51 @@ export function usageTrackWidth(capacity: number, maximum: number): `${number}%`
   return capacity > 0 && maximum > 0 ? `${Math.min(100, (100 * capacity) / maximum)}%` : "100%";
 }
 
-export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
-  return [...presentations].flatMap(([environmentId, presentation]) =>
-    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) => {
-      if (source.kind === "cliproxy" || !source.quotaAccounts?.length) return [];
-      const label = source.kind === "agy" ? "Antigravity" : source.label;
-      return [
-        {
-          ...source,
-          key: `${environmentId}:${source.id}`,
-          label: presentations.size > 1 ? `${presentation.entry.target.label} · ${label}` : label,
-        },
-      ];
+// agy names no account, but one Google account reports the same weekly refill on every machine.
+function agyAccountFingerprint(source: UsageLimitSourceSnapshot): string | null {
+  const resets = (source.quotaAccounts ?? []).flatMap((account) =>
+    account.windows.flatMap((window) => {
+      const at = window.kind === "weekly" && window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+      // An unused group reports the epoch, which every account shares.
+      return Number.isFinite(at) && at > 0 ? [`${account.id}:${Math.round(at / MINUTE)}`] : [];
     }),
   );
+  return resets.length > 0 ? [...resets].sort().join("|") : null;
+}
+
+export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
+  const readings = [...presentations].flatMap(([environmentId, presentation]) =>
+    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
+      source.kind !== "cliproxy" && source.quotaAccounts?.length
+        ? [{ environmentId, hostLabel: presentation.entry.target.label, source }]
+        : [],
+    ),
+  );
+  // Show one Antigravity block per Google account, read from whichever machine checked last.
+  const groups = new Map<string, typeof readings>();
+  for (const reading of readings) {
+    const fingerprint =
+      reading.source.kind === "agy" ? agyAccountFingerprint(reading.source) : null;
+    const key = fingerprint
+      ? `agy:${fingerprint}`
+      : `${reading.environmentId}:${reading.source.id}`;
+    groups.set(key, [...(groups.get(key) ?? []), reading]);
+  }
+  const prefixHosts = presentations.size > 1 && groups.size > 1;
+  return [...groups.values()].map((group) => {
+    const { hostLabel, source } = group.reduce((freshest, reading) =>
+      Date.parse(reading.source.checkedAt) > Date.parse(freshest.source.checkedAt)
+        ? reading
+        : freshest,
+    );
+    const label = source.kind === "agy" ? "Antigravity" : source.label;
+    return {
+      ...source,
+      // Keep the first machine's key so hidden-limit choices survive which machine read last.
+      key: `${group[0]!.environmentId}:${group[0]!.source.id}`,
+      label: prefixHosts && group.length < presentations.size ? `${hostLabel} · ${label}` : label,
+    };
+  });
 }
 
 /** Providers on one environment that resolve to the same login, so they render as a single row. */
