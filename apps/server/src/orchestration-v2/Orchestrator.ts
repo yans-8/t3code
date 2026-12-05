@@ -7677,6 +7677,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.notification !== undefined ||
       command.delegatedCompletion !== undefined ||
       command.scheduledTaskId !== undefined;
+    if (projection.thread.archivedAt !== null && command.createdBy === "user" && !automaticWake) {
+      const now = yield* DateTime.now;
+      const thread = { ...projection.thread, archivedAt: null, updatedAt: now };
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.unarchived",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: thread,
+      });
+      projection = applyToProjection(projection, event);
+    }
     if (projection.thread.snoozedUntil != null && !automaticWake) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
