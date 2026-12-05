@@ -448,9 +448,7 @@ export function WorkspaceNativeTabs(props: {
                         ? { type: "sfSymbol", name: "tray.fill" }
                         : tab === "session"
                           ? { type: "sfSymbol", name: "square.split.2x1.fill" }
-                          : tab === "today"
-                            ? { type: "sfSymbol", name: "sun.max.fill" }
-                            : undefined,
+                          : undefined,
                   overrideScrollViewContentInsetAdjustmentBehavior: false,
                 }}
               >

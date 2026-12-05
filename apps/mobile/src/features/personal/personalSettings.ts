@@ -15,7 +15,6 @@ import { personalClientSettingsAtom } from "./host-client-settings";
  */
 export interface PersonalClientSettings {
   readonly threadMenuLayout: ThreadMenuLayout;
-  readonly dayStartHour: number;
   readonly voiceReadingSpeed: number;
   readonly quickRepliesEnabled: boolean;
   readonly autoContinueEnabled: boolean;
@@ -31,7 +30,6 @@ export function usePersonalClientSettings(): PersonalClientSettings {
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   return {
     threadMenuLayout: saved?.threadMenuLayout ?? effective.threadMenuLayout,
-    dayStartHour: saved?.dayStartHour ?? effective.dayStartHour,
     voiceReadingSpeed: effective.voiceReadingSpeed,
     quickRepliesEnabled: effective.quickRepliesEnabled,
     autoContinueEnabled: effective.autoContinueEnabled,
@@ -47,7 +45,6 @@ export function savePersonalClientSettings(
     Pick<
       PersonalClientSettings,
       | "threadMenuLayout"
-      | "dayStartHour"
       | "voiceReadingSpeed"
       | "quickRepliesEnabled"
       | "autoContinueEnabled"

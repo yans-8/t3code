@@ -24,7 +24,6 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "../../../lib/appHaptics";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useNavigation } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView as RNScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -35,7 +34,6 @@ import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
-import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Menu } from "../../../components/ui/Menu";
@@ -127,11 +125,6 @@ function nearestVoiceSpeed(speed: number): (typeof VOICE_SPEED_OPTIONS)[number] 
     }
   }
   return best;
-}
-
-function hourLabel(hour: number): string {
-  const date = new Date(2000, 0, 1, hour, 0, 0, 0);
-  return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 function RowDivider() {
@@ -897,13 +890,12 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
   );
 }
 
-/** Settings for Yan's own additions: Today, desktop sync, phone overrides, menu, folders, playbooks, presets. */
+/** Settings for Yan's own additions: desktop sync, phone overrides, menu, folders, playbooks, presets. */
 export function SettingsPersonalRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const settings = usePersonalClientSettings();
   const targets = useConnectedSettings();
-  const navigation = useNavigation();
   const [copying, setCopying] = useState(false);
   const [toast, setToast] = useState<{ readonly id: number; readonly message: string } | null>(
     null,
@@ -965,31 +957,7 @@ export function SettingsPersonalRouteScreen() {
           contentContainerClassName="gap-6 px-5 pt-4"
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
         >
-          <SettingsSection title={gt("Today & Mac sync")}>
-            <ListRow
-              icon="sun.max"
-              label={gt("Open Today")}
-              description={gt("End of day, recordings waiting for a follow-up, and Tidy threads.")}
-              onPress={() => navigation.navigate("SettingsToday")}
-            />
-            <RowDivider />
-            <MenuRow
-              icon="sun.max"
-              label={gt("Day starts at")}
-              detail={hourLabel(settings.dayStartHour)}
-              actions={Array.from({ length: 24 }, (_, hour) => ({
-                id: String(hour),
-                title: hourLabel(hour),
-                state: hour === settings.dayStartHour ? ("on" as const) : ("off" as const),
-              }))}
-              onAction={(id) => {
-                const hour = Number(id);
-                if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
-                  void savePersonalClientSettings({ dayStartHour: hour });
-                }
-              }}
-            />
-            <RowDivider />
+          <SettingsSection title={gt("Mac sync")}>
             <View className="flex-row items-center justify-between gap-3 bg-grouped-card px-4 py-3">
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text textRole="body" className="font-t3-medium text-foreground">

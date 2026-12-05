@@ -43,7 +43,6 @@ import {
 import { NewTaskFlowProvider } from "./features/threads/new-task-flow-provider";
 import { newTaskFlowKey } from "./features/threads/new-task-flow-state";
 import { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
-import { TodayRouteScreen } from "./features/personal/today/TodayRouteScreen";
 import { SettingsScheduledTasksRouteScreen } from "./features/settings/SettingsScheduledTasksRouteScreen";
 import { SettingsOpenSourceLicensesRouteScreen } from "./features/settings/SettingsOpenSourceLicensesRouteScreen";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
@@ -97,7 +96,6 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Chat", { $context: "noun, settings page title" }),
   SettingsPersonal: msg("Personal", { $context: "noun, settings page for personal tools" }),
-  SettingsToday: msg("Today"),
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New scheduled task"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
@@ -386,11 +384,6 @@ const SETTINGS_SCREENS = {
       ).SettingsPersonalRouteScreen;
     },
     linking: "settings/personal",
-    options: settingsPage(),
-  }),
-  SettingsToday: createNativeStackScreen({
-    screen: TodayRouteScreen,
-    linking: "today",
     options: settingsPage(),
   }),
   SettingsScheduledTasks: createNativeStackScreen({

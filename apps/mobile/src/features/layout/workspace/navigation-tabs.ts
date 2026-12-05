@@ -42,7 +42,6 @@ export const NAVIGATION_TAB_ICONS = {
   usage: "chart.bar.xaxis",
   needsYou: { ios: "tray", android: "bolt" },
   session: "square.split.2x1",
-  today: "sun.max",
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
 
 export function iosNavigationTabSymbol(tab: NavigationTab): string {

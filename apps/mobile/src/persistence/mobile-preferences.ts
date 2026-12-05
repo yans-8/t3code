@@ -227,7 +227,7 @@ export interface Preferences {
   readonly duoSidebarWidth?: DuoSidebarWidth;
   /** The long-press thread menu's order and hidden items, as the desktop client setting. */
   readonly threadMenuLayout?: ThreadMenuLayout;
-  /** Local hour the Today summary's day begins, as the desktop client setting. */
+  /** The desktop client setting copied with desktop settings; nothing on the phone reads it now. */
   readonly dayStartHour?: number;
   /** Set once the desktop app's client settings were copied here. */
   readonly hostClientSettingsCopiedAt?: string;
