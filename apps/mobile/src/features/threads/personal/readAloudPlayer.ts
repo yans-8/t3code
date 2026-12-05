@@ -247,6 +247,10 @@ export interface ReadAloudInput {
   readonly speed: number;
   /** Called when the reading voice fails and the phone's voice takes over, once per reading. */
   readonly onFallback?: (reason: string | null) => void;
+  /** Plain text to read instead of the Markdown's prose, such as a shortened reply. */
+  readonly spokenText?: string;
+  /** Called once when the reading finishes, fails, or is stopped. */
+  readonly onEnd?: () => void;
 }
 
 /** Reads a reply, or stops it when it is the one being read. */
@@ -266,10 +270,19 @@ interface RenderedChunk {
 
 export function readAloud(input: ReadAloudInput): void {
   stopReading();
-  const text = markdownSpeechText(input.markdown);
-  if (text.length === 0) return;
+  const text = input.spokenText ?? markdownSpeechText(input.markdown);
+  if (text.length === 0) {
+    input.onEnd?.();
+    return;
+  }
 
   let stopped = false;
+  let ended = false;
+  const notifyEnd = () => {
+    if (ended) return;
+    ended = true;
+    input.onEnd?.();
+  };
   let deviceController: DeviceVoiceController | null = null;
   let player: AudioPlayer | null = null;
   let session: ReturnType<typeof acquireAudioSession> | null = null;
@@ -373,6 +386,7 @@ export function readAloud(input: ReadAloudInput): void {
       cleanUpAll();
       deviceController?.stop();
       deviceController = null;
+      notifyEnd();
     },
     togglePause: () => {
       if (stopped) return;
@@ -427,6 +441,7 @@ export function readAloud(input: ReadAloudInput): void {
     stopped = true;
     cleanUpAll();
     if (current === reading) publish(null);
+    notifyEnd();
   };
   publish(reading);
 

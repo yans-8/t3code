@@ -30,6 +30,11 @@ import {
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { setSessionCoordinator } from "../personal/session/sessionState";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
+import { scopedThreadKey } from "../../lib/scopedEntities";
+import {
+  setVoiceConversationThread,
+  useVoiceConversationThread,
+} from "../voice-input/useVoiceConversation";
 
 export function useThreadHeaderMenu(props: {
   readonly thread: EnvironmentThreadShell | undefined;
@@ -54,7 +59,10 @@ export function useThreadHeaderMenu(props: {
   const wakesAt = capabilities?.threadSnooze ? thread?.snoozedUntil : null;
   const nextSnoozeChange = wakesAt ? Date.parse(wakesAt) : graceEnd === null ? null : graceEnd + 1;
   const nowMs = useNowAfter(nextSnoozeChange);
+  const voiceConversationThread = useVoiceConversationThread();
   if (!PERSONAL_SHELL || thread === undefined) return null;
+  const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+  const voiceConversationOn = voiceConversationThread === threadKey;
   const entries: MenuAction[] = [
     { id: "open-session-mode", title: gt("Open in Session"), image: "rectangle.split.2x1" },
     { id: "copy-thread", title: gt("Copy thread"), image: "text.bubble" },
@@ -184,6 +192,17 @@ export function useThreadHeaderMenu(props: {
               disabled: continuation.continuing || continuation.disabledReason !== null,
               onPress: () =>
                 void continuation.onContinue(continuation.reviewDisabledReason ? "keep" : "review"),
+            },
+          ]
+        : []),
+      ...(props.canOperate && thread.archivedAt === null
+        ? [
+            {
+              id: "voice-conversation",
+              title: voiceConversationOn ? gt("End voice conversation") : gt("Voice conversation"),
+              icon: "waveform",
+              selected: voiceConversationOn,
+              onPress: () => setVoiceConversationThread(voiceConversationOn ? null : threadKey),
             },
           ]
         : []),
