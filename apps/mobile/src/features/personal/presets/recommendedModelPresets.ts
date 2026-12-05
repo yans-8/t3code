@@ -187,8 +187,8 @@ export function resolveRecommendedModelPresets(
     const best = candidates.sort(
       (a, b) =>
         Number(b.resetPriority) - Number(a.resetPriority) ||
-        (b.spendable ?? -Infinity) - (a.spendable ?? -Infinity) ||
-        Number(b.spendable === null) - Number(a.spendable === null) ||
+        (b.points ?? -Infinity) - (a.points ?? -Infinity) ||
+        Number(b.points === null) - Number(a.points === null) ||
         Number(b.provider.instanceId === preferred) - Number(a.provider.instanceId === preferred),
     )[0];
     return best ? [best] : [];

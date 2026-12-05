@@ -455,6 +455,14 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./usageResetDeadlines": {
+      "types": "./src/usageResetDeadlines.ts",
+      "import": "./src/usageResetDeadlines.ts"
+    },
+    "./apiGrants": {
+      "types": "./src/apiGrants.ts",
+      "import": "./src/apiGrants.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

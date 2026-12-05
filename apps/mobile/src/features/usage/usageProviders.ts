@@ -18,6 +18,10 @@ export function usageProviderKind(driver: string): UsageProviderKind | null {
   return PROVIDER_ORDER.find((kind) => kind === driver) ?? null;
 }
 
+/** The provider driver whose icon stands for each usage provider. */
+export const usageProviderDriver = (kind: UsageProviderKind) =>
+  kind === "claude" ? "claudeAgent" : kind;
+
 export const PROVIDER_LABEL: Record<UsageProviderKind, string> = {
   claude: "Claude Code",
   codex: "Codex",

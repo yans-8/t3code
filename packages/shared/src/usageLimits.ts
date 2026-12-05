@@ -355,6 +355,26 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
   );
 }
 
+/** Providers on one environment that resolve to the same login, so they render as a single row. */
+export function collectSharedLogins(presentations: LimitPresentations) {
+  const resolveKey = limitAccountKeyResolver(presentations);
+  return [...presentations].flatMap(([environmentId, presentation]) => {
+    const logins = new Map<string, ServerProvider[]>();
+    for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
+      if (!provider.usageLimits || limitsNotice(provider.usageLimits) !== null) continue;
+      const key = nativeRowKey(resolveKey, environmentId, provider);
+      logins.set(key, [...(logins.get(key) ?? []), provider]);
+    }
+    return [...logins]
+      .filter(([, providers]) => providers.length > 1)
+      .map(([key, providers]) => ({
+        key: `${environmentId}:${key}`,
+        names: providers.map((provider) => provider.displayName?.trim() || provider.instanceId),
+        environmentLabel: presentation.entry.target.label,
+      }));
+  });
+}
+
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
@@ -813,13 +833,12 @@ export function elapsedShare(window: ServerProviderUsageWindow, now: number): nu
   return Math.max(0, Math.min(1, (length - (resetsAt - now)) / length));
 }
 
-/** An earlier redemption or announced reset deadline can guide pace without changing the reported refill. */
+/** An earlier redemption deadline can guide pace without changing the reported refill. */
 export function usagePaceWindow(
   driver: ServerProvider["driver"],
   limits: ServerProviderUsageLimits,
   window: ServerProviderUsageWindow,
   now: number,
-  includeUnusedCredits = false,
 ): ServerProviderUsageWindow {
   const credits = limits.resetCredits;
   if (
@@ -834,10 +853,9 @@ export function usagePaceWindow(
   const refill = resetMillis(window);
   if (refill !== null && refill <= now) return window;
   const cutoff = Math.min(refill ?? Infinity, now + WEEK_MINUTES * MINUTE);
-  const creditExpiries =
-    credits?.availableCount && (includeUnusedCredits || window.usedPercent > 20)
-      ? (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
-      : [];
+  const creditExpiries = credits?.availableCount
+    ? (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
+    : [];
   const deadline = [...creditExpiries, limits.announcedWeeklyResetAt]
     .map((at) => (at ? Date.parse(at) : NaN))
     .filter((at) => at > now && at <= cutoff && at !== refill)
@@ -851,8 +869,14 @@ export function usagePaceWindow(
     : window;
 }
 
-// Quota-only sources omit a window duration. Fall back to the known quota periods.
-function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
+export interface CapacityLimit {
+  readonly key: string;
+  readonly label: string;
+  readonly window: ServerProviderUsageWindow;
+}
+
+// Quota-only sources omit a window duration. Use the same known periods as iOS.
+export function windowPace(window: ServerProviderUsageWindow, now: number): number | null {
   const direct = paceRemainingPercent(window, now);
   if (direct !== null) return direct;
   const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
@@ -870,7 +894,7 @@ function windowPace(window: ServerProviderUsageWindow, now: number): number | nu
     : Math.round(Math.max(0, Math.min(100, ((reset - now) / (minutes * 60_000)) * 100)));
 }
 
-const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
+export const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
 function modelAccountCapacity(provider: ServerProvider, model: string, now: number) {
   const limits = provider.usageLimits;
   if (!limits || limits.unavailable) return null;
@@ -889,12 +913,13 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
       (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
   );
   if (windows.length === 0) return null;
-  const announcement = Date.parse(limits.announcedWeeklyResetAt ?? "");
   const measured = windows.flatMap((window) => {
     const remaining = remainingPercent(window);
-    const pacingWindow = usagePaceWindow(provider.driver, limits, window, now, true);
+    const pacingWindow = usagePaceWindow(provider.driver, limits, window, now);
     const beforeAnnouncement =
-      announcement > now && Date.parse(pacingWindow.resetsAt ?? "") === announcement;
+      Boolean(limits.announcedWeeklyResetAt) &&
+      pacingWindow.resetsAt === limits.announcedWeeklyResetAt &&
+      Date.parse(pacingWindow.resetsAt ?? "") > now;
     if (!isSonam && remaining <= 15 && !beforeAnnouncement) {
       return [{ spare: -Infinity, spendable: -Infinity }];
     }
@@ -911,6 +936,36 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
     spare: measured.length ? Math.min(...measured.map(({ spare }) => spare)) : 0,
     spendable: measured.length ? Math.min(...measured.map(({ spendable }) => spendable)) : 0,
   };
+}
+
+// Weekly capacity relative to Sonam's Codex Pro 100 = 100, from published quota studies
+// (FinOps LLM, Sep-Oct 2026 logs; Electricity Bench W40 2026): Codex Pro 200 holds about 2x
+// Pro 100 under the Oct 30 limits, and Claude Max 5x about 1.15-1.27x Pro 100 on flagship models.
+const ACCOUNT_CAPACITY: Readonly<Record<string, number>> = {
+  codex: 200,
+  [SONAM_CODEX_ACCOUNT]: 100,
+};
+const accountCapacity = (provider: ServerProvider) =>
+  ACCOUNT_CAPACITY[provider.instanceId] ?? (provider.driver === "claudeAgent" ? 120 : 100);
+
+// Quota per task relative to each provider's flagship (Sol, Opus) at medium effort,
+// from Electricity Bench W40 2026 tasks-per-week measurements.
+const MODEL_COST: ReadonlyArray<readonly [string, number]> = [
+  ["astra", 3.7],
+  ["fable", 4],
+  ["terra", 1.3],
+  ["luna", 0.2],
+  ["sonnet", 0.5],
+  ["haiku", 0.5],
+];
+export const modelQuotaCost = (model: string) =>
+  MODEL_COST.find(([family]) => model.toLowerCase().includes(family))?.[1] ?? 1;
+
+// Spare quota in comparable units: percent spare x account size / quota per task.
+function capacityPoints(provider: ServerProvider, model: string, spendable: number | null) {
+  return spendable === null
+    ? null
+    : (spendable * accountCapacity(provider)) / modelQuotaCost(model);
 }
 
 export function modelAccountRecommendationCapacity(
@@ -939,10 +994,51 @@ export function modelAccountRecommendationCapacity(
         (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
     ) === true;
   if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
-    return { ...(capacity ?? { spare: null, spendable: null }), resetPriority };
+    const { spare, spendable } = capacity ?? { spare: null, spendable: null };
+    return { spare, spendable, points: capacityPoints(provider, model, spendable), resetPriority };
   }
 
-  return fresh && capacity && capacity.spendable > 0 ? { ...capacity, resetPriority } : null;
+  return fresh && capacity && capacity.spendable > 0
+    ? { ...capacity, points: capacityPoints(provider, model, capacity.spendable), resetPriority }
+    : null;
+}
+
+// Untouched windows are fallback capacity. Measurable spare budget ranks above them.
+export function capacityVerdict(items: readonly CapacityLimit[], now: number) {
+  const measured = items.map((item) => {
+    const remaining = remainingPercent(item.window);
+    const pace = windowPace(item.window, now);
+    return { ...item, remaining, spare: pace === null ? null : remaining - pace };
+  });
+  const watch = measured
+    .filter(({ remaining, spare }) => remaining <= 15 || (spare !== null && spare <= -15))
+    // filter() already copied the array; Hermes has no toSorted.
+    .sort((a, b) => {
+      if (a.remaining <= 15 || b.remaining <= 15) return a.remaining - b.remaining;
+      return (a.spare ?? 0) - (b.spare ?? 0);
+    })
+    .slice(0, 3);
+  const spare = measured
+    .filter(({ remaining, spare }) => remaining === 100 || (remaining > 15 && (spare ?? 0) >= 15))
+    .sort((a, b) => (b.spare ?? 0) - (a.spare ?? 0))
+    .slice(0, 3);
+  return { spare, watch };
+}
+
+/** Short codes for Codex accounts with no display name: one letter, or two when letters clash. */
+export function codexAccountInitials(accounts: readonly LimitAccount[]) {
+  const initials = accounts.map((account) => {
+    const name = account.displayName?.trim() || account.email?.split("@")[0]?.trim() || "C";
+    return [account.key, Array.from(name.normalize("NFC").toUpperCase())] as const;
+  });
+  const counts = new Map<string, number>();
+  for (const [, [first = "C"]] of initials) counts.set(first, (counts.get(first) ?? 0) + 1);
+  return new Map(
+    initials.map(([key, [first = "C", second = ""]]) => [
+      key,
+      counts.get(first) === 1 ? first : first + second,
+    ]),
+  );
 }
 
 // Bars show quota remaining, so even pace tracks time remaining.
