@@ -63,7 +63,7 @@ export class AntigravityCliQuotaError extends Schema.TaggedError<AntigravityCliQ
 export class AntigravityCliQuota extends Context.Service<
   AntigravityCliQuota,
   {
-    /** Runs `agy -p /quota`, which reads the terminal agy sign-in and spends no tokens. */
+    /** Runs `agy usage --json`, which reads the terminal agy sign-in and spends no tokens. */
     readonly read: Effect.Effect<ReadonlyArray<HttpQuotaAccount>, AntigravityCliQuotaError>;
   }
 >()("t3/usage/AntigravityCliQuota") {}
@@ -111,7 +111,8 @@ export const make = Effect.gen(function* () {
     const output = yield* runner
       .run({
         command: executable.executablePath,
-        args: ["-p", "/quota", "--output-format", "json"],
+        // The command Google approved for quota reads (agy 1.5.22+); same output as `-p /quota`.
+        args: ["usage", "--json"],
         // Print mode may write session files next to its working directory.
         spawnCwd: yield* HostProcess.HomeDirectory,
         stdin: "",
