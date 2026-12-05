@@ -42,3 +42,15 @@ export function fitChatTableColumns(
     Math.min(columns[index]!.max, Math.floor(width + (room * growth[index]!) / totalGrowth)),
   );
 }
+
+/** Value-cell line limit: a table that fits the pane stops only paragraphs; a scrolling grid keeps rows short. */
+export const chatTableCellLineLimit = (fits: boolean) => (fits ? 6 : 2);
+
+/**
+ * Lines to show for a cell that wraps to `lines` lines. A cell within half again of its limit
+ * reads in full, so a cut always hides at least a third of the text and never just a few words.
+ */
+export function chatTableCellLines(lines: number | null, limit: number): number | undefined {
+  if (lines === null) return limit;
+  return lines > Math.floor(limit * 1.5) ? limit : undefined;
+}

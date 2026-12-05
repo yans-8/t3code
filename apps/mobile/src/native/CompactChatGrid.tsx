@@ -26,7 +26,11 @@ import {
 } from "../lib/markdownDocument";
 import { ChatTableRowMenu } from "./ChatTableRowMenu";
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
-import { fitChatTableColumns } from "./chatTableColumnWidths";
+import {
+  chatTableCellLineLimit,
+  chatTableCellLines,
+  fitChatTableColumns,
+} from "./chatTableColumnWidths";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
 const HORIZONTAL_PADDING = 8;
@@ -159,6 +163,9 @@ export function CompactChatGrid({
     width: fitted[index]!,
     numeric: column.numeric,
   }));
+  const cellLineLimit = chatTableCellLineLimit(
+    fitted.reduce((total, width) => total + width, 0) <= Math.floor(viewport - 2),
+  );
   const pinnedColumn = columns[0];
   const pinnedText = [labels[0]?.text, ...table.visibleRows.map((row) => row[0])]
     .filter(Boolean)
@@ -235,9 +242,9 @@ export function CompactChatGrid({
                   const markdown = header ? undefined : table.rows[index - 1]?.[position];
                   const value = row[position] || (markdown ? gt("Open") : "");
                   const cell = (
-                    <Text
+                    <GridCellText
                       accessibilityRole={header ? "header" : undefined}
-                      numberOfLines={header || position === 0 || column.numeric ? undefined : 2}
+                      limit={header || position === 0 || column.numeric ? undefined : cellLineLimit}
                       style={{
                         color: header ? label.color : textStyle.color,
                         fontFamily: textStyle.fontFamily,
@@ -249,7 +256,7 @@ export function CompactChatGrid({
                       }}
                     >
                       {value}
-                    </Text>
+                    </GridCellText>
                   );
                   return (
                     <Animated.View
@@ -350,6 +357,50 @@ export function CompactChatGrid({
         </Sheet>
       ) : null}
     </Reanimated.View>
+  );
+}
+
+/** A value cell that cuts off only when a hidden full-width copy wraps well past its limit. */
+function GridCellText({
+  limit,
+  style,
+  accessibilityRole,
+  children,
+}: {
+  readonly limit: number | undefined;
+  readonly style: TextStyle;
+  readonly accessibilityRole: "header" | undefined;
+  readonly children: string;
+}) {
+  const [measured, setMeasured] = useState<{
+    readonly text: string;
+    readonly lines: number;
+  } | null>(null);
+  if (limit === undefined) {
+    return (
+      <Text accessibilityRole={accessibilityRole} style={style}>
+        {children}
+      </Text>
+    );
+  }
+  const lines = measured?.text === children ? measured.lines : null;
+  return (
+    <View>
+      <Text numberOfLines={chatTableCellLines(lines, limit)} style={style}>
+        {children}
+      </Text>
+      <Text
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={[style, styles.cellMeasurement]}
+        onTextLayout={({ nativeEvent }) =>
+          setMeasured({ text: children, lines: nativeEvent.lines.length })
+        }
+      >
+        {children}
+      </Text>
+    </View>
   );
 }
 
@@ -494,6 +545,7 @@ function PinnedColumnMeasurement({
 const styles = StyleSheet.create({
   value: { flex: 1, paddingHorizontal: HORIZONTAL_PADDING, paddingVertical: 5 },
   measurement: { position: "absolute", opacity: 0 },
+  cellMeasurement: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0 },
   widthMeasurement: { position: "absolute", left: 0, top: 0, width: 4000, opacity: 0 },
   intrinsic: { alignSelf: "flex-start" },
   header: { zIndex: 2 },

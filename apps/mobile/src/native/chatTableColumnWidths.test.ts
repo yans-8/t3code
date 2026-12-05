@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { fitChatTableColumns } from "./chatTableColumnWidths";
+import { chatTableCellLines, fitChatTableColumns } from "./chatTableColumnWidths";
 
 const PAD = 17;
 const text = (min: number, max: number, cap = 10_000, numeric = false) => ({
@@ -35,5 +35,21 @@ describe("fitChatTableColumns", () => {
 
   it("does not wrap numeric columns", () => {
     expect(fitChatTableColumns([text(80, 80, 10_000, true), text(50, 900)], 400, PAD)[0]).toBe(97);
+  });
+});
+
+describe("chatTableCellLines", () => {
+  it("shows a cell in full when the cut would hide only a little", () => {
+    expect(chatTableCellLines(3, 2)).toBeUndefined();
+    expect(chatTableCellLines(9, 6)).toBeUndefined();
+  });
+
+  it("cuts a cell when at least a third would be hidden", () => {
+    expect(chatTableCellLines(4, 2)).toBe(2);
+    expect(chatTableCellLines(10, 6)).toBe(6);
+  });
+
+  it("holds the limit until the cell is measured", () => {
+    expect(chatTableCellLines(null, 6)).toBe(6);
   });
 });
