@@ -14,7 +14,7 @@ import {
   ThreadId,
   TurnItemId,
   WS_METHODS,
-  type OrchestrationV2Command,
+  OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
   type OrchestrationV2ThreadProjection,
   type ProjectMutation,
@@ -50,12 +50,15 @@ import {
   revertThreadCheckpoint,
   resumeThreadQueue,
   startThreadTurn,
+  updateThreadMetadata,
 } from "./commands.ts";
 
 const layerTestRandom = Layer.succeed(
   SecureRandom.SecureRandom,
   SecureRandom.make((size) => new Uint8Array(size)),
 );
+
+const encodeCommand = Schema.encodeUnknownEffect(OrchestrationV2Command);
 
 class Refused extends Schema.TaggedError<Refused>()("Refused", {}) {}
 
@@ -183,6 +186,33 @@ describe("V2 environment commands", () => {
       expect(commands).toEqual([
         { type: "thread.archive", commandId: "queued-command", threadId: "thread-1" },
       ]);
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect("sends a swap's expected model selection so a changed thread is refused", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const before = { instanceId: ProviderInstanceId.make("codex_codex_sonam"), model: "gpt" };
+      const after = { instanceId: ProviderInstanceId.make("codex"), model: "gpt" };
+
+      yield* updateThreadMetadata({
+        commandId: CommandId.make("swap"),
+        threadId: ThreadId.make("thread-1"),
+        modelSelection: after,
+        expectedModelSelection: before,
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+
+      const expected = {
+        type: "thread.model-selection.set",
+        commandId: "swap",
+        threadId: "thread-1",
+        modelSelection: after,
+        expectedModelSelection: before,
+      };
+      expect(commands).toEqual([expected]);
+      // The wire schema keeps the field, so the host can compare it.
+      expect(yield* encodeCommand(commands[0])).toEqual(expected);
     }).pipe(Effect.provide(layerTestRandom)),
   );
 

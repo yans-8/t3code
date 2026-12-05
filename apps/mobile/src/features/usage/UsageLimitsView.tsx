@@ -58,6 +58,8 @@ import {
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ReactNode, useId, useState } from "react";
+import { ThreadAccountSwapSheet } from "./ThreadAccountSwapSheet";
+import { SONAM_CODEX_ACCOUNT } from "./threadAccountSwap";
 import { Pressable, View } from "react-native";
 import { Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -1394,6 +1396,24 @@ export function UsageLimitsSection({
     [...presentations].find(([, presentation]) => presentation.serverConfig) ??
     [];
   const defaultConfig = defaultEnvironment?.serverConfig ?? null;
+  const [swapEnvironment, setSwapEnvironment] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly from: string;
+  } | null>(null);
+  // As on the Mac, threads move between accounts from Usage; Sonam's Codex is the usual source.
+  const swapEnvironments = [...presentations].flatMap(([environmentId, presentation]) => {
+    const providers = presentation.serverConfig?.providers ?? [];
+    if (presentation.connection.phase !== "connected" || providers.length < 2) return [];
+    return [
+      {
+        environmentId,
+        label: presentation.entry.target.label,
+        from: providers.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)
+          ? SONAM_CODEX_ACCOUNT
+          : "",
+      },
+    ];
+  });
   const canWriteDefault = useEnvironmentScope(defaultEnvironmentId ?? null, AuthSettingsWriteScope);
   const environmentIds = selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds];
 
@@ -1751,6 +1771,36 @@ export function UsageLimitsSection({
         </View>
       ) : null}
       {grants.length > 0 && !codexHidden ? <UsageApiGrants grants={grants} now={now} /> : null}
+      {swapEnvironments.length > 0 ? (
+        <View className="flex-row flex-wrap gap-2">
+          {swapEnvironments.map((environment) => (
+            <Pressable
+              key={environment.environmentId}
+              accessibilityRole="button"
+              onPress={() =>
+                setSwapEnvironment({
+                  environmentId: environment.environmentId,
+                  from: environment.from,
+                })
+              }
+              className="min-h-9 flex-row items-center gap-1.5 rounded-lg border border-border px-3 active:opacity-70"
+            >
+              <SymbolView
+                name="arrow.left.arrow.right"
+                size={14}
+                tintColorClassName="accent-icon-muted"
+              />
+              <Text className="text-sm text-foreground">
+                {swapEnvironments.length > 1
+                  ? gt("Swap thread accounts · {environment}", {
+                      environment: environment.label,
+                    })
+                  : gt("Swap thread accounts")}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {defaultConfig ? (
         <NewThreadDefault
           config={defaultConfig}
@@ -1760,6 +1810,14 @@ export function UsageLimitsSection({
           now={now}
           disabled={!canWriteDefault}
           onChange={saveDefault}
+        />
+      ) : null}
+      {swapEnvironment ? (
+        <ThreadAccountSwapSheet
+          key={swapEnvironment.environmentId}
+          environmentId={swapEnvironment.environmentId}
+          initialFrom={swapEnvironment.from}
+          onClose={() => setSwapEnvironment(null)}
         />
       ) : null}
       {customizeOpen ? (
