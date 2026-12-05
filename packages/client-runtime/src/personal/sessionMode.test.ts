@@ -2,6 +2,7 @@ import { scopeThreadRef } from "../environment/index.ts";
 import {
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
+  SESSION_COORDINATOR_TAG,
   sessionThreadTag,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -9,6 +10,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   closedLaneUndo,
+  freshAtlasSessionPlatePublished,
+  freshAtlasSessionPrompt,
+  freshAtlasSessionReadiness,
+  freshAtlasSessionRunSettled,
   hasEmailFence,
   hasMarkdownTable,
   isPageMounted,
@@ -359,5 +364,66 @@ describe("windowLastExchange", () => {
   it("keeps everything but the hidden entries when expanded or with nothing earlier", () => {
     expect(window(true).entries.map((entry) => entry.id)).toEqual(["u1", "a1", "w1", "u2", "a2"]);
     expect(window(false, entries.slice(0, 3)).earlierCount).toBe(0);
+  });
+});
+
+describe("fresh Atlas session", () => {
+  const reply = (text: string, extra: Record<string, unknown> = {}) =>
+    ({
+      item: { type: "assistant_message", id: text, text, ...extra },
+    }) as unknown as OrchestrationV2ProjectedTurnItem;
+
+  it("asks for the current Plate only, naming the lanes it will inherit", () => {
+    const prompt = freshAtlasSessionPrompt("  start atlas in session mode  ", "coord");
+    expect(prompt.startsWith("start atlas in session mode\n\nLoad the current Atlas Plate.")).toBe(
+      true,
+    );
+    expect(prompt).toContain("open lanes tagged session:coord ");
+    expect(prompt).toContain("start your reply with <!-- t3:plate-empty -->");
+    expect(freshAtlasSessionPrompt("   ", "coord").startsWith("Start Atlas in Session mode.")).toBe(
+      true,
+    );
+  });
+
+  it("needs a live, tagged coordinator that is not working", () => {
+    const coordinator = (overrides: Record<string, unknown> = {}) => ({
+      archivedAt: null,
+      deletedAt: null,
+      runtime: null,
+      source: { tags: [SESSION_COORDINATOR_TAG] },
+      ...overrides,
+    });
+    expect(freshAtlasSessionReadiness(coordinator())).toBe("ready");
+    expect(
+      freshAtlasSessionReadiness(coordinator({ runtime: { status: "running" } } as never)),
+    ).toBe("busy");
+    expect(freshAtlasSessionReadiness(coordinator({ source: { tags: [] } }))).toBe("unavailable");
+    expect(
+      freshAtlasSessionReadiness(coordinator({ archivedAt: "2026-12-01T00:00:00.000Z" })),
+    ).toBe("unavailable");
+    expect(freshAtlasSessionReadiness(null)).toBe("unavailable");
+  });
+
+  it("waits until the opening run stops", () => {
+    expect(freshAtlasSessionRunSettled(undefined)).toBe(false);
+    expect(freshAtlasSessionRunSettled("starting")).toBe(false);
+    expect(freshAtlasSessionRunSettled("running")).toBe(false);
+    expect(freshAtlasSessionRunSettled("completed")).toBe(true);
+    expect(freshAtlasSessionRunSettled("failed")).toBe(true);
+  });
+
+  it("accepts a Plate table or an empty-Plate reply, not commentary", () => {
+    expect(
+      freshAtlasSessionPlatePublished([reply("| # | Item |\n| --- | --- |\n| 1 | Acme |")]),
+    ).toBe(true);
+    expect(freshAtlasSessionPlatePublished([reply("<!-- t3:plate-empty -->\nNothing open.")])).toBe(
+      true,
+    );
+    expect(
+      freshAtlasSessionPlatePublished([
+        reply("<!-- t3:plate-empty -->", { phase: "commentary" }),
+        reply("Loading the Plate."),
+      ]),
+    ).toBe(false);
   });
 });
