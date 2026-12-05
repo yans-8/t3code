@@ -26,6 +26,7 @@ import {
 } from "../lib/markdownDocument";
 import { ChatTableRowMenu } from "./ChatTableRowMenu";
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
+import { fitChatTableColumns } from "./chatTableColumnWidths";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
 const HORIZONTAL_PADDING = 8;
@@ -78,14 +79,21 @@ export function CompactChatGrid({
   } satisfies TextStyle;
   const columnStats = labels.map((label, column) => {
     let longestValue = 0;
+    let longestWord = 0;
     let numeric = true;
     const values = new Set<string>();
+    const words = new Set<string>();
     for (const row of table.visibleRows) {
       const value = row[column];
       if (!value) continue;
       longestValue = Math.max(longestValue, value.length);
       numeric = numeric && NUMBER.test(value);
       values.add(value);
+      for (const word of value.split(/\s+/)) {
+        if (!word) continue;
+        words.add(word);
+        longestWord = Math.max(longestWord, word.length);
+      }
     }
     numeric = numeric && longestValue > 0;
     // Headers wrap between words, so only their longest word has to fit.
@@ -94,11 +102,23 @@ export function CompactChatGrid({
     const candidates = [...values]
       .sort((a, b) => b.length - a.length)
       .slice(0, MEASURED_VALUES_PER_COLUMN);
-    return { numeric, longestValue, longestHeaderWord, headerWords, candidates };
+    const wordCandidates = [...words]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, MEASURED_VALUES_PER_COLUMN);
+    return {
+      numeric,
+      longestValue,
+      longestWord,
+      longestHeaderWord,
+      headerWords,
+      candidates,
+      wordCandidates,
+    };
   });
   const measureSpec = columnStats.map((stats, column) => ({
     header: stats.headerWords,
     values: stats.candidates,
+    words: stats.wordCandidates,
     valueStyle: {
       fontFamily: textStyle.fontFamily,
       fontSize,
@@ -111,21 +131,34 @@ export function CompactChatGrid({
   const [measuredWidths, setMeasuredWidths] = useState<{
     readonly key: string;
     readonly widths: readonly number[];
+    readonly minWidths: readonly number[];
   } | null>(null);
   // While rows stream in, keep the last measured widths until the new ones arrive.
-  const textWidths =
-    measuredWidths && measuredWidths.widths.length === labels.length ? measuredWidths.widths : null;
-  const columns = columnStats.map((stats, column) => {
-    const estimate = Math.ceil(
-      Math.max(stats.longestHeaderWord, stats.longestValue) * fontSize * fontScale * 0.6,
-    );
-    const natural = Math.ceil(textWidths?.[column] ?? estimate) + HORIZONTAL_PADDING * 2 + 1;
-    const cap = viewport * (column === 0 ? 0.3 : 0.6);
+  const measured =
+    measuredWidths && measuredWidths.widths.length === labels.length ? measuredWidths : null;
+  const padding = HORIZONTAL_PADDING * 2 + 1;
+  const charWidth = fontSize * fontScale * 0.6;
+  const bounds = columnStats.map((stats, column) => {
+    const maxText =
+      measured?.widths[column] ?? Math.max(stats.longestHeaderWord, stats.longestValue) * charWidth;
+    const minText =
+      measured?.minWidths[column] ??
+      Math.max(stats.longestHeaderWord, stats.longestWord) * charWidth;
+    const max = Math.max(40, Math.ceil(maxText) + padding);
     return {
-      width: Math.min(cap, Math.max(40, natural)),
+      max,
+      min: Math.min(max, Math.max(40, Math.ceil(minText) + padding)),
+      // The pinned first column keeps a share of the pane; a scrolling grid caps the rest.
+      cap: viewport * (column === 0 ? 0.3 : 0.6),
       numeric: stats.numeric,
     };
   });
+  // The table's own border takes a hairline on each side.
+  const fitted = fitChatTableColumns(bounds, Math.floor(viewport - 2), padding);
+  const columns = bounds.map((column, index) => ({
+    width: fitted[index]!,
+    numeric: column.numeric,
+  }));
   const pinnedColumn = columns[0];
   const pinnedText = [labels[0]?.text, ...table.visibleRows.map((row) => row[0])]
     .filter(Boolean)
@@ -284,7 +317,9 @@ export function CompactChatGrid({
           key={widthKey}
           spec={measureSpec}
           headerStyle={headerTextStyle}
-          onComplete={(widths) => setMeasuredWidths({ key: widthKey, widths })}
+          onComplete={(widths, minWidths) =>
+            setMeasuredWidths({ key: widthKey, widths, minWidths })
+          }
         />
       ) : null}
       {measurementKey && pinnedColumn && pinnedMeasurement?.key !== measurementKey ? (
@@ -318,7 +353,7 @@ export function CompactChatGrid({
   );
 }
 
-/** Measures each column's widest single-line value and longest header word. */
+/** Measures each column's widest single-line value, longest value word and longest header word. */
 function ColumnWidthMeasurement({
   spec,
   headerStyle,
@@ -327,22 +362,35 @@ function ColumnWidthMeasurement({
   readonly spec: ReadonlyArray<{
     readonly header: readonly string[];
     readonly values: readonly string[];
+    readonly words: readonly string[];
     readonly valueStyle: TextStyle;
   }>;
   readonly headerStyle: TextStyle;
-  readonly onComplete: (widths: readonly number[]) => void;
+  readonly onComplete: (widths: readonly number[], minWidths: readonly number[]) => void;
 }) {
   const widths = useRef(new Map<string, number>());
-  const total = spec.reduce((sum, column) => sum + column.header.length + column.values.length, 0);
+  const total = spec.reduce(
+    (sum, column) => sum + column.header.length + column.values.length + column.words.length,
+    0,
+  );
   const report = (id: string, width: number) => {
     widths.current.set(id, width);
     if (widths.current.size !== total) return;
+    const widest = (index: number, kind: string, count: number) =>
+      [...Array(count).keys()].map((at) => widths.current.get(`${index}:${kind}${at}`) ?? 0);
     onComplete(
       spec.map((column, index) =>
         Math.max(
           0,
-          ...[...column.header.keys()].map((at) => widths.current.get(`${index}:h${at}`) ?? 0),
-          ...[...column.values.keys()].map((at) => widths.current.get(`${index}:v${at}`) ?? 0),
+          ...widest(index, "h", column.header.length),
+          ...widest(index, "v", column.values.length),
+        ),
+      ),
+      spec.map((column, index) =>
+        Math.max(
+          0,
+          ...widest(index, "h", column.header.length),
+          ...widest(index, "w", column.words.length),
         ),
       ),
     );
@@ -376,6 +424,17 @@ function ColumnWidthMeasurement({
             onLayout={(event) => report(`${index}:v${position}`, event.nativeEvent.layout.width)}
           >
             {value}
+          </Text>
+        )),
+        ...column.words.map((word, position) => (
+          <Text
+            // oxlint-disable-next-line react/no-array-index-key -- Words are distinct within a column; the index is the report slot.
+            key={`${index}:w${position}`}
+            numberOfLines={1}
+            style={[column.valueStyle, styles.intrinsic]}
+            onLayout={(event) => report(`${index}:w${position}`, event.nativeEvent.layout.width)}
+          >
+            {word}
           </Text>
         )),
       ])}
