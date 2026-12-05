@@ -63,34 +63,49 @@ export function ThreadReopenCard(props: {
   const gt = useGT();
   const { handoff, onDismiss } = props;
   const { width } = useWindowDimensions();
-  const offset = useSharedValue(0);
+  const offsetX = useSharedValue(0);
+  const offsetY = useSharedValue(0);
   const dismiss = useEffectEvent(() => onDismiss());
-  // Swipe sideways to dismiss, like a notification; vertical drags keep scrolling the thread.
-  const [swipe] = useState(() =>
-    Gesture.Pan()
+  // Swipe sideways or up to dismiss, like a notification. A downward drag does nothing.
+  const [swipe] = useState(() => {
+    let vertical = false;
+    const leave = (shared: typeof offsetX, to: number) => {
+      shared.set(withTiming(to, { duration: 180 }));
+      setTimeout(() => dismiss(), 180);
+    };
+    return Gesture.Pan()
       .activeOffsetX([-12, 12])
-      .failOffsetY([-10, 10])
+      .activeOffsetY([-12, 10_000])
       .runOnJS(true)
-      .onUpdate((event) => offset.set(event.translationX))
+      .onStart((event) => {
+        vertical = Math.abs(event.translationY) > Math.abs(event.translationX);
+      })
+      .onUpdate((event) => {
+        if (vertical) offsetY.set(Math.min(0, event.translationY));
+        else offsetX.set(event.translationX);
+      })
       .onEnd((event) => {
-        if (Math.abs(event.translationX) < 90 && Math.abs(event.velocityX) < 700) {
-          offset.set(withSpring(0));
+        if (vertical) {
+          if (event.translationY < -40 || event.velocityY < -600) leave(offsetY, -160);
+          else offsetY.set(withSpring(0));
           return;
         }
-        offset.set(
-          withTiming(
-            Math.sign(event.translationX || event.velocityX) * Dimensions.get("window").width,
-            {
-              duration: 180,
-            },
-          ),
+        if (Math.abs(event.translationX) < 90 && Math.abs(event.velocityX) < 700) {
+          offsetX.set(withSpring(0));
+          return;
+        }
+        leave(
+          offsetX,
+          Math.sign(event.translationX || event.velocityX) * Dimensions.get("window").width,
         );
-        setTimeout(() => dismiss(), 180);
-      }),
-  );
+      });
+  });
   const swipeStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.get() }],
-    opacity: interpolate(Math.abs(offset.get()), [0, width * 0.6], [1, 0.2], "clamp"),
+    transform: [{ translateX: offsetX.get() }, { translateY: offsetY.get() }],
+    opacity: Math.min(
+      interpolate(Math.abs(offsetX.get()), [0, width * 0.6], [1, 0.2], "clamp"),
+      interpolate(-offsetY.get(), [0, 120], [1, 0], "clamp"),
+    ),
   }));
   const waiting = [
     ...(handoff.approvals > 0
