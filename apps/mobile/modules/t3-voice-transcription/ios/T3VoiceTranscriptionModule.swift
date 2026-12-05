@@ -438,7 +438,7 @@ private final class LiveAppleSpeechAnalyzer {
 
   static func withVocabulary(locale: String, terms: [String]) async -> LiveAppleSpeechAnalyzer? {
     let phrases = Array(terms.lazy.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .filter { !$0.isEmpty }.prefix(100))
+      .filter { !$0.isEmpty })
     guard !phrases.isEmpty,
       let supported = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: locale))
     else { return nil }

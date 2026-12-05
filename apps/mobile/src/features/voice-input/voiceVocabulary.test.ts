@@ -43,12 +43,13 @@ describe("personal vocabulary", () => {
     ]);
   });
 
-  it("caps active hints and prioritizes manual terms", () => {
+  it("keeps every active hint, newest imports included, with manual terms first", () => {
     const vocabulary = {
       ...saved,
       imported: Array.from({ length: 130 }, (_, index) => `Term ${index}`),
     };
-    expect(vocabularyHints(vocabulary)).toHaveLength(100);
+    expect(vocabularyHints(vocabulary)).toHaveLength(132);
+    expect(vocabularyHints(vocabulary).at(-1)).toBe("Term 129");
     expect(vocabularyHints(vocabulary).slice(0, 2)).toEqual(saved.manual);
     expect(vocabularyHints({ ...vocabulary, enabled: false })).toEqual([]);
   });

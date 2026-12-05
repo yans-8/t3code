@@ -1,7 +1,5 @@
 import type { VoiceVocabulary } from "@t3tools/contracts";
 
-const MAX_HINTS = 100;
-
 function termKey(term: string): string {
   return term.trim().normalize("NFC").toLowerCase();
 }
@@ -24,7 +22,8 @@ export function vocabularyTerms(vocabulary: VoiceVocabulary): readonly string[] 
 }
 
 export function vocabularyHints(vocabulary: VoiceVocabulary): readonly string[] {
-  return vocabulary.enabled ? vocabularyTerms(vocabulary).slice(0, MAX_HINTS) : [];
+  // Every confirmed term: Superwhisper appends new names, so a cap drops the newest (Dia, Terra).
+  return vocabulary.enabled ? vocabularyTerms(vocabulary) : [];
 }
 
 export function addVocabularyTerm(vocabulary: VoiceVocabulary, term: string): VoiceVocabulary {
