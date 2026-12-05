@@ -19,7 +19,12 @@ import Reanimated, {
 } from "react-native-reanimated";
 import { Sheet } from "../components/ui/Sheet";
 import { ChatTableStickyContext, chatTableHeaderOffset } from "./chatTableSticky";
-import { type ChatTableBlock, withReferenceDefinitions } from "../lib/markdownDocument";
+import {
+  type ChatTableBlock,
+  chatTableRowQuote,
+  withReferenceDefinitions,
+} from "../lib/markdownDocument";
+import { ChatTableRowMenu } from "./ChatTableRowMenu";
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
@@ -181,77 +186,97 @@ export function CompactChatGrid({
         accessibilityLabel={gt("Table grid. Tap a cell to read its full text.")}
       >
         <View className="bg-card">
-          {[labels.map((label) => label.text), ...table.visibleRows].map((row, index) => (
-            <Reanimated.View
-              // oxlint-disable-next-line react/no-array-index-key -- Streaming appends rows in source order.
-              key={index}
-              onLayout={
-                index === 0
-                  ? (event) => headerHeight.set(event.nativeEvent.layout.height)
-                  : undefined
-              }
-              style={[{ flexDirection: "row" }, index === 0 && [styles.header, headerStyle]]}
-            >
-              {columns.map((column, position) => {
-                const header = index === 0;
-                const label = labels[position]!;
-                const markdown = header ? undefined : table.rows[index - 1]?.[position];
-                const value = row[position] || (markdown ? gt("Open") : "");
-                const cell = (
-                  <Text
-                    accessibilityRole={header ? "header" : undefined}
-                    numberOfLines={header || position === 0 || column.numeric ? undefined : 2}
-                    style={{
-                      color: header ? label.color : textStyle.color,
-                      fontFamily: textStyle.fontFamily,
-                      fontSize,
-                      lineHeight: textStyle.lineHeight,
-                      fontWeight: header || position === 0 ? "700" : "400",
-                      textAlign: column.numeric ? "right" : "left",
-                      fontVariant: column.numeric ? ["tabular-nums"] : undefined,
-                    }}
-                  >
-                    {value}
-                  </Text>
-                );
-                return (
-                  <Animated.View
-                    // oxlint-disable-next-line react/no-array-index-key -- Columns use their source positions.
-                    key={position}
-                    style={{
-                      width: column.width + (position === 0 ? pinnedIncrease : 0),
-                      borderBottomColor: header ? label.color : textStyle.dividerColor,
-                      borderBottomWidth: header ? 2 : StyleSheet.hairlineWidth,
-                      borderRightColor: textStyle.dividerColor,
-                      borderRightWidth: StyleSheet.hairlineWidth,
-                      ...(position === 0
-                        ? { zIndex: 1, transform: [{ translateX: scrollX }] }
-                        : {}),
-                    }}
-                  >
-                    <View pointerEvents="none" className="absolute inset-0 bg-card" />
-                    {markdown ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={gt("{column}: {value}", { column: label.text, value })}
-                        accessibilityHint={gt("Opens the full cell")}
-                        style={styles.value}
-                        onPress={() => setDetail({ row: index - 1, column: position })}
-                      >
-                        {cell}
-                      </Pressable>
-                    ) : (
-                      <View
-                        style={[styles.value, header && { backgroundColor: label.backgroundColor }]}
-                      >
-                        {cell}
-                      </View>
-                    )}
-                  </Animated.View>
-                );
-              })}
-            </Reanimated.View>
-          ))}
+          {[labels.map((label) => label.text), ...table.visibleRows].map((row, index) => {
+            const rowView = (
+              <Reanimated.View
+                onLayout={
+                  index === 0
+                    ? (event) => headerHeight.set(event.nativeEvent.layout.height)
+                    : undefined
+                }
+                style={[{ flexDirection: "row" }, index === 0 && [styles.header, headerStyle]]}
+              >
+                {columns.map((column, position) => {
+                  const header = index === 0;
+                  const label = labels[position]!;
+                  const markdown = header ? undefined : table.rows[index - 1]?.[position];
+                  const value = row[position] || (markdown ? gt("Open") : "");
+                  const cell = (
+                    <Text
+                      accessibilityRole={header ? "header" : undefined}
+                      numberOfLines={header || position === 0 || column.numeric ? undefined : 2}
+                      style={{
+                        color: header ? label.color : textStyle.color,
+                        fontFamily: textStyle.fontFamily,
+                        fontSize,
+                        lineHeight: textStyle.lineHeight,
+                        fontWeight: header || position === 0 ? "700" : "400",
+                        textAlign: column.numeric ? "right" : "left",
+                        fontVariant: column.numeric ? ["tabular-nums"] : undefined,
+                      }}
+                    >
+                      {value}
+                    </Text>
+                  );
+                  return (
+                    <Animated.View
+                      // oxlint-disable-next-line react/no-array-index-key -- Columns use their source positions.
+                      key={position}
+                      style={{
+                        width: column.width + (position === 0 ? pinnedIncrease : 0),
+                        borderBottomColor: header ? label.color : textStyle.dividerColor,
+                        borderBottomWidth: header ? 2 : StyleSheet.hairlineWidth,
+                        borderRightColor: textStyle.dividerColor,
+                        borderRightWidth: StyleSheet.hairlineWidth,
+                        ...(position === 0
+                          ? { zIndex: 1, transform: [{ translateX: scrollX }] }
+                          : {}),
+                      }}
+                    >
+                      <View pointerEvents="none" className="absolute inset-0 bg-card" />
+                      {markdown ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={gt("{column}: {value}", {
+                            column: label.text,
+                            value,
+                          })}
+                          accessibilityHint={gt("Opens the full cell")}
+                          style={styles.value}
+                          onPress={() => setDetail({ row: index - 1, column: position })}
+                        >
+                          {cell}
+                        </Pressable>
+                      ) : (
+                        <View
+                          style={[
+                            styles.value,
+                            header && { backgroundColor: label.backgroundColor },
+                          ]}
+                        >
+                          {cell}
+                        </View>
+                      )}
+                    </Animated.View>
+                  );
+                })}
+              </Reanimated.View>
+            );
+            return (
+              <ChatTableRowMenu
+                // oxlint-disable-next-line react/no-array-index-key -- Streaming appends rows in source order.
+                key={index}
+                quote={
+                  index > 0 && textProps.onReplyTableRow
+                    ? chatTableRowQuote(table, index - 1)
+                    : null
+                }
+                onReply={textProps.onReplyTableRow}
+              >
+                {rowView}
+              </ChatTableRowMenu>
+            );
+          })}
         </View>
       </Animated.ScrollView>
       {measuredWidths?.key !== widthKey ? (

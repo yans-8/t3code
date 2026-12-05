@@ -1440,6 +1440,9 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
               }
             : undefined
         }
+        onReplyTableRow={
+          personalActions?.canOperate ? personalActions.quoteIntoComposer : undefined
+        }
         onCiteText={
           props.onCiteAssistantText && props.citationSource
             ? (text, path) => {
@@ -1517,6 +1520,7 @@ function AssistantMarkdownBlocks(props: {
   readonly renderCodeBlock?: SelectableMarkdownTextProps["renderCodeBlock"];
   readonly collapseLongCodeBlocks?: boolean;
   readonly onReplyText?: ((text: string) => void) | undefined;
+  readonly onReplyTableRow?: ((quote: string) => void) | undefined;
 }) {
   const m = useMessages();
   const { blocks, definitions } = useMemo(() => {
@@ -1574,6 +1578,7 @@ function AssistantMarkdownBlocks(props: {
           renderCodeBlock={props.renderCodeBlock}
           {...(props.collapseLongCodeBlocks ? { collapseLongCodeBlocks: true } : {})}
           onReplyText={props.onReplyText}
+          onReplyTableRow={props.onReplyTableRow}
           textStyle={props.markdownStyles.nativeTextStyle}
           onCiteText={
             props.onCiteText

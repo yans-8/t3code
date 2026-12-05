@@ -5,6 +5,7 @@ import type { AssistantCitation } from "@t3tools/contracts";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { AssistantCitationSheet } from "../components/AssistantCitationSheet";
 import {
+  chatTableRowQuote,
   markdownReferenceDefinitions,
   splitChatTables,
   withReferenceDefinitions,
@@ -14,6 +15,7 @@ import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
+import { ChatTableRowMenu } from "./ChatTableRowMenu";
 import { CompactChatGrid } from "./CompactChatGrid";
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
 import { themeColorWithAlpha } from "../lib/mobileTheme";
@@ -137,6 +139,9 @@ function chatTableLabelColors(appearance: keyof typeof CHAT_TABLE_LABEL_COLORS, 
   };
 }
 
+/** The stacked view's label column; the row menu takes it over when a row can be quoted. */
+const LABEL_COLUMN_STYLE = { width: "30%", maxWidth: 140 } as const;
+
 function ChatTable({
   table,
   definitions,
@@ -179,55 +184,71 @@ function ChatTable({
           textProps={textProps}
         />
       ) : (
-        table.rows.map((row, rowIndex) => (
-          <View
-            // oxlint-disable-next-line react/no-array-index-key -- Streamed Markdown appends rows in source order.
-            key={rowIndex}
-            style={{
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopColor: textStyle.dividerColor,
-              paddingVertical: 10,
-              gap: 4,
-            }}
-          >
-            {labels.map((label, column) => {
-              const value = row[column];
-              return (
-                <View
-                  // oxlint-disable-next-line react/no-array-index-key -- Columns are positional, including duplicate headers.
-                  key={column}
-                  style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
-                >
-                  <View style={{ width: "30%", maxWidth: 140, alignItems: "flex-start" }}>
-                    <Text
-                      style={{
-                        color: label.color,
-                        backgroundColor: label.backgroundColor,
-                        borderRadius: 5,
-                        overflow: "hidden",
-                        paddingHorizontal: 7,
-                        fontSize: textStyle.fontSize * 0.8,
-                        lineHeight: textStyle.lineHeight,
-                        fontWeight: "700",
-                      }}
+        table.rows.map((row, rowIndex) => {
+          const quote = textProps.onReplyTableRow ? chatTableRowQuote(table, rowIndex) : null;
+          return (
+            <View
+              // oxlint-disable-next-line react/no-array-index-key -- Streamed Markdown appends rows in source order.
+              key={rowIndex}
+              style={{
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: textStyle.dividerColor,
+                paddingVertical: 10,
+                gap: 4,
+              }}
+            >
+              {labels.map((label, column) => {
+                const value = row[column];
+                return (
+                  <View
+                    // oxlint-disable-next-line react/no-array-index-key -- Columns are positional, including duplicate headers.
+                    key={column}
+                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
+                  >
+                    {/* The values stay selectable, so the row's long-press lives on its labels. */}
+                    <ChatTableRowMenu
+                      quote={quote}
+                      onReply={textProps.onReplyTableRow}
+                      style={LABEL_COLUMN_STYLE}
                     >
-                      {label.text}
-                    </Text>
+                      <View
+                        style={
+                          quote === null
+                            ? { ...LABEL_COLUMN_STYLE, alignItems: "flex-start" }
+                            : { alignItems: "flex-start" }
+                        }
+                      >
+                        <Text
+                          style={{
+                            color: label.color,
+                            backgroundColor: label.backgroundColor,
+                            borderRadius: 5,
+                            overflow: "hidden",
+                            paddingHorizontal: 7,
+                            fontSize: textStyle.fontSize * 0.8,
+                            lineHeight: textStyle.lineHeight,
+                            fontWeight: "700",
+                          }}
+                        >
+                          {label.text}
+                        </Text>
+                      </View>
+                    </ChatTableRowMenu>
+                    {value ? (
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <MobileEnrichedMarkdownText
+                          {...textProps}
+                          chatTableCell={column === 0 ? "primary" : "value"}
+                          markdown={withReferenceDefinitions(value, definitions)}
+                        />
+                      </View>
+                    ) : null}
                   </View>
-                  {value ? (
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <MobileEnrichedMarkdownText
-                        {...textProps}
-                        chatTableCell={column === 0 ? "primary" : "value"}
-                        markdown={withReferenceDefinitions(value, definitions)}
-                      />
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })}
-          </View>
-        ))
+                );
+              })}
+            </View>
+          );
+        })
       )}
     </View>
   );

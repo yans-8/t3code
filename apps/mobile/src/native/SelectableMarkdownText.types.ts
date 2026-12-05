@@ -85,6 +85,11 @@ export interface SelectableMarkdownTextProps {
   /** Adds Reply to the selection menu: quotes the selected text into the composer. */
   readonly onReplyText?: ((text: string) => void) | undefined;
   /**
+   * Adds Reply quoting this row to a long-press on a chat table row (stacked labels or grid row);
+   * receives the formatted quote.
+   */
+  readonly onReplyTableRow?: ((quote: string) => void) | undefined;
+  /**
    * Renders a fenced code block itself, such as an ```email draft as a card. Returning undefined
    * keeps the usual code block.
    */

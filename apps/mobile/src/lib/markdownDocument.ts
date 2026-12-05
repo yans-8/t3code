@@ -8,6 +8,7 @@ import {
   inlineCodeFilePathCandidate,
   parseMarkdownFileLink,
 } from "@t3tools/shared/markdownLinks";
+import { formatTableRowQuote } from "@t3tools/client-runtime/personal/quote-reply";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import { hasRightToLeftLetter, textDirection } from "@t3tools/shared/textDirection";
 
@@ -602,6 +603,18 @@ function chatTableCellMarkdown(source: string): string {
   return inline
     .replace(/^(\d{1,9})([.)])(?=[ \t]|$)/, "$1\\$2")
     .replace(/^(\[(?:\\.|[^\]\\])+\]):/, "$1\\:");
+}
+
+/**
+ * One chat table row as a reply quote (`> Header: value · Header: value`), from the row's visible
+ * text so links and code read as they do on screen. Null for a row with no text.
+ */
+export function chatTableRowQuote(
+  table: Extract<ChatTableBlock, { kind: "table" }>,
+  rowIndex: number,
+): string | null {
+  const row = table.visibleRows[rowIndex];
+  return row ? formatTableRowQuote(table.headers, row) : null;
 }
 
 export function splitChatTables(markdown: string): readonly ChatTableBlock[] | null {

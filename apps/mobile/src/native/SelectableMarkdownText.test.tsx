@@ -91,6 +91,32 @@ vi.mock("./EnrichedMarkdownText", () => ({
   }) => <pre data-cell={chatTableCell}>{markdown}</pre>,
 }));
 
+vi.mock("../lib/appHaptics", () => ({ selectionAsync: vi.fn(async () => {}) }));
+vi.mock("../components/ui/Menu", () => ({
+  Menu: ({
+    actions,
+    onPressAction,
+    children,
+  }: {
+    actions: ReadonlyArray<{ id: string; title: string }>;
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+    children: ReactNode;
+  }) => (
+    <div data-row-menu>
+      {children}
+      {actions.map((action) => (
+        <button
+          key={action.id}
+          type="button"
+          onClick={() => onPressAction({ nativeEvent: { event: action.id } })}
+        >
+          {action.title}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+
 it("toggles only the selected iPhone chat table and keeps links in both views", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
@@ -163,6 +189,54 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
     act(() => buttons()[0]!.click());
     expect(container.querySelector('pre[data-cell="primary"]')?.textContent).toBe("Playback");
     expect(container.textContent).not.toContain(first);
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("quotes a chat table row from its long-press menu in both views", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const onReplyTableRow = vi.fn();
+  const table =
+    "| Deal | Status | Next |\n| --- | --- | --- |\n| [Lola](https://example.com) | `waiting` | Call |\n| Venus | Live |  |";
+  try {
+    act(() =>
+      root.render(
+        <SelectableMarkdownText
+          chatTables
+          markdown={table}
+          onReplyTableRow={onReplyTableRow}
+          textStyle={
+            { linkColor: "#abc", fontSize: 14 } as Parameters<
+              typeof SelectableMarkdownText
+            >[0]["textStyle"]
+          }
+        />,
+      ),
+    );
+    const replyButtons = () =>
+      [...container.querySelectorAll("button")].filter(
+        (button) => button.textContent === "Reply quoting this row",
+      );
+    // Stacked rows: one menu per label, so a row's labels all quote that row.
+    expect(replyButtons()).toHaveLength(6);
+    act(() => replyButtons()[3]!.click());
+    expect(onReplyTableRow).toHaveBeenLastCalledWith("> Deal: Venus · Status: Live\n\n");
+
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent === "View grid")!
+        .click(),
+    );
+    // Grid: one menu per body row, none on the header.
+    expect(replyButtons()).toHaveLength(2);
+    act(() => replyButtons()[0]!.click());
+    expect(onReplyTableRow).toHaveBeenLastCalledWith(
+      "> Deal: Lola · Status: waiting · Next: Call\n\n",
+    );
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();
