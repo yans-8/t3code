@@ -19,6 +19,7 @@ import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { NtfySettings } from "./NtfySettings";
 import { WebPushSettings } from "./WebPushSettings";
 
 export function NotificationSettings() {
@@ -29,6 +30,7 @@ export function NotificationSettings() {
       {hasNotificationSound(mode) ? <NotificationSoundSettings /> : null}
       <StuckThreadSetting />
       <WebPushSettings />
+      <NtfySettings />
     </>
   );
 }

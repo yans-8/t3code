@@ -2107,6 +2107,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:web-push:send-test",
       tag: WS_METHODS.webPushSendTest,
     }),
+    sendNtfyTest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:ntfy:send-test",
+      tag: WS_METHODS.ntfySendTest,
+    }),
     getHostClientSettings: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:get-host-client-settings",
       tag: WS_METHODS.serverGetHostClientSettings,

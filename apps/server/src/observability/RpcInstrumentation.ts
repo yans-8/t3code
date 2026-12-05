@@ -103,6 +103,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.webPushSubscribe]: "webPush",
   [WS_METHODS.webPushUnsubscribe]: "webPush",
   [WS_METHODS.webPushSendTest]: "webPush",
+  [WS_METHODS.ntfySendTest]: "ntfy",
   [WS_METHODS.serverGetHostClientSettings]: "server",
   [WS_METHODS.serverSuggestThreadTitle]: "server",
   [WS_METHODS.serverGetTraceDiagnostics]: "server",

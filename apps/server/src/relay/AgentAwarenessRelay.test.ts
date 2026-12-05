@@ -38,6 +38,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as NtfyAlerts from "../ntfy/NtfyAlerts.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -172,6 +173,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
     readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly phoneAlerts?: NtfyAlerts.NtfyAlerts["Service"];
   } = {},
 ) {
   const values = new Map<string, Uint8Array>(
@@ -336,11 +338,69 @@ const makeTestRelay = Effect.fnUntraced(function* (
     }),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(NodeCrypto.layer),
+    (effect) =>
+      options.phoneAlerts === undefined
+        ? effect
+        : Effect.provideService(effect, NtfyAlerts.NtfyAlerts, options.phoneAlerts),
   );
   return { relay, secrets, secretReads, currentShell, shellReads, publications, catchUp };
 });
 
 describe("AgentAwarenessRelay", () => {
+  it.effect("feeds phone alerts without a relay link", () =>
+    Effect.gen(function* () {
+      const alerted: Array<RelayAgentActivityState | null> = [];
+      const { relay, currentShell, publications } = yield* makeTestRelay({
+        linked: false,
+        phoneAlerts: NtfyAlerts.NtfyAlerts.of({
+          enabled: Effect.succeed(true),
+          notify: (state) => Effect.sync(() => void alerted.push(state)),
+          sendTest: Effect.die("unused"),
+        }),
+      });
+      yield* Ref.set(
+        currentShell,
+        shell({
+          activityRunStatus: "running",
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("approve-push"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(publications.length, 0);
+      assert.equal(alerted.length, 1);
+      assert.equal(alerted[0]?.phase, "waiting_for_approval");
+      assert.equal(
+        alerted[0]?.deepLink,
+        `/threads/relay-environment/${THREAD_ID}/activity/request/approve-push`,
+      );
+
+      // Unchanged state is not offered again.
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(alerted.length, 1);
+    }),
+  );
+
+  it.effect("publishes nothing without a relay link when phone alerts are off", () =>
+    Effect.gen(function* () {
+      const alerted: Array<RelayAgentActivityState | null> = [];
+      const { relay, publications } = yield* makeTestRelay({
+        linked: false,
+        phoneAlerts: NtfyAlerts.NtfyAlerts.of({
+          enabled: Effect.succeed(false),
+          notify: (state) => Effect.sync(() => void alerted.push(state)),
+          sendTest: Effect.die("unused"),
+        }),
+      });
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(publications.length, 0);
+      assert.equal(alerted.length, 0);
+    }),
+  );
+
   it.effect("publishes the parent as needing approval while its subagent waits", () =>
     Effect.gen(function* () {
       const shells = yield* Ref.make(
