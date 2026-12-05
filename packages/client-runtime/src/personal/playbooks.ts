@@ -76,6 +76,21 @@ export function resolvePlaybookTarget(input: {
   };
 }
 
+/**
+ * Tidy is a review turn, not a client heuristic: the agent reads every open thread with the
+ * calendar, Atlas and project notes (the `tidy-threads` skill), proposes folders, archives,
+ * snoozes and renames, and applies them only after the user approves in the thread. It runs as a
+ * playbook with no project or preset, so it lands in the current project on its current model.
+ */
+export const TIDY_REVIEW_PLAYBOOK: Playbook = {
+  id: "tidy-threads-review",
+  name: "Tidy threads",
+  message:
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- an instruction to the agent, not interface copy
+    "Tidy my threads. Use the tidy-threads skill: review every open thread against my calendar, Atlas and project notes, show the proposed folders, archives, snoozes, renames and Atlas check-offs, and apply them only after I approve.",
+  send: true,
+};
+
 /** A send with nothing to send would only show a validation error, so it focuses instead. */
 export function playbookLaunchMode(playbook: Pick<Playbook, "message" | "send">): "send" | "focus" {
   return playbook.send && playbook.message.trim().length > 0 ? "send" : "focus";

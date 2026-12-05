@@ -13,6 +13,7 @@ import {
   playbookLaunchMode,
   replacePlaybook,
   resolvePlaybookTarget,
+  TIDY_REVIEW_PLAYBOOK,
 } from "./playbooks.ts";
 
 const local = EnvironmentId.make("local");
@@ -140,5 +141,22 @@ describe("playbook list edits", () => {
   it("replaces by id", () => {
     const renamed = { ...b, name: "Call follow-up" };
     expect(replacePlaybook([a, b, c], renamed)).toEqual([a, renamed, c]);
+  });
+});
+
+describe("TIDY_REVIEW_PLAYBOOK", () => {
+  it("sends the tidy-threads review in the current project on its current model", () => {
+    const target = resolvePlaybookTarget({
+      playbook: TIDY_REVIEW_PLAYBOOK,
+      projects,
+      currentProjectRef: { environmentId: remote, projectId: site },
+      presetsFor: () => [preset("fast")],
+    });
+    expect(target).toEqual({
+      projectRef: { environmentId: remote, projectId: site },
+      preset: null,
+    });
+    expect(playbookLaunchMode(TIDY_REVIEW_PLAYBOOK)).toBe("send");
+    expect(TIDY_REVIEW_PLAYBOOK.message).toContain("tidy-threads skill");
   });
 });
