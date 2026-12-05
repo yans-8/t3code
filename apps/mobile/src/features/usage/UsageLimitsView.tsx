@@ -49,15 +49,15 @@ import {
 import {
   collectUsageResetDeadlines,
   nextBankedResetExpiry,
-  RESET_MINUTE,
-  RESET_WARNING_WINDOW,
   upcomingBankedResetExpiry,
   upcomingGlobalReset,
-  type UsageResetDeadline,
 } from "@t3tools/shared/usageResetDeadlines";
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ReactNode, useId, useState } from "react";
+import { ThreadAccountSwapSheet } from "./ThreadAccountSwapSheet";
+import { Callout, UsageResetWarnings } from "./UsageResetWarnings";
+import { SONAM_CODEX_ACCOUNT } from "./threadAccountSwap";
 import { Pressable, View } from "react-native";
 import { Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -76,7 +76,6 @@ import { Sheet } from "../../components/ui/Sheet";
 import * as Haptics from "../../lib/appHaptics";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
-import type { MessageResolver } from "../../i18n/messages";
 import {
   resolveRecommendedModelPresets,
   withoutSpeed,
@@ -791,97 +790,6 @@ function QuotaSourceSection({
   );
 }
 
-function usageResetMessage(deadline: UsageResetDeadline, now: number, resolve: MessageResolver) {
-  const minutes = Math.ceil((deadline.at - now) / RESET_MINUTE);
-  if (deadline.kind === "expiry") {
-    return resolve(msg("Banked reset expires in {minutes} min", { minutes }));
-  }
-  if (deadline.kind === "global") return resolve(msg("Global reset in {minutes} min", { minutes }));
-  return resolve(msg("Quota refills in {minutes} min", { minutes }));
-}
-
-function Callout({
-  tone,
-  title,
-  description,
-}: {
-  readonly tone: "info" | "warning" | "error";
-  readonly title: string;
-  readonly description?: string;
-}) {
-  return (
-    <View
-      accessible
-      accessibilityRole="alert"
-      className={cn(
-        "flex-row items-start gap-2 rounded-xl border px-3.5 py-3",
-        tone === "error"
-          ? "border-danger-border bg-danger"
-          : tone === "warning"
-            ? "border-warning-border bg-warning"
-            : "border-border-subtle bg-grouped-card",
-      )}
-    >
-      <SymbolView
-        name="exclamationmark.triangle"
-        size={15}
-        tintColorClassName={
-          tone === "error"
-            ? "accent-danger-foreground"
-            : tone === "warning"
-              ? "accent-warning-foreground"
-              : "accent-icon-muted"
-        }
-      />
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text
-          className={cn(
-            "text-sm font-t3-medium",
-            tone === "error"
-              ? "text-danger-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : "text-foreground",
-          )}
-        >
-          {title}
-        </Text>
-        {description ? <Text className="text-xs text-foreground-muted">{description}</Text> : null}
-      </View>
-    </View>
-  );
-}
-
-function UsageResetWarnings({
-  deadlines,
-  now,
-}: {
-  readonly deadlines: readonly UsageResetDeadline[];
-  readonly now: number;
-}) {
-  const m = useMessages();
-  const upcoming = deadlines.filter(({ at }) => at > now && at - now <= RESET_WARNING_WINDOW);
-  if (upcoming.length === 0) return null;
-  return (
-    <View className="gap-2">
-      {upcoming.map((deadline) => (
-        <Callout
-          key={deadline.key}
-          tone={
-            deadline.kind === "refill"
-              ? "info"
-              : deadline.at - now <= 5 * RESET_MINUTE
-                ? "error"
-                : "warning"
-          }
-          title={usageResetMessage(deadline, now, m)}
-          description={deadline.label}
-        />
-      ))}
-    </View>
-  );
-}
-
 function CapacitySummary({
   verdict,
   expiring,
@@ -1394,6 +1302,24 @@ export function UsageLimitsSection({
     [...presentations].find(([, presentation]) => presentation.serverConfig) ??
     [];
   const defaultConfig = defaultEnvironment?.serverConfig ?? null;
+  const [swapEnvironment, setSwapEnvironment] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly from: string;
+  } | null>(null);
+  // As on the Mac, threads move between accounts from Usage; Sonam's Codex is the usual source.
+  const swapEnvironments = [...presentations].flatMap(([environmentId, presentation]) => {
+    const providers = presentation.serverConfig?.providers ?? [];
+    if (presentation.connection.phase !== "connected" || providers.length < 2) return [];
+    return [
+      {
+        environmentId,
+        label: presentation.entry.target.label,
+        from: providers.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)
+          ? SONAM_CODEX_ACCOUNT
+          : "",
+      },
+    ];
+  });
   const canWriteDefault = useEnvironmentScope(defaultEnvironmentId ?? null, AuthSettingsWriteScope);
   const environmentIds = selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds];
 
@@ -1751,6 +1677,36 @@ export function UsageLimitsSection({
         </View>
       ) : null}
       {grants.length > 0 && !codexHidden ? <UsageApiGrants grants={grants} now={now} /> : null}
+      {swapEnvironments.length > 0 ? (
+        <View className="flex-row flex-wrap gap-2">
+          {swapEnvironments.map((environment) => (
+            <Pressable
+              key={environment.environmentId}
+              accessibilityRole="button"
+              onPress={() =>
+                setSwapEnvironment({
+                  environmentId: environment.environmentId,
+                  from: environment.from,
+                })
+              }
+              className="min-h-9 flex-row items-center gap-1.5 rounded-lg border border-border px-3 active:opacity-70"
+            >
+              <SymbolView
+                name="arrow.left.arrow.right"
+                size={14}
+                tintColorClassName="accent-icon-muted"
+              />
+              <Text className="text-sm text-foreground">
+                {swapEnvironments.length > 1
+                  ? gt("Swap thread accounts · {environment}", {
+                      environment: environment.label,
+                    })
+                  : gt("Swap thread accounts")}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {defaultConfig ? (
         <NewThreadDefault
           config={defaultConfig}
@@ -1760,6 +1716,14 @@ export function UsageLimitsSection({
           now={now}
           disabled={!canWriteDefault}
           onChange={saveDefault}
+        />
+      ) : null}
+      {swapEnvironment ? (
+        <ThreadAccountSwapSheet
+          key={swapEnvironment.environmentId}
+          environmentId={swapEnvironment.environmentId}
+          initialFrom={swapEnvironment.from}
+          onClose={() => setSwapEnvironment(null)}
         />
       ) : null}
       {customizeOpen ? (
