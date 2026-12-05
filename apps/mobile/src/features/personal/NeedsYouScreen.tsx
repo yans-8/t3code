@@ -37,6 +37,7 @@ import { distinguishHost } from "../connection/environmentStatusText";
 import { workspaceConnectionStatusPresentation } from "../home/workspace-connection-status";
 import { NeedsYouAllClear } from "./NeedsYouAllClear";
 import { NeedsYouList } from "./NeedsYouList";
+import { NeedsYouUsageResets } from "./NeedsYouUsageResets";
 import {
   bumpNeedsYouSnoozeClock,
   needsYouQueueAtom,
@@ -297,6 +298,7 @@ export function NeedsYouScreen() {
           }}
         >
           {availability}
+          <NeedsYouUsageResets visible={visible} />
           <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} visible={visible} />
           {showStatus && statusHosts.length > 0 ? (
             <>
