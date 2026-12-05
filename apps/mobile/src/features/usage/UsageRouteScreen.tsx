@@ -887,7 +887,7 @@ function BreakdownSection(props: {
           key={cell}
           className={cn(
             "text-xs text-foreground-muted",
-            index === 1 ? "min-w-0 flex-1" : index === 0 ? "w-5" : "w-16 text-right",
+            index === 1 ? "min-w-0 flex-1" : index === 0 ? "w-5" : "w-20 text-right",
           )}
         >
           {cell}
@@ -955,12 +955,18 @@ function BreakdownSection(props: {
                           </View>
                         ) : null}
                       </View>
-                      <Text className="w-16 text-right text-sm tabular-nums text-foreground">
+                      <Text
+                        numberOfLines={1}
+                        className="w-20 text-right text-sm tabular-nums text-foreground"
+                      >
                         {isModelCostUnknown(model)
                           ? gt("Unpriced", { $context: "model with no known price" })
                           : formatUsd(model.costUsd, locale)}
                       </Text>
-                      <Text className="w-16 text-right text-sm tabular-nums text-foreground-muted">
+                      <Text
+                        numberOfLines={1}
+                        className="w-20 text-right text-sm tabular-nums text-foreground-muted"
+                      >
                         {formatTokens(model.totalTokens)}
                       </Text>
                     </View>
@@ -1001,10 +1007,16 @@ function BreakdownSection(props: {
                         </Text>
                       ) : null}
                     </View>
-                    <Text className="w-16 text-right text-sm tabular-nums text-foreground">
+                    <Text
+                      numberOfLines={1}
+                      className="w-20 text-right text-sm tabular-nums text-foreground"
+                    >
                       {formatUsd(period.costUsd, locale)}
                     </Text>
-                    <Text className="w-16 text-right text-sm tabular-nums text-foreground-muted">
+                    <Text
+                      numberOfLines={1}
+                      className="w-20 text-right text-sm tabular-nums text-foreground-muted"
+                    >
                       {formatTokens(period.totalTokens)}
                     </Text>
                   </View>

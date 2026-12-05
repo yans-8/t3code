@@ -56,7 +56,8 @@ export function isSpeedOption(id: string) {
   return id === "serviceTier" || id === "fastMode" || id === "speed";
 }
 
-function withoutSpeed(selection: ModelSelection): ModelSelection {
+/** Speed belongs to the bolt, so preset matching ignores it. */
+export function withoutSpeed(selection: ModelSelection): ModelSelection {
   return selection.options?.some(({ id }) => isSpeedOption(id))
     ? { ...selection, options: selection.options.filter(({ id }) => !isSpeedOption(id)) }
     : selection;

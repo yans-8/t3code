@@ -77,7 +77,10 @@ import * as Haptics from "../../lib/appHaptics";
 import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import type { MessageResolver } from "../../i18n/messages";
-import { resolveRecommendedModelPresets } from "../personal/presets/recommendedModelPresets";
+import {
+  resolveRecommendedModelPresets,
+  withoutSpeed,
+} from "../personal/presets/recommendedModelPresets";
 import { modelPresetReadiness } from "../personal/playbooks/playbookLaunch";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
@@ -893,7 +896,7 @@ function CapacitySummary({
   if (!verdict.spare.length && !verdict.watch.length && !expiring.length) return null;
   const describe = (limits: typeof verdict.spare) =>
     limits.map((limit) => (
-      <Text key={limit.key} className="text-xs text-foreground">
+      <Text key={limit.key} className="max-w-full text-xs text-foreground">
         {limit.label}{" "}
         <Text className="text-xs tabular-nums text-foreground-muted">
           {limit.spare !== null && limit.spare > 0
@@ -903,12 +906,14 @@ function CapacitySummary({
         </Text>
       </Text>
     ));
+  // Wraps like the Mac: the items drop under the label when they don't fit beside it.
   const row = (label: string, tone: string, items: ReactNode) => (
-    <View className="flex-row gap-3">
-      <Text className={cn("w-24 text-sm font-t3-medium", tone)}>{label}</Text>
-      <View className="min-w-0 flex-1 gap-1 pt-0.5">{items}</View>
+    <View className="flex-row flex-wrap items-baseline gap-x-4 gap-y-1">
+      <Text className={cn("min-w-24 text-sm font-t3-medium", tone)}>{label}</Text>
+      {items}
     </View>
   );
+
   return (
     <View className="gap-1.5 rounded-lg border border-border-subtle px-3 py-2">
       {verdict.spare.length
@@ -919,7 +924,7 @@ function CapacitySummary({
             gt("Expiring soon"),
             "text-warning-foreground",
             expiring.map((item) => (
-              <Text key={item} className="text-xs text-foreground">
+              <Text key={item} className="max-w-full text-xs text-foreground">
                 {item}
               </Text>
             )),
@@ -1173,7 +1178,9 @@ function NewThreadDefault({
   const selected =
     current === null
       ? undefined
-      : presets.find((preset) => modelSelectionsEqual(preset.modelSelection, current));
+      : presets.find((preset) =>
+          modelSelectionsEqual(withoutSpeed(preset.modelSelection), withoutSpeed(current)),
+        );
   const describe = (selection: ModelSelection) => {
     const provider = config.providers.find(
       (candidate) => candidate.instanceId === selection.instanceId,
@@ -1380,7 +1387,12 @@ export function UsageLimitsSection({
       ? allPresentations
       : new Map([...allPresentations].filter(([id]) => selectedEnvironmentIds.has(id)));
   const [defaultEnvironmentId, defaultEnvironment] =
-    [...presentations].find(([, presentation]) => presentation.serverConfig) ?? [];
+    [...presentations].find(
+      ([, presentation]) =>
+        presentation.serverConfig && presentation.connection.phase === "connected",
+    ) ??
+    [...presentations].find(([, presentation]) => presentation.serverConfig) ??
+    [];
   const defaultConfig = defaultEnvironment?.serverConfig ?? null;
   const canWriteDefault = useEnvironmentScope(defaultEnvironmentId ?? null, AuthSettingsWriteScope);
   const environmentIds = selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds];
