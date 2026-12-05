@@ -5,7 +5,8 @@ import { Toolbar } from "../../../components/ui/Toolbar";
 import { useFocusEffect, useIsFocused, useNavigationState } from "@react-navigation/native";
 import { use, useCallback, useEffect, useRef } from "react";
 import { isDuoDevice } from "../../../lib/device-type";
-import { useDeviceType } from "../../../native/native-layout-metrics";
+import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
+import { duoSidebarWidthApplies, useDuoSidebarWidthPreference } from "../duo-sidebar-width";
 import { createNativeHeaderMenu } from "../../../components/ui/nativeHeaderMenu.ios";
 import { useSettingsEnvironmentMenu } from "../../settings/components/SettingsEnvironmentFilterHeader";
 import type { SearchBarCommands } from "react-native-screens";
@@ -59,6 +60,29 @@ export function WorkspaceToolbar(props: {
   const { layout, togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const searchRef = useRef<SearchBarCommands>(null);
+  const nativeMetrics = useNativeLayoutMetrics();
+  const duoSidebarWidth = useDuoSidebarWidthPreference();
+  // One tap steps the unfolded Duo's sidebar narrower; the rail's own button brings it back.
+  const sidebarWidthButton =
+    nativeMetrics &&
+    duoSidebarWidthApplies({
+      deviceType,
+      variant: layout.variant,
+      width: nativeMetrics.width,
+      height: nativeMetrics.height,
+    }) &&
+    duoSidebarWidth.mode !== "rail" ? (
+      <Toolbar.Button
+        identifier="workspace-sidebar-width"
+        accessibilityLabel={
+          duoSidebarWidth.mode === "expanded"
+            ? gt("Make sidebar narrow")
+            : gt("Make sidebar very narrow")
+        }
+        icon="sidebar.left"
+        onPress={duoSidebarWidth.stepNarrower}
+      />
+    ) : null;
   const settingsMenu = useSettingsEnvironmentMenu();
   const selectDetail = useSelectWorkspaceDetail();
   const computerUseThreads = useAtomValue(activeComputerUseThreadsAtom);
@@ -261,6 +285,7 @@ export function WorkspaceToolbar(props: {
         <Toolbar placement="right">
           {searchButton}
           {createNativeHeaderMenu(settingsMenu)}
+          {sidebarWidthButton}
         </Toolbar>
       ) : (
         <Toolbar placement="right">
@@ -286,6 +311,7 @@ export function WorkspaceToolbar(props: {
               onPress={focusSearch}
             />
           )}
+          {sidebarWidthButton}
         </Toolbar>
       )}
       <Toolbar placement="bottom">

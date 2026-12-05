@@ -50,6 +50,8 @@ import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layou
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "./AdaptiveWorkspaceLayout";
 import { WorkspacePaneDivider } from "./workspace-pane-divider";
 import { WorkspaceEmptyDetail } from "./WorkspaceEmptyDetail";
+import { SidebarDensityContext } from "./duo-sidebar-width";
+import { DuoSidebarRail } from "./workspace/DuoSidebarRail";
 import { NativeColumnContent as ColumnContent } from "../../native/NativeColumnContent.ios";
 import {
   modalEnvelopeOptions,
@@ -123,6 +125,8 @@ function ColumnScreen(props: {
   const { layout } = useAdaptiveWorkspaceLayout();
   // A collapsed split shows the primary column as the page itself, not as a sidebar.
   const sidebar = props.primary === true && layout.usesSplitView;
+  // The unfolded Duo's icon rail stands in for the column's page and its bar.
+  const rail = sidebar && layout.listPaneDensity === "rail";
   // Options a screen set inside this workspace tab slot, over its route's.
   const options = slotScreenOptions(
     use(WorkspaceSlotOptionsContext),
@@ -169,7 +173,7 @@ function ColumnScreen(props: {
         <NavigationContext value={descriptor.navigation}>
           <NavigationRouteContext value={descriptor.route}>
             <V5StackHeader
-              options={options}
+              options={rail ? { ...options, headerShown: false } : options}
               canGoBack={!props.primary}
               column={props.primary ? "primary" : "detail"}
               onCompose={isNewTaskRoute(descriptor.route) ? undefined : props.onCompose}
@@ -182,8 +186,16 @@ function ColumnScreen(props: {
               }
             >
               <NativePrimaryColumnContext value={primaryColumn}>
-                {/* The Settings slot swaps pages here; its column keeps its measured insets. */}
-                <Fragment key={key}>{descriptor.render()}</Fragment>
+                <SidebarDensityContext
+                  value={sidebar ? (layout.listPaneDensity ?? "expanded") : "expanded"}
+                >
+                  {rail ? (
+                    <DuoSidebarRail />
+                  ) : (
+                    // The Settings slot swaps pages here; its column keeps its measured insets.
+                    <Fragment key={key}>{descriptor.render()}</Fragment>
+                  )}
+                </SidebarDensityContext>
               </NativePrimaryColumnContext>
             </ColumnContent>
             {props.footer}
@@ -382,9 +394,13 @@ function WorkspaceColumns(
       showInspector={inspector.visible}
       onInspectorHide={hideInspector}
       columnMetrics={{
-        minimumPrimaryColumnWidth: layout.variant === "medium" ? primaryColumnWidth : 280,
+        // A chosen narrower Duo sidebar holds its width; UIKit would widen it to its own minimum.
+        minimumPrimaryColumnWidth:
+          layout.variant === "medium" || layout.listPaneDensity ? primaryColumnWidth : 280,
         maximumPrimaryColumnWidth:
-          layout.variant === "medium" ? primaryColumnWidth : Math.max(380, primaryColumnWidth),
+          layout.variant === "medium" || layout.listPaneDensity
+            ? primaryColumnWidth
+            : Math.max(380, primaryColumnWidth),
         preferredPrimaryColumnWidthOrFraction: primaryColumnWidth,
         minimumSecondaryColumnWidth: INSPECTOR_MIN_MAIN_WIDTH,
         // UIKit can retain its automatic width despite a new preference; constrain both edges.

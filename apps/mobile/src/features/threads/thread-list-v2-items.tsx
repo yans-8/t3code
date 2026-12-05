@@ -44,7 +44,8 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "../../lib/appHaptics";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { memo, useCallback, useMemo, useState, type ComponentProps } from "react";
+import { memo, use, useCallback, useMemo, useState, type ComponentProps } from "react";
+import { SidebarDensityContext } from "../layout/duo-sidebar-width";
 import { Platform, Pressable, Text as RNText, useWindowDimensions, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
@@ -482,6 +483,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
 }) {
   const { pendingTask, onSelectPendingTask, onDeletePendingTask } = props;
   const { width: windowWidth, fontScale } = useWindowDimensions();
+  const narrow = use(SidebarDensityContext) === "narrow";
   const titleTypography = useScaledTextRole("body");
   const metadataTypography = useScaledTextRole("label");
   const projectIconSize = titleTypography.fontSize * 1.25 * fontScale;
@@ -574,7 +576,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               ? selectedThreadRowColors.foregroundClassName
               : rowAppearance.foregroundClassName,
           )}
-          numberOfLines={2}
+          numberOfLines={narrow ? 1 : 2}
           onTextLayout={
             Platform.OS === "android"
               ? ({ nativeEvent }) => {
@@ -601,16 +603,18 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
               type="monochrome"
               weight="semibold"
             />
-            <Text
-              className={cn(
-                "text-xs font-t3-bold",
-                selected
-                  ? selectedThreadRowColors.foregroundClassName
-                  : "text-adaptive-amber-700-300",
-              )}
-            >
-              <T>Draft</T>
-            </Text>
+            {narrow ? null : (
+              <Text
+                className={cn(
+                  "text-xs font-t3-bold",
+                  selected
+                    ? selectedThreadRowColors.foregroundClassName
+                    : "text-adaptive-amber-700-300",
+                )}
+              >
+                <T>Draft</T>
+              </Text>
+            )}
           </View>
         ) : null}
       </View>
@@ -628,7 +632,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
           </Text>
         </View>
       ) : null}
-      {branch || props.environmentLabel ? (
+      {!narrow && (branch || props.environmentLabel) ? (
         <View className="mt-1 flex-row items-center gap-1" style={{ paddingLeft: titleTextInset }}>
           {props.environmentLabel && props.environmentMachine ? (
             <EnvironmentMachineSymbol
@@ -814,6 +818,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
 }) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
+  // The unfolded Duo's narrow sidebar keeps one-line titles and status icons only.
+  const narrow = use(SidebarDensityContext) === "narrow";
   const titleTypography = useScaledTextRole("body");
   const metadataTypography = useScaledTextRole("label");
   const projectIconSize = titleTypography.fontSize * 1.25 * fontScale;
@@ -1603,7 +1609,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
   const hasMetaRow =
-    showsError || Boolean(props.environmentLabel) || pr !== null || Boolean(providerNameLabel);
+    !narrow &&
+    (showsError || Boolean(props.environmentLabel) || pr !== null || Boolean(providerNameLabel));
   const inFolder = props.inFolder === true;
   const pinIndicator = pinnedRow ? (
     <SymbolView
@@ -1643,7 +1650,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               : rowAppearance.foregroundClassName,
             isRegeneratingTitle && "opacity-55",
           )}
-          numberOfLines={2}
+          numberOfLines={narrow ? 1 : 2}
           onTextLayout={
             Platform.OS === "android"
               ? ({ nativeEvent }) => {
@@ -1727,29 +1734,31 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                   weight="semibold"
                 />
               )}
-              <Text
-                className={cn(
-                  "text-xs font-t3-bold",
-                  selected ? selectedThreadRowColors.foregroundClassName : statusLabel.className,
-                )}
-              >
-                {statusLabel.label}
-                {status === "working" ? (
-                  <ThreadListV2Duration
-                    environmentId={thread.environmentId}
-                    startedAt={resolveThreadWorkingStartedAt(thread)}
-                    leadingSpace={statusLabel.label !== null}
-                  />
-                ) : status === "waiting" ? (
-                  <ThreadListV2Duration
-                    environmentId={thread.environmentId}
-                    startedAt={thread.latestRun?.completedAt ?? null}
-                    leadingSpace={statusLabel.label !== null}
-                  />
-                ) : null}
-              </Text>
+              {narrow ? null : (
+                <Text
+                  className={cn(
+                    "text-xs font-t3-bold",
+                    selected ? selectedThreadRowColors.foregroundClassName : statusLabel.className,
+                  )}
+                >
+                  {statusLabel.label}
+                  {status === "working" ? (
+                    <ThreadListV2Duration
+                      environmentId={thread.environmentId}
+                      startedAt={resolveThreadWorkingStartedAt(thread)}
+                      leadingSpace={statusLabel.label !== null}
+                    />
+                  ) : status === "waiting" ? (
+                    <ThreadListV2Duration
+                      environmentId={thread.environmentId}
+                      startedAt={thread.latestRun?.completedAt ?? null}
+                      leadingSpace={statusLabel.label !== null}
+                    />
+                  ) : null}
+                </Text>
+              )}
             </View>
-          ) : (
+          ) : narrow ? null : (
             <Text
               className={cn(
                 "text-xs tabular-nums",

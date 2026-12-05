@@ -71,6 +71,8 @@ export interface Layout {
   readonly usesSplitView: boolean;
   readonly listPaneWidth: number | null;
   readonly listPaneGap?: number;
+  /** The unfolded Duo's narrower sidebar: one-line rows, or an icon rail. */
+  readonly listPaneDensity?: "narrow" | "rail";
   readonly shellPadding: number;
 }
 

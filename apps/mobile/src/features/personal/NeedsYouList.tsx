@@ -8,7 +8,8 @@ import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveThreadTitlePresentation } from "@t3tools/shared/threadTitleIcon";
 import * as Haptics from "../../lib/appHaptics";
 import { useGT, useMessages } from "gt-react-native";
-import { Fragment, memo, useRef, useState } from "react";
+import { Fragment, memo, use, useRef, useState } from "react";
+import { SidebarDensityContext } from "../layout/duo-sidebar-width";
 import { ActionSheetIOS, Platform, Pressable, View, useWindowDimensions } from "react-native";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -282,6 +283,8 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  // The unfolded Duo's narrow sidebar keeps one-line titles; Mark read stays on the swipe.
+  const narrow = use(SidebarDensityContext) === "narrow";
   const width = props.windowWidth;
   const { colors } = useControlTheme();
   const thread = useQuietThreadShell(props.entry.ref);
@@ -472,31 +475,34 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         onPress={() => props.onOpen(props.entry)}
       >
         <ThreadTitleMark mark={mark} />
+        {narrow ? <View className="w-3 shrink-0 items-center">{statusIndicator}</View> : null}
         <View className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-t3-medium text-base text-foreground" numberOfLines={2}>
+          <Text className="font-t3-medium text-base text-foreground" numberOfLines={narrow ? 1 : 2}>
             {displayTitle}
           </Text>
-          <View className="flex-row items-center gap-1.5">
-            <View className="w-3 shrink-0 items-center justify-center">{statusIndicator}</View>
-            <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
-              {unreadOnly ? null : (
-                <Text
-                  className={
-                    isStuck
-                      ? "font-t3-medium text-sm text-danger-foreground"
-                      : isCompletion
-                        ? "text-sm text-foreground-muted"
-                        : "font-t3-medium text-sm text-warning-foreground"
-                  }
-                >
-                  {reasonText}
-                </Text>
-              )}
-              {projectName ? `${unreadOnly ? "" : " · "}${projectName}` : ""}
-              {unreadOnly && !projectName ? "" : " · "}
-              <RelativeTime timestamp={sinceIso} />
-            </Text>
-          </View>
+          {narrow ? null : (
+            <View className="flex-row items-center gap-1.5">
+              <View className="w-3 shrink-0 items-center justify-center">{statusIndicator}</View>
+              <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
+                {unreadOnly ? null : (
+                  <Text
+                    className={
+                      isStuck
+                        ? "font-t3-medium text-sm text-danger-foreground"
+                        : isCompletion
+                          ? "text-sm text-foreground-muted"
+                          : "font-t3-medium text-sm text-warning-foreground"
+                    }
+                  >
+                    {reasonText}
+                  </Text>
+                )}
+                {projectName ? `${unreadOnly ? "" : " · "}${projectName}` : ""}
+                {unreadOnly && !projectName ? "" : " · "}
+                <RelativeTime timestamp={sinceIso} />
+              </Text>
+            </View>
+          )}
         </View>
       </Pressable>
       {stuck !== null ? (
@@ -530,7 +536,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
             <SymbolView name="xmark" size={13} tintColorClassName="accent-foreground-muted" />
           </Pressable>
         </View>
-      ) : isCompletion ? (
+      ) : isCompletion && !narrow ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt("Mark {title} as read", { title: thread.title })}

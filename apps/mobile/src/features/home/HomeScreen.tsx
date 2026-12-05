@@ -35,6 +35,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { SidebarDensityContext } from "../layout/duo-sidebar-width";
 import {
   ActionSheetIOS,
   Platform,
@@ -1015,10 +1016,12 @@ export function HomeScreen(props: HomeScreenProps) {
   }, [projectByKey, props.environments, props.selectedEnvironmentId, v2ScopedProjectGroup]);
 
   const { viewport, measureViewport, measureHeader } = drag;
+  const narrowSidebar = use(SidebarDensityContext) === "narrow";
   const v2ListHeader = (
     <View onLayout={measureHeader}>
       {listHeader}
-      {Platform.OS === "ios" && workspace ? (
+      {/* The unfolded Duo's narrow sidebar drops the filter chips; the list keeps its filter. */}
+      {Platform.OS === "ios" && workspace && !narrowSidebar ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
           environments={props.environments}

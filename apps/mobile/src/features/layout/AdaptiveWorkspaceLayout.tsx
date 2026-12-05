@@ -111,7 +111,12 @@ import {
   NativeWorkspaceInspectorContext,
 } from "../../native/v5-workspace-context";
 
-import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import {
+  duoSidebarColumnWidth,
+  duoSidebarWidthApplies,
+  useDuoSidebarWidthPreference,
+} from "./duo-sidebar-width";
 import { AndroidHingeObserver } from "../../native/AndroidHingeObserver";
 import { WindowHingeContext } from "../../native/window-hinge-context";
 import { useAndroidWorkspaceRoot } from "./workspace/AndroidWorkspaceTabsProvider";
@@ -362,6 +367,17 @@ function AdaptiveWorkspaceLayoutContent(
     setHinge(next);
     setWindowHinge(nextWindow);
   };
+  const deviceType = useDeviceType();
+  const duoSidebarWidth = useDuoSidebarWidthPreference().mode;
+  const duoSidebarDensity =
+    duoSidebarWidthApplies({
+      deviceType,
+      variant: baseLayout.variant,
+      width: viewportWidth,
+      height,
+    }) && duoSidebarWidth !== "expanded"
+      ? duoSidebarWidth
+      : null;
   const layout = useMemo(() => {
     const aligned = alignListPaneToHinge({
       layout: baseLayout,
@@ -369,6 +385,13 @@ function AdaptiveWorkspaceLayoutContent(
       viewportWidth,
       leadingWidth: navigationRailWidth,
     });
+    // The unfolded Duo's narrower sidebar replaces the default width beside a thread.
+    if (duoSidebarDensity && aligned.listPaneGap === undefined)
+      return {
+        ...aligned,
+        listPaneWidth: duoSidebarColumnWidth(duoSidebarDensity),
+        listPaneDensity: duoSidebarDensity,
+      };
     if (
       !floatingTabsEnabled ||
       !aligned.usesSplitView ||
@@ -381,6 +404,7 @@ function AdaptiveWorkspaceLayoutContent(
     return { ...aligned, listPaneWidth: floatingTabs.row };
   }, [
     baseLayout,
+    duoSidebarDensity,
     hinge,
     navigationRailWidth,
     viewportWidth,

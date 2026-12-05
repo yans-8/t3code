@@ -37,6 +37,9 @@ const OfflineVoiceVocabulary = Schema.Record(
 export type OfflineVoiceVocabulary = typeof OfflineVoiceVocabulary.Type;
 const isOfflineVoiceVocabulary = Schema.is(OfflineVoiceVocabulary);
 
+/** Expanded shows full rows, narrow one-line titles, rail only icons and badges. */
+export type DuoSidebarWidth = "expanded" | "narrow" | "rail";
+
 const PREFERENCES_KEY = "t3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "t3code.preferences.fallback";
 const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
@@ -220,6 +223,8 @@ export interface Preferences {
   readonly hostClientSettings?: Readonly<Record<string, unknown>>;
   /** Open-thread tabs under a thread's title, newest first, as scoped thread keys. */
   readonly openThreadTabs?: readonly string[];
+  /** How wide the thread sidebar sits beside a thread on the unfolded Duo held sideways. */
+  readonly duoSidebarWidth?: DuoSidebarWidth;
   /** The long-press thread menu's order and hidden items, as the desktop client setting. */
   readonly threadMenuLayout?: ThreadMenuLayout;
   /** Local hour the Today summary's day begins, as the desktop client setting. */
@@ -343,6 +348,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     issueSavedViews?: ReadonlyArray<IssueSavedView>;
     hostClientSettings?: Readonly<Record<string, unknown>>;
     openThreadTabs?: readonly string[];
+    duoSidebarWidth?: DuoSidebarWidth;
     threadMenuLayout?: ThreadMenuLayout;
     dayStartHour?: number;
     hostClientSettingsCopiedAt?: string;
@@ -616,6 +622,13 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.openThreadTabs = parsed.openThreadTabs.filter(
       (key): key is string => typeof key === "string",
     );
+  }
+  if (
+    parsed.duoSidebarWidth === "expanded" ||
+    parsed.duoSidebarWidth === "narrow" ||
+    parsed.duoSidebarWidth === "rail"
+  ) {
+    preferences.duoSidebarWidth = parsed.duoSidebarWidth;
   }
   return preferences;
 }
