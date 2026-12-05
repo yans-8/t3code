@@ -2,6 +2,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useMemo, useState } from "react";
 import { useGT } from "gt-react-native";
 import type { AssistantCitation } from "@t3tools/contracts";
+import { nativeTaskMarkerOffset } from "../lib/markdownTaskMarker";
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { AssistantCitationSheet } from "../components/AssistantCitationSheet";
 import {
@@ -97,8 +98,23 @@ function SelectableMarkdownBody(props: SelectableMarkdownTextProps) {
     return blocks ? { blocks, definitions: markdownReferenceDefinitions(props.markdown) } : null;
   }, [props.chatTables, props.markdown]);
 
-  if (!split) return <MobileEnrichedMarkdownText {...props} />;
-  const { marginTop, marginBottom, ...bodyProps } = props;
+  const taskHandler = (markdown: string, offset: number, prefixLength: number) =>
+    props.onTaskListMarkerPress
+      ? (event: { index: number; text: string; checked: boolean }) => {
+          props.onTaskListMarkerPress?.({
+            markerOffset: nativeTaskMarkerOffset(markdown, event, offset, prefixLength),
+            checked: event.checked,
+          });
+        }
+      : props.onTaskListItemPress;
+  if (!split)
+    return (
+      <MobileEnrichedMarkdownText
+        {...props}
+        onTaskListItemPress={taskHandler(props.markdown, 0, 0)}
+      />
+    );
+  const { marginTop, marginBottom, onTaskListMarkerPress: _markerPress, ...bodyProps } = props;
   return (
     <View style={{ flexShrink: 1, minWidth: 0, marginTop, marginBottom }}>
       {split.blocks.map((block) =>
@@ -110,11 +126,21 @@ function SelectableMarkdownBody(props: SelectableMarkdownTextProps) {
             textProps={bodyProps}
           />
         ) : (
-          <MobileEnrichedMarkdownText
-            key={block.offset}
-            {...bodyProps}
-            markdown={withReferenceDefinitions(block.markdown, split.definitions)}
-          />
+          (() => {
+            const markdown = withReferenceDefinitions(block.markdown, split.definitions);
+            return (
+              <MobileEnrichedMarkdownText
+                key={block.offset}
+                {...bodyProps}
+                markdown={markdown}
+                onTaskListItemPress={taskHandler(
+                  markdown,
+                  block.offset + (props.markdown.startsWith("\uFEFF") ? 1 : 0),
+                  markdown.length - block.markdown.length,
+                )}
+              />
+            );
+          })()
         ),
       )}
     </View>

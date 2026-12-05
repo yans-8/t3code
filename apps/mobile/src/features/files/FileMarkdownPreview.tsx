@@ -4,9 +4,17 @@ import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource"
 import { getBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { useGT } from "gt-react-native";
-import { useMemo, useRef, useState } from "react";
+import {
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentPropsWithRef,
+} from "react";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { Pressable, ScrollView, View } from "react-native";
+import { Alert, Pressable, ScrollView, View } from "react-native";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import {
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
@@ -14,8 +22,10 @@ import {
   markdownFileHeadings,
   withMarkdownDefinitions,
 } from "@t3tools/shared/markdownChunks";
-import { useContentBottomInset } from "../../components/ui/useBarInset";
-import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
+import Animated, { useAnimatedRef, useScrollOffset, useSharedValue } from "react-native-reanimated";
+import { ChatTableStickyContext, type ChatTableStickyFeed } from "../../native/chatTableSticky";
+import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
@@ -47,6 +57,11 @@ import {
   resolveMarkdownFileLinkPath,
   resolveWorkspaceFilePath,
 } from "./filePath";
+import { AsyncResult } from "effect/reactivity";
+import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import { projectEnvironment } from "../../state/projects";
 import { SourceFileSurface } from "./SourceFileSurface";
 
 interface MarkdownPreviewStyles {
@@ -102,11 +117,75 @@ export function FileMarkdownPreview(props: {
   readonly initialLine?: number | null;
   readonly onVisibleLine?: (line: number) => void;
   readonly outline?: boolean;
+  readonly canEditTasks?: boolean;
 }) {
   const bottomInset = useContentBottomInset();
+  const topInset = useContentTopInset();
   const navigation = useNavigation();
   const gt = useGT();
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+  const [taskPending, setTaskPending] = useState(false);
+  const [taskRevision, setTaskRevision] = useState(0);
+  const taskLock = useRef(false);
+  const readFile = useAtomQueryRunner(projectEnvironment.readFile, { refresh: true });
+  const writeFile = useAtomCommand(projectEnvironment.writeFile);
+  const stickyScrollRef = useAnimatedRef<ScrollView>();
+  const stickyScrollY = useSharedValue(0);
+  const anchorTopInset = props.outline ? 0 : topInset;
+  const stickyTopInset = useSharedValue(anchorTopInset);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors the native header inset for sticky table headers.
+  useEffect(() => {
+    stickyTopInset.set(anchorTopInset);
+  }, [stickyTopInset, anchorTopInset]);
+  const [sticky] = useState<ChatTableStickyFeed>(() => ({
+    scrollRef: stickyScrollRef,
+    scrollY: stickyScrollY,
+    topInset: stickyTopInset,
+  }));
+  const toggleTask = async (markerOffset: number | null, checked: boolean) => {
+    if (!props.canEditTasks || taskLock.current) {
+      setTaskRevision((value) => value + 1);
+      return;
+    }
+    const next =
+      markerOffset === null
+        ? props.markdown
+        : setMarkdownTaskChecked(props.markdown, markerOffset, checked);
+    if (next === props.markdown) {
+      setTaskRevision((value) => value + 1);
+      Alert.alert(gt("Could not save file. Try again."));
+      return;
+    }
+    taskLock.current = true;
+    setTaskPending(true);
+    const target = {
+      environmentId: props.environmentId,
+      input: { cwd: props.cwd, relativePath: props.relativePath },
+    };
+    const persist = async () => {
+      const before = await readFile(target);
+      if (
+        !AsyncResult.isSuccess(before) ||
+        before.value.exists === false ||
+        before.value.truncated ||
+        before.value.contents !== props.markdown
+      )
+        return false;
+      const written = await writeFile({ ...target, input: { ...target.input, contents: next } });
+      if (!AsyncResult.isSuccess(written)) return false;
+      const after = await readFile(target);
+      return (
+        AsyncResult.isSuccess(after) && !after.value.truncated && after.value.contents === next
+      );
+    };
+    const saved = await persist().catch(() => false);
+    taskLock.current = false;
+    setTaskPending(false);
+    if (!saved) {
+      setTaskRevision((value) => value + 1);
+      Alert.alert(gt("Could not save file. Try again."));
+    }
+  };
   const [expandedFile, setExpandedFile] = useState<FilePreviewSource | null>(null);
   const [expandedVideo, setExpandedVideo] = useState<VideoPreviewSource | null>(null);
   const handlePullToRefresh = async () => {
@@ -246,9 +325,23 @@ export function FileMarkdownPreview(props: {
   const refreshControl = props.onRefresh ? (
     <RefreshControl refreshing={isPullRefreshing} onRefresh={() => void handlePullToRefresh()} />
   ) : undefined;
-  const renderMarkdown = (markdown: string) => (
+  const renderMarkdown = (markdown: string, offset: number, prefixLength: number) => (
     <SelectableMarkdownText
+      key={taskRevision}
       markdown={markdown}
+      chatTables
+      onTaskListMarkerPress={
+        props.canEditTasks && !taskPending
+          ? ({ markerOffset, checked }) => {
+              void toggleTask(
+                markerOffset !== null && markerOffset >= prefixLength
+                  ? offset + markerOffset - prefixLength
+                  : null,
+                checked,
+              );
+            }
+          : undefined
+      }
       fileEmbedLabel={(href) =>
         markdownFileEmbedLabel(
           href,
@@ -282,6 +375,15 @@ export function FileMarkdownPreview(props: {
     () => (props.outline ? markdownFileHeadings(chunks) : []),
     [chunks, props.outline],
   );
+  const offsets = useMemo(() => {
+    const result: number[] = [];
+    let offset = 0;
+    for (const chunk of chunks) {
+      result.push(offset);
+      offset += chunk.text.length + 1;
+    }
+    return result;
+  }, [chunks]);
   const starts = useMemo(() => {
     const result: number[] = [];
     let line = 1;
@@ -351,36 +453,47 @@ export function FileMarkdownPreview(props: {
           ) : null}
         </View>
       ) : null}
-      <LegendList
-        ref={listRef}
-        initialScrollIndex={initialIndex}
-        onViewableItemsChanged={({ viewableItems }) => {
-          const first = viewableItems.find((item) => item.isViewable);
-          if (first?.index != null) props.onVisibleLine?.(starts[first.index] ?? 1);
-        }}
-        renderScrollComponent={NativeScrollView}
-        contentInsetAdjustmentBehavior={props.outline ? "never" : "automatic"}
-        refreshControl={refreshControl}
-        data={chunks}
-        keyExtractor={(_chunk, index) => String(index)}
-        estimatedItemSize={
-          (styles.nativeTextStyle.lineHeight *
-            chunks.reduce((lines, chunk) => lines + chunk.lines, 0)) /
-          chunks.length
-        }
-        recycleItems={false}
-        contentContainerStyle={{
-          paddingHorizontal: 18,
-          paddingTop: 18,
-          paddingBottom: 18 + (props.outline ? bottomInset : 0),
-        }}
-        ItemSeparatorComponent={ChunkSeparator}
-        renderItem={({ item }) => (
-          <View className="mx-auto w-full max-w-[760px]">
-            {renderMarkdown(withMarkdownDefinitions(item.text, definitions))}
-          </View>
-        )}
-      />
+      {taskPending ? (
+        <Text accessibilityLiveRegion="polite" className="px-4 py-1 text-sm text-foreground-muted">
+          {gt("Saving…")}
+        </Text>
+      ) : null}
+      <ChatTableStickyContext value={sticky}>
+        <LegendList
+          ref={listRef}
+          initialScrollIndex={initialIndex}
+          onViewableItemsChanged={({ viewableItems }) => {
+            const first = viewableItems.find((item) => item.isViewable);
+            if (first?.index != null) props.onVisibleLine?.(starts[first.index] ?? 1);
+          }}
+          renderScrollComponent={FileMarkdownScrollView}
+          contentInsetAdjustmentBehavior={props.outline ? "never" : "automatic"}
+          refreshControl={refreshControl}
+          data={chunks}
+          extraData={{ taskPending, taskRevision, canEditTasks: props.canEditTasks }}
+          keyExtractor={(_chunk, index) => String(index)}
+          estimatedItemSize={
+            (styles.nativeTextStyle.lineHeight *
+              chunks.reduce((lines, chunk) => lines + chunk.lines, 0)) /
+            chunks.length
+          }
+          recycleItems={false}
+          contentContainerStyle={{
+            paddingHorizontal: 18,
+            paddingTop: 18,
+            paddingBottom: 18 + (props.outline ? bottomInset : 0),
+          }}
+          ItemSeparatorComponent={ChunkSeparator}
+          renderItem={({ item, index }) => {
+            const markdown = withMarkdownDefinitions(item.text, definitions);
+            return (
+              <View className="mx-auto w-full max-w-[760px]">
+                {renderMarkdown(markdown, offsets[index] ?? 0, markdown.length - item.text.length)}
+              </View>
+            );
+          }}
+        />
+      </ChatTableStickyContext>
       {modals}
     </View>
   );
@@ -388,4 +501,25 @@ export function FileMarkdownPreview(props: {
 
 function ChunkSeparator() {
   return <View className="h-5" />;
+}
+
+function FileMarkdownScrollView({
+  ref,
+  ...props
+}: ComponentPropsWithRef<typeof Animated.ScrollView>) {
+  const sticky = use(ChatTableStickyContext);
+  useScrollOffset(sticky?.scrollRef ?? null, sticky?.scrollY);
+  const attach = useCallback(
+    (node: Animated.ScrollView | null) => {
+      sticky?.scrollRef(node);
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref, sticky],
+  );
+  return (
+    <NativeScrollViewMarker style={{ flex: 1 }}>
+      <Animated.ScrollView {...props} ref={attach} />
+    </NativeScrollViewMarker>
+  );
 }

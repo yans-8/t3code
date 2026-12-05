@@ -283,6 +283,7 @@ function FileContent(props: {
   readonly threadId: ThreadId | null;
   readonly initialLine: number | null;
   readonly onVisibleLine?: (line: number) => void;
+  readonly canEditTasks?: boolean;
   readonly truncated: boolean;
   /** Renders Markdown in lazily parsed chunks; set for files past the 1 MB preview. */
   readonly selectable: boolean;
@@ -384,6 +385,7 @@ function FileContent(props: {
           markdown={props.fileContents}
           initialLine={props.initialLine}
           onVisibleLine={props.onVisibleLine}
+          canEditTasks={props.canEditTasks}
           outline
           relativePath={props.relativePath}
           threadId={props.threadId}
@@ -1291,6 +1293,13 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           relativePath={relativePath}
           threadId={threadId}
           truncated={fileTruncated}
+          canEditTasks={
+            canWrite &&
+            !fileTruncated &&
+            !needsDecodedText &&
+            fileData?.truncated !== true &&
+            fileData?.exists !== false
+          }
           selectable={selectingText}
           onRefresh={() => {
             setFileRefreshCount((count) => count + 1);

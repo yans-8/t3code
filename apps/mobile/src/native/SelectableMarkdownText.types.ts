@@ -117,6 +117,10 @@ export interface SelectableMarkdownTextProps {
     readonly checked: boolean;
     readonly text: string;
   }) => void;
+  readonly onTaskListMarkerPress?: (event: {
+    readonly markerOffset: number | null;
+    readonly checked: boolean;
+  }) => void;
   readonly marginTop?: number;
   readonly marginBottom?: number;
   readonly writingDirection?: "ltr" | "rtl";
