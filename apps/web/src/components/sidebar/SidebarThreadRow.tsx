@@ -55,7 +55,6 @@ import {
   CircleDotDashedIcon,
   ClockIcon,
   Columns3Icon,
-  FolderInputIcon,
   ForwardIcon,
   FolderGit2Icon,
   GitBranchIcon,
@@ -159,7 +158,6 @@ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
-import { ThreadRowSwipe, ThreadRowSwipeAction } from "./ThreadRowSwipe";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -432,8 +430,6 @@ function SnoozeMenuButton(props: {
   onSnooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   timestampFormat: TimestampFormat;
   environmentId: EnvironmentId;
-  /** "swipe" is the labelled button a left swipe reveals on touch. */
-  variant?: "row" | "swipe";
 }) {
   const { open, onOpenChange, onSnooze, timestampFormat, environmentId } = props;
   const gt = useGT();
@@ -444,46 +440,28 @@ function SnoozeMenuButton(props: {
     : [];
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
-      {props.variant === "swipe" ? (
-        <MenuTrigger
-          render={
-            <button
-              type="button"
-              aria-label={gt("Snooze thread")}
-              onClick={(event) => event.stopPropagation()}
-              className="h-full bg-warning/80 text-white"
-            />
-          }
-        >
-          <ThreadRowSwipeAction>
-            <ClockIcon aria-hidden className="size-4" />
-            <T>Snooze</T>
-          </ThreadRowSwipeAction>
-        </MenuTrigger>
-      ) : (
-        <SharedTooltipTrigger
-          render={
-            <MenuTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={gt("Snooze thread")}
-                  onClick={(event) => event.stopPropagation()}
-                  onDoubleClick={(event) => event.stopPropagation()}
-                  className="inline-flex h-full cursor-pointer items-center gap-0.5 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                />
-              }
-            />
-          }
-          label={
-            <>
-              <T>Snooze thread</T>
-            </>
-          }
-        >
-          <ClockIcon className="size-3" />
-        </SharedTooltipTrigger>
-      )}
+      <SharedTooltipTrigger
+        render={
+          <MenuTrigger
+            render={
+              <button
+                type="button"
+                aria-label={gt("Snooze thread")}
+                onClick={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className="inline-flex h-full cursor-pointer items-center gap-0.5 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+              />
+            }
+          />
+        }
+        label={
+          <>
+            <T>Snooze thread</T>
+          </>
+        }
+      >
+        <ClockIcon className="size-3" />
+      </SharedTooltipTrigger>
       <MenuPopup side="bottom" align="end">
         {presets.map((preset) => (
           <MenuItem
@@ -699,12 +677,8 @@ type SidebarThreadRowProps = {
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
-  /** Touch gestures: long-press opens the menu, swipes reveal Archive, Snooze and Move. */
-  touch?: boolean | undefined;
   /** The thread menu's Archive, confirmation and Undo included. */
   onArchive?: ((threadRef: ScopedThreadRef) => void) | undefined;
-  /** Opens the Move to folder sheet; absent where folders are not offered. */
-  onMoveToFolder?: ((threadRef: ScopedThreadRef) => void) | undefined;
 };
 
 // Mounted only while renaming, so each rename starts uncommitted.
@@ -924,13 +898,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           className: "text-success-foreground",
                         }
                       : null;
-  const touch = props.touch === true;
   const isWokeStatus = topStatus?.icon === "woke";
   // The spinner already says Working; the row keeps the word only for Goal and Setting up.
   const statusWordHidden =
     topStatus?.icon === "done" || (status === "working" && thread.goal?.status !== "active");
   const compactWorkingStatus =
-    !touch &&
     topStatus?.icon === "working" &&
     (!props.isActive || variant === "folder" || variant === "folder-multiline");
 
@@ -1170,61 +1142,6 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
-  const [swipeSnoozeMenuOpen, setSwipeSnoozeMenuOpen] = useState(false);
-  const onArchiveRow = props.onArchive;
-  const onMoveRowToFolder = props.onMoveToFolder;
-  const swipeArchive =
-    touch && canOperateThread && onArchiveRow && threadRuntimeCanArchive(thread.runtime)
-      ? () => onArchiveRow(threadRef)
-      : null;
-  const swipeMove = touch && canOperateThread && onMoveRowToFolder ? onMoveRowToFolder : null;
-  // Mouse rows render the trigger alone, without the gesture layer's hooks.
-  const wrapTouchGestures = (trigger: ReactNode) =>
-    !touch ? (
-      trigger
-    ) : (
-      <ThreadRowSwipe
-        enabled={!isRenaming}
-        onLongPress={(press) => onContextMenu(threadRef, { x: press.x, y: press.y }, "mouse")}
-        onArchive={swipeArchive}
-        trailingCount={(showSnoozeButton ? 1 : 0) + (swipeMove ? 1 : 0)}
-        renderTrailing={(close) => (
-          <>
-            {showSnoozeButton ? (
-              <SnoozeMenuButton
-                variant="swipe"
-                open={swipeSnoozeMenuOpen}
-                onOpenChange={setSwipeSnoozeMenuOpen}
-                onSnooze={(preset) => {
-                  close();
-                  handleSnoozePreset(preset);
-                }}
-                timestampFormat={props.timestampFormat}
-                environmentId={thread.environmentId}
-              />
-            ) : null}
-            {swipeMove ? (
-              <button
-                type="button"
-                className="h-full bg-info/80 text-white"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  close();
-                  swipeMove(threadRef);
-                }}
-              >
-                <ThreadRowSwipeAction>
-                  <FolderInputIcon aria-hidden className="size-4" />
-                  <T>Move</T>
-                </ThreadRowSwipeAction>
-              </button>
-            ) : null}
-          </>
-        )}
-      >
-        {trigger}
-      </ThreadRowSwipe>
-    );
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
     if (!url) return;
@@ -1703,210 +1620,204 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           sortable?.isDragging && "relative z-20",
         )}
       >
-        {wrapTouchGestures(
-          <ThreadHoverCardTrigger
-            card={detailsTooltip}
-            // A tap on touch would flash the hover card.
-            disabled={touch || isRenaming || sortable?.isDragging}
-            render={
-              <div
-                ref={rowRef}
-                role="button"
-                tabIndex={0}
-                data-sidebar-row={props.rowId ?? threadKey}
-                data-sidebar-parent={props.navigationParent}
-                aria-label={accessibility.label}
-                data-sidebar-thread-surface
-                aria-current={accessibility.current}
-                data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
-                aria-busy={isRegeneratingTitle || undefined}
-                className={cn(
-                  rowSurfaceClassName,
-                  multiline
-                    ? "flex flex-col justify-center px-2 py-1.5"
-                    : cn("flex items-center gap-1.5 px-2", props.isSessionLane ? "h-8" : "h-9"),
-                  inFolder && "ps-5",
-                )}
-                onClick={handleClick}
-                onPointerEnter={intentPrefetch.onPointerEnter}
-                onPointerLeave={intentPrefetch.onPointerLeave}
-                onPointerDown={intentPrefetch.onPointerDown}
-                onDoubleClick={handleDoubleClick}
-                onKeyDown={handleKeyDown}
-                onContextMenu={handleContextMenu}
-              />
-            }
-          >
-            {/* `contents` keeps one-line rows a single flex row. */}
+        <ThreadHoverCardTrigger
+          card={detailsTooltip}
+          disabled={isRenaming || sortable?.isDragging}
+          render={
             <div
-              className={multiline ? "relative flex h-6 min-w-0 items-center gap-1.5" : "contents"}
-            >
-              {sessionDisclosure}
-              {inFolder ? null : (
-                <span
-                  className={cn(
-                    "flex size-4 shrink-0 items-center transition-opacity",
-                    (!props.isActive || variantAction === "unsettle") &&
-                      "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                  )}
-                >
-                  {props.project ? (
-                    <ProjectFavicon project={props.project} className="size-4" />
-                  ) : null}
-                </span>
+              ref={rowRef}
+              role="button"
+              tabIndex={0}
+              data-sidebar-row={props.rowId ?? threadKey}
+              data-sidebar-parent={props.navigationParent}
+              aria-label={accessibility.label}
+              data-sidebar-thread-surface
+              aria-current={accessibility.current}
+              data-testid={inFolder ? "sidebar-row-folder" : "sidebar-row-slim"}
+              aria-busy={isRegeneratingTitle || undefined}
+              className={cn(
+                rowSurfaceClassName,
+                multiline
+                  ? "flex flex-col justify-center px-2 py-1.5"
+                  : cn("flex items-center gap-1.5 px-2", props.isSessionLane ? "h-8" : "h-9"),
+                inFolder && "ps-5",
               )}
-              {draftIndicator}
-              {lineageMarker}
-              <ThreadTitleIcon title={thread.title} />
-              {title}
-              <ThreadActivityIndicators
-                thread={thread}
-                hiddenThreads={props.hiddenActivityThreads}
-              />
-              {sessionShortcut}
-              {multiline && !needsYou ? titleLineIcons : null}
-              {multiline ? null : terminalStatusIcon}
-              {multiline ? null : issueBadge}
-              {!isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
-              {sortable?.isDragging ? (
-                dragDestination
-              ) : (
+              onClick={handleClick}
+              onPointerEnter={intentPrefetch.onPointerEnter}
+              onPointerLeave={intentPrefetch.onPointerLeave}
+              onPointerDown={intentPrefetch.onPointerDown}
+              onDoubleClick={handleDoubleClick}
+              onKeyDown={handleKeyDown}
+              onContextMenu={handleContextMenu}
+            />
+          }
+        >
+          {/* `contents` keeps one-line rows a single flex row. */}
+          <div
+            className={multiline ? "relative flex h-6 min-w-0 items-center gap-1.5" : "contents"}
+          >
+            {sessionDisclosure}
+            {inFolder ? null : (
+              <span
+                className={cn(
+                  "flex size-4 shrink-0 items-center transition-opacity",
+                  (!props.isActive || variantAction === "unsettle") &&
+                    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                )}
+              >
+                {props.project ? (
+                  <ProjectFavicon project={props.project} className="size-4" />
+                ) : null}
+              </span>
+            )}
+            {draftIndicator}
+            {lineageMarker}
+            <ThreadTitleIcon title={thread.title} />
+            {title}
+            <ThreadActivityIndicators thread={thread} hiddenThreads={props.hiddenActivityThreads} />
+            {sessionShortcut}
+            {multiline && !needsYou ? titleLineIcons : null}
+            {multiline ? null : terminalStatusIcon}
+            {multiline ? null : issueBadge}
+            {!isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
+            {sortable?.isDragging ? (
+              dragDestination
+            ) : (
+              <span
+                className={cn(
+                  "relative ml-auto flex h-6 shrink-0 items-center justify-end",
+                  titleDriftLabel || isRegeneratingTitle
+                    ? "min-w-6"
+                    : hasHoverActions &&
+                        "group-any-hover/sidebar-row:min-w-6 group-has-[:focus-visible]/sidebar-row:min-w-6",
+                  props.sweepAction !== null && "hidden",
+                  jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
+                )}
+              >
                 <span
                   className={cn(
-                    "relative ml-auto flex h-6 shrink-0 items-center justify-end",
-                    titleDriftLabel || isRegeneratingTitle
-                      ? "min-w-6"
-                      : hasHoverActions &&
-                          "group-any-hover/sidebar-row:min-w-6 group-has-[:focus-visible]/sidebar-row:min-w-6",
-                    props.sweepAction !== null && "hidden",
-                    jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
+                    "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
+                    hasHoverActions &&
+                      !isWoke &&
+                      "group-any-hover/sidebar-row:opacity-0 group-has-[:focus-visible]/sidebar-row:opacity-0",
                   )}
                 >
-                  <span
-                    className={cn(
-                      "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
-                      hasHoverActions &&
-                        !isWoke &&
-                        "group-any-hover/sidebar-row:opacity-0 group-has-[:focus-visible]/sidebar-row:opacity-0",
-                    )}
-                  >
-                    {pendingSync ? (
-                      <span className="text-xs">
-                        <PendingSyncLabel />
-                      </span>
-                    ) : variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
-                        {/* The clock tells a wake time from an age at a glance. */}
-                        <AlarmClockIcon aria-hidden className="size-3" />
-                        {props.snoozeWakeLabelText}
-                      </span>
-                    ) : (inFolder ? isWokeStatus : isWoke) ? (
-                      <SharedTooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={gt("Dismiss Woke notification")}
-                            onClick={handleAcknowledgeWokeClick}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                          >
-                            <AlarmClockIcon aria-hidden className="size-3" />
-                            <span role="status">
-                              <T context="thread status: woke from snooze">Woke</T>
-                            </span>
-                          </button>
-                        }
-                        label={
-                          <>
-                            <T>Dismiss Woke notification</T>
-                          </>
+                  {pendingSync ? (
+                    <span className="text-xs">
+                      <PendingSyncLabel />
+                    </span>
+                  ) : variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
+                    <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
+                      {/* The clock tells a wake time from an age at a glance. */}
+                      <AlarmClockIcon aria-hidden className="size-3" />
+                      {props.snoozeWakeLabelText}
+                    </span>
+                  ) : (inFolder ? isWokeStatus : isWoke) ? (
+                    <SharedTooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label={gt("Dismiss Woke notification")}
+                          onClick={handleAcknowledgeWokeClick}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        >
+                          <AlarmClockIcon aria-hidden className="size-3" />
+                          <span role="status">
+                            <T context="thread status: woke from snooze">Woke</T>
+                          </span>
+                        </button>
+                      }
+                      label={
+                        <>
+                          <T>Dismiss Woke notification</T>
+                        </>
+                      }
+                    />
+                  ) : (inFolder || needsYou) && topStatus ? (
+                    // Folder rows have no status line, so the status takes the time slot.
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 text-xs font-medium",
+                        topStatus.className,
+                      )}
+                    >
+                      <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                      {compactWorkingStatus ? null : statusWordHidden ? (
+                        <span className="sr-only">{topStatus.label}</span>
+                      ) : (
+                        topStatus.label
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-sidebar-muted-foreground text-xs whitespace-nowrap">
+                      <RelativeTimeLabel
+                        timestamp={
+                          variantAction === "unsettle"
+                            ? resolveSettledThreadTimestamp(thread)
+                            : resolveThreadActivityTimestamp(thread)
                         }
                       />
-                    ) : (inFolder || needsYou) && topStatus ? (
-                      // Folder rows have no status line, so the status takes the time slot.
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1 text-xs font-medium",
-                          topStatus.className,
-                        )}
-                      >
-                        <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                        {compactWorkingStatus ? null : statusWordHidden ? (
-                          <span className="sr-only">{topStatus.label}</span>
-                        ) : (
-                          topStatus.label
-                        )}
-                      </span>
-                    ) : (
-                      <span className="text-sidebar-muted-foreground text-xs whitespace-nowrap">
-                        <RelativeTimeLabel
-                          timestamp={
-                            variantAction === "unsettle"
-                              ? resolveSettledThreadTimestamp(thread)
-                              : resolveThreadActivityTimestamp(thread)
-                          }
-                        />
-                      </span>
-                    )}
-                  </span>
-                  {variantAction === "unsnooze" ? (
-                    !props.snoozeSupported ? null : (
+                    </span>
+                  )}
+                </span>
+                {variantAction === "unsnooze" ? (
+                  !props.snoozeSupported ? null : (
+                    <button
+                      type="button"
+                      aria-label={gt("Wake thread now")}
+                      onClick={handleUnsnoozeClick}
+                      onPointerDown={handleActionPointerDown}
+                      className={cn(
+                        "pointer-events-none absolute inset-y-0 end-0 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                        isWoke && "group-any-hover/sidebar-row:static",
+                      )}
+                    >
+                      <AlarmClockOffIcon className="mb-px size-3" />
+                    </button>
+                  )
+                ) : !props.settlementSupported ? null : variantAction === "unsettle" ? (
+                  <SharedTooltipTrigger
+                    side="right"
+                    render={
                       <button
                         type="button"
-                        aria-label={gt("Wake thread now")}
-                        onClick={handleUnsnoozeClick}
+                        aria-label={gt("Un-settle thread")}
+                        onClick={handleUnsettleClick}
                         onPointerDown={handleActionPointerDown}
                         className={cn(
                           "pointer-events-none absolute inset-y-0 end-0 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                           isWoke && "group-any-hover/sidebar-row:static",
                         )}
-                      >
-                        <AlarmClockOffIcon className="mb-px size-3" />
-                      </button>
-                    )
-                  ) : !props.settlementSupported ? null : variantAction === "unsettle" ? (
-                    <SharedTooltipTrigger
-                      side="right"
-                      render={
-                        <button
-                          type="button"
-                          aria-label={gt("Un-settle thread")}
-                          onClick={handleUnsettleClick}
-                          onPointerDown={handleActionPointerDown}
-                          className={cn(
-                            "pointer-events-none absolute inset-y-0 end-0 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                            isWoke && "group-any-hover/sidebar-row:static",
-                          )}
-                        />
-                      }
-                      label={
-                        <>
-                          <T>Un-settle thread</T>
-                        </>
-                      }
-                    >
-                      <Undo2Icon className="mb-px size-3.5" />
-                    </SharedTooltipTrigger>
-                  ) : (
-                    <span
-                      className={cn(
-                        "pointer-events-none absolute inset-y-0 end-0 flex h-full items-center opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                        isWoke &&
-                          "ml-1 group-any-hover/sidebar-row:static group-has-[:focus-visible]/sidebar-row:static",
-                      )}
-                    >
-                      {archiveAction}
-                    </span>
-                  )}
-                  {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
-                </span>
-              )}
-              {isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
-              {props.sweepAction !== null ? dragDestination : pinIndicator}
-            </div>
-            <ContinuationSaveStatus threadKey={threadKey} className="ps-5 pb-1" />
-            {needsYou ? needsYouLine : multiline ? metaLine : null}
-          </ThreadHoverCardTrigger>,
-        )}
+                      />
+                    }
+                    label={
+                      <>
+                        <T>Un-settle thread</T>
+                      </>
+                    }
+                  >
+                    <Undo2Icon className="mb-px size-3.5" />
+                  </SharedTooltipTrigger>
+                ) : (
+                  <span
+                    className={cn(
+                      "pointer-events-none absolute inset-y-0 end-0 flex h-full items-center opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                      isWoke &&
+                        "ml-1 group-any-hover/sidebar-row:static group-has-[:focus-visible]/sidebar-row:static",
+                    )}
+                  >
+                    {archiveAction}
+                  </span>
+                )}
+                {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
+              </span>
+            )}
+            {isWoke && !sortable?.isDragging && props.sweepAction === null ? titleAction : null}
+            {props.sweepAction !== null ? dragDestination : pinIndicator}
+          </div>
+          <ContinuationSaveStatus threadKey={threadKey} className="ps-5 pb-1" />
+          {needsYou ? needsYouLine : multiline ? metaLine : null}
+        </ThreadHoverCardTrigger>
       </li>
     );
   }
@@ -1927,249 +1838,244 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         sortable?.isDragging && "relative z-20",
       )}
     >
-      {wrapTouchGestures(
-        <ThreadHoverCardTrigger
-          card={detailsTooltip}
-          disabled={touch || isRenaming || snoozeMenuOpen || sortable?.isDragging}
-          render={
-            <div
-              ref={rowRef}
-              role="button"
-              tabIndex={0}
-              data-sidebar-row={props.rowId ?? threadKey}
-              data-sidebar-parent={props.navigationParent}
-              aria-label={accessibility.label}
-              data-sidebar-thread-surface
-              aria-current={accessibility.current}
-              data-testid="sidebar-row-card"
-              aria-busy={isRegeneratingTitle || undefined}
-              className={rowSurfaceClassName}
-              onClick={handleClick}
-              onPointerEnter={intentPrefetch.onPointerEnter}
-              onPointerLeave={intentPrefetch.onPointerLeave}
-              onPointerDown={intentPrefetch.onPointerDown}
-              onDoubleClick={handleDoubleClick}
-              onKeyDown={handleKeyDown}
-              onContextMenu={handleContextMenu}
-            />
-          }
-        >
+      <ThreadHoverCardTrigger
+        card={detailsTooltip}
+        disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging}
+        render={
           <div
-            className={cn(
-              "relative z-10",
-              compactPinned
-                ? "flex h-9 min-w-0 items-center gap-1.5 px-2"
-                : cn(
-                    "h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-                    metaLineEmpty && "h-auto",
-                  ),
+            ref={rowRef}
+            role="button"
+            tabIndex={0}
+            data-sidebar-row={props.rowId ?? threadKey}
+            data-sidebar-parent={props.navigationParent}
+            aria-label={accessibility.label}
+            data-sidebar-thread-surface
+            aria-current={accessibility.current}
+            data-testid="sidebar-row-card"
+            aria-busy={isRegeneratingTitle || undefined}
+            className={rowSurfaceClassName}
+            onClick={handleClick}
+            onPointerEnter={intentPrefetch.onPointerEnter}
+            onPointerLeave={intentPrefetch.onPointerLeave}
+            onPointerDown={intentPrefetch.onPointerDown}
+            onDoubleClick={handleDoubleClick}
+            onKeyDown={handleKeyDown}
+            onContextMenu={handleContextMenu}
+          />
+        }
+      >
+        <div
+          className={cn(
+            "relative z-10",
+            compactPinned
+              ? "flex h-9 min-w-0 items-center gap-1.5 px-2"
+              : cn(
+                  "h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+                  metaLineEmpty && "h-auto",
+                ),
+          )}
+        >
+          <div className={compactPinned ? "contents" : "flex h-5 min-w-0 items-center gap-1.5"}>
+            {draftIndicator}
+            {!compactPinned && props.project ? (
+              <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+            ) : null}
+            {!compactPinned && props.projectDisplayName ? (
+              <span
+                className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
+              >
+                {props.projectDisplayName}
+              </span>
+            ) : compactPinned ? null : (
+              <span className="flex-1" />
             )}
-          >
-            <div className={compactPinned ? "contents" : "flex h-5 min-w-0 items-center gap-1.5"}>
-              {draftIndicator}
-              {!compactPinned && props.project ? (
-                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
-              ) : null}
-              {!compactPinned && props.projectDisplayName ? (
-                <span
-                  className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
-                >
-                  {props.projectDisplayName}
-                </span>
-              ) : compactPinned ? null : (
-                <span className="flex-1" />
-              )}
-              {sortable?.isDragging ? (
-                compactPinned ? (
-                  <span className="order-last">{dragDestination}</span>
-                ) : (
-                  dragDestination
-                )
+            {sortable?.isDragging ? (
+              compactPinned ? (
+                <span className="order-last">{dragDestination}</span>
               ) : (
+                dragDestination
+              )
+            ) : (
+              <span
+                className={cn(
+                  "group/sidebar-status-slot relative ms-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  compactPinned && "order-last",
+                  compactPinned && !titleDriftLabel && !isRegeneratingTitle
+                    ? cn(
+                        hasHoverActions &&
+                          "group-any-hover/sidebar-row:min-w-(--row-actions-width) group-has-[:focus-visible]/sidebar-row:min-w-(--row-actions-width)",
+                        snoozeMenuOpen && "min-w-(--row-actions-width)",
+                        showSnoozeButton && hasUnsentDraft
+                          ? "[--row-actions-width:--spacing(19)]"
+                          : showSnoozeButton || hasUnsentDraft
+                            ? "[--row-actions-width:--spacing(13)]"
+                            : "[--row-actions-width:--spacing(6)]",
+                      )
+                    : cn(
+                        "min-w-8",
+                        props.settlementSupported && "min-w-12",
+                        props.settlementSupported &&
+                          (showSnoozeButton || hasUnsentDraft) &&
+                          "min-w-18",
+                        props.settlementSupported &&
+                          showSnoozeButton &&
+                          hasUnsentDraft &&
+                          "min-w-24",
+                      ),
+                  props.sweepAction !== null && "hidden",
+                  jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
+                )}
+              >
                 <span
                   className={cn(
-                    "group/sidebar-status-slot relative ms-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
-                    compactPinned && "order-last",
-                    compactPinned && !titleDriftLabel && !isRegeneratingTitle
-                      ? cn(
-                          hasHoverActions &&
-                            "group-any-hover/sidebar-row:min-w-(--row-actions-width) group-has-[:focus-visible]/sidebar-row:min-w-(--row-actions-width)",
-                          snoozeMenuOpen && "min-w-(--row-actions-width)",
-                          showSnoozeButton && hasUnsentDraft
-                            ? "[--row-actions-width:--spacing(19)]"
-                            : showSnoozeButton || hasUnsentDraft
-                              ? "[--row-actions-width:--spacing(13)]"
-                              : "[--row-actions-width:--spacing(6)]",
-                        )
+                    isWokeStatus
+                      ? "pointer-events-auto"
                       : cn(
-                          "min-w-8",
-                          props.settlementSupported && "min-w-12",
-                          props.settlementSupported &&
-                            (showSnoozeButton || hasUnsentDraft) &&
-                            "min-w-18",
-                          props.settlementSupported &&
-                            showSnoozeButton &&
-                            hasUnsentDraft &&
-                            "min-w-24",
+                          "pointer-events-none",
+                          hasHoverActions &&
+                            "group-has-[:focus-visible]/sidebar-row:opacity-0 group-any-hover/sidebar-row:opacity-0",
                         ),
-                    props.sweepAction !== null && "hidden",
-                    jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
+                    "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
+                    snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
                 >
-                  <span
-                    className={cn(
-                      isWokeStatus
-                        ? "pointer-events-auto"
-                        : cn(
-                            "pointer-events-none",
-                            hasHoverActions &&
-                              "group-has-[:focus-visible]/sidebar-row:opacity-0 group-any-hover/sidebar-row:opacity-0",
-                          ),
-                      "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
-                      snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
-                    )}
-                  >
-                    {pendingSync ? (
-                      <PendingSyncLabel />
-                    ) : topStatus ? (
-                      isWokeStatus ? (
-                        <SharedTooltipTrigger
-                          render={
-                            <button
-                              type="button"
-                              aria-label={gt("Dismiss Woke notification")}
-                              onClick={handleAcknowledgeWokeClick}
-                              className={cn(
-                                "inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                                topStatus.className,
-                              )}
-                            >
-                              <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
-                              <span role="status">{topStatus.label}</span>
-                            </button>
-                          }
-                          label={
-                            <>
-                              <T>Dismiss Woke notification</T>
-                            </>
-                          }
-                        />
-                      ) : (
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1 font-medium",
-                            topStatus.className,
-                          )}
-                        >
-                          <TopStatusIcon icon={topStatus.icon} className="size-4" />
-                          {/* Not a live region: a collapsed sidebar is inert, so
+                  {pendingSync ? (
+                    <PendingSyncLabel />
+                  ) : topStatus ? (
+                    isWokeStatus ? (
+                      <SharedTooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={gt("Dismiss Woke notification")}
+                            onClick={handleAcknowledgeWokeClick}
+                            className={cn(
+                              "inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                              topStatus.className,
+                            )}
+                          >
+                            <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
+                            <span role="status">{topStatus.label}</span>
+                          </button>
+                        }
+                        label={
+                          <>
+                            <T>Dismiss Woke notification</T>
+                          </>
+                        }
+                      />
+                    ) : (
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 font-medium",
+                          topStatus.className,
+                        )}
+                      >
+                        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+                        {/* Not a live region: a collapsed sidebar is inert, so
                             BackgroundThreadAnnouncer and the open thread's
                             timeline speak status changes instead. */}
-                          {compactWorkingStatus ? null : statusWordHidden ? (
-                            <span className="sr-only">{topStatus.label}</span>
-                          ) : (
-                            topStatus.label
-                          )}
-                          {!compactWorkingStatus &&
-                          (status === "preparing" || status === "working") ? (
-                            <span aria-hidden>
-                              <WorkingDuration
-                                environmentId={thread.environmentId}
-                                startedAt={resolveWorkingStartedAt(thread)}
-                              />
-                            </span>
-                          ) : status === "waiting" ? (
-                            <span aria-hidden>
-                              <WorkingDuration
-                                environmentId={thread.environmentId}
-                                startedAt={thread.latestRun?.completedAt ?? null}
-                              />
-                            </span>
-                          ) : null}
-                        </span>
-                      )
-                    ) : (
-                      <span className="text-sidebar-muted-foreground whitespace-nowrap">
-                        <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-                      </span>
-                    )}
-                  </span>
-                  {hasHoverActions ? (
-                    <span
-                      className={cn(
-                        "pointer-events-none absolute inset-y-0 end-0 flex items-stretch opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
-                        snoozeMenuOpen && "pointer-events-auto opacity-100",
-                      )}
-                    >
-                      {hasUnsentDraft ? (
-                        <SharedTooltipTrigger
-                          render={
-                            <button
-                              type="button"
-                              aria-label={gt("Discard draft")}
-                              onClick={handleDiscardDraftClick}
-                              className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                        {compactWorkingStatus ? null : statusWordHidden ? (
+                          <span className="sr-only">{topStatus.label}</span>
+                        ) : (
+                          topStatus.label
+                        )}
+                        {!compactWorkingStatus &&
+                        (status === "preparing" || status === "working") ? (
+                          <span aria-hidden>
+                            <WorkingDuration
+                              environmentId={thread.environmentId}
+                              startedAt={resolveWorkingStartedAt(thread)}
                             />
-                          }
-                          label={
-                            <>
-                              <T>Discard draft</T>
-                            </>
-                          }
-                        >
-                          <XIcon className="size-3.5" />
-                        </SharedTooltipTrigger>
-                      ) : null}
-                      {showSnoozeButton ? (
-                        <SnoozeMenuButton
-                          open={snoozeMenuOpen}
-                          onOpenChange={setSnoozeMenuOpen}
-                          onSnooze={handleSnoozePreset}
-                          timestampFormat={props.timestampFormat}
-                          environmentId={thread.environmentId}
-                        />
-                      ) : null}
-                      {props.settlementSupported ? archiveAction : null}
+                          </span>
+                        ) : status === "waiting" ? (
+                          <span aria-hidden>
+                            <WorkingDuration
+                              environmentId={thread.environmentId}
+                              startedAt={thread.latestRun?.completedAt ?? null}
+                            />
+                          </span>
+                        ) : null}
+                      </span>
+                    )
+                  ) : (
+                    <span className="text-sidebar-muted-foreground whitespace-nowrap">
+                      <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                     </span>
-                  ) : null}
-                  {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
+                  )}
                 </span>
-              )}
-              {props.sweepAction !== null ? (
-                compactPinned ? (
-                  <span className="order-last">{dragDestination}</span>
-                ) : (
-                  dragDestination
-                )
-              ) : null}
-            </div>
-            <div
-              className={cn("flex min-w-0 items-center gap-1.5", compactPinned ? "flex-1" : "mt-1")}
-            >
-              {sessionDisclosure}
-              {lineageMarker}
-              <ThreadTitleIcon title={thread.title} />
-              {title}
-              <ThreadActivityIndicators
-                thread={thread}
-                hiddenThreads={props.hiddenActivityThreads}
-              />
-              {sessionShortcut}
-              {titleLineIcons}
-              {!sortable?.isDragging &&
-              props.sweepAction === null &&
-              (props.settlementSupported || titleDriftLabel || isRegeneratingTitle)
-                ? titleAction
-                : null}
-            </div>
-            {compactPinned && pinIndicator ? (
-              <span className="order-last flex shrink-0">{pinIndicator}</span>
+                {hasHoverActions ? (
+                  <span
+                    className={cn(
+                      "pointer-events-none absolute inset-y-0 end-0 flex items-stretch opacity-0 group-has-[:focus-visible]/sidebar-row:pointer-events-auto group-has-[:focus-visible]/sidebar-row:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
+                      snoozeMenuOpen && "pointer-events-auto opacity-100",
+                    )}
+                  >
+                    {hasUnsentDraft ? (
+                      <SharedTooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            aria-label={gt("Discard draft")}
+                            onClick={handleDiscardDraftClick}
+                            className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                          />
+                        }
+                        label={
+                          <>
+                            <T>Discard draft</T>
+                          </>
+                        }
+                      >
+                        <XIcon className="size-3.5" />
+                      </SharedTooltipTrigger>
+                    ) : null}
+                    {showSnoozeButton ? (
+                      <SnoozeMenuButton
+                        open={snoozeMenuOpen}
+                        onOpenChange={setSnoozeMenuOpen}
+                        onSnooze={handleSnoozePreset}
+                        timestampFormat={props.timestampFormat}
+                        environmentId={thread.environmentId}
+                      />
+                    ) : null}
+                    {props.settlementSupported ? archiveAction : null}
+                  </span>
+                ) : null}
+                {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
+              </span>
+            )}
+            {props.sweepAction !== null ? (
+              compactPinned ? (
+                <span className="order-last">{dragDestination}</span>
+              ) : (
+                dragDestination
+              )
             ) : null}
-            <ContinuationSaveStatus threadKey={threadKey} className="mt-0.5 ps-5" />
-            {metaLine}
           </div>
-        </ThreadHoverCardTrigger>,
-      )}
+          <div
+            className={cn("flex min-w-0 items-center gap-1.5", compactPinned ? "flex-1" : "mt-1")}
+          >
+            {sessionDisclosure}
+            {lineageMarker}
+            <ThreadTitleIcon title={thread.title} />
+            {title}
+            <ThreadActivityIndicators thread={thread} hiddenThreads={props.hiddenActivityThreads} />
+            {sessionShortcut}
+            {titleLineIcons}
+            {!sortable?.isDragging &&
+            props.sweepAction === null &&
+            (props.settlementSupported || titleDriftLabel || isRegeneratingTitle)
+              ? titleAction
+              : null}
+          </div>
+          {compactPinned && pinIndicator ? (
+            <span className="order-last flex shrink-0">{pinIndicator}</span>
+          ) : null}
+          <ContinuationSaveStatus threadKey={threadKey} className="mt-0.5 ps-5" />
+          {metaLine}
+        </div>
+      </ThreadHoverCardTrigger>
     </li>
   );
 });

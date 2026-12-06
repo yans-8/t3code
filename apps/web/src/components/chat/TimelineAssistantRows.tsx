@@ -249,7 +249,7 @@ function AssistantMessageMeta({
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible || starred || reading
           ? "opacity-100"
-          : "opacity-0 pointer-coarse:opacity-100 in-data-[touch]:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
+          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
         className,
       )}
     >
@@ -300,7 +300,7 @@ function AssistantMessageMeta({
 }
 
 /** Attaches a reply to the composer as a response reference, as its Reply button does. */
-export function replyToAssistantMessage(input: {
+function replyToAssistantMessage(input: {
   readonly threadRef: ScopedThreadRef;
   readonly onReplyToResponse: (response: ResponseContextRecord) => boolean;
   readonly message: ChatMessage;

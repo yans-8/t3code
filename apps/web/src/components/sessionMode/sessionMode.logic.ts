@@ -12,8 +12,8 @@ import {
 import { readSessionPlate } from "./sessionPlate";
 import { findEmailDrafts } from "../chat/EmailCard.logic";
 
-/** Side-by-side lanes: Mac and web with a mouse, or an iPad. A phone pages one lane at a time. */
-export type SessionLaneFit = "desktop" | "tablet";
+/** Side-by-side lanes on Mac and web. */
+export type SessionLaneFit = "desktop";
 
 const LANE_FIT: Record<
   SessionLaneFit,
@@ -21,9 +21,6 @@ const LANE_FIT: Record<
 > = {
   // Narrower than 340px, a lane's composer and email card stop fitting a mouse layout.
   desktop: { maxVisible: 3, minWidthPx: 340, tabStripWidthPx: 32 },
-  // Two lanes beside the plate on an iPad in landscape, one in portrait; tabs are 44pt finger
-  // targets. Below 300px a lane's composer footer overflows its controls.
-  tablet: { maxVisible: 2, minWidthPx: 300, tabStripWidthPx: 44 },
 };
 
 type LaneThread = Pick<
@@ -120,45 +117,6 @@ export function laneSlotCount(
   const fitAll = visibleLaneCount(areaWidthPx, fit);
   if (laneCount <= fitAll || areaWidthPx === null) return fitAll;
   return visibleLaneCount(areaWidthPx - LANE_FIT[fit].tabStripWidthPx, fit);
-}
-
-/** The phone pager's place: the lane shown, and its index when it was last seen. */
-export interface LanePagerPosition {
-  readonly key: string | null;
-  readonly index: number;
-}
-
-/**
- * The lane the phone pager shows. It follows its lane when others open or close; when its own
- * lane closes, the neighbor that slid into its place, or the new last lane.
- */
-export function resolvePagerIndex(
-  keys: ReadonlyArray<string>,
-  position: LanePagerPosition,
-): number {
-  if (keys.length === 0) return 0;
-  const found = position.key === null ? -1 : keys.indexOf(position.key);
-  if (found !== -1) return found;
-  return Math.min(Math.max(0, position.index), keys.length - 1);
-}
-
-/** The page a horizontal scroller rests nearest; `scrollLeft` is negative right to left. */
-export function pageIndexFromScroll(scrollLeft: number, pageWidth: number, count: number): number {
-  if (pageWidth <= 0 || count === 0) return 0;
-  return Math.min(count - 1, Math.max(0, Math.round(Math.abs(scrollLeft) / pageWidth)));
-}
-
-/** Pages that render their chat: the one shown and its neighbors, so a swipe lands on a live lane. */
-export function isPageMounted(index: number, current: number): boolean {
-  return Math.abs(index - current) <= 1;
-}
-
-/** How far a pull must travel, in px, to open or dismiss the plate sheet. */
-const PLATE_PULL_COMMIT_PX = 48;
-
-/** Whether a vertical pull of `deltaY` px (down is positive) commits in `direction`. */
-export function pullCommits(deltaY: number, direction: "down" | "up"): boolean {
-  return (direction === "down" ? deltaY : -deltaY) >= PLATE_PULL_COMMIT_PX;
 }
 
 /**

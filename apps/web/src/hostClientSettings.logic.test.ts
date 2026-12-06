@@ -9,14 +9,12 @@ import {
 describe("mergeHostClientSettings", () => {
   const phone: ClientSettings = {
     ...DEFAULT_CLIENT_SETTINGS,
-    touchMode: "on",
     voiceMicrophone: "iphone-mic",
     voiceReplyVoice: "Ava",
     chatWidth: "comfortable",
   };
   const mac: ClientSettings = {
     ...DEFAULT_CLIENT_SETTINGS,
-    touchMode: "off",
     voiceMicrophone: "studio-mic",
     voiceReplyVoice: "Samantha",
     quickCaptureShortcut: "Control+Alt+Space",
@@ -30,7 +28,6 @@ describe("mergeHostClientSettings", () => {
     expect(merged.chatWidth).toBe("wide");
     expect(merged.notificationAttentionSound).toBe("rise");
     expect(merged.stuckThreadMinutes).toBe(15);
-    expect(merged.touchMode).toBe("on");
     expect(merged.voiceMicrophone).toBe("iphone-mic");
     expect(merged.voiceReplyVoice).toBe("Ava");
     expect(merged.quickCaptureShortcut).toBe(phone.quickCaptureShortcut);

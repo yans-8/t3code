@@ -16,7 +16,6 @@ import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
 import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { WorkLogRow } from "./WorkLog";
-import { useTouchLayout } from "../../touch/touchLayout";
 
 const APPROVAL_PRESENTATION = {
   command: {
@@ -52,8 +51,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }) {
   const { respondingRequestIds, canOperateThread, onRespondToApproval } = use(TimelineRowCtx);
   const m = useMessages();
-  // Text-link actions are too small to hit with a finger; touch gets the composer's buttons.
-  const { touch } = useTouchLayout();
   const presentation = APPROVAL_PRESENTATION[approval.requestKind];
   // T3 Code's own question reads as the app asking: a plain sentence, then what it names.
   const { pushHooks } = approval;
@@ -108,7 +105,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
                     ·
                   </span>
                   <ComposerPendingApprovalActions
-                    presentation={touch ? "composer" : "inline"}
+                    presentation="inline"
                     requestId={approval.requestId}
                     disabled={!canOperateThread}
                     isResponding={respondingRequestIds.includes(approval.requestId)}

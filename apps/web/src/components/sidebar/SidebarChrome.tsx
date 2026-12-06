@@ -10,7 +10,6 @@ import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
-import { useTouchLayout } from "../../touch/touchLayout";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
@@ -195,10 +194,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
   // Pull requests and issues are source-control tools, so the same setting hides them.
-  const touchLayout = useTouchLayout();
-  // Touch hides them too: they are desk tools, not phone ones.
-  const showSourceControlControls =
-    useClientSettings((s) => s.showSourceControlControls) && !touchLayout.touch;
+  const showSourceControlControls = useClientSettings((s) => s.showSourceControlControls);
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const startTidyReview = useStartTidyReview();

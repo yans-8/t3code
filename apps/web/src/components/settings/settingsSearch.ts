@@ -405,12 +405,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "touch-mode",
-    title: msg("Touch layout"),
-    to: "/settings/appearance",
-    searchTerms: [msg("touch iphone ipad phone tablet mobile finger tabs bigger buttons")],
-  },
-  {
     id: "chat-width",
     title: msg("Chat width"),
     to: "/settings/appearance",

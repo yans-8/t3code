@@ -4,8 +4,7 @@ import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/co
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
-import { CheckIcon, ChevronDownIcon, ExternalLinkIcon, PanelTopCloseIcon } from "lucide-react";
-import { useState } from "react";
+import { CheckIcon, ExternalLinkIcon, PanelTopCloseIcon } from "lucide-react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -20,7 +19,6 @@ import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { formatShortTimestamp } from "../../timestampFormat";
-import { useTouchLayout } from "../../touch/touchLayout";
 import { EmailEvidenceProvider } from "../chat/EmailEvidenceProvider";
 import ChatMarkdown from "../ChatMarkdown";
 import ChatView from "../ChatView";
@@ -35,7 +33,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SessionPlateTable } from "./SessionPlateTable";
 import { readSessionPlate } from "./sessionPlate";
 import { SessionResizeHandle } from "./SessionResizeHandle";
-import { type LaneArtifactKind, pickLaneArtifact, pinnedCardSummary } from "./sessionMode.logic";
+import { type LaneArtifactKind, pickLaneArtifact } from "./sessionMode.logic";
 
 const NO_HIDDEN_ITEMS: ReadonlySet<string> = new Set();
 
@@ -162,7 +160,7 @@ export function SessionCoordinator(props: {
   readonly active?: boolean;
   readonly view?: "general" | "plate";
   readonly resizeStorageKey?: string | undefined;
-  /** Its size and edge: a column beside the lanes, or the whole phone sheet. */
+  /** Its size and edge: a column beside the lanes. */
   readonly className: string;
 }) {
   const gt = useGT();
@@ -254,30 +252,16 @@ export function SessionLane(props: {
   readonly onHide?: () => void;
   readonly active?: boolean;
   readonly resizeStorageKey?: string | undefined;
-  /** Its size: a column sharing the row, or a whole phone page. */
+  /** Its size: a column sharing the row. */
   readonly className: string;
 }) {
   const gt = useGT();
-  const { touch, phone } = useTouchLayout();
-  const wide = useMediaQuery({ min: 1200 }) && !phone;
+  const wide = useMediaQuery({ min: 1200 });
   const openThreadPage = useOpenThreadPage();
   const shell = useQuietThreadShell(props.threadRef);
   const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "item");
   const needsYou = shell !== null && resolveNeedsYouReason(shell) !== null;
-  // On a phone the pinned card folds into the header line, to give the conversation room.
-  const [pinCollapsed, setPinCollapsed] = useState(false);
-  const collapsible = phone && artifact !== null;
-  const collapsed = collapsible && pinCollapsed;
   const title = shell?.title ?? gt("Loading the thread…");
-  const summary = collapsed && artifact !== null ? pinnedCardSummary(artifact.text) : null;
-  const heading = (
-    <h2 className="min-w-0 flex-1 truncate text-start text-xs font-medium">
-      {title}
-      {summary === null ? null : (
-        <span className="font-normal text-muted-foreground"> · {summary}</span>
-      )}
-    </h2>
-  );
   return (
     <section
       data-side-chat-pane={props.threadRef.threadId}
@@ -288,44 +272,19 @@ export function SessionLane(props: {
     >
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1 border-b pe-1",
-          touch ? "h-11" : "h-9 ps-3",
-          touch && !collapsible && "ps-3",
+          "flex h-9 shrink-0 items-center gap-1 border-b ps-3 pe-1",
           props.active && "bg-accent text-accent-foreground",
         )}
       >
-        {needsYou && !collapsible ? (
+        {needsYou ? (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
         ) : null}
-        {collapsible ? (
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")}
-            onClick={() => setPinCollapsed((value) => !value)}
-            className="flex h-11 min-w-0 flex-1 items-center gap-1.5 ps-3 focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform",
-                collapsed && "-rotate-90",
-              )}
-            />
-            {needsYou ? (
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
-            ) : null}
-            {heading}
-          </button>
-        ) : (
-          heading
-        )}
+        <h2 className="min-w-0 flex-1 truncate text-start text-xs font-medium">{title}</h2>
         <SharedTooltipTrigger
           render={
             <Button
               variant="ghost"
-              size={touch ? "icon-xl" : "icon-xs"}
-              className={touch ? "sm:size-11" : undefined}
+              size="icon-xs"
               aria-label={gt("Open thread")}
               onClick={() => openThreadPage(props.threadRef)}
             >
@@ -350,28 +309,18 @@ export function SessionLane(props: {
             }
           />
         ) : null}
-        <Button
-          variant="ghost"
-          size={touch ? "sm-touch" : "xs"}
-          className={touch ? "sm:h-11" : undefined}
-          disabled={shell === null}
-          onClick={props.onDone}
-        >
+        <Button variant="ghost" size="xs" disabled={shell === null} onClick={props.onDone}>
           <CheckIcon />
           <T>Finish</T>
         </Button>
       </div>
       <div className={cn("flex min-h-0 min-w-0 flex-1", wide ? "flex-row" : "flex-col")}>
-        {artifact === null || collapsed ? null : (
+        {artifact === null ? null : (
           <>
             <div
               className={cn(
                 "flex min-h-0 min-w-0 shrink-0 flex-col",
-                wide
-                  ? "basis-3/5 max-w-[calc(100%_-_324px)]"
-                  : phone
-                    ? "max-h-[40dvh]"
-                    : "max-h-[50%]",
+                wide ? "basis-3/5 max-w-[calc(100%_-_324px)]" : "max-h-[50%]",
               )}
             >
               <ScrollArea className="flex h-auto flex-auto flex-col">
