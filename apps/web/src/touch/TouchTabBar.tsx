@@ -1,7 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useLocation, useParams, useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { BellDotIcon, Columns3Icon, ListIcon, SunsetIcon, type LucideIcon } from "lucide-react";
+import { BellDotIcon, Columns3Icon, ListIcon, type LucideIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { useNeedsYouQueue } from "../components/nextNeedsYou";
@@ -55,7 +55,6 @@ export function TouchTabBar() {
     setOpenMobile(false);
     if (tab === active) return;
     if (tab === "needs-you") void router.navigate({ to: "/" });
-    else if (tab === "today") void router.navigate({ to: "/end-of-day" });
     else if (lastSessionCoordinator !== null) void openSessionMode(router, lastSessionCoordinator);
     else void startSessionMode(router);
   };
@@ -78,11 +77,6 @@ export function TouchTabBar() {
       tab: "session",
       label: gt("Session", { $context: "phone tab: session mode" }),
       icon: Columns3Icon,
-    },
-    {
-      tab: "today",
-      label: gt("Today", { $context: "phone tab: end-of-day summary" }),
-      icon: SunsetIcon,
     },
   ];
   return (

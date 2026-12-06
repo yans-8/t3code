@@ -948,18 +948,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("next needs you count header button queue waiting")],
   },
   {
-    id: "day-start-hour",
-    title: msg("Day starts at"),
-    to: "/settings/general",
-    searchTerms: [msg("end of day summary today midnight morning hour day start")],
-  },
-  {
-    id: "end-of-day-reminder",
-    title: msg("End-of-day reminder"),
-    to: "/settings/general",
-    searchTerms: [msg("end of day summary reminder notification time evening recap")],
-  },
-  {
     id: "language",
     title: msg("Language"),
     to: "/settings/general",

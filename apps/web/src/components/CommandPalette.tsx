@@ -71,7 +71,6 @@ import {
   ChartNoAxesColumnIcon,
   Columns3Icon,
   LogOutIcon,
-  SunsetIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -2066,18 +2065,6 @@ function OpenCommandPaletteDialog(props: {
       run: () => startFreshAtlasSession(router, sessionCoordinatorRef),
     });
   }
-
-  actionItems.push({
-    kind: "action",
-    value: "action:end-of-day-summary",
-    searchTerms: ["end of day", "summary", "eod", "today", "recap", "waiting", "finished"],
-    title: gt("End-of-day summary"),
-    icon: <SunsetIcon className={ITEM_ICON_CLASS} />,
-    shortcutCommand: "summary.endOfDay",
-    run: async () => {
-      await navigate({ to: "/end-of-day" });
-    },
-  });
 
   for (const direction of [1, -1] as const) {
     const title =

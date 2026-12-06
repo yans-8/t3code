@@ -28,7 +28,6 @@ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocati
 import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
-import { startEndOfDayReminder } from "./components/endOfDay/endOfDayReminder";
 import { startUsageResetNotifications } from "./components/usage/usageResetNotifications";
 import { startStuckThreadWatch } from "./stuckThreads";
 import { startHostClientSettingsImport } from "./hostClientSettings";
@@ -333,7 +332,6 @@ export function startAppServices(): AppRouter {
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
-  startEndOfDayReminder(router);
   startUsageResetNotifications(appAtomRegistry, router);
   startStuckThreadWatch(appAtomRegistry, router);
   startWebPushNavigation(router);

@@ -424,13 +424,6 @@ export const ContextContinueSuggestionPercent = Schema.Int.check(
 );
 const DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT = 60;
 
-/** Local hour at which the end-of-day summary's day begins. */
-export const DayStartHour = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 }));
-/** Local "HH:MM" for the end-of-day summary reminder; empty is off. */
-export const EndOfDayReminderTime = Schema.String.check(
-  Schema.isPattern(/^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/),
-);
-
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
@@ -700,8 +693,6 @@ export const ClientSettingsSchema = Schema.Struct({
   contextContinueSuggestionPercent: ContextContinueSuggestionPercent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT)),
   ),
-  dayStartHour: DayStartHour.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
-  endOfDayReminderTime: EndOfDayReminderTime.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Tap buttons above the empty composer after a completed run: the predicted prompt, Go, Status. */
   quickRepliesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** What the quick replies show when the last message fits no rule: "classic" is Go and Status. */
@@ -2535,8 +2526,6 @@ export const ClientSettingsPatch = Schema.Struct({
   sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
   contextContinueSuggestionPercent: Schema.optionalKey(ContextContinueSuggestionPercent),
-  dayStartHour: Schema.optionalKey(DayStartHour),
-  endOfDayReminderTime: Schema.optionalKey(EndOfDayReminderTime),
   quickRepliesEnabled: Schema.optionalKey(Schema.Boolean),
   quickRepliesFallback: Schema.optionalKey(Schema.Literals(["none", "classic"])),
   autoContinueEnabled: Schema.optionalKey(Schema.Boolean),
