@@ -323,15 +323,11 @@ describe("contextualQuickReplies", () => {
       "I can migrate the remaining routes if you want. Nothing else depends on it.",
       ["Go"],
     ],
-    [
-      "completed work",
-      "Done. The settings row is live and `pnpm test` passes.",
-      ["Next", "Summarize"],
-    ],
+    ["completed work", "Done. The settings row is live and `pnpm test` passes.", []],
     [
       "completed work without lead",
       "I've updated the parser and fixed the two failing cases. All 14 tests pass.",
-      ["Next", "Summarize"],
+      [],
     ],
     [
       "question wins over done",
@@ -387,13 +383,13 @@ describe("contextualQuickReplies", () => {
     );
   });
 
-  it("shows Status only while work is going or waiting", () => {
+  it("shows Status only while a run, queued run or background task is live", () => {
     expect(run("Here's the plan: do it.", { state: { running: true } })).toEqual(["Status"]);
     expect(run("Done. Tests pass.", { state: { queuedRuns: 1 } })).toEqual(["Status"]);
     expect(run("All set, the deploy is out.", { state: { backgroundTasks: 2 } })).toEqual([
       "Status",
     ]);
-    expect(run("I started the build. Waiting on CI to finish.")).toEqual(["Status"]);
+    expect(run("I started the build. Waiting on CI to finish.")).not.toContain("Status");
     expect(run("Should I merge when it is green?", { state: { backgroundTasks: 1 } })).toEqual([
       "Yes, merge when it is green",
       "No",
