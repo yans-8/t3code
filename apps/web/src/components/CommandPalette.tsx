@@ -145,7 +145,6 @@ import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetIt
 import { openThreadAccountSwap } from "./ThreadAccountSwapDialog";
 import { useStartTidyReview } from "./tidy/startTidyReview";
 import { PLAYBOOKS_GROUP, useCommandPalettePlaybookItems } from "./CommandPalettePlaybookItems";
-import { useCommandPaletteCompareItem } from "./CommandPaletteCompareItem";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -623,9 +622,6 @@ function OpenCommandPaletteDialog(props: {
         : providersByEnvironment.get(composerEnvironmentId),
   });
   const playbookItems = useCommandPalettePlaybookItems();
-  const compareItem = useCommandPaletteCompareItem(
-    paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null,
-  );
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -1611,7 +1607,6 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(...modelPresetItems);
   if (conversationSearch.entryItem) actionItems.push(conversationSearch.entryItem);
   actionItems.push(...playbookItems);
-  if (compareItem) actionItems.push(compareItem);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"

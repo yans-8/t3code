@@ -111,8 +111,6 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-import { useCompareSend } from "./useCompareSend";
-import { composerCompareAtom, IDLE_COMPOSER_COMPARE } from "../../compareModels";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -423,7 +421,6 @@ export function useComposerSend(input: ComposerSendInput) {
     resetLocalDispatch,
     setThreadError,
   });
-  const startCompare = useCompareSend();
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
   const composerSendGenerationRef = useRef(0);
   const environmentUnavailableSendToastSlotRef = useRef(0);
@@ -1069,19 +1066,6 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    const compareTarget = isServerThread
-      ? appAtomRegistry.get(composerCompareAtom(routeThreadKey)).target
-      : null;
-    if (compareTarget !== null && (shouldQueueBehindActiveRun || phase === "running")) {
-      toastManager.add(
-        stackedThreadToast({
-          type: "warning",
-          title: m(msg("Wait for this reply to finish")),
-          description: m(msg("A comparison starts both models from a finished reply.")),
-        }),
-      );
-      return;
-    }
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
     // across it like any other wait before a send.
@@ -1182,24 +1166,6 @@ export function useComposerSend(input: ComposerSendInput) {
       )
         return;
       multipleTargets.push(resolved);
-    }
-    let compareSide: MultipleModelTarget | null = null;
-    if (compareTarget !== null) {
-      const [resolved] = resolveMultipleModelTargets({
-        selections: [compareTarget.selection],
-        providerInstanceEntries,
-        messageText: messageTextForSend,
-      });
-      if (resolved === undefined || "error" in resolved) {
-        setThreadError(threadIdForSend, resolved?.error ?? null);
-        return;
-      }
-      if (
-        isCurrentRouteThread() &&
-        composerRef.current?.validateProviderInput(resolved.text) === false
-      )
-        return;
-      compareSide = resolved;
     }
 
     const draftBeforePreparation = useComposerDraftStore
@@ -1710,28 +1676,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
         clearUsageLimitsFor(routeThreadKey);
-        if (compareTarget !== null && compareSide !== null) {
-          appAtomRegistry.update(composerCompareAtom(routeThreadKey), (state) =>
-            state.target === compareTarget ? IDLE_COMPOSER_COMPARE : state,
-          );
-          const attachments = turnAttachmentsResult.value;
-          // B sends the same uploads, so they stay held until its turn has them.
-          void startCompare({
-            environmentId,
-            sourceThreadId: threadIdForSend,
-            project: activeProject,
-            target: compareSide,
-            label: compareTarget.label,
-            attachments,
-            context: buildOutgoingMessageContext(
-              boundAttachmentIds(attachments, composerAttachmentsSnapshot),
-            ),
-            titleSeed: title,
-            runtimeMode,
-          }).finally(() => {
-            if (turnUsesAttachmentUploads) releaseDraftAttachments(composerAttachmentsSnapshot);
-          });
-        } else if (turnUsesAttachmentUploads) {
+        if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);
         }
         acknowledgeActiveThreadWoke();

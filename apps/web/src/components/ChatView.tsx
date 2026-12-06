@@ -78,7 +78,6 @@ import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "./Sidebar.logic
 import { useThreadActions } from "../hooks/useThreadActions";
 import { useUiStateStore } from "../uiStateStore";
 import { stackedThreadToast } from "./ui/toast";
-import { useCompareBannerItems } from "./chat/CompareModels";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingComposerImages";
@@ -2939,10 +2938,6 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
-  const compareBannerItems = useCompareBannerItems({
-    threadRef: isServerThread && !embedded ? routeThreadRef : null,
-    entries: providerInstanceEntries,
-  });
   const composerBannerItems = (() => {
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection = draftFallbackDefault;
@@ -3036,7 +3031,6 @@ export default function ChatView(props: ChatViewProps) {
         ...stuckThreadItems,
         ...freshSessionItems,
         ...continueSuggestionItems,
-        ...compareBannerItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
       ];
@@ -3051,7 +3045,6 @@ export default function ChatView(props: ChatViewProps) {
       ...stuckThreadItems,
       ...freshSessionItems,
       ...continueSuggestionItems,
-      ...compareBannerItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
       branchMismatchBannerItem(
