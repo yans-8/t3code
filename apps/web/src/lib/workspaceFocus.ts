@@ -291,8 +291,6 @@ export function createWorkspaceFocusController(doc: Document) {
   const recover = (event: FocusEvent) => {
     const lost = event.target;
     if (!(lost instanceof HTMLElement) || event.relatedTarget) return;
-    // On touch, recovering into the composer would raise the on-screen keyboard on every tap.
-    if (doc.documentElement.dataset.touch !== undefined) return;
     const areaName = workspaceArea(lost)?.dataset.workspaceArea;
     const recoveryArea = areaName === "conversation" ? "composer" : areaName;
     const label = lost.getAttribute("aria-label");

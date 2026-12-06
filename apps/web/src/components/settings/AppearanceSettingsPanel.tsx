@@ -39,13 +39,6 @@ import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { ThreadMenuLayoutRow } from "./ThreadMenuLayoutRow";
-import type { TouchMode } from "../../touch/touchLayout";
-
-const TOUCH_MODE_LABELS: Record<TouchMode, string> = {
-  auto: msg("Auto"),
-  on: msg("On"),
-  off: msg("Off"),
-};
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -273,41 +266,6 @@ export function AppearanceSettingsPanel() {
                 type="range"
                 value={settings.glassOpacity}
               />
-            </div>
-          }
-        />
-
-        <SettingsRow
-          {...searchableSetting("touch-mode")}
-          description={gt(
-            "Auto turns it on for touch screens like iPhone and iPad. Saved on this device.",
-          )}
-          resetAction={
-            settings.touchMode !== DEFAULT_UNIFIED_SETTINGS.touchMode ? (
-              <SettingResetButton
-                ariaLabel={gt("Reset touch layout to default")}
-                onClick={() => updateSettings({ touchMode: DEFAULT_UNIFIED_SETTINGS.touchMode })}
-              />
-            ) : null
-          }
-          control={
-            <div className="w-full sm:w-40">
-              <Select
-                value={settings.touchMode}
-                onValueChange={(value) => {
-                  if (value === "auto" || value === "on" || value === "off")
-                    updateSettings({ touchMode: value });
-                }}
-              >
-                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt("Touch layout")}>
-                  <SelectValue>{m(TOUCH_MODE_LABELS[settings.touchMode])}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="auto">{gt("Auto (default)")}</SelectItem>
-                  <SelectItem value="on">{m(TOUCH_MODE_LABELS.on)}</SelectItem>
-                  <SelectItem value="off">{m(TOUCH_MODE_LABELS.off)}</SelectItem>
-                </SelectPopup>
-              </Select>
             </div>
           }
         />

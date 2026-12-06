@@ -74,7 +74,6 @@ export function ThreadTimeline({
           ? { count: windowed.earlierCount, onShow: () => setWindowExpanded(true) }
           : undefined
       }
-      syncing={syncing}
       timelineEntries={windowed?.entries ?? displayedEntries}
     />
   );

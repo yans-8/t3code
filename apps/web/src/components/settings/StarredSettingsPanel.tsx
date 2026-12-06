@@ -5,7 +5,6 @@ import { StarIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
-import { formatTimeOfDay } from "../../timestampFormat";
 import { ensureLocalApi } from "../../localApi";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -55,16 +54,6 @@ function StarredToggle(props: { readonly setting: ClientSettingToggle; readonly 
   );
 }
 
-function StarredDayStart() {
-  const dayStart = useClientSettings((settings) => settings.dayStartHour);
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  return (
-    <span className="text-xs text-muted-foreground">
-      {formatTimeOfDay(`${dayStart}:00`, timestampFormat)}
-    </span>
-  );
-}
-
 function StarredReadingSpeed() {
   const gt = useGT();
   const readingSpeed = useClientSettings((settings) => settings.voiceReadingSpeed);
@@ -76,7 +65,6 @@ function StarredReadingSpeed() {
 function StarredSettingValue(props: { readonly id: string; readonly title: string }) {
   const toggle = STARRED_TOGGLES[props.id];
   if (toggle !== undefined) return <StarredToggle setting={toggle} title={props.title} />;
-  if (props.id === "day-start-hour") return <StarredDayStart />;
   if (props.id === "voice-reading-speed") return <StarredReadingSpeed />;
   return null;
 }

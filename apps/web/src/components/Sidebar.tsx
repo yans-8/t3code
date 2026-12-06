@@ -322,8 +322,6 @@ import {
   sidebarPersonalFolderKey,
 } from "./sidebar/SidebarProjectFolderHeader";
 import { useThreadFolders } from "../hooks/useThreadFolders";
-import { useTouchLayout } from "../touch/touchLayout";
-import { ThreadMoveSheet } from "./sidebar/ThreadMoveSheet";
 import {
   clearFolderDropHover,
   folderDropTargetAt,
@@ -1249,7 +1247,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
   const threadFolders = useThreadFolders();
-  const { touch } = useTouchLayout();
   const [moveAnnouncement, setMoveAnnouncement] = useState({ revision: 0, message: "" });
   const announceMove = (message: string) => {
     setMoveAnnouncement((previous) => ({ revision: previous.revision + 1, message }));
@@ -1527,8 +1524,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the resolved sidebar project scope for global Next and its shortcut
   useLayoutEffect(() => {
-    setNeedsYouProjectScope(touch ? null : scopedProjectKeys);
-  }, [scopedProjectKeys, touch]);
+    setNeedsYouProjectScope(scopedProjectKeys);
+  }, [scopedProjectKeys]);
   const threadSearch = useThreadSearch(
     connectedEnvironmentIds,
     threadSearchQuery,
@@ -1764,7 +1761,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt("Pin project"), icon: "pin" },
                   ]
                 : []),
-              ...(!touch && !group.archived
+              ...(!group.archived
                 ? [
                     { id: "move-up", label: gt("Move up"), disabled: neighbors.up === undefined },
                     {
@@ -1824,7 +1821,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             [
               { id: "rename", label: gt("Rename folder"), icon: "pencil" },
               { id: "new", label: gt("New folder…"), icon: "folder-plus" },
-              ...(!touch && threadFolders.available
+              ...(threadFolders.available
                 ? [
                     { id: "move-up", label: gt("Move up"), disabled: neighbors.up === undefined },
                     {
@@ -1950,25 +1947,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const orderedThreadKeysRef = useRef(orderedThreadKeys);
   // Read changing maps/sets through refs so streamed events preserve row callbacks.
   const threadByKeyRef = useRef(threadByKey);
-  // Touch's left swipe → Move. Filing from the sheet offers Undo, like a drop onto a folder.
-  const [moveSheetThreadKey, setMoveSheetThreadKey] = useState<string | null>(null);
-  const moveSheetThread =
-    moveSheetThreadKey === null ? null : (threadByKey.get(moveSheetThreadKey) ?? null);
-  const moveSheetMenu = moveSheetThread === null ? null : folderMenuFor([moveSheetThread]);
-  const openMoveSheet = useStableCallback((threadRef: ScopedThreadRef) =>
-    setMoveSheetThreadKey(scopedThreadKey(threadRef)),
-  );
-  const applyMoveSheetChoice = (choice: MoveToFolderChoice) => {
-    if (moveSheetThread === null) return;
-    if (choice.kind === "new") {
-      void threadFolders.createFolderWithThreads([moveSheetThread]);
-      return;
-    }
-    void threadFolders.dropThreadsOnFolder(
-      [moveSheetThread],
-      choice.kind === "folder" ? choice.folderId : null,
-    );
-  };
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
@@ -3438,7 +3416,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
-  // The thread menu's Archive, which touch's swipe also runs: confirmation, then Undo.
+  // The thread menu's Archive, which the row's archive button also runs: confirmation, then Undo.
   const archiveThreadFromMenu = useStableCallback(
     async (threadRef: ScopedThreadRef, title: string) => {
       const api = readLocalApi();
@@ -3469,7 +3447,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     },
   );
-  const archiveThreadFromSwipe = useStableCallback((threadRef: ScopedThreadRef) => {
+  const archiveThreadFromRow = useStableCallback((threadRef: ScopedThreadRef) => {
     const thread = threadByKeyRef.current.get(scopedThreadKey(threadRef));
     if (thread) void archiveThreadFromMenu(threadRef, thread.title);
   });
@@ -3961,7 +3939,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         keys={orderedThreadKeys}
         currentKey={routeRowThreadKey}
         enabled={
-          !touch &&
           !modalOpen &&
           !isSearchingThreads &&
           !router.state.location.pathname.startsWith("/session/")
@@ -4453,8 +4430,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           rowId={rowId}
                           contextDrag={isContextDrag}
                           sortableDisabled={
-                            // Touch drags the list's scroll; rows are filed by swipe instead.
-                            touch ||
                             duplicate ||
                             lane !== undefined ||
                             renamingThreadKey === threadKey ||
@@ -4564,13 +4539,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onUnpin={attemptUnpin}
                           onAcknowledgeWoke={acknowledgeWoke}
                           onFileDropThreads={handleThreadFileDrop}
-                          touch={touch}
-                          onArchive={archiveThreadFromSwipe}
-                          onMoveToFolder={
-                            boringSidebarEnabled && threadFolders.available
-                              ? openMoveSheet
-                              : undefined
-                          }
+                          onArchive={archiveThreadFromRow}
                         />
                       );
                       const children = showSessionTree ? visibleLanes.get(threadKey) : undefined;
@@ -4737,9 +4706,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 onToggle={togglePersonalFolder}
                                 onContextMenu={handlePersonalFolderContextMenu}
                                 onReorder={
-                                  !touch && threadFolders.available
-                                    ? reorderSidebarFolder
-                                    : undefined
+                                  threadFolders.available ? reorderSidebarFolder : undefined
                                 }
                               >
                                 {renderFolderThreads(folderKey, folder)}
@@ -4761,9 +4728,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
                               onMoveCancelled={announceMoveCancelled}
-                              onReorder={
-                                !touch && !folder.group.archived ? reorderSidebarFolder : undefined
-                              }
+                              onReorder={!folder.group.archived ? reorderSidebarFolder : undefined}
                             >
                               {renderFolderThreads(folder.group.projectKey, folder)}
                             </SidebarProjectFolderHeader>,
@@ -4930,13 +4895,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter />
-      {touch ? (
-        <ThreadMoveSheet
-          menu={moveSheetMenu}
-          onPick={applyMoveSheetChoice}
-          onClose={() => setMoveSheetThreadKey(null)}
-        />
-      ) : null}
     </SidebarFolderDrop>
   );
 }

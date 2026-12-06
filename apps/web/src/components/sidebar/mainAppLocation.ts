@@ -4,16 +4,9 @@ import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 
-export const END_OF_DAY_PATH = "/end-of-day";
-
-/** Settings, Usage and the end-of-day summary open as modals over the last main-app view. */
+/** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
-  return (
-    pathname === "/settings" ||
-    pathname.startsWith("/settings/") ||
-    pathname === "/usage" ||
-    pathname === END_OF_DAY_PATH
-  );
+  return pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/usage";
 }
 
 export function isSidebarUtilityPage(pathname: string) {

@@ -79,13 +79,6 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 }
 ```
 
-## Compare two models
-
-In an existing thread (web and desktop), open the model picker and click **Compare with…**, then pick a model or preset; or run **Compare next message with…** from the command palette. Your next message goes to both: this thread keeps its model, and a second thread, forked from the last finished reply, runs the other model beside it in the right panel. Once a reply finishes, **Keep this reply** archives the other thread (Undo brings the comparison back).
-
-- Both threads work in the same folder, so prompts that edit files can collide.
-- When the thread has no finished reply yet, or the fork fails, the second thread starts without the earlier conversation and says so.
-
 ## Quote an assistant response
 
 - **Web and desktop**: Select text in an assistant message and click **Cite in composer**. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.

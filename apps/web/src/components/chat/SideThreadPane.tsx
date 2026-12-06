@@ -40,7 +40,6 @@ import { toastManager } from "../ui/toast";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { closeThreadFindIn } from "./threadFindStore";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { ComparePaneHeader, useComparePartner } from "./CompareModels";
 
 /**
  * A side chat or a subagent as a tab: the thread's own chat, which decides its bottom, the
@@ -92,11 +91,6 @@ export default function SideThreadPane(props: {
   // A tab opens for side chats and subagents only, so an unloaded one is still one of them.
   const kind = sideThreadKindOf(thread) ?? "subagent";
   const isSideChat = kind === "side-chat";
-  const comparePartner = useComparePartner(threadRef);
-  const comparesWithParent =
-    comparePartner !== null &&
-    comparePartner.environmentId === parentRef.environmentId &&
-    comparePartner.id === parentRef.threadId;
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
   const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
@@ -202,8 +196,6 @@ export default function SideThreadPane(props: {
             <XIcon />
           </Button>
         </div>
-      ) : comparesWithParent ? (
-        <ComparePaneHeader paneRef={threadRef} hostRef={parentRef} />
       ) : null}
       {renderState === "missing" || renderState === "archived" ? (
         <p className="p-3 text-xs text-muted-foreground">

@@ -1,12 +1,10 @@
 import type { ClientSettings } from "@t3tools/contracts/settings";
 
 /**
- * Client settings that belong to the device rather than the person: its layout mode, its
- * microphones and voices, global shortcuts and the desktop app's own browser profiles. Copying
+ * Client settings that belong to the device rather than the person: its microphones and voices, global shortcuts and the desktop app's own browser profiles. Copying
  * the desktop app's settings to a phone keeps the phone's values for these.
  */
 export const DEVICE_LOCAL_CLIENT_SETTING_KEYS = [
-  "touchMode",
   "voiceMicrophone",
   "voiceMicrophones",
   "voiceReplyVoice",

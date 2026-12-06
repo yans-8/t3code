@@ -71,7 +71,6 @@ import {
   ChartNoAxesColumnIcon,
   Columns3Icon,
   LogOutIcon,
-  SunsetIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -145,7 +144,6 @@ import { useCommandPaletteModelPresetItems } from "./CommandPaletteModelPresetIt
 import { openThreadAccountSwap } from "./ThreadAccountSwapDialog";
 import { useStartTidyReview } from "./tidy/startTidyReview";
 import { PLAYBOOKS_GROUP, useCommandPalettePlaybookItems } from "./CommandPalettePlaybookItems";
-import { useCommandPaletteCompareItem } from "./CommandPaletteCompareItem";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -623,9 +621,6 @@ function OpenCommandPaletteDialog(props: {
         : providersByEnvironment.get(composerEnvironmentId),
   });
   const playbookItems = useCommandPalettePlaybookItems();
-  const compareItem = useCommandPaletteCompareItem(
-    paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null,
-  );
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -1611,7 +1606,6 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(...modelPresetItems);
   if (conversationSearch.entryItem) actionItems.push(conversationSearch.entryItem);
   actionItems.push(...playbookItems);
-  if (compareItem) actionItems.push(compareItem);
 
   const promptLinkTarget = paletteRouteTarget
     ? paletteRouteTarget.kind === "server"
@@ -2071,18 +2065,6 @@ function OpenCommandPaletteDialog(props: {
       run: () => startFreshAtlasSession(router, sessionCoordinatorRef),
     });
   }
-
-  actionItems.push({
-    kind: "action",
-    value: "action:end-of-day-summary",
-    searchTerms: ["end of day", "summary", "eod", "today", "recap", "waiting", "finished"],
-    title: gt("End-of-day summary"),
-    icon: <SunsetIcon className={ITEM_ICON_CLASS} />,
-    shortcutCommand: "summary.endOfDay",
-    run: async () => {
-      await navigate({ to: "/end-of-day" });
-    },
-  });
 
   for (const direction of [1, -1] as const) {
     const title =

@@ -12,8 +12,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, ChevronLeftIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -24,7 +23,6 @@ import {
 } from "react";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
-import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -51,7 +49,6 @@ import { ContinuationSaveStatus } from "../ContinuationSaveStatus";
 import { useSidebarVisibility } from "../ui/sidebar";
 import { ThreadTitleRegeneratingSpinner } from "../ThreadTitleRegeneratingSpinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { useTouchLayout } from "../../touch/touchLayout";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -64,8 +61,6 @@ interface ChatHeaderProps {
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
-  /** No panel toggles share the header's right edge (touch layout with no panel open). */
-  panelControlsHidden?: boolean;
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
@@ -92,14 +87,11 @@ export const ChatHeader = memo(function ChatHeader({
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
-  panelControlsHidden = false,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
-  const navigate = useNavigate();
-  const touchLayout = useTouchLayout();
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -271,26 +263,15 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        panelControlsHidden ? null : rightPanelOpen ? "pr-10" : "pr-24",
+        rightPanelOpen ? "pr-10" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      {touchLayout.phone ? (
-        <Button
-          size="icon-xl"
-          variant="ghost"
-          className="-ms-2 shrink-0"
-          aria-label={gt("Back to Needs you")}
-          onClick={() => void navigate({ to: "/" })}
-        >
-          <ChevronLeftIcon aria-hidden className="size-6" />
-        </Button>
-      ) : null}
       <WorkspaceBreadcrumb
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject && !touchLayout.phone ? (
+        {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <SharedTooltipTrigger
@@ -324,7 +305,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {parentThreadLink && !touchLayout.phone ? (
+        {parentThreadLink ? (
           <>
             <WorkspaceBreadcrumbItem>
               <SharedTooltipTrigger
@@ -442,7 +423,7 @@ export const ChatHeader = memo(function ChatHeader({
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {showNextNeedsYouButton || touchLayout.touch ? (
+      {showNextNeedsYouButton ? (
         <NextNeedsYouButton threadKey={scopedThreadKey(activeThreadRef)} />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

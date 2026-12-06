@@ -28,11 +28,9 @@ import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocati
 import { startDesktopUpdateLaunchNotice } from "./components/sidebar/updateEverythingRun";
 import { startSlowRpcRequestToasts } from "./components/SlowRpcRequestToastCoordinator";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
-import { startEndOfDayReminder } from "./components/endOfDay/endOfDayReminder";
 import { startUsageResetNotifications } from "./components/usage/usageResetNotifications";
 import { startStuckThreadWatch } from "./stuckThreads";
 import { startHostClientSettingsImport } from "./hostClientSettings";
-import { startWebPushNavigation } from "./webPush/webPushDevice";
 import { startGuideRunNotifications } from "./components/pullRequest/guide/PullRequestGuideRunCoordinator";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
@@ -333,10 +331,8 @@ export function startAppServices(): AppRouter {
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
-  startEndOfDayReminder(router);
   startUsageResetNotifications(appAtomRegistry, router);
   startStuckThreadWatch(appAtomRegistry, router);
-  startWebPushNavigation(router);
   startHostClientSettingsImport();
   startGuideRunNotifications(appAtomRegistry, router);
   if (isElectron) startDesktopUpdateLaunchNotice();
