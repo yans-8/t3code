@@ -27,8 +27,8 @@ Each catch-up checks these stay hidden.
 | +/− line counts on sidebar rows                       | Not shown                                                                                                                                                                                                                         | 2026-12-06 |
 | Smooth scroll-follow while a run streams              | Removed with touch mode (622ad46366)                                                                                                                                                                                              | 2026-12-06 |
 | T3 Connect "Machines waiting to join" (host requests) | Web `components/cloud/HostRequests.tsx` and mobile `features/cloud/HostRequestsSection.tsx` deleted; the profile pages no longer fetch host requests. Turn it back on to approve a headless host started with `t3 connect --for`. | 2026-12-06 |
-| Mobile boring sidebar (project folders)               | Labs switch and its settings-search keywords removed; the fork's own folders stay. `boringSidebarEnabled` is never set, so the project-folder code paths stay off.                                                                | 2026-12-07 |
-| Pin favorite environments                             | Every Pin/Unpin button, menu item and shortcut removed (web pickers, Settings → Connections, Usage; mobile environment rows). Ordering code stays; with nothing pinned, lists order as before.                                    | 2026-12-07 |
+| Mobile boring sidebar (project folders)               | Labs switch and its settings-search keywords removed; the fork's own folders stay. `boringSidebarEnabled` is never set, so the project-folder code paths stay off.                                                                | 2026-12-06 |
+| Pin favorite environments                             | Every Pin/Unpin button, menu item and shortcut removed (web pickers, Settings → Connections, Usage; mobile environment rows). Ordering code stays; with nothing pinned, lists order as before.                                    | 2026-12-06 |
 
 ## Upstream features visible after the 2026-12-06 catch-up
 
@@ -43,7 +43,7 @@ To review with Yan; hide any he doesn't want.
 - iPhone: Favorites at the top of the model picker.
 - One-time "ask before reading usage history" prompt: `components/usage/UsageAccessDialog.tsx`, `chat/ThreadDetailsUsage.tsx`, `onboarding/WelcomePage.tsx`, `settings/ProviderInstanceCard.tsx`; mobile `features/usage/UsageAccessCard.tsx`.
 
-## Upstream features visible after the 2026-12-07 catch-up
+## Upstream features visible after the second 2026-12-06 catch-up
 
 - Rename an environment once (Settings or `t3 environment rename`) and every device shows the new name (replaces the per-device rename).
 - T3 Connect connects to every machine on your account by default.
@@ -52,7 +52,7 @@ To review with Yan; hide any he doesn't want.
 
 ## Fork-sized test limits
 
-- `apps/server/integration/WireTransferBenchmarkReport.integration.ts`: config-cold-open, config-late-discovery and settings-single-field-edit use ceilings calibrated from the fork's larger settings payload (Yan, 2026-12-07). Recalibrate the same way (measured +8% decoded, +15% remote wire) if the fork's settings grow.
+- `apps/server/integration/WireTransferBenchmarkReport.integration.ts`: config-cold-open, config-late-discovery and settings-single-field-edit use ceilings calibrated from the fork's larger settings payload (Yan, 2026-12-06). Recalibrate the same way (measured +8% decoded, +15% remote wire) if the fork's settings grow.
 
 ## Fork features upstream now duplicates
 
