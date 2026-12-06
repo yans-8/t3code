@@ -32,10 +32,6 @@ import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { setSessionCoordinator } from "../personal/session/sessionState";
 import type { StarredJumpTarget } from "./personal/starredMessages";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
-import {
-  setVoiceConversationThread,
-  useVoiceConversationThread,
-} from "../voice-input/useVoiceConversation";
 import { setLiveVoiceThread, useLiveVoiceThread } from "../voice-input/useLiveVoice";
 import { hasLiveVoiceSupport } from "../voice-input/liveVoiceConnection";
 import { requestThreadMessageJump } from "./threadMessageJump";
@@ -65,11 +61,9 @@ export function useThreadHeaderMenu(props: {
   const wakesAt = capabilities?.threadSnooze ? thread?.snoozedUntil : null;
   const nextSnoozeChange = wakesAt ? Date.parse(wakesAt) : graceEnd === null ? null : graceEnd + 1;
   const nowMs = useNowAfter(nextSnoozeChange);
-  const voiceConversationThread = useVoiceConversationThread();
   const liveVoiceThread = useLiveVoiceThread();
   if (!PERSONAL_SHELL || thread === undefined) return null;
   const threadKey = scopedThreadKey(thread.environmentId, thread.id);
-  const voiceConversationOn = voiceConversationThread === threadKey;
   const liveVoiceOn = liveVoiceThread === threadKey;
   const entries: MenuAction[] = [
     { id: "open-session-mode", title: gt("Open in Session"), image: "rectangle.split.2x1" },
@@ -229,31 +223,20 @@ export function useThreadHeaderMenu(props: {
             },
           ]
         : []),
-      ...(props.canOperate && thread.archivedAt === null
+      // Full-duplex GPT-Live voice; the host pays with a provider's OpenAI API key. The composer's
+      // button is the main way in; this also ends it.
+      ...(props.canOperate &&
+      thread.archivedAt === null &&
+      hasLiveVoiceSupport &&
+      capabilities?.voiceLive === true
         ? [
             {
-              id: "voice-conversation",
-              title: voiceConversationOn ? gt("End voice conversation") : gt("Voice conversation"),
-              icon: "waveform",
-              selected: voiceConversationOn,
-              onPress: () => {
-                // One microphone: a voice conversation ends live voice.
-                if (!voiceConversationOn) setLiveVoiceThread(null);
-                setVoiceConversationThread(voiceConversationOn ? null : threadKey);
-              },
+              id: "live-voice",
+              title: liveVoiceOn ? gt("End live voice") : gt("Live voice"),
+              icon: "waveform.circle",
+              selected: liveVoiceOn,
+              onPress: () => setLiveVoiceThread(liveVoiceOn ? null : threadKey),
             },
-            // Full-duplex GPT-Live voice; the host pays with a provider's OpenAI API key.
-            ...(hasLiveVoiceSupport && capabilities?.voiceLive === true
-              ? [
-                  {
-                    id: "live-voice",
-                    title: liveVoiceOn ? gt("End live voice") : gt("Live voice"),
-                    icon: "waveform.circle",
-                    selected: liveVoiceOn,
-                    onPress: () => setLiveVoiceThread(liveVoiceOn ? null : threadKey),
-                  },
-                ]
-              : []),
           ]
         : []),
       ...(starredItem ? [starredItem] : []),

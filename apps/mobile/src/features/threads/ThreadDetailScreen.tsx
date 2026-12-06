@@ -2310,7 +2310,7 @@ function ThreadDetailBody(
                         }
                         sendAccessory={personal.sendAccessory}
                         onPastedText={personal.onPastedText}
-                        voiceReply={props.draftMode ? null : personal.voiceReply}
+                        latestReply={props.draftMode ? null : personal.latestReply}
                       />
                     </>
                   )}

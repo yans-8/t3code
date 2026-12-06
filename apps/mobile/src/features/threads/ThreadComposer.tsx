@@ -145,15 +145,9 @@ import {
   type VoiceSendDraft,
 } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
-import type { VoiceSendOutcome } from "../voice-input/voiceConversation";
-import { VoiceConversationPill } from "../voice-input/VoiceConversationPill";
 import { LiveVoicePill } from "../voice-input/LiveVoicePill";
-import { useLiveVoice } from "../voice-input/useLiveVoice";
+import { useLiveVoice, type LiveVoiceLatestReply } from "../voice-input/useLiveVoice";
 import { hasLiveVoiceSupport } from "../voice-input/liveVoiceConnection";
-import {
-  useVoiceConversation,
-  type VoiceConversationReply,
-} from "../voice-input/useVoiceConversation";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import {
@@ -236,8 +230,8 @@ export interface ThreadComposerProps {
   readonly sendAccessory?: ReactNode;
   /** Text the user pasted, with the draft before the paste, for link previews. */
   readonly onPastedText?: (pastedText: string, draftBefore: string) => void;
-  /** Reads the agent's replies aloud during a hands-free voice conversation. */
-  readonly voiceReply?: VoiceConversationReply | null;
+  /** The thread's newest finished reply, which live voice tells when it lands. */
+  readonly latestReply?: LiveVoiceLatestReply | null;
 }
 
 const COMPOSER_ATTACHMENT_ENTERING =
@@ -817,7 +811,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     }
     return true;
   });
-  const finishAndSendVoice = async (): Promise<VoiceSendOutcome> => {
+  const finishAndSendVoice = async (): Promise<"sent" | "empty" | "failed"> => {
     if (voiceInput.liveDraft) await inputRef.current?.flushPendingInput(true);
     const draft = await voiceInput.finishForSend();
     if (draft === null || draft.text.trim() === "") {
@@ -826,31 +820,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     }
     return (await sendVoiceDraft(composerDraftKey, draft)) ? "sent" : "failed";
   };
-  const voiceConversation = useVoiceConversation({
-    threadKey:
-      PERSONAL_SHELL && !props.isDraft
-        ? scopedThreadKey(props.environmentId, props.selectedThread.id)
-        : null,
-    canListen:
-      voiceInput.isAvailable &&
-      !props.hidden &&
-      canSubmit &&
-      queuedEdit === null &&
-      (voicePhase === "idle" || voicePhase === "error"),
-    busy: props.activeThreadBusy,
-    dictationPhase: voicePhase,
-    startDictation: voiceInput.startLive,
-    cancelDictation: voiceInput.cancel,
-    finishAndSend: finishAndSendVoice,
-    readTranscript: voiceInput.readPartialText,
-    subscribeLevel: voiceInput.subscribeLevel,
-    reply: props.voiceReply ?? null,
-    onUnavailable: () =>
-      Dialog.alert(
-        gt("Voice conversation unavailable"),
-        gt("Dictation isn't available in this thread right now."),
-      ),
-  });
   // Live voice beside the dictation microphone, where the host can run it; its pill ends it.
   const liveVoiceAvailable =
     PERSONAL_SHELL &&
@@ -878,7 +847,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       });
     },
     readLatestReply: () => {
-      const reply = props.voiceReply;
+      const reply = props.latestReply;
       return reply?.latestId && reply.latestText !== null
         ? { id: reply.latestId, text: reply.latestText }
         : null;
@@ -1170,11 +1139,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       >
         {props.draftControls}
         {props.topAccessory}
-        <VoiceConversationPill
-          status={voiceConversation.status}
-          openingMic={voiceConversation.openingMic}
-          onStop={voiceConversation.stop}
-        />
         <LiveVoicePill
           status={liveVoice.status}
           standby={liveVoice.standby}

@@ -33,18 +33,16 @@ import {
   voiceLiveFailureReason,
   type LiveVoiceSnapshot,
 } from "./liveVoiceController";
-import { setVoiceConversationThread } from "./useVoiceConversation";
 
 const OFF_SNAPSHOT: LiveVoiceSnapshot = { state: LIVE_VOICE_OFF, nowMs: 0 };
 
-// One microphone, so at most one thread holds live voice, and never beside a voice conversation.
-// The thread menu turns it on and off; the thread's composer runs it.
+// One microphone, so at most one thread holds live voice. The composer's button and the thread
+// menu turn it on, its pill and the menu turn it off; the thread's composer runs it.
 let liveVoiceThreadKey: string | null = null;
 const listeners = new Set<() => void>();
 
 export function setLiveVoiceThread(threadKey: string | null): void {
   if (liveVoiceThreadKey === threadKey) return;
-  if (threadKey !== null) setVoiceConversationThread(null);
   liveVoiceThreadKey = threadKey;
   for (const listener of listeners) listener();
 }
@@ -77,6 +75,13 @@ function startFailureMessage(error: unknown): string {
       return errorDisplayMessage(error, m) ?? m(msg("Live voice could not start."));
   }
 }
+
+/** The thread's newest finished assistant reply, which live voice tells when it lands. */
+export type LiveVoiceLatestReply = {
+  readonly latestId: string | null;
+  /** Its Markdown. */
+  readonly latestText: string | null;
+};
 
 export type LiveVoiceInput = {
   /** Null where live voice is unavailable, such as a draft. */
