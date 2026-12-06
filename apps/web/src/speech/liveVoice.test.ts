@@ -202,6 +202,15 @@ describe("reply injection", () => {
     expect(content).not.toContain("**");
   });
 
+  it("replaces paths and links instead of having them read aloud", () => {
+    const content = agentReplyCommentary(
+      "The project folder has 0 files. It's /private/tmp/claude-501/scratchpad/voiceproj, and it's empty. See https://example.com/a/b.",
+    );
+    expect(content).toContain("It's (path in the thread), and it's empty.");
+    expect(content).not.toContain("/private");
+    expect(content).not.toContain("example.com");
+  });
+
   it("cuts a long reply at a sentence and says the rest is in the thread", () => {
     const long = Array.from({ length: 80 }, (_, i) => `Sentence number ${i} is here.`).join(" ");
     const content = agentReplyCommentary(long);

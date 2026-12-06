@@ -87,7 +87,12 @@ export function liveSessionRequestBody(input: {
               {
                 type: "message",
                 role: "developer",
-                content: [{ type: "input_text", text: `Thread context:\n${context}` }],
+                content: [
+                  {
+                    type: "input_text",
+                    text: `Background on the thread, for answering questions later. Do not mention it until Yan asks; wait for him to speak first.\n${context}`,
+                  },
+                ],
               },
             ],
           }

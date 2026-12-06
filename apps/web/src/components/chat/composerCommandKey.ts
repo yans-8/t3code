@@ -33,6 +33,7 @@ import {
   listOutdentForTab,
 } from "../../composer-list-continuation";
 import type { Dispatch, RefObject, SetStateAction } from "react";
+import { stopActiveLiveVoice } from "../../speech/liveVoiceSession";
 
 /**
  * The composer's key handling inside the editor: send shortcuts, the slash/mention menu,
@@ -238,6 +239,8 @@ export function composerCommandKeyHandler(input: {
     const menuIsActive = !isLiteralPendingAnswer && trigger !== null;
     if (key === "Escape") {
       if (event.isComposing || event.keyCode === 229) return false;
+      // An open menu closes first; then Escape ends live voice before anything else in the composer.
+      if (!menuIsActive && stopActiveLiveVoice()) return true;
       if (!menuIsActive && promptSuggestion !== null && promptRef.current.length === 0) {
         dismissPromptSuggestion();
         return true;

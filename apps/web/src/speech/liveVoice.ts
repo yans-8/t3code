@@ -288,7 +288,11 @@ export function agentReplyCommentary(markdown: string): string {
     .split("\n")
     .filter((line) => !/^\s*\|/u.test(line))
     .join("\n");
-  const prose = markdownPlainText(withoutTables).replace(/\s+/gu, " ").trim();
+  const prose = markdownPlainText(withoutTables)
+    // Paths and URLs are unspeakable; the voice says they are in the thread.
+    .replace(/(?:https?:\/\/|~?\/)[^\s,;)]*\/[^\s,;)]*/gu, "(path in the thread)")
+    .replace(/\s+/gu, " ")
+    .trim();
   const intro = "The agent replied. Tell Yan the gist briefly:";
   if (prose.length <= MAX_COMMENTARY_CHARACTERS) return `${intro} ${prose}`;
   const head = prose.slice(0, MAX_COMMENTARY_CHARACTERS);
