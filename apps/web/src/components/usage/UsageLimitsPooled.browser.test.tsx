@@ -541,3 +541,72 @@ it("shows live reset warnings and opens Limits from a timed pop-up", async () =>
     registry.dispose();
   }
 });
+
+it("shows each dated reset and the natural refill opportunity from Yan's December 6 usage", async () => {
+  const now = Date.parse("2026-12-06T07:11:45Z");
+  const provider: ServerProvider = {
+    ...managedChatGpt("codex", "Yan"),
+    usageLimits: {
+      checkedAt: new Date(now).toISOString(),
+      windows: [
+        {
+          id: "primary",
+          label: "Weekly",
+          kind: "weekly" as const,
+          usedPercent: 2,
+          resetsAt: "2026-12-12T09:22:44Z",
+          windowDurationMins: 10_080,
+        },
+      ],
+      resetCredits: {
+        availableCount: 2,
+        expiresAt: ["2026-12-12T22:49:00Z", "2026-12-26T06:21:43Z"],
+      },
+    },
+  };
+  const presentations = new Map([
+    [
+      EnvironmentId.make("desk"),
+      {
+        entry: { target: { label: "Desk" } },
+        serverConfig: {
+          providers: [
+            provider,
+            {
+              ...managedChatGpt("codex_codex_sonam", "Sonam"),
+              usageLimits: {
+                checkedAt: new Date(now).toISOString(),
+                windows: [
+                  {
+                    id: "primary",
+                    label: "Weekly",
+                    kind: "weekly" as const,
+                    usedPercent: 32,
+                    resetsAt: "2026-12-10T11:15:44Z",
+                    windowDurationMins: 10_080,
+                  },
+                ],
+                resetCredits: {
+                  availableCount: 2,
+                  expiresAt: ["2026-12-12T22:52:08Z", "2026-12-26T06:23:24Z"],
+                },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  ]);
+  await using screen = await render(<UsageLimitsPooled presentations={presentations} now={now} />);
+  await expect.element(screen.getByText("Maximize weekly capacity")).toBeVisible();
+  await expect
+    .element(screen.getByText("Up to 568% capacity through final redemption"))
+    .toBeVisible();
+  await expect.element(screen.getByText(/Target redemption Dec 11/)).toBeVisible();
+  await expect
+    .element(screen.getByText("Up to 498% capacity through final redemption"))
+    .toBeVisible();
+  await expect.element(screen.getByText(/Use up to 100%.*in 13.4 hours/)).toBeVisible();
+  await expect.element(screen.getByText(/Reset 1 expires Dec 12/).first()).toBeVisible();
+  await expect.element(screen.getByText(/Reset 2 expires Dec 26/).first()).toBeVisible();
+});

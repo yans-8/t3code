@@ -34,18 +34,6 @@ export function recommendModelPreset(
     );
     return capacity ? [{ preset, state, ...capacity }] : [];
   });
-  console.log(
-    "DBG",
-    slot.name,
-    JSON.stringify(
-      candidates.map((c) => [
-        c.state.entry.instanceId,
-        c.preset.modelSelection.model,
-        c.points,
-        c.pointsPerHour,
-      ]),
-    ),
-  );
   const preferred = modelPresetMode(slot.name) === "deep build" ? "claudeAgent" : "codex";
   return candidates.toSorted(
     (a, b) =>
