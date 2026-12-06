@@ -1,0 +1,45 @@
+# Yan's fork: catch-up rules
+
+`yan/custom` (Mac and web) and `yan/native-ios` (iPhone) track upstream `pingdotgg/t3code` `main`.
+
+## Catch-up rule
+
+- Merge all of upstream; never cherry-pick around it. Skipped upstream commits make later ones conflict.
+- Speed and bug fixes stay on.
+- A new upstream feature that shows UI arrives hidden unless Yan asked for it or it replaces a fork feature. List it in the catch-up summary so he can say "turn on X".
+- Hide what you don't want: remove the entry point (button, menu item, settings row, search entry) and switch off any background work. Code that never shows and never runs costs nothing.
+- When upstream ships something the fork built, keep the better one and delete the other.
+
+## Hidden upstream features
+
+Each catch-up checks these stay hidden.
+
+| Upstream feature                                    | How it is hidden                                                                                                                                                     | Since      |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Sidebar row-layout editor (Settings → Appearance)   | `SidebarRowLayoutRow.tsx` deleted; `sidebar-row-layout` search entry removed. The `sidebarRowLayout` setting and its default stay; the default draws the fork's row. | 2026-12-06 |
+| Speed segments in the effort column                 | Fork's single speed button renders instead; Ultrafast retired                                                                                                        | 2026-12-06 |
+| "Copy failed message" toast                         | Fork's saved-above-composer recovery replaces it                                                                                                                     | 2026-12-06 |
+| Approval placeholders ("Send feedback to decline…") | Fork keeps "Queue a follow-up"                                                                                                                                       | 2026-12-06 |
+| Side arrow buttons in the image preview             | Fork's grouped previous/next navigation                                                                                                                              | 2026-12-06 |
+| Snooze button on folder and slim rows               | Fork's hover action is archive only                                                                                                                                  | 2026-12-06 |
+| Header history button and mobile trigger            | Removed in the fork header                                                                                                                                           | 2026-12-06 |
+| Update pill with nothing to update                  | Fork rule: shows only with an update or a known update to recheck                                                                                                    | 2026-12-06 |
+| +/− line counts on sidebar rows                     | Not shown                                                                                                                                                            | 2026-12-06 |
+| Smooth scroll-follow while a run streams            | Removed with touch mode (622ad46366)                                                                                                                                 | 2026-12-06 |
+
+## Upstream features visible after the 2026-12-06 catch-up
+
+To review with Yan; hide any he doesn't want.
+
+- MCP servers page (Settings → Tools): appears only when an environment has the Labs MCP gateway on.
+- Machine load warnings in the sidebar and on rows (host pressure).
+- Recent searches menu in the sidebar thread header.
+- Thread menu: move to another workspace folder, continue on another machine.
+- Workflow-run tab in the right panel.
+- Sidebar navigation entries setting (hide sidebar links).
+- iPhone: Favorites at the top of the model picker.
+- One-time "ask before reading usage history" prompt: `components/usage/UsageAccessDialog.tsx`, `chat/ThreadDetailsUsage.tsx`, `onboarding/WelcomePage.tsx`, `settings/ProviderInstanceCard.tsx`; mobile `features/usage/UsageAccessCard.tsx`.
+
+## Fork features upstream now duplicates
+
+- Antigravity limits: fork `apps/server/src/usage/AntigravityCliQuota.ts` vs upstream `apps/server/src/provider/antigravityUsageLimits.ts`. Both run the approved `agy usage --json`. Next: switch the Usage page to upstream's reader, then delete ours and the fingerprint merge in `packages/shared/src/usageLimits.ts`.

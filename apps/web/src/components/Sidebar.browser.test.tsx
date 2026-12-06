@@ -696,7 +696,13 @@ describe("sidebar render isolation", () => {
     expect(router.state.location.pathname).toBe("/local/thread-1");
 
     await act(() => selection.clearSelection());
-    await userEvent.click(row(1).getByRole("button", { name: "Settle thread", exact: true }));
+    // Fork: the row's hover button archives, so settle the open row from its thread menu.
+    const show = vi.fn().mockResolvedValue("settle");
+    const previousApi = readLocalApi();
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    stack.defer(() => vi.mocked(readLocalApi).mockReturnValue(previousApi));
+    await userEvent.click(row(1), { button: "right" });
+    expect(show).toHaveBeenCalledOnce();
     expect(settle).toHaveBeenCalledExactlyOnceWith({
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },
@@ -1111,11 +1117,33 @@ async function useDesktopViewport() {
   return { [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height) };
 }
 
-/** Elements that poke out of the card, which would paint over the card next to it. */
+/** The part of a node left after the overflow clipping of its ancestors inside the card. */
+function paintedRect(node: HTMLElement, card: HTMLElement) {
+  const rect = node.getBoundingClientRect();
+  let { left, right, top, bottom } = rect;
+  for (let parent = node.parentElement; parent && parent !== card; parent = parent.parentElement) {
+    const style = getComputedStyle(parent);
+    const clip = parent.getBoundingClientRect();
+    if (style.overflowX !== "visible") {
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.right);
+    }
+    if (style.overflowY !== "visible") {
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+    }
+  }
+  return { left, right, top, bottom, width: right - left, height: bottom - top };
+}
+
+/**
+ * Elements that poke out of the card, which would paint over the card next to it. Fork: a title
+ * keeps its own width and its box clips it with a fade, so what counts is what paints.
+ */
 function overflowingParts(card: HTMLElement) {
   const box = card.getBoundingClientRect();
   return [...card.querySelectorAll<HTMLElement>("*")].flatMap((node) => {
-    const rect = node.getBoundingClientRect();
+    const rect = paintedRect(node, card);
     const past = Math.max(
       rect.right - box.right,
       box.left - rect.left,
@@ -1132,14 +1160,17 @@ describe("sidebar thread card layout", () => {
   const states = ["plain", "long", "linked", "working", "pinned"] as const;
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
+  // Fork row design, so these differ from upstream's: a line left with nothing to show folds (the
+  // environment only shows for a thread on two machines, so plain rows often drop to two lines),
+  // and a pinned card is one compact 40px line.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    { name: "default", layout: {}, heights: [64, 64, 82, 64, 40] },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
       name: "default, 20px interface font",
       layout: {},
       fontSize: 20,
-      heights: [82, 82, 82, 82, 82],
+      heights: [64, 64, 82, 64, 40],
     },
     {
       name: "title beside the project icon",
@@ -1148,7 +1179,7 @@ describe("sidebar thread card layout", () => {
         middle: ["projectName"],
         bottom: ["branch", "spacer", "terminals", "pullRequest", "issues", "agents"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [64, 82, 82, 82, 40],
     },
     {
       name: "everything on one line",
@@ -1180,7 +1211,7 @@ describe("sidebar thread card layout", () => {
         // An older layout that kept only one line still means a fixed height.
         keep: ["bottom"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [82, 82, 82, 82, 40],
     },
     {
       // A kept line with nothing on it still folds.
@@ -1192,7 +1223,7 @@ describe("sidebar thread card layout", () => {
         hidden: ["projectName", "terminals", "issues"],
         keep: ["middle", "bottom"],
       },
-      heights: [58, 58, 58, 58, 58],
+      heights: [58, 58, 58, 58, 40],
     },
     {
       name: "fixed height with only the title",
@@ -1213,7 +1244,7 @@ describe("sidebar thread card layout", () => {
         ],
         keep: ["middle", "bottom"],
       },
-      heights: [64, 64, 64, 64, 64],
+      heights: [64, 64, 64, 64, 40],
     },
     {
       name: "fixed height with only agents under the title",
@@ -1224,7 +1255,7 @@ describe("sidebar thread card layout", () => {
         hidden: ["branch", "terminals", "pullRequest", "issues", "time"],
         keep: ["middle", "bottom"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [82, 82, 82, 82, 40],
     },
     {
       // The time keeps a sparse card's last line, so that line never folds.
@@ -1234,20 +1265,20 @@ describe("sidebar thread card layout", () => {
         middle: ["title"],
         bottom: ["branch", "spacer", "time"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [82, 82, 82, 82, 40],
     },
     {
       // Under Fit, only the long title takes a second line; the hint stays at one line.
       name: "title wrapping onto two lines",
       layout: { middle: ["title:wrap"] },
-      heights: [82, 102, 82, 82, 82],
-      reserved: [82, 82, 82, 82, 82],
+      heights: [64, 84, 82, 64, 40],
+      reserved: [64, 64, 82, 64, 40],
     },
     {
       // Same height reserves the second line on every card.
       name: "title wrapping, same height",
       layout: { middle: ["title:wrap"], keep: ["middle", "bottom"] },
-      heights: [102, 102, 102, 102, 102],
+      heights: [102, 102, 102, 102, 40],
     },
     {
       // On the top line hover controls narrow the title, so it reserves both lines to not jump.
@@ -1258,7 +1289,7 @@ describe("sidebar thread card layout", () => {
         bottom: ["environment:wide", "spacer", "pullRequest", "agents"],
         hidden: ["projectName"],
       },
-      heights: [78, 78, 78, 78, 78],
+      heights: [60, 60, 78, 60, 40],
     },
     {
       // With the time hidden, a status still shows, at the end of the top line.
@@ -1269,7 +1300,7 @@ describe("sidebar thread card layout", () => {
         bottom: ["branch", "spacer", "terminals", "pullRequest", "issues", "agents"],
         hidden: ["time"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [64, 82, 82, 82, 40],
     },
     {
       // A time that ends the top line sits in the status slot, even after agents fold into it.
@@ -1280,7 +1311,7 @@ describe("sidebar thread card layout", () => {
         bottom: ["branch", "agents"],
         hidden: ["projectName", "terminals", "pullRequest", "issues", "environment"],
       },
-      heights: [40, 58, 58, 58, 58],
+      heights: [40, 58, 58, 58, 40],
     },
     {
       name: "compact forms",
@@ -1289,7 +1320,7 @@ describe("sidebar thread card layout", () => {
         middle: ["title", "environment:compact"],
         bottom: ["terminals", "pullRequest", "issues", "spacer", "agents"],
       },
-      heights: [64, 64, 82, 64, 64],
+      heights: [64, 64, 82, 64, 40],
     },
     {
       name: "spacers in odd places",
@@ -1298,7 +1329,7 @@ describe("sidebar thread card layout", () => {
         middle: ["spacer", "title", "spacer", "agents"],
         bottom: ["spacer", "projectName", "spacer", "branch", "spacer"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [82, 82, 82, 82, 40],
     },
     {
       name: "empty middle, title on the bottom line",
@@ -1307,13 +1338,13 @@ describe("sidebar thread card layout", () => {
         middle: [],
         bottom: ["title", "branch", "pullRequest", "issues", "agents"],
       },
-      heights: [62, 62, 62, 62, 62],
+      heights: [62, 62, 62, 62, 40],
     },
     // Threads on two machines show the environment; the long thread lives on the second one.
     {
       name: "two environments, default layout",
       layout: {},
-      heights: [82, 82, 82, 82, 82],
+      heights: [64, 64, 82, 64, 40],
       environments: 2,
     },
     {
@@ -1323,7 +1354,7 @@ describe("sidebar thread card layout", () => {
         middle: ["title"],
         bottom: ["environment:wide", "branch", "spacer", "pullRequest", "issues", "agents"],
       },
-      heights: [82, 82, 82, 82, 82],
+      heights: [64, 82, 82, 82, 40],
       environments: 2,
     },
     {
@@ -1333,7 +1364,7 @@ describe("sidebar thread card layout", () => {
         middle: [],
         bottom: ["branch", "spacer", "pullRequest", "agents"],
       },
-      heights: [40, 58, 58, 58, 58],
+      heights: [40, 58, 58, 58, 40],
       environments: 2,
     },
   ])("$name: every card fits the height it reserves", async (row) => {
@@ -1490,11 +1521,13 @@ describe("sidebar thread card layout", () => {
             (line) =>
               line in layout && (layout as Record<string, string[]>)[line]!.includes("time"),
           ) ?? "top";
+        // Fork: a Working row that is not open shows only the spinner, without the word.
         const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
         let working: Node | null = null;
         while (working === null && walker.nextNode()) {
           if (walker.currentNode.textContent === "Working") working = walker.currentNode;
         }
+        working ??= card.querySelector("svg[class*='visible-animate-spin']");
         const lines = [...card.children];
         const statusLine = lines.findIndex((line) => line.contains(working));
         expect(statusLine, "working: line holding the status").toBe(

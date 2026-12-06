@@ -704,8 +704,8 @@ function Toasts({ position }: { position: ToastPosition }) {
                   toast.data.onActivate();
                 }
               }}
-              tabIndex={toast.data?.onActivate ? 0 : undefined}
-              role={toast.data?.onActivate ? "button" : undefined}
+              // An explicit undefined role would drop Base UI's dialog role from every other toast.
+              {...(toast.data?.onActivate ? { tabIndex: 0, role: "button" } : {})}
               style={
                 {
                   "--toast-index": visibleIndex,

@@ -1015,6 +1015,8 @@ it.effect.each(["without continuing", "across a continuation"] as const)(
             } as OrchestrationV2ThreadShell),
           getThreadEventSequence: () => Effect.succeed(0),
           restartContinuationPending: () => Effect.succeed(false),
+          // Upstream's settleAfterRun reads thread.unsettled events since the request.
+          streamStoredEventsFrom: () => Stream.empty,
           getThreadRecords: (id) =>
             Effect.succeed({
               thread: {

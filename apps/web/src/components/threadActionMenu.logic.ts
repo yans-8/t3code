@@ -467,7 +467,14 @@ const THREAD_MENU_GROUPS = [
   ["find", "open-session-mode", "new-thread-on-branch", "continue-in-new-thread"],
   ["rename", "regenerate-title", "pin", "settle", "snooze", "mark-unread", "move-to-folder"],
   ["copy", "share-guest"],
-  ["filter-by-project", "turn-into-project", "project-settings", "auto-settle"],
+  [
+    "move-workspace",
+    "continue-elsewhere",
+    "filter-by-project",
+    "turn-into-project",
+    "project-settings",
+    "auto-settle",
+  ],
   ["archive", "delete"],
 ] as const;
 

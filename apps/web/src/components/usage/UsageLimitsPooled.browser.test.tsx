@@ -26,7 +26,8 @@ import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { ToastProvider } from "../ui/toast";
 import { startUsageResetNotifications } from "./usageResetNotifications";
 
-const presentationsAtom = Atom.make<LimitPresentations>(new Map());
+// Kept alive: effect 4.2 drops an unobserved node, and its seeded initial value with it.
+const presentationsAtom = Atom.make<LimitPresentations>(new Map()).pipe(Atom.keepAlive);
 vi.mock(import("../../state/presentation"), async (original) => {
   const actual = await original();
   return {

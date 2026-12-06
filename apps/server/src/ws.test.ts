@@ -1987,14 +1987,19 @@ it.effect("publishes confirmed vocabulary to both authenticated config subscribe
       Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
       Layer.mock(ExternalLauncher.ExternalLauncher)({
         resolveAvailableEditors: () => Effect.succeed([]),
+        resolveSettledAvailableEditors: () => Effect.succeed([]),
         resolveFileManagerRevealKind: () => Effect.undefined,
+        resolveSettledFileManagerRevealKind: () => Effect.undefined,
       }),
       Layer.mock(ProviderRegistry.ProviderRegistry)({
         getProviders: Effect.succeed([]),
         streamChanges: Stream.never,
       }),
       Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
-      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({ resolveTargets: () => Effect.succeed([]) }),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
+        resolveTargets: () => Effect.succeed([]),
+        resolveSettledTargets: () => Effect.succeed([]),
+      }),
       Layer.mock(DirectEndpoints.DirectEndpoints)({
         resolveAvailable: () => Effect.succeed([]),
         resolve: () => Effect.succeed([]),

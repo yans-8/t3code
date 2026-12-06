@@ -1154,7 +1154,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       onFocus={(event) => titleSuggestion.preview(event.currentTarget)}
       onBlur={titleSuggestion.cancel}
       className={cn(
-        "relative grid h-6 w-6 shrink-0 place-items-center",
+        // Laid out at a line's height, so revealing it on hover never grows a wrapping line.
+        "relative -my-0.5 grid h-6 w-6 shrink-0 place-items-center",
         !titleDriftLabel &&
           !isRegeneratingTitle &&
           cn(
@@ -1450,8 +1451,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         props.layout[line].some((token) => token.id === "spacer"),
     );
   // Cards can let a long title wrap onto a second line; slim and folder rows stay one line.
+  // A pinned card is one compact line, so its title never wraps.
   const titleWraps =
     variant === "card" &&
+    !props.isPinned &&
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
@@ -1466,7 +1469,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     />
   ) : (
     <span
-      data-sidebar-title
+      // The fade keeps the title at its own width, so a title that wraps opts out of it.
+      data-sidebar-title={titleWraps ? undefined : ""}
       ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
@@ -1714,6 +1718,10 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const branchName = checkoutThread.branch ? (
     <MiddleTruncate value={checkoutThread.branch} showTitle={false} />
   ) : null;
+  // SidebarProviderStack draws nothing for an agent this client does not know.
+  const hasProviderStack = props.providerEntryByInstanceId.has(
+    resolveThreadProviderStack(thread).at(-1)!,
+  );
   const providerIcon = (
     <SidebarProviderStack
       thread={thread}
@@ -1989,7 +1997,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             token.id !== "projectName" &&
             token.id !== "environment" &&
             token.id !== "time" &&
-            token.id !== "spacer",
+            token.id !== "spacer" &&
+            // An empty agents slot would still take a gap before the time.
+            (token.id !== "agents" || hasProviderStack),
         )
     : [];
   // Matches the rendered height so content-visibility reserves the right space before a row paints.
@@ -2292,7 +2302,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       )}
       style={{
         ...sortableRootProps.style,
-        containIntrinsicSize: `auto ${compactPinned ? "2.5rem" : cardHeight}`,
+        // A compact pinned card is h-9.
+        containIntrinsicSize: `auto ${compactPinned ? "2.25rem" : cardHeight}`,
       }}
     >
       <ThreadHoverCardTrigger
