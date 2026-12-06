@@ -30,6 +30,7 @@ export const personalClientSettingsAtom = Atom.make((get): PersonalClientSetting
     autoContinueEnabled: saved?.autoContinueEnabled,
     nextNeedsYouAutoAdvance: saved?.nextNeedsYouAutoAdvance,
     readAloudButton: saved?.readAloudButton,
+    liveVoicePace: saved?.liveVoicePace,
   });
 }).pipe(Atom.keepAlive, Atom.withLabel("mobile:personal-client-settings"));
 

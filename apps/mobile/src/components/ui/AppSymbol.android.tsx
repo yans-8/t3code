@@ -98,6 +98,8 @@ import IconMessageDots from "@tabler/icons-react-native/IconMessageDots";
 import IconMessagePlus from "@tabler/icons-react-native/IconMessagePlus";
 import IconMinus from "@tabler/icons-react-native/IconMinus";
 import IconMoon from "@tabler/icons-react-native/IconMoon";
+import IconBroadcast from "@tabler/icons-react-native/IconBroadcast";
+import IconZzz from "@tabler/icons-react-native/IconZzz";
 import IconNetwork from "@tabler/icons-react-native/IconNetwork";
 import IconPalette from "@tabler/icons-react-native/IconPalette";
 import IconPencil from "@tabler/icons-react-native/IconPencil";
@@ -214,6 +216,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "file.diff": IconFileDiff,
   ellipsis: IconDots,
   moon: IconMoon,
+  "moon.zzz": IconZzz,
+  "dot.radiowaves.left.and.right": IconBroadcast,
   "ellipsis.circle": IconDotsCircleHorizontal,
   "envelope.badge": IconMail,
   "exclamationmark.triangle": IconAlertTriangle,

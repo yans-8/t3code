@@ -5,8 +5,14 @@ import {
   LIVE_VOICE_OFF,
   type LiveVoiceStatus,
 } from "@t3tools/client-runtime/personal/live-voice";
+import { liveCaptions } from "@t3tools/client-runtime/personal/live-voice-transcript";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, VoiceLiveStartInput } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type ThreadId,
+  type VoiceLiveStartInput,
+} from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
@@ -16,7 +22,10 @@ import { m } from "../../i18n/messages";
 import { acquireAudioSession, releaseAudioSession } from "../../lib/audioSession";
 import * as Haptics from "../../lib/appHaptics";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { serverEnvironment } from "../../state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { readEnvironmentScope } from "../../state/session";
+import { personalClientSettingsAtom } from "../personal/host-client-settings";
+import { readAloud, stopReadingFor } from "../threads/personal/readAloudPlayer";
 import { openLiveVoiceConnection } from "./liveVoiceConnection";
 import {
   LiveVoiceController,
@@ -73,6 +82,8 @@ export type LiveVoiceInput = {
   /** Null where live voice is unavailable, such as a draft. */
   readonly threadKey: string | null;
   readonly environmentId: EnvironmentId;
+  /** The thread a finished session's transcript is saved to. */
+  readonly threadId: ThreadId | null;
   readonly threadTitle: string | null;
   /** The agent is working or a send is in flight. */
   readonly busy: boolean;
@@ -81,18 +92,73 @@ export type LiveVoiceInput = {
   readonly readLatestReply: () => { readonly id: string; readonly text: string } | null;
 };
 
+/** Whether this host's reading voice command (Kokoro) can read for this connection. */
+function canReadWithCommand(environmentId: EnvironmentId): boolean {
+  const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
+  return (
+    config?.environment.capabilities.voiceReading === true &&
+    config.settings.voiceReadingCommand !== "" &&
+    readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+  );
+}
+
 /** One controller per composer; it reads the composer's current props through `latest`. */
 function createLiveVoiceController(latest: { readonly current: LiveVoiceInput }) {
+  // The thread a session started in: its transcript goes there even if the composer moved on.
+  let session: { environmentId: EnvironmentId; threadId: ThreadId | null; key: string } | null =
+    null;
   return new LiveVoiceController({
     startSession: async (startInput: VoiceLiveStartInput) => {
+      const { environmentId, threadId, threadKey } = latest.current;
+      session = { environmentId, threadId, key: `live-voice:${threadKey ?? ""}` };
       const result = await runAtomCommand(
         appAtomRegistry,
         serverEnvironment.startVoiceLive,
-        { environmentId: latest.current.environmentId, input: startInput },
+        {
+          environmentId,
+          input: {
+            ...startInput,
+            pace: appAtomRegistry.get(personalClientSettingsAtom).liveVoicePace,
+          },
+        },
         { label: "live voice", reportFailure: false },
       );
       if (result._tag === "Success") return result.value;
       throw new Error(startFailureMessage(squashAtomCommandFailure(result)));
+    },
+    saveTranscript: (sessionId, transcript) => {
+      const target = session;
+      if (target === null || target.threadId === null) return;
+      void runAtomCommand(
+        appAtomRegistry,
+        serverEnvironment.saveVoiceLiveTranscript,
+        {
+          environmentId: target.environmentId,
+          input: { threadId: target.threadId, sessionId, transcript },
+        },
+        { label: "live voice transcript", reportFailure: false },
+      ).then((result) => {
+        if (result._tag === "Success") return;
+        Dialog.alert(
+          m(msg("Voice transcript not saved")),
+          errorDisplayMessage(squashAtomCommandFailure(result), m) ?? "",
+        );
+      });
+    },
+    readReplyAloud: (markdown, onEnd) => {
+      const environmentId = session?.environmentId ?? latest.current.environmentId;
+      const key = session?.key ?? "live-voice:";
+      readAloud({
+        key,
+        markdown,
+        environmentId,
+        registry: appAtomRegistry,
+        withCommand: canReadWithCommand(environmentId),
+        speed: appAtomRegistry.get(personalClientSettingsAtom).voiceReadingSpeed,
+        withinLiveVoiceCall: true,
+        onEnd,
+      });
+      return () => void stopReadingFor(key);
     },
     sendToAgent: (text) => latest.current.sendToAgent(text),
     readLatestReply: () => latest.current.readLatestReply(),
@@ -192,12 +258,17 @@ export function useLiveVoice(input: LiveVoiceInput) {
 
   return {
     status,
+    standby: state.standby,
+    captions: liveCaptions(state.transcript, 6),
     muted: state.muted,
     liveSeconds,
     costUsd,
     toggleMute: () => {
       void Haptics.selectionAsync();
       controller.setMuted(!state.muted);
+    },
+    start: () => {
+      if (input.threadKey !== null) setLiveVoiceThread(input.threadKey);
     },
     stop: () => setLiveVoiceThread(null),
   };

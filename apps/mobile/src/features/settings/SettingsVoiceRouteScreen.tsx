@@ -43,6 +43,11 @@ import { SettingsDragHandle } from "./components/SettingsDragHandle";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
+import {
+  savePersonalClientSettings,
+  usePersonalClientSettings,
+} from "../personal/personalSettings";
 import {
   deviceMicrophoneOrder,
   localVoiceTranscriberAtom,
@@ -179,6 +184,44 @@ function EnvironmentChoice({
         });
       }}
     />
+  );
+}
+
+/**
+ * How fast the live voice talks. GPT-Live has no speaking-rate setting, so the pace is a direction
+ * in the voice's instructions, applied when a session starts.
+ */
+function LiveVoicePaceSection() {
+  const gt = useGT();
+  const { liveVoicePace } = usePersonalClientSettings();
+  const choices = [
+    {
+      pace: "brisk",
+      label: gt("Brisk", { $context: "live voice speaking pace" }),
+      description: gt("Short sentences, no filler, minimal pauses"),
+    },
+    {
+      pace: "normal",
+      label: gt("Normal", { $context: "live voice speaking pace" }),
+      description: gt("A natural conversational pace"),
+    },
+  ] as const;
+  return (
+    <SettingsSection
+      title={gt("Live voice pace")}
+      footer={gt("How fast the live voice talks. Applies when a session starts.")}
+    >
+      {choices.map((choice) => (
+        <ListChoiceRow
+          key={choice.pace}
+          label={choice.label}
+          description={choice.description}
+          selected={liveVoicePace === choice.pace}
+          separated
+          onPress={() => void savePersonalClientSettings({ liveVoicePace: choice.pace })}
+        />
+      ))}
+    </SettingsSection>
   );
 }
 
@@ -360,6 +403,7 @@ export function SettingsVoiceRouteScreen() {
             onValueChange={(dictationCleanup) => void savePreferences({ dictationCleanup })}
           />
         </SettingsSection>
+        {PERSONAL_SHELL ? <LiveVoicePaceSection /> : null}
         {hasEnvironmentVoiceCapture && methodEnvironment ? (
           <EnvironmentMethodSection
             environment={methodEnvironment}

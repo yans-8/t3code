@@ -9,12 +9,14 @@ import {
   replyCommentaryEvent,
   takeRequestText,
 } from "@t3tools/client-runtime/personal/live-voice";
+import { savedVoiceTranscript } from "@t3tools/client-runtime/personal/live-voice-transcript";
 import { markdownSpeechText } from "@t3tools/client-runtime/personal/read-aloud";
 import {
   VoiceLiveError,
   type VoiceLiveFailure,
   type VoiceLiveSession,
   type VoiceLiveStartInput,
+  type VoiceTranscript,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
@@ -60,6 +62,15 @@ export interface LiveVoiceControllerDeps {
    * takes it. Returns the release.
    */
   readonly acquireAudio: (onLost: () => void) => () => void;
+  /** Saves a finished session's transcript into the thread as a note; never a message. */
+  readonly saveTranscript: (sessionId: string, transcript: VoiceTranscript) => void;
+  /**
+   * Reads a reply aloud (Kokoro, or the phone's voice) at the read-aloud speed, for a reply that
+   * arrives in standby: commentary sent then waits for the next resume. `onEnd` runs once when the
+   * reading finishes or fails. Returns the stop.
+   */
+  readonly readReplyAloud: (markdown: string, onEnd: () => void) => () => void;
+  /** The wall clock: session times, and the transcript's start. */
   readonly now?: () => number;
 }
 
@@ -87,6 +98,10 @@ export class LiveVoiceController {
   private lastToldReplyId: string | null = null;
   private generation = 0;
   private sessionInfo: Omit<VoiceLiveSession, "answerSdp"> | null = null;
+  /** When the session went live; cleared once its transcript is saved. */
+  private liveSinceMs: number | null = null;
+  /** The standby reply being read aloud; stopped the moment Yan speaks. */
+  private reading: { readonly stop: () => void } | null = null;
 
   constructor(private readonly deps: LiveVoiceControllerDeps) {
     this.now = deps.now ?? (() => Date.now());
@@ -130,6 +145,7 @@ export class LiveVoiceController {
     const stale = () => generation !== this.generation;
     this.dispatch({ type: "start", nowMs: this.now() });
     this.sessionInfo = null;
+    this.liveSinceMs = null;
     this.replyIdAtStart = this.deps.readLatestReply()?.id ?? null;
     this.lastToldReplyId = null;
     this.releaseAudio = this.deps.acquireAudio(() => {
@@ -140,6 +156,7 @@ export class LiveVoiceController {
         // Opens only after the answer is applied, so the session is known by then.
         onOpen: () => {
           if (stale() || this.sessionInfo === null) return;
+          this.liveSinceMs = this.now();
           this.dispatch({ type: "connected", nowMs: this.now(), session: this.sessionInfo });
         },
         onMessage: (data) => {
@@ -177,8 +194,10 @@ export class LiveVoiceController {
     } catch {
       return;
     }
-    this.dispatch({ type: "server", nowMs: this.now(), event });
     const type = (event as { type?: unknown }).type;
+    // Yan speaking wakes the session and takes over from a reply being read aloud.
+    if (type === "session.resumed" || type === "session.input_transcript.delta") this.stopReading();
+    this.dispatch({ type: "server", nowMs: this.now(), event });
     if (type === "session.delegation.created") {
       const id = this.state.awaitingRequest;
       if (id !== null) this.forwardRequest(id, this.now());
@@ -233,14 +252,42 @@ export class LiveVoiceController {
     if (reply === null || reply.id === this.replyIdAtStart || reply.id === this.lastToldReplyId)
       return;
     this.lastToldReplyId = reply.id;
+    // In standby the commentary would wait for Yan to speak, so the reply is read aloud here and
+    // the voice is told, for when it resumes, that he has heard it.
+    const readAloud = this.state.standby;
     this.send(
       replyCommentaryEvent({
         eventId: this.nextEventId("reply"),
         delegationId: this.state.answering,
         replyMarkdown: reply.text,
+        readAloud,
       }),
     );
     this.dispatch({ type: "reply-told", nowMs: this.now() });
+    if (readAloud) this.startReading(reply.text);
+  }
+
+  private startReading(markdown: string): void {
+    this.stopReading();
+    const generation = this.generation;
+    const reading = { stop: () => {} };
+    this.reading = reading;
+    this.dispatch({ type: "reading-aloud", nowMs: this.now(), reading: true });
+    const stop = this.deps.readReplyAloud(markdown, () => {
+      if (this.reading !== reading) return;
+      this.reading = null;
+      if (generation === this.generation)
+        this.dispatch({ type: "reading-aloud", nowMs: this.now(), reading: false });
+    });
+    if (this.reading === reading) reading.stop = stop;
+  }
+
+  private stopReading(): void {
+    const reading = this.reading;
+    if (reading === null) return;
+    this.reading = null;
+    reading.stop();
+    this.dispatch({ type: "reading-aloud", nowMs: this.now(), reading: false });
   }
 
   setMuted(muted: boolean): void {
@@ -269,6 +316,7 @@ export class LiveVoiceController {
   stop(immediate = false): void {
     if (!this.isActive()) return;
     const wasLive = this.state.phase === "live" && this.connection?.isOpen() === true;
+    this.stopReading();
     this.dispatch({ type: "stop" });
     if (wasLive) this.send({ type: "session.close", event_id: this.nextEventId("close") });
     if (!wasLive || immediate) {
@@ -284,7 +332,22 @@ export class LiveVoiceController {
     this.teardown();
   }
 
+  /** Hands the finished session's back-and-forth to the thread, once. */
+  private saveTranscript(): void {
+    const startedAtMs = this.liveSinceMs;
+    this.liveSinceMs = null;
+    if (startedAtMs === null || this.sessionInfo === null) return;
+    const transcript = savedVoiceTranscript({
+      lines: this.state.transcript,
+      startedAtMs,
+      durationMs: this.now() - startedAtMs,
+    });
+    if (transcript !== null) this.deps.saveTranscript(this.sessionInfo.sessionId, transcript);
+  }
+
   private teardown(): void {
+    this.saveTranscript();
+    this.stopReading();
     this.generation += 1;
     if (this.ticker !== null) clearInterval(this.ticker);
     if (this.closeTimer !== null) clearTimeout(this.closeTimer);

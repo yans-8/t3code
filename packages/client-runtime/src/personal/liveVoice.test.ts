@@ -10,6 +10,7 @@ import {
   formatLiveVoiceCost,
   liveVoiceAutoStop,
   liveVoiceStatus,
+  nextReadingSpeed,
   reduceLiveVoice,
   replyCommentaryEvent,
   takeRequestText,
@@ -144,6 +145,73 @@ describe("live voice state machine", () => {
   });
 });
 
+describe("live voice standby", () => {
+  const paused: LiveVoiceEvent = {
+    type: "server",
+    nowMs: 20_000,
+    event: { type: "session.paused" },
+  };
+
+  it("shows standby after GPT-Live pauses, and listening once speech resumes it", () => {
+    let state = run([paused], live(0));
+    expect(state.standby).toBe(true);
+    expect(liveVoiceStatus(state, 21_000)).toBe("standby");
+    state = reduceLiveVoice(state, {
+      type: "server",
+      nowMs: 30_000,
+      event: { type: "session.resumed" },
+    });
+    expect(liveVoiceStatus(state, 31_000)).toBe("listening");
+    // Input captions also mean it is awake, even if the resume event is missed.
+    state = run([paused, heard(" hey", 40_000, 40_300, 40_400)], state);
+    expect(state.standby).toBe(false);
+  });
+
+  it("never hangs up for silence while a request waits on the agent, even in standby", () => {
+    const waiting = run(
+      [
+        { type: "request-sent", nowMs: 5_000, delegationId: "del_1", sentUntilMs: 4_000 },
+        { type: "agent-busy", nowMs: 5_000, busy: true },
+        paused,
+      ],
+      live(0),
+    );
+    expect(liveVoiceStatus(waiting, 30_000)).toBe("agent-working");
+    expect(liveVoiceAutoStop(waiting, 600_000)).toBeNull();
+    expect(liveVoiceAutoStop(waiting, 900_000)).toBe("max-length");
+  });
+
+  it("counts a reply read aloud in standby as speech, and as pending until it ends", () => {
+    let state = run([paused, { type: "reading-aloud", nowMs: 25_000, reading: true }], live(0));
+    expect(liveVoiceStatus(state, 26_000)).toBe("speaking");
+    expect(liveVoiceAutoStop(state, 400_000)).toBeNull();
+    state = reduceLiveVoice(state, { type: "reading-aloud", nowMs: 50_000, reading: false });
+    expect(liveVoiceStatus(state, 51_000)).toBe("standby");
+    expect(liveVoiceAutoStop(state, 50_000 + 119_000)).toBeNull();
+    expect(liveVoiceAutoStop(state, 50_000 + 120_000)).toBe("idle");
+  });
+
+  it("tells the voice not to repeat a reply already read aloud", () => {
+    const event = replyCommentaryEvent({
+      eventId: "t3_reply_1",
+      delegationId: "del_1",
+      replyMarkdown: "Build passed.",
+      readAloud: true,
+    });
+    expect(event.type).toBe("session.commentary.append");
+    if (event.type !== "session.commentary.append") return;
+    expect(event.content).toContain("already heard it read aloud");
+    expect(event.content).toContain("Build passed.");
+  });
+
+  it("steps the read-aloud speed up and wraps", () => {
+    expect(nextReadingSpeed(1)).toBe(1.25);
+    expect(nextReadingSpeed(1.1)).toBe(1.25);
+    expect(nextReadingSpeed(2)).toBe(2.5);
+    expect(nextReadingSpeed(2.5)).toBe(1);
+  });
+});
+
 describe("takeRequestText", () => {
   it("joins what was said since the last request, as the real session captioned it", () => {
     const state = run(
@@ -250,5 +318,47 @@ describe("estimateLiveVoiceCostUsd", () => {
       0.05,
       6,
     );
+  });
+});
+
+describe("live voice transcript", () => {
+  it("keeps both sides as lines for the captions and the saved transcript", () => {
+    const spoke = (
+      text: string,
+      startMs: number,
+      endMs: number,
+      nowMs: number,
+    ): LiveVoiceEvent => ({
+      type: "server",
+      nowMs,
+      event: {
+        type: "session.output_transcript.delta",
+        delta: text,
+        start_ms: startMs,
+        end_ms: endMs,
+      },
+    });
+    const state = run(
+      [
+        heard(" Is the build", 1_000, 1_400, 1_500),
+        heard(" green?", 1_400, 1_800, 1_900),
+        spoke(" Checking.", 2_200, 2_600, 2_700),
+        heard(" Thanks", 6_000, 6_300, 6_400),
+      ],
+      live(),
+    );
+    expect(state.transcript.map((line) => [line.speaker, line.text])).toEqual([
+      ["user", " Is the build green?"],
+      ["voice", " Checking."],
+      ["user", " Thanks"],
+    ]);
+    // The agent request still reads only what the person said.
+    expect(takeRequestText(state).text).toBe("Is the build green? Thanks");
+  });
+
+  it("starts each session with an empty transcript", () => {
+    const ended = run([heard(" hello", 0, 200, 300), { type: "closed" }], live());
+    expect(ended.transcript).toHaveLength(1);
+    expect(run([{ type: "start", nowMs: 5_000 }], ended).transcript).toEqual([]);
   });
 });

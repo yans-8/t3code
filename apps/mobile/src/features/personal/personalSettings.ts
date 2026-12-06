@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { ServerConfig } from "@t3tools/contracts";
-import type { EnvironmentId, ThreadMenuLayout } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadMenuLayout, VoiceLivePace } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -20,6 +20,7 @@ export interface PersonalClientSettings {
   readonly autoContinueEnabled: boolean;
   readonly nextNeedsYouAutoAdvance: boolean;
   readonly readAloudButton: boolean;
+  readonly liveVoicePace: VoiceLivePace;
   readonly copiedFromDesktopAt: string | null;
   readonly copiedFromDesktopLabel: string | null;
 }
@@ -35,6 +36,7 @@ export function usePersonalClientSettings(): PersonalClientSettings {
     autoContinueEnabled: effective.autoContinueEnabled,
     nextNeedsYouAutoAdvance: effective.nextNeedsYouAutoAdvance,
     readAloudButton: effective.readAloudButton,
+    liveVoicePace: effective.liveVoicePace,
     copiedFromDesktopAt: saved?.hostClientSettingsCopiedAt ?? null,
     copiedFromDesktopLabel: saved?.hostClientSettingsCopiedFrom ?? null,
   };
@@ -50,6 +52,7 @@ export function savePersonalClientSettings(
       | "autoContinueEnabled"
       | "nextNeedsYouAutoAdvance"
       | "readAloudButton"
+      | "liveVoicePace"
     >
   >,
 ): Promise<unknown> {

@@ -26,6 +26,7 @@ import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { MAX_THREAD_FOLDERS, StoredThreadFolders, ThreadFolder } from "./threadTags.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { VoiceReadingSpeed } from "./voiceReading.ts";
+import { DEFAULT_VOICE_LIVE_PACE, VoiceLivePace } from "./voiceLive.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
@@ -779,6 +780,10 @@ export const ClientSettingsSchema = Schema.Struct({
   /** Touch layout: "auto" turns it on for touch screens (iPhone, iPad); device-local. */
   touchMode: Schema.Literals(["auto", "on", "off"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("auto" as const)),
+  ),
+  /** How fast the live voice talks. */
+  liveVoicePace: VoiceLivePace.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_LIVE_PACE)),
   ),
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -2541,6 +2546,7 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceReadingSpeed: Schema.optionalKey(VoiceReadingSpeed),
   readAloudButton: Schema.optionalKey(Schema.Boolean),
   touchMode: Schema.optionalKey(Schema.Literals(["auto", "on", "off"])),
+  liveVoicePace: Schema.optionalKey(VoiceLivePace),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),
   speechCustomWords: Schema.optionalKey(SpeechCustomWords),

@@ -53,6 +53,31 @@ it.each(["info", "warning", "error", undefined] as const)(
   },
 );
 
+it("shows a saved voice transcript as one titled activity carrying its lines", () => {
+  const voiceTranscript = {
+    startedAt: "2026-12-06T15:00:00.000Z",
+    durationMs: 42_000,
+    lines: [
+      { speaker: "user" as const, text: "Is the build green?", atMs: 1_200 },
+      { speaker: "voice" as const, text: "Checking.", atMs: 3_000 },
+    ],
+  };
+  const item = {
+    ...base("voice-transcript", "2026-12-06T15:01:00.000Z", 1),
+    type: "system_notice" as const,
+    level: "info" as const,
+    title: "Voice transcript",
+    message:
+      "Voice transcript, started 15:00\n0:01 Yan: Is the build green?\n0:03 Voice: Checking.",
+    voiceTranscript,
+  };
+  const activity = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  )[0];
+  expect(activity?.summary).toBe("Voice transcript");
+  expect(activity?.projectedItem.item).toMatchObject({ voiceTranscript });
+});
+
 it("shows a captured MCP app for a failed deferred write", () => {
   const mcpApp = {
     attachmentId: "deferred-app-html",

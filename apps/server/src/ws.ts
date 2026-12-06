@@ -2924,6 +2924,13 @@ export const layerWsRpc = (
               detail: "This host does not serve live voice.",
             }),
           ),
+        [WS_METHODS.voiceLiveSaveTranscript]: (_input) =>
+          Effect.fail(
+            new VoiceLiveError({
+              reason: "failed",
+              detail: "This host does not serve live voice.",
+            }),
+          ),
         [WS_METHODS.webPushGetPublicKey]: (_input) => webPush.getPublicKey(),
         [WS_METHODS.webPushSubscribe]: (input) => webPush.subscribe(input),
         [WS_METHODS.webPushUnsubscribe]: (input) => webPush.unsubscribe(input),

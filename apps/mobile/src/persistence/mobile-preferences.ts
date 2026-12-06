@@ -17,6 +17,7 @@ import {
   type ProviderInstanceId,
   PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
+  VoiceLivePace,
   VoiceReadingSpeed,
 } from "@t3tools/contracts";
 import { DayStartHour, ThreadMenuLayout, ToolCallVisibility } from "@t3tools/contracts/settings";
@@ -150,6 +151,7 @@ const ActiveSessionCoordinator = Schema.Struct({
 });
 const isActiveSessionCoordinator = Schema.is(ActiveSessionCoordinator);
 const isVoiceReadingSpeed = Schema.is(VoiceReadingSpeed);
+const isVoiceLivePace = Schema.is(VoiceLivePace);
 
 export interface Preferences {
   readonly navigationTabOrder?: readonly string[];
@@ -239,6 +241,8 @@ export interface Preferences {
   readonly autoContinueEnabled?: boolean;
   readonly nextNeedsYouAutoAdvance?: boolean;
   readonly readAloudButton?: boolean;
+  /** How fast the live voice talks; a phone-local override of the Mac's setting. */
+  readonly liveVoicePace?: VoiceLivePace;
   readonly hapticsEnabled?: boolean;
   /** Clean dictated words on the host after they land in the composer; off unless set. */
   readonly dictationCleanup?: boolean;
@@ -360,6 +364,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     autoContinueEnabled?: boolean;
     nextNeedsYouAutoAdvance?: boolean;
     readAloudButton?: boolean;
+    liveVoicePace?: VoiceLivePace;
     hapticsEnabled?: boolean;
     dictationCleanup?: boolean;
     hideUltracode?: boolean;
@@ -594,6 +599,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.readAloudButton === "boolean") {
     preferences.readAloudButton = parsed.readAloudButton;
+  }
+  if (isVoiceLivePace(parsed.liveVoicePace)) {
+    preferences.liveVoicePace = parsed.liveVoicePace;
   }
   if (typeof parsed.hapticsEnabled === "boolean") {
     preferences.hapticsEnabled = parsed.hapticsEnabled;

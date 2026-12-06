@@ -33,6 +33,7 @@ function setup(overrides: Partial<LiveVoiceControllerDeps> = {}) {
     close: vi.fn(),
   } satisfies LiveVoiceConnection;
   const released = vi.fn();
+  const stopReading = vi.fn();
   let audioLost: (() => void) | null = null;
   let reply: { id: string; text: string } | null = { id: "r0", text: "Earlier reply." };
   const deps: LiveVoiceControllerDeps = {
@@ -47,6 +48,8 @@ function setup(overrides: Partial<LiveVoiceControllerDeps> = {}) {
       audioLost = onLost;
       return released;
     },
+    saveTranscript: vi.fn(),
+    readReplyAloud: vi.fn(() => stopReading),
     ...overrides,
   };
   const controller = new LiveVoiceController(deps);
@@ -56,6 +59,7 @@ function setup(overrides: Partial<LiveVoiceControllerDeps> = {}) {
     connection,
     sent,
     released,
+    stopReading,
     setReply: (next: typeof reply) => {
       reply = next;
     },
@@ -152,6 +156,65 @@ describe("LiveVoiceController", () => {
     harness.controller.setAgentBusy(true);
     harness.controller.setAgentBusy(false);
     expect(harness.sent).toEqual([]);
+  });
+
+  it("reads a reply that lands in standby aloud, and stops it the moment Yan speaks", async () => {
+    const harness = setup();
+    await goLive(harness);
+    harness.controller.setAgentBusy(true);
+    harness.server({ type: "session.paused" });
+    harness.setReply({ id: "r1", text: "The build passed." });
+    harness.controller.setAgentBusy(false);
+    expect(harness.deps.readReplyAloud).toHaveBeenCalledWith(
+      "The build passed.",
+      expect.any(Function),
+    );
+    expect(harness.controller.getSnapshot().state.readingAloud).toBe(true);
+    const told = harness.sent.find(
+      (event) => (event as { type: string }).type === "session.commentary.append",
+    ) as { content: string } | undefined;
+    expect(told?.content).toContain("already heard it read aloud");
+    harness.server({ type: "session.resumed" });
+    expect(harness.stopReading).toHaveBeenCalledOnce();
+    expect(harness.controller.getSnapshot().state.readingAloud).toBe(false);
+  });
+
+  it("lets the live voice tell a reply when it is awake, without reading it aloud", async () => {
+    const harness = setup();
+    await goLive(harness);
+    harness.controller.setAgentBusy(true);
+    harness.setReply({ id: "r1", text: "Done." });
+    harness.controller.setAgentBusy(false);
+    expect(harness.deps.readReplyAloud).not.toHaveBeenCalled();
+  });
+
+  it("saves both sides of the conversation once when the session ends", async () => {
+    const harness = setup();
+    await goLive(harness);
+    harness.server({
+      type: "session.input_transcript.delta",
+      delta: " Is it green?",
+      start_ms: 1_000,
+      end_ms: 1_600,
+    });
+    harness.server({
+      type: "session.output_transcript.delta",
+      delta: " Yes.",
+      start_ms: 2_000,
+      end_ms: 2_300,
+    });
+    harness.controller.stop();
+    harness.server({ type: "session.closed", usage: { seconds: 30 } });
+    expect(harness.deps.saveTranscript).toHaveBeenCalledOnce();
+    expect(harness.deps.saveTranscript).toHaveBeenCalledWith(
+      "live_1",
+      expect.objectContaining({
+        lines: [
+          { speaker: "user", text: "Is it green?", atMs: 1_000 },
+          { speaker: "voice", text: "Yes.", atMs: 2_000 },
+        ],
+      }),
+    );
   });
 
   it("mutes the microphone track and tells GPT-Live", async () => {

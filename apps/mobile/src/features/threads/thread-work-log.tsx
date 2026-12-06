@@ -2,6 +2,7 @@ import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
 import { ProposedPlanCard } from "./ProposedPlanCard";
+import { VoiceTranscriptRow } from "./VoiceTranscriptRow";
 import {
   WorkLogLabel,
   WorkLogBlock,
@@ -492,7 +493,21 @@ interface ThreadWorkLogProps {
 }
 
 export function ThreadWorkLog(props: ThreadWorkLogProps) {
-  const renderRow = (row: ThreadFeedActivity) => (
+  const renderRow = (row: ThreadFeedActivity) => {
+    const item = row.projectedItem.item;
+    if (item.type === "system_notice" && item.voiceTranscript !== undefined) {
+      return (
+        <VoiceTranscriptRow
+          key={row.id}
+          transcript={item.voiceTranscript}
+          expanded={props.expandedRows[row.id] ?? false}
+          onToggle={() => props.onToggleRow(row.id, props.anchorKey)}
+        />
+      );
+    }
+    return renderWorkLogRow(row);
+  };
+  const renderWorkLogRow = (row: ThreadFeedActivity) => (
     <ThreadWorkLogRow
       key={row.id}
       row={row}

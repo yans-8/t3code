@@ -4,6 +4,7 @@ import {
   type ClientSettings,
   DEFAULT_CLIENT_SETTINGS,
 } from "@t3tools/contracts/settings";
+import type { VoiceLivePace } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 /**
@@ -20,6 +21,7 @@ export const PERSONAL_HOST_CLIENT_SETTING_KEYS = [
   "autoContinueEnabled",
   "readAloudButton",
   "voiceReadingSpeed",
+  "liveVoicePace",
   "contextContinueSuggestionPercent",
   "chatJumpAcceleration",
   "replyScroll",
@@ -38,6 +40,7 @@ export interface PhoneLocalPersonalOverrides {
   readonly autoContinueEnabled?: boolean | undefined;
   readonly nextNeedsYouAutoAdvance?: boolean | undefined;
   readonly readAloudButton?: boolean | undefined;
+  readonly liveVoicePace?: VoiceLivePace | undefined;
 }
 
 export type HostClientSettingsCopy = "copied" | "none" | "unavailable" | "write-failed";

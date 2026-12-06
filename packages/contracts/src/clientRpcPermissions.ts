@@ -41,6 +41,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.voiceReadingSynthesize]: AuthOrchestrationOperateScope,
   // Spends the host's OpenAI API key per minute of conversation.
   [WS_METHODS.voiceLiveStart]: AuthOrchestrationOperateScope,
+  // Writes a display-only note into a thread.
+  [WS_METHODS.voiceLiveSaveTranscript]: AuthOrchestrationOperateScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,

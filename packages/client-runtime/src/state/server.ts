@@ -2111,6 +2111,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:web-push:send-test",
       tag: WS_METHODS.webPushSendTest,
     }),
+    saveVoiceLiveTranscript: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:voice-live:save-transcript",
+      tag: WS_METHODS.voiceLiveSaveTranscript,
+    }),
     getHostClientSettings: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:get-host-client-settings",
       tag: WS_METHODS.serverGetHostClientSettings,

@@ -132,6 +132,7 @@ import {
   ComposerDictationHoldHints,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
+  ComposerLiveVoiceStartAction,
   DictationElapsedTime,
   ComposerDictationStatus,
   ComposerDictationToolbar,
@@ -148,6 +149,7 @@ import type { VoiceSendOutcome } from "../voice-input/voiceConversation";
 import { VoiceConversationPill } from "../voice-input/VoiceConversationPill";
 import { LiveVoicePill } from "../voice-input/LiveVoicePill";
 import { useLiveVoice } from "../voice-input/useLiveVoice";
+import { hasLiveVoiceSupport } from "../voice-input/liveVoiceConnection";
 import {
   useVoiceConversation,
   type VoiceConversationReply,
@@ -849,12 +851,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         gt("Dictation isn't available in this thread right now."),
       ),
   });
+  // Live voice beside the dictation microphone, where the host can run it; its pill ends it.
+  const liveVoiceAvailable =
+    PERSONAL_SHELL &&
+    !props.isDraft &&
+    hasLiveVoiceSupport &&
+    props.serverConfig?.environment.capabilities.voiceLive === true;
   const liveVoice = useLiveVoice({
     threadKey:
       PERSONAL_SHELL && !props.isDraft
         ? scopedThreadKey(props.environmentId, props.selectedThread.id)
         : null,
     environmentId: props.environmentId,
+    threadId: props.isDraft ? null : props.selectedThread.id,
     threadTitle: props.selectedThread.title,
     busy: props.activeThreadBusy,
     // Only into an empty composer, so a spoken request never carries an unsent draft with it.
@@ -875,6 +884,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         : null;
     },
   });
+  const showLiveVoiceButton =
+    liveVoiceAvailable &&
+    (liveVoice.status === "off" || liveVoice.status === "failed") &&
+    (voicePhase === "idle" || voicePhase === "error");
   const handledSendRequest = useRef<typeof sendRequest>(null);
   const sendCapturedDraft = useEffectEvent((request: NonNullable<typeof sendRequest>) => {
     if (handledSendRequest.current === request) return;
@@ -1164,6 +1177,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         />
         <LiveVoicePill
           status={liveVoice.status}
+          standby={liveVoice.standby}
+          captions={liveVoice.captions}
           muted={liveVoice.muted}
           liveSeconds={liveVoice.liveSeconds}
           costUsd={liveVoice.costUsd}
@@ -1545,6 +1560,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     {modelControl}
                   </Animated.View>
                   {props.sendAccessory}
+                  {showLiveVoiceButton ? (
+                    <ComposerLiveVoiceStartAction
+                      size={usesLargeControls ? "large" : "regular"}
+                      disabled={isSubmissionLocked}
+                      onStart={liveVoice.start}
+                    />
+                  ) : null}
                   <ComposerDictationStartAction
                     size={usesLargeControls ? "large" : "regular"}
                     variant={voicePrimary ? "primary" : "plain"}

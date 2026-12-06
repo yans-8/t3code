@@ -92,6 +92,11 @@ export function stopReading(): boolean {
   return true;
 }
 
+/** Stops the reading with this key, if it is still the one playing. */
+export function stopReadingFor(key: string): boolean {
+  return current?.key === key ? stopReading() : false;
+}
+
 export function togglePauseReading(): void {
   current?.togglePause();
 }
@@ -251,6 +256,11 @@ export interface ReadAloudInput {
   readonly spokenText?: string;
   /** Called once when the reading finishes, fails, or is stopped. */
   readonly onEnd?: () => void;
+  /**
+   * Plays inside the live voice call's audio session, which is already active with playback
+   * allowed, instead of taking a playback session (which would end the call's microphone).
+   */
+  readonly withinLiveVoiceCall?: boolean;
 }
 
 /** Reads a reply, or stops it when it is the one being read. */
@@ -318,7 +328,7 @@ export function readAloud(input: ReadAloudInput): void {
   };
 
   const ensurePlaybackSession = async (): Promise<boolean> => {
-    if (session !== null) return true;
+    if (session !== null || input.withinLiveVoiceCall) return true;
     const acquired = acquireAudioSession("playback", reading.stop);
     session = acquired;
     const activated = await activateAudioSession(acquired, { shouldPlayInBackground: true });

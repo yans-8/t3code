@@ -657,6 +657,9 @@ function itemSummary(
   resolve: MessageResolver,
 ): string {
   if (item.type === "notification") return item.summary;
+  // A saved live voice transcript reads as one line; its lines show when the row opens.
+  if (item.type === "system_notice" && item.voiceTranscript !== undefined)
+    return item.title ?? resolve(msg("Voice transcript"));
   if (item.type === "system_notice") return item.message;
   if (item.type === "compaction") return contextCompactionLabel(item, resolve);
   const title =
