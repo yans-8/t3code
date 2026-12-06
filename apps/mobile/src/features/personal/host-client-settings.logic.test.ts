@@ -13,13 +13,15 @@ import {
 
 describe("pickPersonalHostClientSettings", () => {
   it("keeps the personal keys and leaves device-local ones behind", () => {
+    // A host setting the phone does not follow, such as one an older desktop still saves.
+    const olderHostSetting = { touchMode: "on" };
     const picked = pickPersonalHostClientSettings({
       ...DEFAULT_CLIENT_SETTINGS,
       nextNeedsYouAutoAdvance: false,
       stuckThreadMinutes: 3,
       voiceReadingSpeed: 1.5,
       voiceMicrophones: [{ uid: "mic", name: "Mac mic" }] as never,
-      touchMode: "on",
+      ...olderHostSetting,
     });
     expect(Object.keys(picked).sort()).toEqual([...PERSONAL_HOST_CLIENT_SETTING_KEYS].sort());
     expect(picked).toMatchObject({

@@ -82,7 +82,7 @@ function ThreadFolderNameDialog({ request }: { request: Request }) {
                 autoFocus
                 maxLength={64}
                 value={name}
-                placeholder={gt("Client work", { $context: "example folder name" })}
+                placeholder={gt({ context: "example folder name" })`Client work`}
                 onChange={(event) => setName(event.target.value)}
               />
             </Label>

@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 
 /**
  * The desktop app's client settings the native personal features follow. Device-local settings
- * (microphones, voices, shortcuts, touch mode) are left out, as the web import leaves them out.
+ * (microphones, voices, shortcuts) are left out, as the web import leaves them out.
  */
 export const PERSONAL_HOST_CLIENT_SETTING_KEYS = [
   "nextNeedsYouAutoAdvance",
@@ -25,8 +25,6 @@ export const PERSONAL_HOST_CLIENT_SETTING_KEYS = [
   "contextContinueSuggestionPercent",
   "chatJumpAcceleration",
   "replyScroll",
-  "dayStartHour",
-  "endOfDayReminderTime",
   "sessionLaneSource",
   "sessionModeStartPrompt",
 ] as const satisfies ReadonlyArray<keyof ClientSettings>;
@@ -49,15 +47,13 @@ export function hostClientSettingsCopyPatch(
   host: ClientSettings,
   label: string | undefined,
   copiedAt: string,
-  replaceMenuAndDayStart: boolean,
+  replaceMenu: boolean,
 ) {
   return {
     hostClientSettings: pickPersonalHostClientSettings(host),
     hostClientSettingsCopiedAt: copiedAt,
     hostClientSettingsCopiedFrom: label ?? "",
-    ...(replaceMenuAndDayStart
-      ? { threadMenuLayout: host.threadMenuLayout, dayStartHour: host.dayStartHour }
-      : {}),
+    ...(replaceMenu ? { threadMenuLayout: host.threadMenuLayout } : {}),
   };
 }
 

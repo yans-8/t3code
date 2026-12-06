@@ -60,20 +60,20 @@ export async function editPendingThreadMessage(
     } finally {
       rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     }
-    if (!hasExistingDraft) {
-      const current = getComposerDraftSnapshot(draftKey);
-      updateComposerDraftSettings(draftKey, {
-        ...(!current.modelSelection && message.modelSelection
-          ? { modelSelection: message.modelSelection }
-          : {}),
-        ...(!current.runtimeMode && message.runtimeMode
-          ? { runtimeMode: message.runtimeMode }
-          : {}),
-        ...(!current.interactionMode && message.interactionMode
-          ? { interactionMode: message.interactionMode }
-          : {}),
-      });
-    }
+    // A merge keeps the existing draft's settings; fresh context belongs to the message itself.
+    const current = getComposerDraftSnapshot(draftKey);
+    updateComposerDraftSettings(draftKey, {
+      ...(!hasExistingDraft && !current.modelSelection && message.modelSelection
+        ? { modelSelection: message.modelSelection }
+        : {}),
+      ...(!hasExistingDraft && !current.runtimeMode && message.runtimeMode
+        ? { runtimeMode: message.runtimeMode }
+        : {}),
+      ...(!hasExistingDraft && !current.interactionMode && message.interactionMode
+        ? { interactionMode: message.interactionMode }
+        : {}),
+      ...(!current.freshContext && message.freshContext ? { freshContext: true } : {}),
+    });
     rollback = { snapshot, merged: getComposerDraftSnapshot(draftKey) };
     await flushComposerDrafts();
     if (!(await removeThreadOutboxMessage(message, revision))) return false;

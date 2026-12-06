@@ -52,9 +52,7 @@ export function PlaybooksRow() {
       description={
         primaryEnvironmentId === null
           ? m(PRIMARY_SETTINGS_UNAVAILABLE_MESSAGE)
-          : gt(
-              "One-click starts in the sidebar and the command palette. Each opens a new thread with a model preset and a first message, then sends it or leaves it for you to finish.",
-            )
+          : gt`One-click starts in the sidebar and the command palette. Each opens a new thread with a model preset and a first message, then sends it or leaves it for you to finish.`
       }
     >
       {primaryEnvironmentId === null ? null : (
@@ -83,7 +81,7 @@ export function PlaybooksRow() {
                   ...current,
                   {
                     id: randomUUID(),
-                    name: nextPlaybookName(current, gt("New playbook")),
+                    name: nextPlaybookName(current, gt`New playbook`),
                     message: "",
                     send: false,
                   },
@@ -122,7 +120,7 @@ function PlaybookEditor(props: {
     playbook.project && !issues.projectMissing ? scopedProjectKey(playbook.project) : CURRENT;
   const presetValue = playbook.presetId && !issues.presetMissing ? playbook.presetId : CURRENT;
   const projectItems: Record<string, string> = {
-    [CURRENT]: gt("Current project"),
+    [CURRENT]: gt`Current project`,
     ...Object.fromEntries(
       liveProjects.map((project) => [
         scopedProjectKey({ environmentId: project.environmentId, projectId: project.id }),
@@ -131,7 +129,7 @@ function PlaybookEditor(props: {
     ),
   };
   const presetItems: Record<string, string> = {
-    [CURRENT]: gt("Current model"),
+    [CURRENT]: gt`Current model`,
     ...Object.fromEntries(presets.map((preset) => [preset.id, preset.name])),
   };
 
@@ -145,7 +143,7 @@ function PlaybookEditor(props: {
         <DraftInput
           size="sm"
           className="w-full sm:w-48"
-          aria-label={gt("Playbook name")}
+          aria-label={gt`Playbook name`}
           maxLength={PLAYBOOK_NAME_MAX_LENGTH}
           value={playbook.name}
           onCommit={(next) => {
@@ -162,7 +160,7 @@ function PlaybookEditor(props: {
             onChange(value === CURRENT ? rest : { ...rest, presetId: value });
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt("Model preset")}>
+          <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt`Model preset`}>
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -196,7 +194,7 @@ function PlaybookEditor(props: {
             );
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt("Project")}>
+          <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt`Project`}>
             <SelectValue />
           </SelectTrigger>
           <SelectPopup>
@@ -211,7 +209,7 @@ function PlaybookEditor(props: {
           <Button
             variant="ghost-muted"
             size="icon-sm"
-            aria-label={gt("Move {name} up", { name: playbook.name })}
+            aria-label={gt`Move ${{ name: playbook.name }} up`}
             disabled={props.first}
             onClick={() => props.onMove(-1)}
           >
@@ -220,7 +218,7 @@ function PlaybookEditor(props: {
           <Button
             variant="ghost-muted"
             size="icon-sm"
-            aria-label={gt("Move {name} down", { name: playbook.name })}
+            aria-label={gt`Move ${{ name: playbook.name }} down`}
             disabled={props.last}
             onClick={() => props.onMove(1)}
           >
@@ -229,7 +227,7 @@ function PlaybookEditor(props: {
           <Button
             variant="ghost-muted"
             size="icon-sm"
-            aria-label={gt("Delete {name}", { name: playbook.name })}
+            aria-label={gt`Delete ${{ name: playbook.name }}`}
             onClick={props.onRemove}
           >
             <XIcon />
@@ -253,10 +251,10 @@ function PlaybookEditor(props: {
           <span className="flex items-center gap-1 text-xs text-warning-foreground">
             <TriangleAlertIcon className="size-3.5 shrink-0" />
             {issues.presetMissing && issues.projectMissing
-              ? gt("Its preset and project were removed, so it uses the current ones.")
+              ? gt`Its preset and project were removed, so it uses the current ones.`
               : issues.presetMissing
-                ? gt("Its preset was removed, so it uses the current model.")
-                : gt("Its project was removed or archived, so it uses the current project.")}
+                ? gt`Its preset was removed, so it uses the current model.`
+                : gt`Its project was removed or archived, so it uses the current project.`}
           </span>
         ) : null}
       </div>
@@ -275,8 +273,8 @@ function PlaybookMessageField(props: {
     <Textarea
       size="sm"
       rows={2}
-      aria-label={gt("First message")}
-      placeholder={gt("First message, such as: deal teaser for ")}
+      aria-label={gt`First message`}
+      placeholder={gt`First message, such as: deal teaser for `}
       maxLength={PLAYBOOK_MESSAGE_MAX_LENGTH}
       value={draft ?? props.value}
       onFocus={() => setDraft(props.value)}

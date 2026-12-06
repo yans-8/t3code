@@ -75,7 +75,6 @@ vi.mock("react-native-reanimated", () => ({
   useAnimatedStyle: () => ({}),
   useSharedValue: (value: number) => ({ get: () => value, set: () => {} }),
 }));
-vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
 vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({ themeAppearance: "dark" }),
 }));

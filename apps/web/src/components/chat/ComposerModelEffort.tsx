@@ -22,10 +22,10 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Switch } from "../ui/switch";
-import type { ComposerControlSize } from "./ComposerControl";
+import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
-import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
+import { ComposerSpeedGlyph, EffortGlyph, resolveEffortGlyph } from "./EffortGlyph";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
@@ -38,7 +38,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 type BooleanDescriptor = Extract<ProviderOptionDescriptor, { type: "boolean" }>;
 
-/** Service tiers, Claude's Fast mode, and Ultracode sit in the footer, not the column. */
+/** Speed and Ultracode have dedicated controls outside the model options column. */
 function splitSpeed(
   selects: ReadonlyArray<SelectDescriptor>,
   toggles: ReadonlyArray<BooleanDescriptor>,
@@ -80,7 +80,7 @@ function columnControls(
 
 /**
  * What the model trigger shows after the model name: the effort word (or bars, per the
- * Appearance setting), a bolt for Fast, a workflow icon for Ultracode, and other traits such as a
+ * Appearance setting), a workflow icon for Ultracode, and other traits such as a
  * context window.
  */
 export function describeComposerEffort(
@@ -99,7 +99,9 @@ export function describeComposerEffort(
   const primary = visibility.primarySelectDescriptor;
   const display = buildTraitsTriggerDisplay(
     {
-      descriptors: visibility.shownDescriptors,
+      descriptors: visibility.shownDescriptors.filter(
+        ({ id }) => id !== "serviceTier" && id !== "fastMode",
+      ),
       primarySelectDescriptorId: primary?.id ?? null,
       ultrathinkPromptControlled: visibility.ultrathinkPromptControlled,
       modelSelection,
@@ -128,8 +130,8 @@ export function describeComposerEffort(
       ? null
       : reasoning.type === "boolean"
         ? reasoning.currentValue === true
-          ? resolve(msg("{option} On", { option: reasoning.label }))
-          : resolve(msg("{option} Off", { option: reasoning.label }))
+          ? resolve(msg`${{ option: reasoning.label }} On`)
+          : resolve(msg`${{ option: reasoning.label }} Off`)
         : ultrathink
           ? "Ultrathink"
           : (getProviderOptionCurrentLabel(
@@ -137,7 +139,6 @@ export function describeComposerEffort(
               modelSelection,
               traits.reportedModelSelection,
             ) ?? (reasoning.id === "thinking" ? reasoning.label : null));
-  const fast = display.speedLabel === "Fast" || display.speedLabel === "Ultrafast";
   // Agent options such as modes live in the picker; the trigger adds only the context window.
   const contextWindow =
     visibility.contextWindowDescriptor &&
@@ -146,7 +147,7 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
-  if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
+  if (!word && !glyph && !display.ultracode && !contextWindow)
     return { suffix: null, detail: display.label };
   return {
     detail: display.label,
@@ -165,7 +166,6 @@ export function describeComposerEffort(
         ) : glyph ? (
           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
         ) : null}
-        {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
         {display.ultracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
@@ -219,15 +219,13 @@ function ColumnRow(props: {
       {props.selected ? (
         <>
           {props.isDefault ? (
-            <span className="sr-only">
-              {gt("Default", { $context: "marks the default option" })}
-            </span>
+            <span className="sr-only">{gt({ context: "marks the default option" })`Default`}</span>
           ) : null}
           <CheckIcon aria-hidden="true" className="size-3.5" />
         </>
       ) : props.isDefault ? (
         <span className="text-muted-foreground/70 text-xs">
-          {gt("Default", { $context: "marks the default option" })}
+          {gt({ context: "marks the default option" })`Default`}
         </span>
       ) : null}
     </>
@@ -341,9 +339,7 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
           <ColumnRow
             key={String(value)}
             label={
-              value
-                ? gt("On", { $context: "option state" })
-                : gt("Off", { $context: "option state" })
+              value ? gt({ context: "option state" })`On` : gt({ context: "option state" })`Off`
             }
             selected={(control.descriptor.currentValue === true) === value}
             tabStop={(control.descriptor.currentValue === true) === value}
@@ -406,6 +402,7 @@ function OptionMenuRow(props: {
   const gt = useGT();
   const { descriptor, traits } = props;
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
   const choices = selectableProviderOptionChoices(descriptor);
   const value = traits.selectValue(descriptor);
@@ -429,6 +426,7 @@ function OptionMenuRow(props: {
       <MenuTrigger
         render={
           <button
+            ref={triggerRef}
             type="button"
             data-effort-row
             tabIndex={props.tabStop ? 0 : -1}
@@ -459,6 +457,18 @@ function OptionMenuRow(props: {
         className="max-w-72"
         data-model-picker-option-menu
         {...composerFloatingLayerProps}
+        onBlur={(event) => {
+          // Base UI skips focus-out dismissal when a shortcut moves focus programmatically.
+          // Check the positioner, not the popup, so Tab through its focus guards still works.
+          const container = event.currentTarget.parentElement ?? event.currentTarget;
+          if (
+            event.relatedTarget instanceof Node &&
+            !container.contains(event.relatedTarget) &&
+            !triggerRef.current?.contains(event.relatedTarget)
+          ) {
+            setOpen(false);
+          }
+        }}
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft") return;
           event.preventDefault();
@@ -486,7 +496,7 @@ function OptionMenuRow(props: {
                 </span>
                 {choice.isDefault ? (
                   <span className="text-muted-foreground/70 text-xs">
-                    {gt("Default", { $context: "marks the default option" })}
+                    {gt({ context: "marks the default option" })`Default`}
                   </span>
                 ) : null}
                 <MenuRadioItemIndicator />
@@ -512,9 +522,7 @@ function OptionSwitchRow(props: {
     <label className={cn(OPTION_ROW, "has-focus-visible:bg-foreground/[0.09]")}>
       <OptionRowText
         label={descriptor.label}
-        value={
-          checked ? gt("On", { $context: "option state" }) : gt("Off", { $context: "option state" })
-        }
+        value={checked ? gt({ context: "option state" })`On` : gt({ context: "option state" })`Off`}
       />
       <Switch
         size="sm"
@@ -552,14 +560,14 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
     <>
       {/* Matches the search row's box, so one rule runs across the top of the popup. */}
       <div className="shrink-0 px-3 pt-2.5">
-        <div className="flex h-8.25 -translate-y-px items-center gap-2 border-b border-border/70 pb-1.5 text-sm">
+        <div className="flex min-h-8.25 -translate-y-px flex-wrap items-center justify-between gap-x-2 border-b border-border/70 pb-1.5 text-sm">
           <span className="text-muted-foreground">
             {controls?.effort?.descriptor.label ??
               (controls?.others.length
-                ? gt("Options", { $context: "heading for model options" })
-                : gt("Effort", { $context: "heading for reasoning effort levels" }))}
+                ? gt({ context: "heading for model options" })`Options`
+                : gt({ context: "heading for reasoning effort levels" })`Effort`)}
           </span>
-          <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
+          <span className="min-w-0 wrap-anywhere text-xs text-muted-foreground">
             {picker.modelLabel}
           </span>
         </div>
@@ -579,79 +587,100 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
 const FOOTER_SEGMENT =
   "flex h-6 cursor-pointer items-center justify-center gap-1 px-2 text-muted-foreground text-xs outline-none first:rounded-l-md last:rounded-r-md hover:text-foreground data-checked:bg-input/72 data-checked:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
-function SpeedSegment(props: {
-  checked: boolean;
-  label: string;
-  /** The untranslated speed name that picks the bolt, when `label` is translated. */
-  speed?: string;
-  description?: string | undefined;
-  onPick: () => void;
+export function ComposerSpeedButton(props: {
+  traits: TraitsSelectionInput;
+  size: ComposerControlSize;
+  disabled: boolean;
 }) {
-  const speed = props.speed ?? props.label;
-  const buttonProps = {
-    type: "button",
-    role: "radio",
-    "aria-checked": props.checked,
-    "data-checked": props.checked || undefined,
-    className: FOOTER_SEGMENT,
-    onClick: props.onPick,
-  } as const;
-  const content = (
-    <>
-      {speed === "Fast" || speed === "Ultrafast" ? (
-        <FastBolt ultra={speed === "Ultrafast"} />
-      ) : null}
-      {props.label}
-    </>
-  );
-  if (!props.description) return <button {...buttonProps}>{content}</button>;
-  return (
-    <SharedTooltipTrigger render={<button {...buttonProps} />} label={props.description}>
-      {content}
-    </SharedTooltipTrigger>
-  );
-}
-
-function SpeedControl(props: { traits: TraitsSelectionInput }) {
   const gt = useGT();
   const traits = useTraitsSelection(props.traits);
   const { speedSelect, fastToggle } = splitSpeed(
     traits.selectDescriptors,
     traits.booleanDescriptors,
   );
-  if (traits.modelIsUnavailable || (!speedSelect && !fastToggle)) return null;
+  if (traits.modelIsUnavailable) return null;
+
+  const choices = speedSelect ? selectableProviderOptionChoices(speedSelect) : [];
+  const value = speedSelect ? traits.selectValue(speedSelect) : null;
+  const current = choices.find((choice) => choice.id === value);
+  const standard = choices.find(
+    (choice) => choice.id === "default" || choice.id === "standard" || choice.label === "Standard",
+  );
+  const fast = choices.find((choice) => choice.label === "Fast");
+  const active = speedSelect
+    ? current?.id === fast?.id && fast !== undefined
+    : fastToggle?.currentValue === true;
+  const icon = <ComposerSpeedGlyph active={active} />;
+  const label = gt({ context: "response speed" })`Fast`;
+  const speed = current?.label ?? (active ? label : gt({ context: "response speed" })`Standard`);
+  const tooltip = gt`Speed: ${{ speed }}`;
+  const controlProps = { size: props.size, disabled: props.disabled };
+
+  const next = active ? standard : fast;
+  if (speedSelect && choices.length === 2 && standard && fast && next) {
+    return (
+      <SharedTooltipTrigger
+        render={
+          <ComposerControl
+            {...controlProps}
+            aria-label={label}
+            aria-pressed={active}
+            onClick={() => traits.changeSelect(speedSelect, next.id)}
+          />
+        }
+        label={tooltip}
+      >
+        {icon}
+      </SharedTooltipTrigger>
+    );
+  }
+  if (speedSelect && choices.length > 1) {
+    return (
+      <Menu>
+        <MenuTrigger render={<ComposerControl {...controlProps} aria-label={tooltip} />}>
+          {icon}
+        </MenuTrigger>
+        <MenuPopup side="top" align="end" {...composerFloatingLayerProps}>
+          <MenuRadioGroup
+            aria-label={speedSelect.label}
+            value={value ?? ""}
+            onValueChange={(nextValue: string) => {
+              if (nextValue !== value) traits.changeSelect(speedSelect, nextValue);
+            }}
+          >
+            {choices.map((choice) => (
+              <MenuRadioItem key={choice.id} value={choice.id} closeOnClick>
+                <span className="min-w-0 flex-1">
+                  {choice.label}
+                  {choice.description ? (
+                    <span className="block text-muted-foreground text-xs">
+                      {choice.description}
+                    </span>
+                  ) : null}
+                </span>
+                <MenuRadioItemIndicator />
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+    );
+  }
+  if (!fastToggle) return null;
   return (
-    <div
-      role="radiogroup"
-      aria-label={speedSelect?.label ?? fastToggle?.label}
-      className="flex rounded-lg bg-input/40 p-0.5"
+    <SharedTooltipTrigger
+      render={
+        <ComposerControl
+          {...controlProps}
+          aria-label={label}
+          aria-pressed={active}
+          onClick={() => traits.changeBoolean(fastToggle.id, !active)}
+        />
+      }
+      label={tooltip}
     >
-      {speedSelect
-        ? selectableProviderOptionChoices(speedSelect).map((option) => (
-            <SpeedSegment
-              key={option.id}
-              checked={option.id === traits.selectValue(speedSelect)}
-              label={option.label}
-              description={option.description}
-              onPick={() => traits.changeSelect(speedSelect, option.id)}
-            />
-          ))
-        : fastToggle
-          ? ([false, true] as const).map((value) => (
-              <SpeedSegment
-                key={String(value)}
-                checked={(fastToggle.currentValue === true) === value}
-                speed={value ? "Fast" : "Standard"}
-                label={
-                  value
-                    ? gt("Fast", { $context: "response speed" })
-                    : gt("Standard", { $context: "response speed" })
-                }
-                onPick={() => traits.changeBoolean(fastToggle.id, value)}
-              />
-            ))
-          : null}
-    </div>
+      {icon}
+    </SharedTooltipTrigger>
   );
 }
 
@@ -684,11 +713,14 @@ function PermissionsMenu(props: {
 }) {
   const gt = useGT();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const current = props.options.find((option) => option.mode === props.runtimeMode);
   if (!current) return null;
   const CurrentIcon = current.icon;
   return (
     <Menu
+      open={menuOpen}
+      onOpenChange={setMenuOpen}
       onOpenChangeComplete={(open) => {
         if (open) focusCheckedPermission(triggerRef.current);
       }}
@@ -699,7 +731,7 @@ function PermissionsMenu(props: {
             ref={triggerRef}
             type="button"
             data-composer-permissions-trigger
-            aria-label={gt("Permissions: {mode}", { mode: current.label })}
+            aria-label={gt`Permissions: ${{ mode: current.label }}`}
             className="ms-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-foreground/[0.09] data-popup-open:text-foreground"
           />
         }
@@ -708,7 +740,29 @@ function PermissionsMenu(props: {
         {current.label}
         <ChevronUpIcon aria-hidden="true" className="size-3" />
       </MenuTrigger>
-      <MenuPopup side="top" align="end" {...composerFloatingLayerProps}>
+      <MenuPopup
+        side="top"
+        align="end"
+        {...composerFloatingLayerProps}
+        onBlur={(event) => {
+          // Base UI skips focus-out dismissal when focus returns to the pre-open trigger.
+          if (
+            event.relatedTarget instanceof Node &&
+            !event.currentTarget.contains(event.relatedTarget) &&
+            !triggerRef.current?.contains(event.relatedTarget)
+          ) {
+            setMenuOpen(false);
+          }
+        }}
+        onKeyDown={(event) => {
+          const modified = event.shiftKey || event.altKey || event.ctrlKey || event.metaKey;
+          if (event.key !== "Tab" || modified) return;
+          // Tab past the last footer item hits the popover's guard and focuses its trigger.
+          event.preventDefault();
+          setMenuOpen(false);
+          triggerRef.current?.focus();
+        }}
+      >
         <ComposerPermissionsSection
           runtimeMode={props.runtimeMode}
           runtimeModeOptions={props.options}
@@ -719,25 +773,21 @@ function PermissionsMenu(props: {
   );
 }
 
-/** The model picker's footer: speed stays one click away, permissions sit one menu deeper. */
+/** The model picker footer holds Ultracode, permissions and comparison actions. */
 export function ComposerPickerFooter(props: {
   traits: TraitsSelectionInput | null;
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
-  /** Trailing actions, such as comparing with another model. */
-  children?: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
       {props.traits ? <UltracodeControl traits={props.traits} /> : null}
       <PermissionsMenu
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}
         onChange={props.onRuntimeModeChange}
       />
-      {props.children}
     </div>
   );
 }

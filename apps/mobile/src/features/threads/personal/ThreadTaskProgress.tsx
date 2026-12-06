@@ -45,12 +45,8 @@ export function ThreadTaskProgress({
         />
         <AppText className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
           {current
-            ? gt("Tasks {done}/{total} · {current}", {
-                done,
-                total: steps.length,
-                current: current.text,
-              })
-            : gt("Tasks {done}/{total}", { done, total: steps.length })}
+            ? gt`Tasks ${{ done }}/${{ total: steps.length }} · ${{ current: current.text }}`
+            : gt`Tasks ${{ done }}/${{ total: steps.length }}`}
         </AppText>
         <SymbolView
           name={expanded ? "chevron.up" : "chevron.down"}
@@ -70,10 +66,10 @@ export function ThreadTaskProgress({
                 className="text-sm text-foreground-muted"
                 accessibilityLabel={
                   step.status === "completed"
-                    ? gt("Completed")
+                    ? gt`Completed`
                     : step.status === "running"
-                      ? gt("In progress")
-                      : gt("Pending")
+                      ? gt`In progress`
+                      : gt`Pending`
                 }
               >
                 {step.status === "completed" ? "✓" : step.status === "running" ? "●" : "○"}

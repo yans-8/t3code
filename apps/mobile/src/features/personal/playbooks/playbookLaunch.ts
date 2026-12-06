@@ -75,28 +75,21 @@ export function modelPresetReadiness(
   if (resolveSelectableModelSelection(config, selection, projectId) === null) {
     return unavailable(
       m(
-        msg("{provider} is not ready. Check provider settings.", {
-          provider: provider.displayName ?? selection.instanceId,
-        }),
+        msg`${{ provider: provider.displayName ?? selection.instanceId }} is not ready. Check provider settings.`,
       ),
     );
   }
   if (provider.models.length > 0 && model === undefined) {
     return unavailable(
       m(
-        msg("{provider} no longer offers {model}.", {
-          provider: provider.displayName ?? selection.instanceId,
-          model: selection.model,
-        }),
+        msg`${{ provider: provider.displayName ?? selection.instanceId }} no longer offers ${{ model: selection.model }}.`,
       ),
     );
   }
   if (modelPresetHasStaleOptions(selection, descriptors)) {
     return unavailable(
       m(
-        msg("{model} no longer offers some of these settings. Update the preset.", {
-          model: model?.name ?? selection.model,
-        }),
+        msg`${{ model: model?.name ?? selection.model }} no longer offers some of these settings. Update the preset.`,
       ),
     );
   }
@@ -164,7 +157,7 @@ async function openDraft(input: {
       // A send on the wrong model would surprise; leave it for the user to look at.
       launch = "focus";
       Dialog.alert(
-        m(msg("{name} is using the current model", { name: input.presetOwner })),
+        m(msg`${{ name: input.presetOwner }} is using the current model`),
         readiness.reason ?? undefined,
       );
     }
@@ -200,7 +193,7 @@ export async function launchPlaybook(
   const project =
     (target.projectRef === null ? undefined : findProject(target.projectRef)) ?? fallbackProject;
   if (project === undefined) {
-    Dialog.alert(m(msg("Add a project to run {name}", { name: playbook.name })));
+    Dialog.alert(m(msg`Add a project to run ${{ name: playbook.name }}`));
     return null;
   }
   const preset =
@@ -236,7 +229,7 @@ export async function launchModelPreset(
         (candidate) => candidate.environmentId === environmentId && candidate.archivedAt == null,
       );
   if (project === undefined) {
-    Dialog.alert(m(msg("Add a project to use {name}", { name: preset.name })));
+    Dialog.alert(m(msg`Add a project to use ${{ name: preset.name }}`));
     return null;
   }
   return openDraft({ project, message: "", preset, presetOwner: preset.name, launch: "focus" });

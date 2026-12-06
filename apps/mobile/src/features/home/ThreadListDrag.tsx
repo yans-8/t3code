@@ -1,6 +1,6 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
 import * as Haptics from "../../lib/appHaptics";
-import { msg, useMessages } from "gt-react-native";
+import { msg, useMessages, type Msg } from "gt-react-native";
 import {
   useEffect,
   useMemo,
@@ -44,12 +44,12 @@ const DOCK_SECTIONS: readonly ThreadListDockSection[] = PERSONAL_SHELL
   ? ["pinned", "active", "snoozed", "archive"]
   : ["pinned", "active", "snoozed", "settled"];
 
-const sectionLabels: Record<ThreadListDockSection, string> = {
-  pinned: msg("Pinned", { $context: "thread list section" }),
-  active: msg("Active", { $context: "thread list section" }),
-  snoozed: msg("Snoozed", { $context: "thread list section" }),
-  settled: msg("Settled", { $context: "thread list section" }),
-  archive: msg("Archive", { $context: "verb, thread action" }),
+const sectionLabels: Record<ThreadListDockSection, string | Msg> = {
+  pinned: msg({ context: "thread list section" })`Pinned`,
+  active: msg({ context: "thread list section" })`Active`,
+  snoozed: msg({ context: "thread list section" })`Snoozed`,
+  settled: msg({ context: "thread list section" })`Settled`,
+  archive: msg({ context: "verb, thread action" })`Archive`,
 };
 
 const REMOVE_FROM_FOLDER_LABEL = msg("Remove from folder");

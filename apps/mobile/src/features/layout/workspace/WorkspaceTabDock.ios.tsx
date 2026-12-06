@@ -210,7 +210,7 @@ function PersonalPhoneDock(props: {
             <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Search threads")}
+                accessibilityLabel={gt`Search threads`}
                 onPress={props.onSearch}
                 className="size-11 items-center justify-center active:opacity-70"
               >
@@ -284,7 +284,7 @@ function PersonalPhoneDock(props: {
           {props.onCompose ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("New chat")}
+              accessibilityLabel={gt`New chat`}
               className="items-center justify-center active:opacity-70"
               style={{ width: composeWidth, height: PHONE_DOCK_HEIGHT }}
               onPress={props.onCompose}

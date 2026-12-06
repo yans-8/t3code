@@ -94,7 +94,7 @@ function SaveStatus({ env, job }: { env: EnvironmentId; job: ContextJob }) {
             const updated = await updateSettings({ environmentId: env, input: { patch } });
             if (updated._tag !== "Success") throw squashAtomCommandFailure(updated);
             if (!updated.value.projectSettingsOverrides[job.projectId]?.projectContextPath) {
-              throw new Error(gt("The host did not save the project context path."));
+              throw new Error(gt`The host did not save the project context path.`);
             }
           }
         }
@@ -112,32 +112,32 @@ function SaveStatus({ env, job }: { env: EnvironmentId; job: ContextJob }) {
         if (result._tag !== "Success") throw squashAtomCommandFailure(result);
         return result.value;
       },
-      (error) => errorDisplayMessage(error, messages) ?? gt("Could not save project context."),
+      (error) => errorDisplayMessage(error, messages) ?? gt`Could not save project context.`,
     );
   };
   const status = busy
-    ? gt("Saving project context…")
+    ? gt`Saving project context…`
     : job.message === "not_configured"
-      ? gt("The project has no context file configured.")
+      ? gt`The project has no context file configured.`
       : job.message === "updated"
-        ? gt("Project context saved")
+        ? gt`Project context saved`
         : job.message === "unchanged"
-          ? gt("Project context unchanged")
+          ? gt`Project context unchanged`
           : job.message === "failed" || !job.message
-            ? gt("Project context was not updated")
+            ? gt`Project context was not updated`
             : job.message;
   return (
     <View className="gap-1 px-3 py-2">
       <AppText textRole="footnote">
         {job.archived
-          ? gt("New thread ready · original archived")
-          : gt("New thread ready · original still active")}
+          ? gt`New thread ready · original archived`
+          : gt`New thread ready · original still active`}
       </AppText>
       <AppText textRole="footnote">
-        {job.review && !busy ? gt("Review project updates") : status}
+        {job.review && !busy ? gt`Review project updates` : status}
       </AppText>
       {job.finished ? (
-        <Button label={gt("Dismiss")} onPress={() => dismissJob(env, job.target)} size="compact" />
+        <Button label={gt`Dismiss`} onPress={() => dismissJob(env, job.target)} size="compact" />
       ) : (
         !busy && (
           <Button
@@ -145,10 +145,10 @@ function SaveStatus({ env, job }: { env: EnvironmentId; job: ContextJob }) {
             size="compact"
             label={
               job.review
-                ? gt("Review updates")
+                ? gt`Review updates`
                 : offerDefault
-                  ? gt("Use project CONTEXT.md")
-                  : gt("Retry context save")
+                  ? gt`Use project CONTEXT.md`
+                  : gt`Retry context save`
             }
             onPress={() => {
               if (!job.review) return submit();
@@ -162,7 +162,7 @@ function SaveStatus({ env, job }: { env: EnvironmentId; job: ContextJob }) {
       )}
       {open && job.review && (
         <Sheet
-          title={gt("Review project updates")}
+          title={gt`Review project updates`}
           onClose={() => setOpen(false)}
           dismissDisabled={busy}
         >
@@ -174,7 +174,7 @@ function SaveStatus({ env, job }: { env: EnvironmentId; job: ContextJob }) {
                 <View key={i} className="gap-2 py-3">
                   <AppText>{update}</AppText>
                   <Menu
-                    accessibilityLabel={gt("Project for update {number}", { number: i + 1 })}
+                    accessibilityLabel={gt`Project for update ${{ number: i + 1 }}`}
                     actions={job.review!.destinations.map((d) => ({
                       id: d.projectId,
                       title: d.title,
@@ -195,11 +195,11 @@ function SaveStatus({ env, job }: { env: EnvironmentId; job: ContextJob }) {
                         ? [
                             destination.title,
                             destination.path,
-                            destination.createProject ? gt("Create project") : null,
+                            destination.createProject ? gt`Create project` : null,
                           ]
                             .filter(Boolean)
                             .join(" · ")
-                        : gt("Choose project")}
+                        : gt`Choose project`}
                     </AppText>
                   </Menu>
                 </View>
@@ -209,7 +209,7 @@ function SaveStatus({ env, job }: { env: EnvironmentId; job: ContextJob }) {
             <Button
               disabled={!operate || !write || !valid || busy}
               loading={busy}
-              label={job.assignments ? gt("Retry context save") : gt("Save project context")}
+              label={job.assignments ? gt`Retry context save` : gt`Save project context`}
               onPress={() => {
                 if (valid) submit(selected as readonly ProjectId[]);
               }}

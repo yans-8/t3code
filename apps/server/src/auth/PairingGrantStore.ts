@@ -341,6 +341,7 @@ const toPairingLink = (row: AuthPairingLinks.AuthPairingLinkRecord): AuthPairing
       }
     : {}),
 });
+export const DESKTOP_BOOTSTRAP_SUBJECT = "desktop-bootstrap";
 const DESKTOP_BOOTSTRAP_TTL_HOURS = Duration.hours(24);
 const DEV_STARTUP_TTL_HOURS = Duration.hours(24);
 const PAIRING_TOKEN_REJECTION_LIMIT =
@@ -416,7 +417,7 @@ const make = Effect.gen(function* () {
     yield* seedGrant(config.desktopBootstrapToken, {
       method: "desktop-bootstrap",
       scopes: AuthAdministrativeClientScopes,
-      subject: "desktop-bootstrap",
+      subject: DESKTOP_BOOTSTRAP_SUBJECT,
       expiresAt: DateTime.add(now, {
         milliseconds: Duration.toMillis(DESKTOP_BOOTSTRAP_TTL_HOURS),
       }),
@@ -537,7 +538,7 @@ const make = Effect.gen(function* () {
         return {
           method: "desktop-bootstrap",
           scopes: AuthAdministrativeClientScopes,
-          subject: "desktop-bootstrap",
+          subject: DESKTOP_BOOTSTRAP_SUBJECT,
           expiresAt: DateTime.add(now, {
             milliseconds: DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS,
           }),

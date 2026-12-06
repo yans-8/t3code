@@ -19,6 +19,10 @@ const { registered, registerMock, unregisterMock, focusedWindowMock, hideMock } 
   };
 });
 
+vi.mock("./captureSource.ts", () => ({
+  readCaptureSource: async () => "https://example.test/invoice",
+}));
+
 vi.mock("electron", () => ({
   app: { hide: hideMock },
   BrowserWindow: { getFocusedWindow: focusedWindowMock },
@@ -170,6 +174,8 @@ it.effect("toggles the capture window and hands focus back on macOS", () =>
     yield* Effect.yieldNow;
     assert.equal(windows.length, 1);
     const window = windows[0]!;
+    assert.equal(yield* capture.sourceFor(window.webContents.id), "https://example.test/invoice");
+    assert.equal(yield* capture.sourceFor(87), null);
     assert.equal(window.loadedUrl, "t3code://app/#/capture");
     assert.equal(window.options.type, "panel");
     assert.deepEqual(

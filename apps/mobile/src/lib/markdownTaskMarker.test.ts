@@ -13,11 +13,9 @@ describe("Markdown reader checkboxes", () => {
   it("maps a tap after a table and in a later chunk to exactly the authored marker", () => {
     const original =
       "\uFEFF---\r\ntitle: Example\r\n---\r\n# First\r\n- [ ] Same\r\n\r\n## Second\r\n- [ ] Same\r\n\r\n| Name | Value |\r\n| --- | --- |\r\n| A | B |\r\n\r\n- [ ] Same [link][ref]\r\n\r\n[ref]: https://example.com\r\n";
-    const { chunks, definitions } = splitMarkdown(
-      maskMarkdownFrontmatter(original),
-      undefined,
-      true,
-    );
+    const { chunks, definitions } = splitMarkdown(maskMarkdownFrontmatter(original), undefined, {
+      splitAtHeadings: true,
+    });
     const index = chunks.findIndex((chunk) => chunk.text.includes("| Name | Value |"));
     expect(index).toBeGreaterThan(0);
     const chunk = chunks[index]!;

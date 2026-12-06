@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { decodeStoredShellSnapshot } from "../connection/shell-cache-decoding";
+import { decodeStoredShellSnapshot } from "@t3tools/client-runtime/state/shell";
 
 import * as MobileDatabase from "../persistence/mobile-database";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";

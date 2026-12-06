@@ -14,6 +14,12 @@ import { readEnvironment } from "../state/environments";
 import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
 
+export type ReadingPlayback = (() => void) & {
+  setPaused?: (paused: boolean) => void;
+  /** Changes the speed of what is still to be read, from the current chunk on. */
+  setSpeed?: (speed: number) => void;
+};
+
 let warnedFallback = false;
 
 /** The host has a reading voice command and this client may run it. */
@@ -42,13 +48,17 @@ export function speakWithReadingCommand(input: {
   readonly environmentId: EnvironmentId;
   readonly chunks: readonly string[];
   readonly speed: number;
+  readonly onStart?: (() => void) | undefined;
   readonly onEnd: () => void;
-  readonly fallback: (text: string, onEnd: () => void) => () => void;
-}): () => void {
+  readonly fallback: (text: string, onEnd: () => void) => ReadingPlayback;
+}): ReadingPlayback {
   const { chunks } = input;
   let stopped = false;
   let audio: HTMLAudioElement | null = null;
-  let stopFallback: (() => void) | null = null;
+  let stopFallback: ReadingPlayback | null = null;
+  let paused = false;
+  let speed = input.speed;
+  let pendingFallback: number | null = null;
   const urls = new Set<string>();
   const requests = new Map<number, Promise<string | null>>();
 
@@ -56,6 +66,7 @@ export function speakWithReadingCommand(input: {
     if (audio) {
       audio.onended = null;
       audio.onerror = null;
+      audio.onplaying = null;
       audio.pause();
       audio = null;
     }
@@ -109,7 +120,12 @@ export function speakWithReadingCommand(input: {
   const fallBack = (index: number) => {
     if (stopped) return;
     release();
+    if (paused) {
+      pendingFallback = index;
+      return;
+    }
     stopFallback = input.fallback(chunks.slice(index).join(" "), finish);
+    if (speed !== input.speed) stopFallback.setSpeed?.(speed);
   };
 
   const play = (index: number) => {
@@ -126,6 +142,8 @@ export function speakWithReadingCommand(input: {
       }
       if (index + 1 < chunks.length) void render(index + 1);
       const element = new Audio(url);
+      // Chunks are rendered at the starting speed; a later change plays them faster or slower.
+      element.playbackRate = speed / input.speed;
       audio = element;
       let settled = false;
       const settle = (next: () => void) => {
@@ -138,15 +156,50 @@ export function speakWithReadingCommand(input: {
       };
       element.onended = () => settle(() => play(index + 1));
       element.onerror = () => settle(() => fallBack(index));
-      element.play().catch(() => settle(() => fallBack(index)));
+      if (input.onStart !== undefined) {
+        element.onplaying = () => {
+          if (audio === element && !stopped) input.onStart?.();
+        };
+      }
+      if (!paused)
+        void element.play().catch(() => {
+          if (!paused) settle(() => fallBack(index));
+        });
     });
   };
 
   play(0);
-  return () => {
-    stopped = true;
-    release();
-    stopFallback?.();
-    stopFallback = null;
-  };
+  return Object.assign(
+    () => {
+      stopped = true;
+      release();
+      stopFallback?.();
+      stopFallback = null;
+    },
+    {
+      setPaused: (value: boolean) => {
+        if (stopped || paused === value) return;
+        paused = value;
+        if (stopFallback) stopFallback.setPaused?.(value);
+        else if (!value && pendingFallback !== null) {
+          const index = pendingFallback;
+          pendingFallback = null;
+          fallBack(index);
+        } else if (audio) {
+          const element = audio;
+          if (value) element.pause();
+          else
+            void element.play().catch(() => {
+              if (!paused && audio === element) element.dispatchEvent(new Event("error"));
+            });
+        }
+      },
+      setSpeed: (value: number) => {
+        if (stopped) return;
+        speed = value;
+        if (stopFallback) stopFallback.setSpeed?.(value);
+        else if (audio) audio.playbackRate = value / input.speed;
+      },
+    },
+  );
 }

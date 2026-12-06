@@ -11,7 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { MAX_THREAD_FOLDERS, type ThreadFolder } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 
 import { requestThreadFolderName } from "../components/ThreadFolderNameDialog";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -97,16 +97,22 @@ export function useThreadFolders() {
       title:
         target === null
           ? m(
-              msg(
-                "{count, plural, one {Removed {count} thread from its folder} other {Removed {count} threads from their folders}}",
+              msg`${plural(
                 { count },
-              ),
+                {
+                  one: part`Removed ${{ count }} thread from its folder`,
+                  other: part`Removed ${{ count }} threads from their folders`,
+                },
+              )}`,
             )
           : m(
-              msg(
-                "{count, plural, one {Moved {count} thread to {name}} other {Moved {count} threads to {name}}}",
-                { count, name: target.name },
-              ),
+              msg`${plural(
+                { count },
+                {
+                  one: part`Moved ${{ count }} thread to ${{ name: target.name }}`,
+                  other: part`Moved ${{ count }} threads to ${{ name: target.name }}`,
+                },
+              )}`,
             ),
       actionProps: {
         children: m(msg("Undo")),
@@ -162,6 +168,19 @@ export function useThreadFolders() {
     );
   };
 
+  const reorderFolders = (fromId: string, toId: string, placement: "before" | "after") => {
+    if (fromId === toId) return false;
+    const before = currentFolders();
+    const folder = before.find((candidate) => candidate.id === fromId);
+    const next = before.filter((candidate) => candidate.id !== fromId);
+    const targetIndex = next.findIndex((candidate) => candidate.id === toId);
+    if (folder === undefined || targetIndex === -1) return false;
+    next.splice(targetIndex + (placement === "after" ? 1 : 0), 0, folder);
+    if (next.every((candidate, index) => candidate === before[index])) return false;
+    writeFolders(next);
+    return true;
+  };
+
   // Threads keep the deleted folder's tag, which matches nothing, so Undo brings every
   // member back, archived and unloaded ones included.
   const deleteFolder = (folderId: string) => {
@@ -172,7 +191,7 @@ export function useThreadFolders() {
     writeFolders(before.filter((candidate) => candidate.id !== folderId));
     toastManager.add({
       type: "success",
-      title: m(msg("Deleted folder {name}", { name: folder.name })),
+      title: m(msg`Deleted folder ${{ name: folder.name }}`),
       description: m(msg("Its threads are back in their usual places.")),
       actionProps: {
         children: m(msg("Undo")),
@@ -193,6 +212,7 @@ export function useThreadFolders() {
     createFolder,
     createFolderWithThreads,
     renameFolder,
+    reorderFolders,
     deleteFolder,
   };
 }

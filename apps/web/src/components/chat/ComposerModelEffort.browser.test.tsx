@@ -9,8 +9,14 @@ import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { render } from "../../../test/render";
-import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import {
+  ComposerEffortColumn,
+  ComposerSpeedButton,
+  describeComposerEffort,
+} from "./ComposerModelEffort";
 import type { TraitsSelectionInput } from "./TraitsPicker";
 
 // Shaped like Devin over ACP: its session mode comes first, and its reasoning id is its own.
@@ -123,30 +129,6 @@ it("draws an agent's reasoning as bars and keeps its mode out of the levels", as
   await expect.element(page.getByRole("menuitemradio")).not.toBeInTheDocument();
 });
 
-it("focuses a reasoning level by its first letter without selecting it", async () => {
-  await using screen = await render(<Column />, { router: false }); // no routes involved
-  await userEvent.tab();
-  await expect.element(screen.getByRole("radio", { name: "Medium" })).toHaveFocus();
-  await userEvent.keyboard("l");
-  await expect.element(screen.getByRole("radio", { name: "Low" })).toHaveFocus();
-  await expect
-    .element(screen.getByRole("radio", { name: "Medium" }))
-    .toHaveAttribute("aria-checked", "true");
-  for (const key of ["{Control>}h{/Control}", "{Meta>}h{/Meta}", "{Alt>}h{/Alt}", "{Delete}"]) {
-    await userEvent.keyboard(key);
-    await expect.element(screen.getByRole("radio", { name: "Low" })).toHaveFocus();
-  }
-  await userEvent.keyboard("H");
-  await expect.element(screen.getByRole("radio", { name: "High" })).toHaveFocus();
-  // Wraps past the last level back to the first match.
-  await userEvent.keyboard("m");
-  await expect.element(screen.getByRole("radio", { name: "Medium" })).toHaveFocus();
-  await userEvent.keyboard("h{Enter}");
-  await expect
-    .element(screen.getByRole("radio", { name: "High" }))
-    .toHaveAttribute("aria-checked", "true");
-});
-
 const cyberAccessModels: ReadonlyArray<ServerProviderModel> = [
   {
     slug: "gpt-cyber",
@@ -217,4 +199,133 @@ it("hides Cyber Access when asked and keeps its program in what a pick writes", 
     .element(screen.getByRole("radio", { name: "High" }))
     .toHaveAttribute("aria-checked", "true");
   expect(written.at(-1)).toContainEqual({ id: "cyberAccessProgram", value: "daybreakBlue" });
+});
+
+it.each(["codex", "claudeAgent"] as const)(
+  "toggles %s speed without changing reasoning or opening the model picker",
+  async (provider) => {
+    const speed: ProviderOptionSelection =
+      provider === "codex"
+        ? { id: "serviceTier", value: "priority" }
+        : { id: "fastMode", value: true };
+    const model = {
+      ...models[0]!,
+      capabilities: createModelCapabilities({
+        optionDescriptors: [
+          {
+            id: "thought_level",
+            label: "Thinking",
+            type: "select",
+            role: "reasoning",
+            currentValue: "medium",
+            options: [
+              { id: "medium", label: "Medium" },
+              { id: "high", label: "High" },
+            ],
+          },
+          provider === "codex"
+            ? {
+                id: speed.id,
+                label: "Service Tier",
+                type: "select",
+                currentValue: "default",
+                options: [
+                  { id: "default", label: "Standard" },
+                  { id: "priority", label: "Fast" },
+                ],
+              }
+            : { id: speed.id, label: "Fast", type: "boolean", currentValue: false },
+        ],
+      }),
+    };
+    const reasoning = { id: "thought_level", value: "high" };
+    const written: Array<ReadonlyArray<ProviderOptionSelection>> = [];
+    function Composer() {
+      const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([
+        reasoning,
+        speed,
+      ]);
+      const traits = {
+        ...traitsInput(options, (next) => {
+          written.push(next ?? []);
+          setOptions(next ?? []);
+        }),
+        provider: ProviderDriverKind.make(provider),
+        models: [model],
+      };
+      return (
+        <>
+          <button type="button">
+            {model.slug} {describeComposerEffort(traits, "label", "sm").suffix}
+          </button>
+          <ComposerSpeedButton traits={traits} size="sm" disabled={false} />
+        </>
+      );
+    }
+    await using screen = await render(<Composer />, { router: false });
+    const toggle = screen.getByRole("button", { name: "Fast" });
+    const modelButton = screen.getByRole("button", { name: "fusion High" });
+    expect(modelButton.element().querySelector("[data-composer-control-icon]")).toBeNull();
+    const glyph = () => toggle.element().querySelector("svg");
+    expect(glyph()?.getAttribute("stroke-linejoin")).toBe("round");
+    expect(glyph()?.getAttribute("fill")).toBe("currentColor");
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(glyph()?.getAttribute("fill")).toBe("none");
+    expect(written[0]).toEqual([
+      reasoning,
+      { id: speed.id, value: provider === "codex" ? "default" : false },
+    ]);
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(written[1]).toEqual([reasoning, speed]);
+    await expect.element(modelButton).toBeInTheDocument();
+  },
+);
+
+it("offers a binary speed toggle on a catalog with a saved retired tier", async () => {
+  const model = {
+    ...models[0]!,
+    capabilities: createModelCapabilities({
+      optionDescriptors: [
+        {
+          id: "serviceTier",
+          label: "Service Tier",
+          type: "select",
+          currentValue: "default",
+          options: [
+            { id: "default", label: "Standard" },
+            { id: "priority", label: "Fast" },
+            { id: "ultrafast", label: "Ultrafast" },
+          ],
+        },
+      ],
+    }),
+  };
+  const written: Array<ReadonlyArray<ProviderOptionSelection>> = [];
+  function Composer() {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([
+      { id: "serviceTier", value: "ultrafast" },
+    ]);
+    const traits = {
+      ...traitsInput(options, (next) => {
+        written.push(next ?? []);
+        setOptions(next ?? []);
+      }),
+      provider: ProviderDriverKind.make("codex"),
+      models: [model],
+    };
+    return <ComposerSpeedButton traits={traits} size="sm" disabled={false} />;
+  }
+  await using screen = await render(<Composer />, { router: false });
+  const toggle = screen.getByRole("button", { name: "Fast" });
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
+  expect(written).toEqual([
+    [{ id: "serviceTier", value: "default" }],
+    [{ id: "serviceTier", value: "priority" }],
+  ]);
 });

@@ -114,9 +114,7 @@ export function SessionRequests({ shell }: { readonly shell: EnvironmentThreadSh
         )
         .map((child) => (
           <View key={JSON.stringify([child.environmentId, child.id])} className="gap-2">
-            <AppText textRole="headline">
-              {gt("Request from {thread}", { thread: child.title })}
-            </AppText>
+            <AppText textRole="headline">{gt`Request from ${{ thread: child.title }}`}</AppText>
             <RequestControls shell={child} />
           </View>
         ))}

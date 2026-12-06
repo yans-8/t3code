@@ -21,11 +21,13 @@ import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
-import { applyThreadMenuLayout } from "@t3tools/client-runtime/personal/thread-menu-layout";
 import {
+  applyThreadMenuLayout,
+  buildCustomizeThreadMenuItem,
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
+  THREAD_MENU_SETTINGS_DESTINATION,
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
@@ -35,6 +37,9 @@ import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { m } from "../i18n/messages";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
+import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
+import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
@@ -98,7 +103,7 @@ export async function archiveThreadWithConfirmation(input: {
   }
   if (input.confirm) {
     const confirmed = await settlePromise(() =>
-      api.dialogs.confirm(m(msg('Archive thread "{title}"?', { title: thread.title }))),
+      api.dialogs.confirm(m(msg`Archive thread "${{ title: thread.title }}"?`)),
     );
     if (confirmed._tag === "Failure" || !confirmed.value) return;
   }
@@ -174,7 +179,7 @@ export function useThreadActionMenu(input: {
   });
 
   /** The thread's menu as of now, and a runner for its actions. Null until the thread loads. */
-  const readMenu = () => {
+  const readMenu = ({ includeHiddenSlots = false }: { includeHiddenSlots?: boolean } = {}) => {
     if (threadRef === null) return null;
     const thread = readThreadShell(threadRef);
     if (!thread) return null;
@@ -207,6 +212,12 @@ export function useThreadActionMenu(input: {
       supports,
       snoozePresets,
       canShareWithGuest,
+      canMoveWorkspace:
+        thread.lineage.relationshipToParent !== "subagent" &&
+        threadCanStartHandoff(thread.handoff) &&
+        readCanMoveThreadWorkspace(threadRef.environmentId),
+      canContinueElsewhere:
+        threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       canOpenSessionMode: true,
       continueInNewThread:
@@ -345,6 +356,12 @@ export function useThreadActionMenu(input: {
         case "mark-unread":
           markThreadUnread(threadRef);
           return;
+        case "move-workspace":
+          openThreadWorkspaceDialog(threadRef, "project");
+          return;
+        case "continue-elsewhere":
+          openThreadHandoffDialog(threadRef);
+          return;
         case "share-guest":
           openGuestShareDialog(threadRef);
           return;
@@ -404,7 +421,7 @@ export function useThreadActionMenu(input: {
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
-                  m(msg('Delete thread "{title}"?', { title: thread.title })),
+                  m(msg`Delete thread "${{ title: thread.title }}"?`),
                   m(msg("This permanently clears conversation history for this thread.")),
                 ].join("\n"),
                 { variant: "destructive" },
@@ -427,7 +444,15 @@ export function useThreadActionMenu(input: {
           return;
       }
     };
-    return { items, run };
+    return {
+      items: applyThreadMenuLayout(
+        items,
+        includeHiddenSlots && threadMenuLayout?.hidden.length
+          ? { order: threadMenuLayout.order, hidden: [] }
+          : threadMenuLayout,
+      ),
+      run,
+    };
   };
 
   const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {
@@ -443,10 +468,14 @@ export function useThreadActionMenu(input: {
         return;
       }
       const clicked = await settlePromise(() =>
-        api.contextMenu.show(applyThreadMenuLayout(menu.items, threadMenuLayout), position, source),
+        api.contextMenu.show([...menu.items, buildCustomizeThreadMenuItem()], position, source),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
-      await menu.run(clicked.value);
+      if (clicked.value === "customize-menu") {
+        void router.navigate(THREAD_MENU_SETTINGS_DESTINATION);
+      } else {
+        await menu.run(clicked.value);
+      }
     })();
   };
 

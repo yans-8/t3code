@@ -22,7 +22,7 @@ export function isSuperhumanReceiptTool(name: string | null) {
   return name !== null && TOOL.test(name);
 }
 
-function emailBodyToPlainText(body: string): string {
+export function emailBodyToPlainText(body: string): string {
   return body
     .replace(/\r\n?/g, "\n")
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")

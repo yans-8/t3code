@@ -19,7 +19,7 @@ export function NeedsYouSidebarSection() {
       {queue.length > 0 ? (
         <View className="flex-row items-baseline gap-2 px-5 pb-1 pt-2">
           <Text className="font-t3-bold text-sm text-foreground">
-            {gt("Needs you", { $context: "sidebar section of threads waiting on the user" })}
+            {gt({ context: "sidebar section of threads waiting on the user" })`Needs you`}
           </Text>
           <Text className="text-sm text-foreground-muted">{String(queue.length)}</Text>
         </View>

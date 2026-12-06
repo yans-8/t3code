@@ -47,20 +47,20 @@ export function LiveVoicePill(props: {
   if (props.status === "off" || props.status === "failed") return null;
   const label =
     props.status === "connecting"
-      ? gt("Connecting…")
+      ? gt`Connecting…`
       : props.status === "ending"
-        ? gt("Ending…")
+        ? gt`Ending…`
         : props.status === "speaking"
-          ? gt("Speaking", { $context: "live voice status, the voice is talking" })
+          ? gt({ context: "live voice status, the voice is talking" })`Speaking`
           : props.status === "agent-working"
             ? props.standby
-              ? gt("Agent working · Standby")
-              : gt("Agent working")
+              ? gt`Agent working · Standby`
+              : gt`Agent working`
             : props.status === "standby"
-              ? gt("Standby", { $context: "live voice status, paused until someone speaks" })
+              ? gt({ context: "live voice status, paused until someone speaks" })`Standby`
               : props.muted
-                ? gt("Muted", { $context: "live voice status, microphone off" })
-                : gt("Listening", { $context: "live voice status" });
+                ? gt({ context: "live voice status, microphone off" })`Muted`
+                : gt({ context: "live voice status" })`Listening`;
   const live =
     props.status === "listening" ||
     props.status === "standby" ||
@@ -85,7 +85,7 @@ export function LiveVoicePill(props: {
       <View
         accessibilityRole="summary"
         accessibilityLiveRegion="polite"
-        accessibilityLabel={gt("Live voice: {status}", { status: label })}
+        accessibilityLabel={gt`Live voice: ${{ status: label }}`}
         className="min-h-11 flex-row items-center gap-1 rounded-full border border-border bg-card pl-3 pr-1"
       >
         {live ? (
@@ -117,7 +117,7 @@ export function LiveVoicePill(props: {
         {live ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={props.muted ? gt("Unmute microphone") : gt("Mute microphone")}
+            accessibilityLabel={props.muted ? gt`Unmute microphone` : gt`Mute microphone`}
             accessibilityState={{ selected: props.muted }}
             hitSlop={6}
             onPress={props.onToggleMute}
@@ -132,7 +132,7 @@ export function LiveVoicePill(props: {
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("End live voice")}
+          accessibilityLabel={gt`End live voice`}
           hitSlop={6}
           onPress={props.onStop}
           className="size-10 items-center justify-center rounded-full active:opacity-70"
@@ -143,9 +143,9 @@ export function LiveVoicePill(props: {
       {captions.length > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Live voice captions")}
+          accessibilityLabel={gt`Live voice captions`}
           accessibilityHint={
-            expanded ? gt("Shows only the newest line") : gt("Shows the last few lines")
+            expanded ? gt`Shows only the newest line` : gt`Shows the last few lines`
           }
           accessibilityState={{ expanded }}
           onPress={() => setExpanded((value) => !value)}
@@ -165,8 +165,8 @@ export function LiveVoicePill(props: {
             >
               <Text className="font-t3-medium text-xs text-foreground-secondary">
                 {caption.speaker === "user"
-                  ? gt("You")
-                  : gt("Voice", { $context: "live voice speaker" })}
+                  ? gt`You`
+                  : gt({ context: "live voice speaker" })`Voice`}
                 {"  "}
               </Text>
               {caption.text}

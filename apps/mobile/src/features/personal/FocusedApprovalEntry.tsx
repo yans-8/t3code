@@ -48,7 +48,7 @@ export function FocusedApprovalEntry({
     (target.ref.environmentId !== next.ref.environmentId ||
       target.ref.threadId !== next.ref.threadId ||
       target.draft.taskId !== next.draft.taskId);
-  const label = gt("Review email to {recipient}", { recipient: shown.draft.to.join(", ") });
+  const label = gt`Review email to ${{ recipient: shown.draft.to.join(", ") }}`;
   return (
     <>
       {showEntry !== false ? (
@@ -132,7 +132,7 @@ export function FocusedApprovalSheet({
           >
             <SymbolView name="chevron.left" size={14} tintColorClassName="accent-foreground" />
             <AppText className="min-w-0 shrink font-t3-semibold text-sm text-foreground">
-              {gt("Return to {thread}", { thread: originTitle })}
+              {gt`Return to ${{ thread: originTitle }}`}
             </AppText>
           </Pressable>
           {onReviewNext ? (
@@ -141,9 +141,7 @@ export function FocusedApprovalSheet({
               onPress={onReviewNext}
               className="min-h-11 flex-row items-center gap-2 py-1 active:opacity-70"
             >
-              <AppText className="font-t3-semibold text-sm text-primary">
-                {gt("Review next")}
-              </AppText>
+              <AppText className="font-t3-semibold text-sm text-primary">{gt`Review next`}</AppText>
               <SymbolView name="chevron.right" size={14} tintColorClassName="accent-primary" />
             </Pressable>
           ) : null}

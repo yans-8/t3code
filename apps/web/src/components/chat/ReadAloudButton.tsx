@@ -1,9 +1,14 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { SquareIcon, Volume2Icon } from "lucide-react";
+import { PauseIcon, PlayIcon, SquareIcon, Volume2Icon } from "lucide-react";
 
-import { toggleReadingReply } from "../../speech/readAloud";
-import { replyProse } from "../../speech/voiceConversation";
+import {
+  readingKeyForReply,
+  toggleReadingReply,
+  toggleReadingPause,
+  useReadingPause,
+} from "../../speech/readAloud";
+import { replyProse } from "../../speech/replySpeech";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -20,23 +25,44 @@ export function ReadAloudButton({
   reading: boolean;
 }) {
   const gt = useGT();
-  const label = reading ? gt("Stop reading") : gt("Read aloud");
+  const key = readingKeyForReply(threadRef, itemId);
+  const paused = useReadingPause(key);
+  const pauseLabel = paused ? gt`Resume reading` : gt`Pause reading`;
+  const label = reading ? gt`Stop reading` : gt`Read aloud`;
   const Icon = reading ? SquareIcon : Volume2Icon;
   return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost-muted"
-          aria-label={label}
-          aria-pressed={reading}
-          onClick={() => toggleReadingReply(threadRef, itemId, replyProse(text))}
-        />
-      }
-      label={label}
-    >
-      <Icon className="size-3" />
-    </SharedTooltipTrigger>
+    <>
+      {reading && paused !== null && (
+        <SharedTooltipTrigger
+          label={pauseLabel}
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              aria-label={pauseLabel}
+              onClick={() => toggleReadingPause(key)}
+            />
+          }
+        >
+          {paused ? <PlayIcon className="size-3" /> : <PauseIcon className="size-3" />}
+        </SharedTooltipTrigger>
+      )}
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            aria-label={label}
+            aria-pressed={reading}
+            onClick={() => toggleReadingReply(threadRef, itemId, replyProse(text))}
+          />
+        }
+        label={label}
+      >
+        <Icon className="size-3" />
+      </SharedTooltipTrigger>
+    </>
   );
 }

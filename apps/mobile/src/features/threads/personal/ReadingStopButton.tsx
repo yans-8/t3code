@@ -34,11 +34,11 @@ export function ReadingStopButton(_props: { readonly threadKey?: string; readonl
       <View className="min-h-11 flex-row items-center gap-1 rounded-full border border-border bg-card pl-3 pr-1">
         <SymbolView name="headphones" size={14} tintColorClassName="accent-foreground-secondary" />
         <Text className="px-1 font-t3-medium text-xs text-foreground">
-          {reading.paused ? gt("Paused") : gt("Reading")}
+          {reading.paused ? gt`Paused` : gt`Reading`}
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={reading.paused ? gt("Resume reading") : gt("Pause reading")}
+          accessibilityLabel={reading.paused ? gt`Resume reading` : gt`Pause reading`}
           onPress={() => {
             void Haptics.selectionAsync();
             togglePauseReading();
@@ -53,7 +53,7 @@ export function ReadingStopButton(_props: { readonly threadKey?: string; readonl
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Reading speed {speed}", { speed: formatSpeed(reading.speed) })}
+          accessibilityLabel={gt`Reading speed ${{ speed: formatSpeed(reading.speed) }}`}
           onPress={() => {
             void Haptics.selectionAsync();
             cycleReadingSpeed();
@@ -66,7 +66,7 @@ export function ReadingStopButton(_props: { readonly threadKey?: string; readonl
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Stop reading")}
+          accessibilityLabel={gt`Stop reading`}
           onPress={() => {
             void Haptics.selectionAsync();
             stopReading();

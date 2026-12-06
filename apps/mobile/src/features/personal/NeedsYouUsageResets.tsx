@@ -56,7 +56,7 @@ export function NeedsYouUsageResets({ visible }: { readonly visible: boolean }) 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityHint={gt("Opens usage limits")}
+      accessibilityHint={gt`Opens usage limits`}
       className="px-5 py-2 active:opacity-70"
       onPress={() => openSettings(navigation, "SettingsUsage")}
     >

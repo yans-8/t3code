@@ -49,6 +49,18 @@ export function exhaustedUsageWindow(
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
+    case "antigravity": {
+      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
+      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
+      return exhausted.find((window) => {
+        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+        return (
+          pool === undefined ||
+          family === undefined ||
+          (pool === "gemini") === (family === "gemini")
+        );
+      });
+    }
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
       const hasPlanWindows = windows.some(
@@ -352,36 +364,40 @@ function agyAccountFingerprint(source: UsageLimitSourceSnapshot): string | null 
 }
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
-  const readings = [...presentations].flatMap(([environmentId, presentation]) =>
-    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
-      source.kind !== "cliproxy" && source.quotaAccounts?.length
-        ? [{ environmentId, hostLabel: presentation.entry.target.label, source }]
-        : [],
-    ),
-  );
-  // Show one Antigravity block per Google account, read from whichever machine checked last.
-  const groups = new Map<string, typeof readings>();
-  for (const reading of readings) {
-    const fingerprint =
-      reading.source.kind === "agy" ? agyAccountFingerprint(reading.source) : null;
-    const key = fingerprint
-      ? `agy:${fingerprint}`
-      : `${reading.environmentId}:${reading.source.id}`;
-    groups.set(key, [...(groups.get(key) ?? []), reading]);
+  // One block per quota source: a remote hub several machines reach shows once, and so does one
+  // Google account's Antigravity quota, read from whichever machine checked last.
+  const groups = new Map<
+    string,
+    Array<{ environmentId: EnvironmentId; hostLabel: string; source: UsageLimitSourceSnapshot }>
+  >();
+  for (const [environmentId, presentation] of presentations) {
+    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (source.kind === "cliproxy" || !source.quotaAccounts?.length) continue;
+      const fingerprint = source.kind === "agy" ? agyAccountFingerprint(source) : null;
+      const key = fingerprint
+        ? `agy:${fingerprint}`
+        : source.kind === "http"
+          ? hubIdentity(environmentId, source)
+          : `${environmentId}:${source.id}`;
+      const reading = { environmentId, hostLabel: presentation.entry.target.label, source };
+      groups.set(key, [...(groups.get(key) ?? []), reading]);
+    }
   }
   const prefixHosts = presentations.size > 1 && groups.size > 1;
-  return [...groups.values()].map((group) => {
+  return [...groups].map(([groupKey, group]) => {
     const { hostLabel, source } = group.reduce((freshest, reading) =>
       Date.parse(reading.source.checkedAt) > Date.parse(freshest.source.checkedAt)
         ? reading
         : freshest,
     );
     const label = source.kind === "agy" ? "Antigravity" : source.label;
+    const hostLabels = new Set(group.map((reading) => reading.hostLabel));
     return {
       ...source,
-      // Keep the first machine's key so hidden-limit choices survive which machine read last.
-      key: `${group[0]!.environmentId}:${group[0]!.source.id}`,
-      label: prefixHosts && group.length < presentations.size ? `${hostLabel} · ${label}` : label,
+      // An Antigravity block keeps the first machine's key, so hidden-limit choices survive
+      // which machine read last.
+      key: source.kind === "http" ? groupKey : `${group[0]!.environmentId}:${group[0]!.source.id}`,
+      label: prefixHosts && hostLabels.size === 1 ? `${hostLabel} · ${label}` : label,
     };
   });
 }
@@ -562,7 +578,9 @@ export function unshownFailedHubAccounts(
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       for (const account of source.accounts) {
         if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;
-        if (shownRows.has(hubRowKey(resolveKey, environmentId, source, account))) continue;
+        const row = hubRowKey(resolveKey, environmentId, source, account);
+        if (shownRows.has(row)) continue;
+        shownRows.add(row);
         failed.set(account, account.email ?? hubAccountName(account));
       }
     }
@@ -925,20 +943,112 @@ export function windowPace(window: ServerProviderUsageWindow, now: number): numb
     : Math.round(Math.max(0, Math.min(100, ((reset - now) / (minutes * 60_000)) * 100)));
 }
 
+const PLAN_HOUR = 3_600_000;
+const PLAN_WEEK = 168 * PLAN_HOUR;
+
+/** Preserve natural refills, then balance the usable work windows while retaining the maximum
+ * projected number of natural refills through the last credit. Dates after redemption are estimates. */
+function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
+  const window = limits.windows.find((w) => w.kind === "weekly" && !w.modelIds && !w.providerIds);
+  const refill = Date.parse(window?.resetsAt ?? "");
+  const credits = limits.resetCredits;
+  if (
+    !window ||
+    !Number.isFinite(refill) ||
+    refill <= now ||
+    limits.unavailable ||
+    !credits?.availableCount
+  )
+    return null;
+  const expiries = (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
+    .map(Date.parse)
+    .filter((at) => at > now)
+    .sort((a, b) => a - b);
+  if (!expiries.length) return null;
+  const global = Date.parse(limits.announcedWeeklyResetAt ?? "");
+  const remaining = remainingPercent(window);
+  const simulate = (workTime: number) => {
+    let nextRefill = refill;
+    let pendingGlobal = global > now ? global : Infinity;
+    let start = now;
+    let allowance = remaining;
+    let total = allowance;
+    const steps = [];
+    for (const [index, expiry] of expiries.entries()) {
+      const naturalRefills: number[] = [];
+      while (Math.min(nextRefill, pendingGlobal) < expiry) {
+        const at = Math.min(nextRefill, pendingGlobal);
+        if (at === pendingGlobal) pendingGlobal = Infinity;
+        naturalRefills.push(at);
+        start = at;
+        allowance = 100;
+        total += 100;
+        nextRefill = at + PLAN_WEEK;
+      }
+      // The last credit can wait until expiry. Earlier credits must leave enough room for
+      // downstream natural refills and consumption; scale the first interval by remaining quota.
+      const earliest = start + (workTime * allowance) / 100;
+      if (earliest > expiry) return null;
+      const redeemAt = index === expiries.length - 1 ? expiry : earliest;
+      steps.push({
+        key: `${expiry}:${index}`,
+        expiry,
+        redeemAt,
+        start,
+        naturalRefills,
+        allowance,
+        hours: (redeemAt - start) / PLAN_HOUR,
+      });
+      start = redeemAt;
+      allowance = 100;
+      total += 100;
+      nextRefill = redeemAt + PLAN_WEEK;
+    }
+    return { steps, total };
+  };
+  // Find the theoretical refill count, then maximize the minimum time available to use a full
+  // allowance without giving up any of that capacity. One-minute resolution avoids fake precision.
+  const ceiling = simulate(0);
+  if (!ceiling) return null;
+  let best = ceiling;
+  let low = 0;
+  let high = Math.ceil(PLAN_WEEK / MINUTE);
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = simulate(middle * MINUTE);
+    if (candidate && candidate.total >= ceiling.total) {
+      best = candidate;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  const first = best.steps[0]!;
+  const deadline = Math.min(refill, global > now ? global : Infinity, first.redeemAt);
+  return {
+    remaining,
+    refill,
+    deadline,
+    steps: best.steps,
+    total: best.total,
+    active: first.redeemAt === deadline,
+    expiresAt: first.expiry,
+  };
+}
+
 export const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
 function modelAccountCapacity(provider: ServerProvider, model: string, now: number) {
   const limits = provider.usageLimits;
   if (!limits || limits.unavailable) return null;
   const isSonam = provider.instanceId === SONAM_CODEX_ACCOUNT;
-  // Yan and Sonam use weekly pacing. Older snapshots can report only a short window.
-  const codexWeekly =
-    provider.driver === "codex" &&
-    (limits.announcedWeeklyResetAt !== undefined ||
-      ((provider.instanceId === "codex" || isSonam) &&
-        limits.windows.some((window) => window.kind === "weekly")));
+  // Every account paces on its weekly window (Yan, 2026-12-06). Session windows only
+  // count when an older snapshot reports no weekly window.
+  const weeklyOnly =
+    limits.announcedWeeklyResetAt !== undefined ||
+    limits.windows.some((window) => window.kind === "weekly");
   const windows = limits.windows.filter(
     (window) =>
-      (!codexWeekly || window.kind === "weekly") &&
+      (!weeklyOnly || window.kind === "weekly") &&
       (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
       (!window.modelIds || window.modelIds.includes(model)) &&
       (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
@@ -951,22 +1061,52 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
       Boolean(limits.announcedWeeklyResetAt) &&
       pacingWindow.resetsAt === limits.announcedWeeklyResetAt &&
       Date.parse(pacingWindow.resetsAt ?? "") > now;
-    if (!isSonam && remaining <= 15 && !beforeAnnouncement) {
-      return [{ spare: -Infinity, spendable: -Infinity }];
+    const plan =
+      provider.driver === "codex" && !window.modelIds && !window.providerIds
+        ? usageCapacityPlan(limits, now)
+        : null;
+    const resetsAt = plan && !isSonam ? plan.deadline : Date.parse(pacingWindow.resetsAt ?? "");
+    if (!isSonam && remaining <= 15 && !beforeAnnouncement && !plan) {
+      return [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
     }
     const pace = windowPace(pacingWindow, now);
     if (pace === null) {
       // An untouched window without a clock has no measurable pace.
-      return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity }];
+      return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
     }
     const spare = remaining - pace;
     const buffer = isSonam ? Math.ceil(Math.max(pace * 0.3, 5)) : 0;
-    return [{ spare, spendable: spare - buffer }];
+    return [
+      {
+        spare,
+        spendable: plan && !isSonam ? (remaining > 0 ? remaining : -Infinity) : spare - buffer,
+        resetsAt,
+      },
+    ];
   });
+  const binding = measured.reduce<(typeof measured)[number] | undefined>(
+    (tightest, item) => (tightest && tightest.spendable <= item.spendable ? tightest : item),
+    undefined,
+  );
   return {
     spare: measured.length ? Math.min(...measured.map(({ spare }) => spare)) : 0,
-    spendable: measured.length ? Math.min(...measured.map(({ spendable }) => spendable)) : 0,
+    spendable: binding?.spendable ?? 0,
+    // Hours until the weekly window refills; spare left then is lost. A session-only reading
+    // is not expiring weekly capacity, so it gets no deadline.
+    hoursLeft:
+      weeklyOnly && binding && Number.isFinite(binding.resetsAt)
+        ? (binding.resetsAt - now) / 3_600_000
+        : null,
   };
+}
+
+// Spare under this many hours counts as this many, so a sliver about to refill does not
+// outrank real capacity.
+const MIN_HOURS_LEFT = 3;
+// Points that must be spent per hour to use the spare before it refills. Without a refill
+// time the spare is spread over a full week.
+function pointsPerHour(points: number | null, hoursLeft: number | null | undefined) {
+  return points === null ? null : points / Math.max(hoursLeft ?? 168, MIN_HOURS_LEFT);
 }
 
 // Weekly capacity relative to Sonam's Codex Pro 100 = 100, from published quota studies
@@ -1014,24 +1154,43 @@ export function modelAccountRecommendationCapacity(
   const resetPriority =
     provider.driver === "codex" &&
     fresh &&
-    announcement > now &&
-    announcement - now <= 7 * 24 * 60 * 60_000 &&
-    (capacity?.spendable ?? 0) > 0 &&
-    provider.usageLimits?.windows.some(
-      (window) =>
-        window.kind === "weekly" &&
-        !window.modelIds &&
-        !window.providerIds &&
-        (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
-    ) === true;
+    ((provider.usageLimits && usageCapacityPlan(provider.usageLimits, now)?.active) === true ||
+      (announcement > now &&
+        announcement - now <= 7 * 24 * 60 * 60_000 &&
+        (capacity?.spendable ?? 0) > 0 &&
+        provider.usageLimits?.windows.some(
+          (window) =>
+            window.kind === "weekly" &&
+            !window.modelIds &&
+            !window.providerIds &&
+            (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
+        ) === true)) &&
+    (capacity?.spendable ?? 0) > 0;
   if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
-    const { spare, spendable } = capacity ?? { spare: null, spendable: null };
-    return { spare, spendable, points: capacityPoints(provider, model, spendable), resetPriority };
+    const { spare, spendable, hoursLeft } = capacity ?? {
+      spare: null,
+      spendable: null,
+      hoursLeft: null,
+    };
+    const points = capacityPoints(provider, model, spendable);
+    return {
+      spare,
+      spendable,
+      points,
+      hoursLeft,
+      pointsPerHour: pointsPerHour(points, hoursLeft),
+      resetPriority,
+    };
   }
 
-  return fresh && capacity && capacity.spendable > 0
-    ? { ...capacity, points: capacityPoints(provider, model, capacity.spendable), resetPriority }
-    : null;
+  if (!fresh || !capacity || capacity.spendable <= 0) return null;
+  const points = capacityPoints(provider, model, capacity.spendable);
+  return {
+    ...capacity,
+    points,
+    pointsPerHour: pointsPerHour(points, capacity.hoursLeft),
+    resetPriority,
+  };
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.

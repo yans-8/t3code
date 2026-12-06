@@ -3,7 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-import type { PendingApproval } from "../../lib/threadActivity";
+import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 
 type Children = { readonly children?: ReactNode };
 

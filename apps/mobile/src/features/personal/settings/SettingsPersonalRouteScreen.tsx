@@ -23,7 +23,7 @@ import {
 import type { MenuAction } from "@react-native-menu/menu";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "../../../lib/appHaptics";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView as RNScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -75,7 +75,7 @@ const SLOT_LABELS = {
   "continue-in-new-thread": msg("Continue in new thread"),
   pin: msg("Pin thread"),
   settle: msg("Settle thread"),
-  snooze: msg("Snooze", { $context: "verb, snooze the thread" }),
+  snooze: msg({ context: "verb, snooze the thread" })`Snooze`,
   "move-to-folder": msg("Move to folder"),
   rename: msg("Rename thread"),
   "regenerate-title": msg("Regenerate title"),
@@ -84,11 +84,11 @@ const SLOT_LABELS = {
   "filter-by-project": msg("Filter by project"),
   "turn-into-project": msg("Turn into project"),
   "auto-settle": msg("Auto-settle behavior"),
-  copy: msg("Copy", { $context: "submenu of things to copy" }),
+  copy: msg({ context: "submenu of things to copy" })`Copy`,
   "project-settings": msg("Project settings"),
   archive: msg("Archive thread"),
-  delete: msg("Delete", { $context: "verb, delete the thread" }),
-} satisfies Record<ThreadMenuSlot, string>;
+  delete: msg({ context: "verb, delete the thread" })`Delete`,
+} satisfies Record<ThreadMenuSlot, string | Msg>;
 
 /** Slots the phone's menu has; desktop-only slots keep their positions when saving. */
 const PHONE_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>([
@@ -202,14 +202,12 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
   const preferences = useAtomValue(mobilePreferencesAtom);
   return (
     <SettingsSection
-      title={gt("Phone preferences")}
-      footer={gt(
-        "Overrides on this phone. Toggling here stays local; untouched settings follow your Mac.",
-      )}
+      title={gt`Phone preferences`}
+      footer={gt`Overrides on this phone. Toggling here stays local; untouched settings follow your Mac.`}
     >
       <SettingsSwitchRow
         tapRow
-        label={gt("Haptic feedback")}
+        label={gt`Haptic feedback`}
         value={!AsyncResult.isSuccess(preferences) || preferences.value.hapticsEnabled !== false}
         onValueChange={(hapticsEnabled) => {
           void runAtomCommand(appAtomRegistry, saveMobilePreferences, { hapticsEnabled });
@@ -218,7 +216,7 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
       <RowDivider />
       <SettingsSwitchRow
         tapRow
-        label={gt("Hide Ultracode")}
+        label={gt`Hide Ultracode`}
         value={!AsyncResult.isSuccess(preferences) || preferences.value.hideUltracode !== false}
         onValueChange={(hideUltracode) => {
           void runAtomCommand(appAtomRegistry, saveMobilePreferences, { hideUltracode });
@@ -227,7 +225,7 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
       <RowDivider />
       <View className="gap-2 bg-grouped-card px-4 py-3">
         <Text textRole="body" className="font-t3-medium text-foreground">
-          {gt("Read aloud speed")}
+          {gt`Read aloud speed`}
         </Text>
         <SegmentedControl
           options={VOICE_SPEED_OPTIONS.map((speed) => ({
@@ -242,8 +240,8 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
       </View>
       <RowDivider />
       <SettingsSwitchRow
-        label={gt("Quick replies")}
-        subtitle={gt("Show suggested reply chips under assistant responses.")}
+        label={gt`Quick replies`}
+        subtitle={gt`Show suggested reply chips under assistant responses.`}
         value={settings.quickRepliesEnabled}
         onValueChange={(quickRepliesEnabled) => {
           void savePersonalClientSettings({ quickRepliesEnabled });
@@ -251,8 +249,8 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
       />
       <RowDivider />
       <SettingsSwitchRow
-        label={gt("Auto-continue")}
-        subtitle={gt("Offer a countdown to continue when the agent stops mid-task.")}
+        label={gt`Auto-continue`}
+        subtitle={gt`Offer a countdown to continue when the agent stops mid-task.`}
         value={settings.autoContinueEnabled}
         onValueChange={(autoContinueEnabled) => {
           void savePersonalClientSettings({ autoContinueEnabled });
@@ -260,8 +258,8 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
       />
       <RowDivider />
       <SettingsSwitchRow
-        label={gt("Auto-advance Needs you")}
-        subtitle={gt("Move to the next waiting thread after replying or approving.")}
+        label={gt`Auto-advance Needs you`}
+        subtitle={gt`Move to the next waiting thread after replying or approving.`}
         value={settings.nextNeedsYouAutoAdvance}
         onValueChange={(nextNeedsYouAutoAdvance) => {
           void savePersonalClientSettings({ nextNeedsYouAutoAdvance });
@@ -269,8 +267,8 @@ function PhonePreferencesSection(props: { readonly settings: PersonalClientSetti
       />
       <RowDivider />
       <SettingsSwitchRow
-        label={gt("Read aloud button")}
-        subtitle={gt("Show a quick speaker button on assistant replies.")}
+        label={gt`Read aloud button`}
+        subtitle={gt`Show a quick speaker button on assistant replies.`}
         value={settings.readAloudButton}
         onValueChange={(readAloudButton) => {
           void savePersonalClientSettings({ readAloudButton });
@@ -310,10 +308,8 @@ function ThreadMenuSection(props: { readonly layout: ThreadMenuLayout }) {
   };
   return (
     <SettingsSection
-      title={gt("Thread menu")}
-      footer={gt(
-        "The thread actions menu, top first. Items that do not apply to a thread stay out of its menu. Rename can move but not hide.",
-      )}
+      title={gt`Thread menu`}
+      footer={gt`The thread actions menu, top first. Items that do not apply to a thread stay out of its menu. Rename can move but not hide.`}
     >
       <Pressable
         accessibilityRole="button"
@@ -323,9 +319,9 @@ function ThreadMenuSection(props: { readonly layout: ThreadMenuLayout }) {
       >
         <ListRowLayout
           icon="slider.horizontal.3"
-          label={gt("Customize thread menu")}
+          label={gt`Customize thread menu`}
           description={visibleSummary}
-          detail={expanded ? gt("Hide") : gt("Edit")}
+          detail={expanded ? gt`Hide` : gt`Edit`}
           accessory={
             <SymbolView
               name={expanded ? "chevron.up" : "chevron.down"}
@@ -345,7 +341,7 @@ function ThreadMenuSection(props: { readonly layout: ThreadMenuLayout }) {
                 {index === MAIN_MENU_SLOT_COUNT ? (
                   <View className="border-t border-border bg-secondary/50 px-4 py-1.5">
                     <Text textRole="caption" className="font-t3-medium text-foreground-muted">
-                      {gt("Shown in main menu above · Overflow below")}
+                      {gt`Shown in main menu above · Overflow below`}
                     </Text>
                   </View>
                 ) : (
@@ -353,23 +349,23 @@ function ThreadMenuSection(props: { readonly layout: ThreadMenuLayout }) {
                 )}
                 <MenuRow
                   label={m(SLOT_LABELS[slot])}
-                  detail={hidden ? gt("Hidden") : undefined}
+                  detail={hidden ? gt`Hidden` : undefined}
                   actions={[
                     ...(index > 0
                       ? [
-                          { id: "top", title: gt("Move to top"), image: "arrow.up.to.line" },
-                          { id: "up", title: gt("Move up"), image: "arrow.up" },
+                          { id: "top", title: gt`Move to top`, image: "arrow.up.to.line" },
+                          { id: "up", title: gt`Move up`, image: "arrow.up" },
                         ]
                       : []),
                     ...(index < slots.length - 1
-                      ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
+                      ? [{ id: "down", title: gt`Move down`, image: "arrow.down" }]
                       : []),
                     ...(THREAD_MENU_ESSENTIAL_SLOTS.has(slot)
                       ? []
                       : [
                           hidden
-                            ? { id: "show", title: gt("Show"), image: "eye" }
-                            : { id: "hide", title: gt("Hide"), image: "eye.slash" },
+                            ? { id: "show", title: gt`Show`, image: "eye" }
+                            : { id: "hide", title: gt`Hide`, image: "eye.slash" },
                         ]),
                   ]}
                   onAction={(id) => {
@@ -387,7 +383,7 @@ function ThreadMenuSection(props: { readonly layout: ThreadMenuLayout }) {
               <RowDivider />
               <ListActionRow
                 icon="arrow.clockwise"
-                label={gt("Reset to Archive, Move to folder and Snooze first")}
+                label={gt`Reset to Archive, Move to folder and Snooze first`}
                 onPress={() => save({ order: [], hidden: [] })}
               />
             </>
@@ -403,8 +399,8 @@ function FoldersSection(props: { readonly connected: boolean }) {
   const folders = useThreadFolders();
   return (
     <SettingsSection
-      title={gt("Folders")}
-      footer={gt("Folders list above your threads. Move a thread from its actions menu or swipe.")}
+      title={gt`Folders`}
+      footer={gt`Folders list above your threads. Move a thread from its actions menu or swipe.`}
     >
       {folders.map((folder, index) => (
         <View key={folder.id}>
@@ -413,10 +409,10 @@ function FoldersSection(props: { readonly connected: boolean }) {
             icon="folder.fill"
             label={folder.name}
             actions={[
-              { id: "rename", title: gt("Rename folder"), image: "square.and.pencil" },
+              { id: "rename", title: gt`Rename folder`, image: "square.and.pencil" },
               {
                 id: "delete",
-                title: gt("Delete folder"),
+                title: gt`Delete folder`,
                 image: "trash",
                 attributes: { destructive: true },
               },
@@ -431,7 +427,7 @@ function FoldersSection(props: { readonly connected: boolean }) {
       {folders.length > 0 ? <RowDivider /> : null}
       <ListActionRow
         icon="folder.badge.plus"
-        label={gt("New folder")}
+        label={gt`New folder`}
         disabled={!props.connected}
         onPress={() => void createThreadFolder()}
       />
@@ -500,7 +496,7 @@ function PlaybookEditorSheet(props: {
         ? lastFailure.failures.map(({ target }) => target)
         : props.targets;
     const failures = await writePlaybookMutation(targets, mutation).catch(() =>
-      targets.map((target) => ({ target, message: gt("An error occurred.") })),
+      targets.map((target) => ({ target, message: gt`An error occurred.` })),
     );
     savingRef.current = false;
     setSaving(false);
@@ -510,7 +506,7 @@ function PlaybookEditorSheet(props: {
 
   return (
     <Sheet
-      title={props.editing === null ? gt("New playbook") : gt("Edit playbook")}
+      title={props.editing === null ? gt`New playbook` : gt`Edit playbook`}
       dismissDisabled={saving}
       onClose={props.onClose}
     >
@@ -521,28 +517,28 @@ function PlaybookEditorSheet(props: {
       >
         <View className="gap-2">
           <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">
-            {gt("Name")}
+            {gt`Name`}
           </Text>
           <AppTextInput
             editable={!saving}
             value={name}
             onChangeText={setName}
-            placeholder={gt("Playbook name")}
-            accessibilityLabel={gt("Playbook name")}
+            placeholder={gt`Playbook name`}
+            accessibilityLabel={gt`Playbook name`}
             maxLength={PLAYBOOK_NAME_MAX_LENGTH}
           />
         </View>
         <View className="gap-2">
           <Text textRole="footnote" className="px-1 font-t3-medium text-foreground-muted">
-            {gt("First message")}
+            {gt`First message`}
           </Text>
           <AppTextInput
             editable={!saving}
             maxLength={PLAYBOOK_MESSAGE_MAX_LENGTH}
             value={message}
             onChangeText={setMessage}
-            placeholder={gt("Message to fill or send when starting this playbook")}
-            accessibilityLabel={gt("First message")}
+            placeholder={gt`Message to fill or send when starting this playbook`}
+            accessibilityLabel={gt`First message`}
             multiline
             className="min-h-28"
             textAlignVertical="top"
@@ -550,16 +546,16 @@ function PlaybookEditorSheet(props: {
         </View>
         <ListSection>
           <SettingsSwitchRow
-            label={gt("Send right away")}
-            subtitle={gt("Start the turn immediately instead of filling the composer.")}
+            label={gt`Send right away`}
+            subtitle={gt`Start the turn immediately instead of filling the composer.`}
             disabled={saving}
             value={send}
             onValueChange={setSend}
           />
         </ListSection>
-        <ListSection title={gt("Project")}>
+        <ListSection title={gt`Project`}>
           <SelectionRow
-            title={gt("Current project")}
+            title={gt`Current project`}
             disabled={saving}
             selected={project === null}
             isFirst
@@ -588,11 +584,11 @@ function PlaybookEditorSheet(props: {
         {lastFailure ? (
           <View accessibilityLiveRegion="polite" className="gap-1">
             <Text className="font-t3-medium text-danger-foreground">
-              {gt("Could not save playbook")}
+              {gt`Could not save playbook`}
             </Text>
             {lastFailure.failures.map(({ target, message: detail }) => (
               <Text key={target.environmentId} className="text-foreground">
-                {gt("{host} couldn’t save the change. {detail}", { host: target.label, detail })}
+                {gt`${{ host: target.label }} couldn’t save the change. ${{ detail }}`}
               </Text>
             ))}
           </View>
@@ -602,10 +598,10 @@ function PlaybookEditorSheet(props: {
           fullWidth
           label={
             saving
-              ? gt("Saving…")
+              ? gt`Saving…`
               : lastFailure
-                ? gt("Retry")
-                : gt("Save", { $context: "verb, save a playbook" })
+                ? gt`Retry`
+                : gt({ context: "verb, save a playbook" })`Save`
           }
           disabled={!canSave}
           onPress={() => void submit()}
@@ -645,10 +641,11 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
     const failures = await writePlaybookMutation(targetsFor(mutation.id), mutation);
     if (failures.length > 0) {
       Dialog.alert(
-        gt("Could not save playbook"),
+        gt`Could not save playbook`,
         failures
-          .map(({ target, message: detail }) =>
-            gt("{host} couldn’t save the change. {detail}", { host: target.label, detail }),
+          .map(
+            ({ target, message: detail }) =>
+              gt`${{ host: target.label }} couldn’t save the change. ${{ detail }}`,
           )
           .join("\n"),
       );
@@ -656,12 +653,12 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
   };
   const projectTitle = (playbook: Playbook) =>
     playbook.project === undefined
-      ? gt("Current project")
+      ? gt`Current project`
       : (projects.find(
           (project) =>
             project.environmentId === playbook.project?.environmentId &&
             project.id === playbook.project.projectId,
-        )?.title ?? gt("Missing project"));
+        )?.title ?? gt`Missing project`);
   const lastProject = AsyncResult.isSuccess(preferences)
     ? preferences.value.lastThreadProject
     : undefined;
@@ -676,10 +673,8 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
   return (
     <>
       <SettingsSection
-        title={gt("Playbooks")}
-        footer={gt(
-          "One-tap starts from the Start menu above your threads: a new thread in a project, with a preset and a first message.",
-        )}
+        title={gt`Playbooks`}
+        footer={gt`One-tap starts from the Start menu above your threads: a new thread in a project, with a preset and a first message.`}
       >
         {playbooks.map((playbook, index) => (
           <View key={playbook.id}>
@@ -689,22 +684,22 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
               label={playbook.name}
               description={[
                 projectTitle(playbook),
-                playbook.send ? gt("Sends right away") : gt("Fills the message"),
+                playbook.send ? gt`Sends right away` : gt`Fills the message`,
               ].join(" · ")}
               actions={[
-                { id: "edit", title: gt("Edit playbook"), image: "square.and.pencil" },
+                { id: "edit", title: gt`Edit playbook`, image: "square.and.pencil" },
                 {
                   id: "send",
-                  title: gt("Send right away"),
+                  title: gt`Send right away`,
                   state: playbook.send ? "on" : "off",
                 },
-                ...(index > 0 ? [{ id: "up", title: gt("Move up"), image: "arrow.up" }] : []),
+                ...(index > 0 ? [{ id: "up", title: gt`Move up`, image: "arrow.up" }] : []),
                 ...(index < playbooks.length - 1
-                  ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
+                  ? [{ id: "down", title: gt`Move down`, image: "arrow.down" }]
                   : []),
                 {
                   id: "delete",
-                  title: gt("Delete playbook"),
+                  title: gt`Delete playbook`,
                   image: "trash",
                   attributes: { destructive: true },
                 },
@@ -725,11 +720,9 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
                 }
                 if (id === "delete") {
                   Dialog.confirm({
-                    title: gt("Delete playbook?"),
-                    message: gt('"{name}" will be removed from your connected computers.', {
-                      name: playbook.name,
-                    }),
-                    confirmText: gt("Delete", { $context: "verb, delete the playbook" }),
+                    title: gt`Delete playbook?`,
+                    message: gt`"${{ name: playbook.name }}" will be removed from your connected computers.`,
+                    confirmText: gt({ context: "verb, delete the playbook" })`Delete`,
                     destructive: true,
                     onConfirm: () => {
                       void write({ kind: "remove", id: playbook.id });
@@ -743,7 +736,7 @@ function PlaybooksSection(props: { readonly targets: ReturnType<typeof useConnec
         {playbooks.length > 0 ? <RowDivider /> : null}
         <ListActionRow
           icon="plus"
-          label={gt("New playbook")}
+          label={gt`New playbook`}
           disabled={props.targets.length === 0}
           onPress={() => setEditorState({ open: true, editing: null, targets: targetsFor(null) })}
         />
@@ -775,14 +768,12 @@ function PresetsSection(props: { readonly targets: ReturnType<typeof useConnecte
   };
   return (
     <SettingsSection
-      title={gt("Model presets")}
-      footer={gt(
-        "Save a preset from the model sheet with Save current; use one there or from the Start menu.",
-      )}
+      title={gt`Model presets`}
+      footer={gt`Save a preset from the model sheet with Save current; use one there or from the Start menu.`}
     >
       {entries.length === 0 ? (
         <View className="bg-grouped-card px-4 py-3">
-          <Text className="text-sm text-foreground-muted">{gt("No presets yet")}</Text>
+          <Text className="text-sm text-foreground-muted">{gt`No presets yet`}</Text>
         </View>
       ) : null}
       {entries.map(({ target, preset, index }, flatIndex) => {
@@ -800,14 +791,14 @@ function PresetsSection(props: { readonly targets: ReturnType<typeof useConnecte
                 .filter((part) => part !== null)
                 .join(" · ")}
               actions={[
-                { id: "rename", title: gt("Rename preset"), image: "square.and.pencil" },
-                ...(index > 0 ? [{ id: "up", title: gt("Move up"), image: "arrow.up" }] : []),
+                { id: "rename", title: gt`Rename preset`, image: "square.and.pencil" },
+                ...(index > 0 ? [{ id: "up", title: gt`Move up`, image: "arrow.up" }] : []),
                 ...(index < presets.length - 1
-                  ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
+                  ? [{ id: "down", title: gt`Move down`, image: "arrow.down" }]
                   : []),
                 {
                   id: "delete",
-                  title: gt("Delete preset"),
+                  title: gt`Delete preset`,
                   image: "trash",
                   attributes: { destructive: true },
                 },
@@ -815,9 +806,9 @@ function PresetsSection(props: { readonly targets: ReturnType<typeof useConnecte
               onAction={(id) => {
                 if (id === "rename") {
                   promptText({
-                    title: gt("Rename preset"),
+                    title: gt`Rename preset`,
                     initialValue: preset.name,
-                    confirmText: gt("Rename", { $context: "verb, rename a model preset" }),
+                    confirmText: gt({ context: "verb, rename a model preset" })`Rename`,
                     onText: (raw) => {
                       const name = raw
                         .replace(/\s+/gu, " ")
@@ -837,12 +828,9 @@ function PresetsSection(props: { readonly targets: ReturnType<typeof useConnecte
                 }
                 if (id === "delete") {
                   Dialog.confirm({
-                    title: gt("Delete model preset?"),
-                    message: gt('"{name}" will be removed from {host}.', {
-                      name: preset.name,
-                      host: target.label,
-                    }),
-                    confirmText: gt("Delete", { $context: "verb, delete the preset" }),
+                    title: gt`Delete model preset?`,
+                    message: gt`"${{ name: preset.name }}" will be removed from ${{ host: target.label }}.`,
+                    confirmText: gt({ context: "verb, delete the preset" })`Delete`,
                     destructive: true,
                     onConfirm: () => {
                       write(
@@ -867,10 +855,8 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
   if (props.targets.length === 0) return null;
   return (
     <SettingsSection
-      title={gt("On your computers")}
-      footer={gt(
-        "These run programs on the host, so they are set on the computer itself, in Settings → Threads.",
-      )}
+      title={gt`On your computers`}
+      footer={gt`These run programs on the host, so they are set on the computer itself, in Settings → Threads.`}
     >
       {props.targets.map((target, index) => {
         const settings = target.config.settings;
@@ -879,9 +865,9 @@ function HostCommandsSection(props: { readonly targets: ReturnType<typeof useCon
             {index > 0 ? <RowDivider /> : null}
             <ListRowLayout
               icon="magnifyingglass"
-              label={gt("Conversation search")}
+              label={gt`Conversation search`}
               description={target.label}
-              detail={settings.conversationSearchCommand === "" ? gt("Off") : gt("On")}
+              detail={settings.conversationSearchCommand === "" ? gt`Off` : gt`On`}
             />
           </View>
         );
@@ -914,7 +900,7 @@ export function SettingsPersonalRouteScreen() {
     setCopying(true);
     const outcome = await copyDesktopClientSettings().catch((error: unknown) => {
       Dialog.alert(
-        gt("Could not sync desktop settings"),
+        gt`Could not sync desktop settings`,
         error instanceof Error ? error.message : undefined,
       );
       return null;
@@ -929,26 +915,26 @@ export function SettingsPersonalRouteScreen() {
       setToast({
         id: Date.now(),
         message: fromLabel
-          ? gt("Synced settings from {host}", { host: fromLabel })
-          : gt("Synced desktop settings"),
+          ? gt`Synced settings from ${{ host: fromLabel }}`
+          : gt`Synced desktop settings`,
       });
     } else if (outcome === "unavailable") {
       Dialog.alert(
-        gt("No desktop app connected"),
-        gt("Connect to a computer running T3 Code to sync its settings."),
+        gt`No desktop app connected`,
+        gt`Connect to a computer running T3 Code to sync its settings.`,
       );
     } else if (outcome === "none") {
-      Dialog.alert(gt("Nothing to sync"), gt("None of your connected Macs have saved settings."));
+      Dialog.alert(gt`Nothing to sync`, gt`None of your connected Macs have saved settings.`);
     } else if (outcome === "write-failed") {
       Dialog.alert(
-        gt("Could not sync desktop settings"),
-        gt("Settings could not be saved on this phone. Try again."),
+        gt`Could not sync desktop settings`,
+        gt`Settings could not be saved on this phone. Try again.`,
       );
     }
   };
 
   return (
-    <SettingsScreen title={gt("Personal")}>
+    <SettingsScreen title={gt`Personal`}>
       <View className="flex-1">
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -957,21 +943,21 @@ export function SettingsPersonalRouteScreen() {
           contentContainerClassName="gap-6 px-5 pt-4"
           contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
         >
-          <SettingsSection title={gt("Mac sync")}>
+          <SettingsSection title={gt`Mac sync`}>
             <View className="flex-row items-center justify-between gap-3 bg-grouped-card px-4 py-3">
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text textRole="body" className="font-t3-medium text-foreground">
-                  {gt("Desktop settings")}
+                  {gt`Desktop settings`}
                 </Text>
                 {settings.copiedFromDesktopAt === null ? (
                   <Text textRole="footnote" className="text-foreground-muted">
-                    {gt("Not synced yet. Connect to a Mac to pull its settings.")}
+                    {gt`Not synced yet. Connect to a Mac to pull its settings.`}
                   </Text>
                 ) : (
                   <Text textRole="footnote" className="text-foreground-muted">
                     {settings.copiedFromDesktopLabel
-                      ? gt("Synced from {host}", { host: settings.copiedFromDesktopLabel })
-                      : gt("Synced")}
+                      ? gt`Synced from ${{ host: settings.copiedFromDesktopLabel }}`
+                      : gt`Synced`}
                     {" · "}
                     <RelativeTime timestamp={settings.copiedFromDesktopAt} />
                   </Text>
@@ -980,7 +966,7 @@ export function SettingsPersonalRouteScreen() {
               <Button
                 tone="secondary"
                 size="compact"
-                label={gt("Sync now")}
+                label={gt`Sync now`}
                 loading={copying}
                 disabled={targets.length === 0}
                 onPress={() => void copy()}

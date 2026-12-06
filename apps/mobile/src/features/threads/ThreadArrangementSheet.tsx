@@ -8,7 +8,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { sortInboxThreadsByReturn } from "@t3tools/client-runtime/state/thread-inbox";
 import * as Haptics from "../../lib/appHaptics";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react-native";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Modal, Pressable, useWindowDimensions, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
@@ -24,7 +24,11 @@ import { environmentServerConfigsAtom } from "../../state/server";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import { steadyNavigationThreadShellsAtom, steadyShellsHoldingAtom } from "../../state/threads";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
-import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
+import {
+  showMoreOlderSettled,
+  useOlderSettledShelf,
+  useOlderSettledShelfGrowth,
+} from "../../state/olderSettledShelf";
 import {
   pendingThreadOrderAtom,
   threadDropBusyAtom,
@@ -83,10 +87,10 @@ type Drag = {
 };
 
 const SECTION_LABELS = {
-  pinned: msg("Pinned", { $context: "thread list section" }),
-  active: msg("Active", { $context: "thread list section" }),
-  snoozed: msg("Snoozed", { $context: "thread list section" }),
-  settled: msg("Settled", { $context: "thread list section" }),
+  pinned: msg({ context: "thread list section" })`Pinned`,
+  active: msg({ context: "thread list section" })`Active`,
+  snoozed: msg({ context: "thread list section" })`Snoozed`,
+  settled: msg({ context: "thread list section" })`Settled`,
 } as const;
 
 function ArrangementRow(props: {
@@ -154,15 +158,13 @@ function DragHandle(props: {
         collapsable={false}
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel={gt("Reorder {title}", { title: props.title })}
-        accessibilityHint={gt(
-          "Move up and Move down reorder within this section. Other actions move between sections.",
-        )}
+        accessibilityLabel={gt`Reorder ${{ title: props.title }}`}
+        accessibilityHint={gt`Move up and Move down reorder within this section. Other actions move between sections.`}
         accessibilityState={{ disabled: props.disabled }}
         accessibilityActions={[
           ...props.sectionActions,
-          ...(props.canMoveUp ? [{ name: "decrement", label: gt("Move up") }] : []),
-          ...(props.canMoveDown ? [{ name: "increment", label: gt("Move down") }] : []),
+          ...(props.canMoveUp ? [{ name: "decrement", label: gt`Move up` }] : []),
+          ...(props.canMoveDown ? [{ name: "increment", label: gt`Move down` }] : []),
         ]}
         onAccessibilityAction={({ nativeEvent }) => {
           if (props.disabled) return;
@@ -478,7 +480,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     : sourceRow?.offset;
   const dropLabel =
     destination?.type === "folder"
-      ? (destination.folder?.name ?? gt("Remove from folder"))
+      ? (destination.folder?.name ?? gt`Remove from folder`)
       : destination?.type === "section" && visiblePreview
         ? threadDragAction(visiblePreview.sourceSection, destination.move.section, m)
         : null;
@@ -497,9 +499,9 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
             <SafeAreaView style={{ flex: 1 }}>
               <SheetHeader
                 presentation="inline"
-                title={gt("Arrange threads")}
+                title={gt`Arrange threads`}
                 onClose={props.onClose}
-                accessibilityLabel={gt("Close arrange threads")}
+                accessibilityLabel={gt`Close arrange threads`}
               />
               <Text className="px-5 pb-3 text-sm text-foreground-muted">
                 {folders.length > 0 ? (
@@ -652,24 +654,26 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                           <Pressable
                             disabled={olderSettledShelf.loading}
                             className="flex-1 justify-center self-stretch"
-                            onPress={() => {
-                              olderSettledShelf.retry();
-                              setSettledVisibleCount(
-                                (count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT,
-                              );
-                            }}
+                            onPress={() =>
+                              showMoreOlderSettled(olderSettledShelf, () =>
+                                setSettledVisibleCount(
+                                  (count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT,
+                                ),
+                              )
+                            }
                           >
                             <Text className="text-sm text-foreground-muted">
                               {olderSettledShelf.loading
-                                ? gt("Loading", { $context: "older threads are loading" })
+                                ? gt({ context: "older threads are loading" })`Loading`
                                 : olderSettledShelf.failed
-                                  ? gt("Could not load older threads. Retry")
-                                  : gt(
-                                      "{count, plural, one {Show more ({count} settled hidden)} other {Show more ({count} settled hidden)}}",
+                                  ? gt`Could not load older threads. Retry`
+                                  : gt`${plural(
+                                      { count: settledCount - visibleSettled.length },
                                       {
-                                        count: settledCount - visibleSettled.length,
+                                        one: part`Show more (${{ count: settledCount - visibleSettled.length }} settled hidden)`,
+                                        other: part`Show more (${{ count: settledCount - visibleSettled.length }} settled hidden)`,
                                       },
-                                    )}
+                                    )}`}
                             </Text>
                           </Pressable>
                         ) : (
@@ -683,10 +687,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                             }}
                           >
                             <Text className="text-sm font-t3-semibold text-foreground-muted">
-                              {gt("{section} ({count})", {
-                                section: item.folder?.name ?? m(SECTION_LABELS[item.section]),
-                                count: item.count ?? 0,
-                              })}
+                              {gt`${{ section: item.folder?.name ?? m(SECTION_LABELS[item.section]) }} (${{ count: item.count ?? 0 }})`}
                             </Text>
                           </Pressable>
                         )}

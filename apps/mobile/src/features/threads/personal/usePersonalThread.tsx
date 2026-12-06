@@ -16,7 +16,7 @@ import { ScrollView } from "react-native";
 import { Sheet } from "../../../components/ui/Sheet";
 import { RequestControls } from "../../personal/session/SessionRequests";
 import * as Dialog from "../../../components/ui/Dialog";
-import type { ThreadFeedEntry } from "../../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import { readEnvironmentScope } from "../../../state/session";
 import {
   captureComposerDraftInsertion,
@@ -126,8 +126,8 @@ export function usePersonalThread(input: {
         if (fallbackWarned.current) return;
         fallbackWarned.current = true;
         Dialog.alert(
-          gt("Reading with the phone's voice"),
-          reason ?? gt("The reading voice command did not return audio."),
+          gt`Reading with the phone's voice`,
+          reason ?? gt`The reading voice command did not return audio.`,
         );
       },
     });

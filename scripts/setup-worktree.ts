@@ -7,17 +7,38 @@ const ENV_FILES = [".env", NodePath.join("infra", "relay", ".env")];
 
 const worktree = NodePath.dirname(import.meta.dirname);
 
-// T3 runs setup in the background, so agents can start before it ends.
+const installRequested = process.argv.includes("--install");
+if (!installRequested) {
+  const projectRoot = process.env.T3CODE_PROJECT_ROOT;
+  if (!projectRoot) throw new Error("T3CODE_PROJECT_ROOT is not set.");
+  linkEnvironment(projectRoot);
+  NodeFS.writeSync(1, "Worktree ready. Dependencies will install when needed.\n");
+  process.exit(0);
+}
+
+// Only dependency installation uses these markers.
 // `setup-running` holds this PID until setup ends with `setup-done` or
 // `setup-failed`, so agents wait instead of racing it with their own `vp i`.
 const markerDir = NodePath.join(worktree, ".t3");
 const runningMarker = NodePath.join(markerDir, "setup-running");
 const doneMarker = NodePath.join(markerDir, "setup-done");
 const failedMarker = NodePath.join(markerDir, "setup-failed");
+const modulesFile = NodePath.join(worktree, "node_modules", ".modules.yaml");
+const modules = NodeFS.statSync(modulesFile, { throwIfNoEntry: false });
+const lastInstall = NodeFS.statSync(doneMarker, { throwIfNoEntry: false });
+const lockfile = NodeFS.statSync(NodePath.join(worktree, "pnpm-lock.yaml"));
+if (
+  !NodeFS.existsSync(runningMarker) &&
+  !NodeFS.existsSync(failedMarker) &&
+  modules &&
+  Math.max(modules.mtimeMs, lastInstall?.mtimeMs ?? 0) >= lockfile.mtimeMs
+) {
+  process.exit(0);
+}
+NodeFS.mkdirSync(markerDir, { recursive: true });
+NodeFS.writeFileSync(runningMarker, `${process.pid}\n`, { flag: "wx" });
 NodeFS.rmSync(doneMarker, { force: true });
 NodeFS.rmSync(failedMarker, { force: true });
-NodeFS.mkdirSync(markerDir, { recursive: true });
-NodeFS.writeFileSync(runningMarker, `${process.pid}\n`);
 let failureDetail = "";
 process.on("uncaughtExceptionMonitor", (error) => {
   failureDetail = error.stack ?? String(error);
@@ -30,7 +51,7 @@ process.on("exit", (code) => {
 // A cancelled setup must still leave a marker, or agents would wait forever.
 // During install, the signal goes on to the installer and setup exits when the
 // install output closes. Any child the shell leaves behind holds that output
-// open, so no marker appears while `vp i` can still write node_modules.
+// open, so no marker appears while pnpm can still write node_modules.
 let cancelSignal: NodeJS.Signals | undefined;
 let activeInstall: NodeChildProcess.ChildProcess | undefined;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -41,15 +62,10 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   });
 }
 
-const projectRoot = process.env.T3CODE_PROJECT_ROOT;
-if (!projectRoot) {
-  throw new Error("T3CODE_PROJECT_ROOT is not set. Run this through the t3.json setup action.");
-}
-
-// Use the shell for Windows vp shims. Unattended installs need pnpm's confirmation
+// Use the shell for Windows pnpm shims. Unattended installs need pnpm's confirmation
 // flag and closed stdin so other prompts fail. A stale lockfile must fail, not be rewritten.
 // Pipe output so the failure marker can keep its tail.
-const install = NodeChildProcess.spawn("vp i --frozen-lockfile -- --yes", {
+const install = NodeChildProcess.spawn("pnpm install --frozen-lockfile --yes", {
   cwd: worktree,
   shell: true,
   stdio: ["ignore", "pipe", "pipe"],
@@ -77,9 +93,7 @@ if (installStatus !== 0 || cancelSignal) {
 
 // pnpm cannot clone or hardlink across filesystems, so a store on another
 // device silently turns every worktree install into a full copy.
-const storeDir: unknown = JSON.parse(
-  NodeFS.readFileSync(NodePath.join(worktree, "node_modules", ".modules.yaml"), "utf8"),
-).storeDir;
+const storeDir: unknown = JSON.parse(NodeFS.readFileSync(modulesFile, "utf8")).storeDir;
 if (
   typeof storeDir === "string" &&
   NodeFS.statSync(storeDir).dev !== NodeFS.statSync(NodePath.join(worktree, "node_modules")).dev
@@ -99,18 +113,20 @@ if (
   );
 }
 
-// Worktrees link main-checkout env files; replace only symlinks so real files always survive.
-for (const file of ENV_FILES) {
-  const source = NodePath.join(projectRoot, file);
-  const sourceStat = NodeFS.lstatSync(source, { throwIfNoEntry: false });
-  if (!sourceStat) continue;
-  if (!sourceStat.isFile()) {
-    process.stderr.write(`Skipping ${file}: ${source} is not a regular file.\n`);
-    continue;
+function linkEnvironment(projectRoot: string) {
+  // Worktrees link main-checkout env files; replace only symlinks so real files always survive.
+  for (const file of ENV_FILES) {
+    const source = NodePath.join(projectRoot, file);
+    const sourceStat = NodeFS.lstatSync(source, { throwIfNoEntry: false });
+    if (!sourceStat) continue;
+    if (!sourceStat.isFile()) {
+      process.stderr.write(`Skipping ${file}: ${source} is not a regular file.\n`);
+      continue;
+    }
+    const target = NodePath.join(worktree, file);
+    const existing = NodeFS.lstatSync(target, { throwIfNoEntry: false });
+    if (existing && !existing.isSymbolicLink()) continue;
+    if (existing) NodeFS.rmSync(target);
+    NodeFS.symlinkSync(source, target);
   }
-  const target = NodePath.join(worktree, file);
-  const existing = NodeFS.lstatSync(target, { throwIfNoEntry: false });
-  if (existing && !existing.isSymbolicLink()) continue;
-  if (existing) NodeFS.rmSync(target);
-  NodeFS.symlinkSync(source, target);
 }

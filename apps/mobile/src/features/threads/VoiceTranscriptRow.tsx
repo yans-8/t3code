@@ -1,6 +1,6 @@
 import { formatTranscriptOffset } from "@t3tools/client-runtime/personal/live-voice-transcript";
 import type { VoiceTranscript } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -18,10 +18,8 @@ export function VoiceTranscriptRow(props: {
   const gt = useGT();
   const { transcript } = props;
   const summary = [
-    gt("Voice transcript"),
-    gt("{count, plural, one {{count} line} other {{count} lines}}", {
-      count: transcript.lines.length,
-    }),
+    gt`Voice transcript`,
+    gt`${plural({ count: transcript.lines.length }, { one: part`${{ count: transcript.lines.length }} line`, other: part`${{ count: transcript.lines.length }} lines` })}`,
     formatTranscriptOffset(transcript.durationMs),
   ].join(" · ");
   return (
@@ -60,9 +58,7 @@ export function VoiceTranscriptRow(props: {
                 {formatTranscriptOffset(line.atMs)}{" "}
               </Text>
               <Text className="font-t3-medium text-xs text-foreground-secondary">
-                {line.speaker === "user"
-                  ? gt("You")
-                  : gt("Voice", { $context: "live voice speaker" })}
+                {line.speaker === "user" ? gt`You` : gt({ context: "live voice speaker" })`Voice`}
                 {"  "}
               </Text>
               {line.text}

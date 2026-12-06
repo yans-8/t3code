@@ -1,6 +1,7 @@
 import { PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES } from "@t3tools/client-runtime/text-paste";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
 import { collectComposerInlineTokens } from "@t3tools/shared/composerInlineTokens";
+import { fileDisplayName } from "@t3tools/shared/path";
 import { composerContextEditorTokens, composerSkillLabels } from "../lib/composerContext";
 import { useComposerModelTokens } from "./useComposerModelTokens";
 import { requireNativeView } from "expo";
@@ -22,9 +23,11 @@ import {
   composerChipSizeSuffix,
   contextChipIcon,
   contextChipAccent,
+  contextChipLabel,
   contextChipPresentation,
   contextRecordFileName,
 } from "../lib/composerChipPresentation";
+import { useFormattingLocale } from "../i18n/formattingLocale";
 import { contextChipIconUri, modelChipIcon, modelChipIconUri } from "../lib/contextChipIconSource";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
 import { createNativeComposerTheme } from "../lib/nativeComposerTheme";
@@ -143,11 +146,6 @@ function settleViewCommand(command: Promise<void> | undefined): void {
   command?.catch(() => undefined);
 }
 
-function basename(path: string): string {
-  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return separator >= 0 ? path.slice(separator + 1) : path;
-}
-
 export function ComposerEditor({
   ref,
   skills = EMPTY_SKILLS,
@@ -171,6 +169,7 @@ export function ComposerEditor({
 }: ComposerEditorProps) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const nativeRef = useRef<NativeComposerEditorRef>(null);
   const mostRecentEventCountRef = useRef(0);
   const [mostRecentEventCount, setMostRecentEventCount] = useState(0);
@@ -238,13 +237,13 @@ export function ComposerEditor({
                 : token.type === "context"
                   ? symbolOnly
                     ? ""
-                    : `${token.label}${record ? "" : " · unavailable"}`
+                    : contextChipLabel(token.label, record !== undefined, messages)
                   : token.type === "citation"
                     ? token.value
-                    : basename(token.value).normalize("NFC"),
+                    : fileDisplayName(token.value),
           detail:
             !PERSONAL_SHELL && token.type === "context"
-              ? composerChipSizeSuffix(record, messages)
+              ? composerChipSizeSuffix(record, messages, locale)
               : "",
           iconUri: model ? modelChipIconUri(model) : contextChipIconUri(icon),
           tintsIcon: model ? modelChipIcon(model).tintsIcon : icon.kind === "chip",
@@ -262,6 +261,7 @@ export function ComposerEditor({
     theme,
     chipTextColor,
     messages,
+    locale,
   ]);
   // Every render resolves against the snapshot history, so a render whose
   // (value, selection) lags the acknowledged native state is stamped behind
@@ -401,8 +401,8 @@ export function ComposerEditor({
       editable={props.editable ?? true}
       readOnly={props.readOnly ?? false}
       enterBehavior={props.enterBehavior ?? DEFAULT_COMPOSER_ENTER_BEHAVIOR}
-      submitTitle={props.submitTitle ?? gt("Send Message")}
-      alternateSubmitTitle={props.alternateSubmitTitle ?? props.submitTitle ?? gt("Send Message")}
+      submitTitle={props.submitTitle ?? gt`Send Message`}
+      alternateSubmitTitle={props.alternateSubmitTitle ?? props.submitTitle ?? gt`Send Message`}
       scrollEnabled={props.scrollEnabled ?? true}
       autoFocus={props.autoFocus ?? false}
       autoCorrect={props.autoCorrect ?? true}

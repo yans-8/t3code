@@ -12,6 +12,7 @@ import {
   MailOpenIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
+  MonitorUpIcon,
   PinIcon,
   PinOffIcon,
   RefreshCwIcon,
@@ -40,6 +41,7 @@ const ICONS: Record<string, LucideIcon> = {
   "mail-open": MailOpenIcon,
   "message-square": MessageSquareIcon,
   "message-square-plus": MessageSquarePlusIcon,
+  "monitor-up": MonitorUpIcon,
   pin: PinIcon,
   "pin-off": PinOffIcon,
   "refresh-cw": RefreshCwIcon,
@@ -60,6 +62,8 @@ const SHORTCUTS: Partial<Record<ThreadActionMenuId, KeybindingCommand>> = {
   pin: "thread.pin",
   unpin: "thread.pin",
   archive: "thread.archive",
+  unsnooze: "thread.snooze",
+  "mark-unread": "thread.markUnread",
   "regenerate-title": "thread.regenerateTitle",
 };
 
@@ -69,7 +73,7 @@ export function useCommandPaletteThreadActions(input: {
   readonly projectCwd: string | null;
 }): Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> {
   const { readMenu } = useThreadActionMenu({ ...input, canShareWithGuest: false });
-  const menu = readMenu();
+  const menu = readMenu({ includeHiddenSlots: true });
   if (!menu) return [];
 
   const toPaletteItem = (

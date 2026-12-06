@@ -19,7 +19,7 @@ import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
-import { WebPushSettings } from "./WebPushSettings";
+import { NtfySettings } from "./NtfySettings";
 
 export function NotificationSettings() {
   const mode = useScopedSettings((settings) => settings.notificationMode);
@@ -28,7 +28,7 @@ export function NotificationSettings() {
       <NotificationModeSetting />
       {hasNotificationSound(mode) ? <NotificationSoundSettings /> : null}
       <StuckThreadSetting />
-      <WebPushSettings />
+      <NtfySettings />
     </>
   );
 }
@@ -44,9 +44,7 @@ function StuckThreadSetting() {
   return (
     <SettingsRow
       {...searchableSetting("stuck-thread-alert")}
-      description={gt(
-        "A running thread with no new activity for this many minutes joins Needs you, plays the Needs you sound and offers Restart, which stops the run and sends continue. 0 turns this off.",
-      )}
+      description={gt`A running thread with no new activity for this many minutes joins Needs you, plays the Needs you sound and offers Restart, which stops the run and sends continue. 0 turns this off.`}
       control={
         <NumberField
           value={minutes}
@@ -63,7 +61,7 @@ function StuckThreadSetting() {
         >
           <NumberFieldGroup>
             <NumberFieldInput
-              aria-label={gt("Minutes without progress")}
+              aria-label={gt`Minutes without progress`}
               onKeyDown={commitNumberFieldOnEnter}
             />
           </NumberFieldGroup>
@@ -114,20 +112,18 @@ function NotificationSoundSettings() {
   return (
     <SettingsRow
       {...searchableSetting("notification-sounds")}
-      description={gt(
-        "Needs you plays when a thread asks for input or approval, fails, or hits a limit. Finished plays when a thread completes; choose None to keep completions quiet.",
-      )}
+      description={gt`Needs you plays when a thread asks for input or approval, fails, or hits a limit. Finished plays when a thread completes; choose None to keep completions quiet.`}
       control={
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
-            {gt("Needs you", { $context: "notification sound for threads waiting on the user" })}
-            {picker("input", attention, gt("Needs you sound"), (sound) =>
+            {gt({ context: "notification sound for threads waiting on the user" })`Needs you`}
+            {picker("input", attention, gt`Needs you sound`, (sound) =>
               updateSettings({ notificationAttentionSound: sound }),
             )}
           </span>
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
-            {gt("Finished", { $context: "notification sound for completed threads" })}
-            {picker("completion", completion, gt("Finished sound"), (sound) =>
+            {gt({ context: "notification sound for completed threads" })`Finished`}
+            {picker("completion", completion, gt`Finished sound`, (sound) =>
               updateSettings({ notificationCompletionSound: sound }),
             )}
           </span>
@@ -151,9 +147,7 @@ function NotificationModeSetting() {
       {...searchableSetting("thread-notifications")}
       description={
         permissionMessage ??
-        gt(
-          "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.",
-        )
+        gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`
       }
       control={
         <Select
@@ -172,9 +166,7 @@ function NotificationModeSetting() {
             if (hasDesktopNotifications(value)) {
               if (typeof Notification === "undefined" || !window.isSecureContext) {
                 setPermissionMessage(
-                  gt(
-                    "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
-                  ),
+                  gt`Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.`,
                 );
                 return;
               }
@@ -183,17 +175,13 @@ function NotificationModeSetting() {
               setRequesting(false);
               if (permission._tag === "Failure") {
                 setPermissionMessage(
-                  gt(
-                    "Notifications are unavailable in this browser. Sound only is still available.",
-                  ),
+                  gt`Notifications are unavailable in this browser. Sound only is still available.`,
                 );
                 return;
               }
               if (permission.value !== "granted") {
                 setPermissionMessage(
-                  gt(
-                    "Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.",
-                  ),
+                  gt`Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.`,
                 );
                 return;
               }
@@ -201,11 +189,7 @@ function NotificationModeSetting() {
             updateSettings({ notificationMode: value });
           }}
         >
-          <SelectTrigger
-            size="sm"
-            className="w-full sm:w-56"
-            aria-label={gt("Thread notifications")}
-          >
+          <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt`Thread notifications`}>
             <SelectValue>{m(NOTIFICATION_MODE_LABELS[mode])}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>

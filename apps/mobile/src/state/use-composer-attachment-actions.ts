@@ -8,9 +8,11 @@ import { m } from "../i18n/messages";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS, type ServerConfig } from "@t3tools/contracts";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { nextPastedTextFileName } from "@t3tools/client-runtime/text-paste";
+import { imageMimeType } from "@t3tools/shared/image";
 import type { ComposerTextPaste } from "../components/ComposerEditor";
 import {
   convertPastedImagesToAttachments,
+  createComposerFileAttachment,
   createPastedTextComposerAttachment,
   hasComposerAttachmentGallery,
   pickComposerFiles,
@@ -25,6 +27,7 @@ import {
   getComposerDraftSnapshot,
 } from "./use-composer-drafts";
 import { startComposerDraftOperation } from "./composerDraftOperations";
+import type { AttachPreviewFile } from "../lib/mediaActionsSource";
 
 export function useComposerAttachmentActions(props: {
   readonly draftKey: string | null;
@@ -48,7 +51,10 @@ export function useComposerAttachmentActions(props: {
       );
       return 0;
     }
-    return appendComposerDraftAttachments(key, attachments, options);
+    return appendComposerDraftAttachments(key, attachments, {
+      skipImageReferencesWithoutText: true,
+      ...options,
+    });
   };
   // A picker may finish after its draft was discarded or the composer moved off it.
   const withDraftOperation = async <T>(key: string, work: (signal: AbortSignal) => Promise<T>) => {
@@ -61,9 +67,7 @@ export function useComposerAttachmentActions(props: {
       ...(rejected
         ? [
             m(
-              msg("You can attach up to {max} attachments per message.", {
-                max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-              }),
+              msg`You can attach up to ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} attachments per message.`,
             ),
           ]
         : []),
@@ -168,6 +172,51 @@ export function useComposerAttachmentActions(props: {
       }
     });
   };
+  const onAttachPreviewFile: AttachPreviewFile = async (loadFile) => {
+    const key = props.draftKey;
+    if (!key || props.locked) return;
+    const maxBytes = capabilities?.fileAttachments?.maxUploadBytes;
+    const insertion = captureComposerDraftInsertion(key);
+    await withDraftOperation(key, async (signal) => {
+      const file = await loadFile(signal);
+      if (!file) return;
+      if (signal.aborted) {
+        file.dispose();
+        return;
+      }
+      if (!file.mimeType.startsWith("image/") && imageMimeType(file) === null) {
+        // Videos, PDFs and other files take the file picker's path.
+        if (maxBytes === undefined) {
+          file.dispose();
+          throw new Error(m(msg("This server does not support file attachments.")));
+        }
+        const attachment = await createComposerFileAttachment({
+          uri: file.uri,
+          name: file.name,
+          mimeType: file.mimeType || "application/octet-stream",
+          sizeBytes: null,
+          maxBytes: clampFileAttachmentUploadBytes(maxBytes),
+        }).finally(file.dispose);
+        const rejected = await append(key, signal, [attachment], {
+          appendReference: true,
+          insertion,
+        });
+        if (rejected) await removePersistedComposerAttachmentFile(attachment.fileUri);
+        if (!signal.aborted) report(m(msg("Could not attach file")), null, rejected);
+        return;
+      }
+      const result = await convertPastedImagesToAttachments({
+        uris: [file.uri],
+        previewNames: [file.name],
+      }).finally(file.dispose);
+      const rejected = await append(key, signal, result.attachments, {
+        appendReference: !compactMedia,
+        insertion,
+      });
+      if (!signal.aborted)
+        report(m(msg("Could not attach photo or video")), result.error, rejected);
+    });
+  };
   const onNativePasteText = async (paste: ComposerTextPaste) => {
     const key = props.draftKey;
     if (!key || props.locked) return;
@@ -199,5 +248,11 @@ export function useComposerAttachmentActions(props: {
       }
     });
   };
-  return { onPickDraftMedia, onPickDraftFiles, onNativePasteImages, onNativePasteText };
+  return {
+    onPickDraftMedia,
+    onPickDraftFiles,
+    onNativePasteImages,
+    onNativePasteText,
+    onAttachPreviewFile,
+  };
 }

@@ -64,7 +64,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
   return (
-    <SettingsScreen title={gt("Account", { $context: "screen title" })}>
+    <SettingsScreen title={gt({ context: "screen title" })`Account`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerClassName="gap-5 p-5"
@@ -88,9 +88,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               {account.email ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    revealed ? gt("Hide account email") : gt("Reveal account email")
-                  }
+                  accessibilityLabel={revealed ? gt`Hide account email` : gt`Reveal account email`}
                   onPress={() => setRevealed((value) => !value)}
                   className="min-h-[44px] justify-center"
                 >
@@ -157,10 +155,8 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
             <View className="gap-2 rounded-[24px] border-continuous bg-grouped-card p-4">
               <Text className="text-sm font-t3-medium text-foreground">
                 {account.environments.length
-                  ? gt("Signed in", {
-                      $context: "heading for environments signed in to the account",
-                    })
-                  : gt("Source", { $context: "heading for where account limits come from" })}
+                  ? gt({ context: "heading for environments signed in to the account" })`Signed in`
+                  : gt({ context: "heading for where account limits come from" })`Source`}
               </Text>
               {account.environments.length ? (
                 account.environments.map((environment) => (

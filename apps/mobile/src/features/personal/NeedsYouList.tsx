@@ -86,7 +86,7 @@ export function NeedsYouList(props: {
         className="min-h-11 justify-center px-5"
         onPress={() => setListed(props.queue.map((entry) => entry.key))}
       >
-        <Text textRole="footnote">{gt("Show new items ({count})", { count: fresh })}</Text>
+        <Text textRole="footnote">{gt`Show new items (${{ count: fresh }})`}</Text>
       </Pressable>
     ) : null;
   const openSwipeable = useRef<SwipeableMethods | null>(null);
@@ -124,10 +124,10 @@ export function NeedsYouList(props: {
     >
       <Text className="font-t3-semibold text-base text-foreground">
         {approval.reviewState === "pending"
-          ? gt("Awaiting send confirmation")
+          ? gt`Awaiting send confirmation`
           : approval.reviewState === "check"
-            ? gt("Review send status")
-            : gt("Approve email to {recipient}", { recipient: approval.draft.to.join(", ") })}
+            ? gt`Review send status`
+            : gt`Approve email to ${{ recipient: approval.draft.to.join(", ") }}`}
       </Text>
       <Text className="text-sm text-foreground-muted">
         {approval.threadTitle} · {approval.draft.subject}
@@ -153,7 +153,7 @@ export function NeedsYouList(props: {
   const sheet = target ? (
     <FocusedApprovalSheet
       target={target}
-      originTitle={gt("Needs you")}
+      originTitle={gt`Needs you`}
       open={sheetOpen}
       onClose={() => setSheetOpen(false)}
       onReviewNext={next ? () => review(next) : undefined}
@@ -238,7 +238,7 @@ export function NeedsYouList(props: {
   return (
     <View>
       {decisions.length + blocking.length > 0
-        ? heading(gt("Waiting on you"), decisions.length + blocking.length)
+        ? heading(gt`Waiting on you`, decisions.length + blocking.length)
         : null}
       {decisions.map(renderMail)}
       {renderGroup(blocking)}
@@ -248,12 +248,12 @@ export function NeedsYouList(props: {
           className="min-h-[44px] items-center justify-center px-5"
           onPress={openOldest}
         >
-          <Text textRole="footnote">{gt("Open oldest")}</Text>
+          <Text textRole="footnote">{gt`Open oldest`}</Text>
         </Pressable>
       ) : null}
-      {pending.length > 0 ? heading(gt("Awaiting confirmation"), pending.length) : null}
+      {pending.length > 0 ? heading(gt`Awaiting confirmation`, pending.length) : null}
       {pending.map(renderMail)}
-      {completions.length > 0 ? heading(gt("Finished runs"), completions.length) : null}
+      {completions.length > 0 ? heading(gt`Finished runs`, completions.length) : null}
       {renderGroup(completions)}
       {reveal}
       {sheet}
@@ -321,16 +321,13 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
   const reasonText =
     props.entry.heldReason ??
     (isStuck
-      ? gt("Stuck · {minutes}m", { minutes: stuckMinutes })
+      ? gt`Stuck · ${{ minutes: stuckMinutes }}m`
       : reason !== null
         ? m(reason)
         : isCompletion
-          ? gt("Review the result")
-          : gt("No progress", {
-              $context: "a running thread that has sent nothing new for a while",
-            }));
-  const projectName =
-    project === null ? null : project.isScratch ? gt("No project") : project.title;
+          ? gt`Review the result`
+          : gt({ context: "a running thread that has sent nothing new for a while" })`No progress`);
+  const projectName = project === null ? null : project.isScratch ? gt`No project` : project.title;
   const sinceIso = new Date(props.entry.sinceMs).toISOString();
 
   const snoozePresetSettings = listEnvironments.snoozePresetsByEnvironmentId.get(
@@ -357,8 +354,8 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
     if (selection._tag === "selected") props.onSnooze(thread, selection.preset.snoozedUntil);
     else if (selection._tag === "expired")
       Dialog.alert(
-        gt("Could not snooze thread"),
-        gt("That snooze time has passed. Choose another time."),
+        gt`Could not snooze thread`,
+        gt`That snooze time has passed. Choose another time.`,
       );
   };
 
@@ -371,12 +368,12 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
       ...snoozePresets.map((preset) =>
         preset.whenLabel ? `${preset.label} (${preset.whenLabel})` : preset.label,
       ),
-      gt("Custom…", { $context: "custom snooze time" }),
-      gt("Cancel"),
+      gt({ context: "custom snooze time" })`Custom…`,
+      gt`Cancel`,
     ];
     ActionSheetIOS.showActionSheetWithOptions(
       {
-        title: gt("Snooze until"),
+        title: gt`Snooze until`,
         options,
         cancelButtonIndex: options.length - 1,
       },
@@ -394,23 +391,23 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
   };
 
   const archiveAction = {
-    accessibilityLabel: gt("Archive {title}", { title: thread.title }),
+    accessibilityLabel: gt`Archive ${{ title: thread.title }}`,
     icon: "archivebox" as const,
-    label: gt("Archive", { $context: "verb, thread action" }),
+    label: gt({ context: "verb, thread action" })`Archive`,
     onPress: () => props.onArchive(thread),
   };
   const snoozeAction = {
-    accessibilityLabel: gt("Choose when to snooze {title}", { title: thread.title }),
+    accessibilityLabel: gt`Choose when to snooze ${{ title: thread.title }}`,
     icon: "clock" as const,
-    label: gt("Snooze", { $context: "verb, thread action" }),
+    label: gt({ context: "verb, thread action" })`Snooze`,
     onPress: openSnoozeSheet,
   };
   const dismissStuckAction =
     stuck !== null
       ? {
-          accessibilityLabel: gt("Dismiss stuck warning for {title}", { title: thread.title }),
+          accessibilityLabel: gt`Dismiss stuck warning for ${{ title: thread.title }}`,
           icon: "xmark" as const,
-          label: gt("Dismiss"),
+          label: gt`Dismiss`,
           onPress: () => {
             void Haptics.selectionAsync();
             dismissStuckThread(props.entry.key, stuck.runId);
@@ -452,17 +449,17 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         accessibilityHint={
           canArchive
             ? snoozable
-              ? gt("Opens the thread. Swipe left to archive or snooze.")
-              : gt("Opens the thread. Swipe left to archive.")
+              ? gt`Opens the thread. Swipe left to archive or snooze.`
+              : gt`Opens the thread. Swipe left to archive.`
             : snoozable
-              ? gt("Opens the thread. Swipe left to snooze.")
-              : gt("Opens the thread.")
+              ? gt`Opens the thread. Swipe left to snooze.`
+              : gt`Opens the thread.`
         }
         className="min-w-0 flex-1 flex-row items-center gap-3 py-1 active:opacity-70"
         style={{ minHeight: TOUCH_TARGET }}
         onLongPress={() => props.onPeek(props.entry)}
         accessibilityActions={[
-          { name: "longpress", label: gt("Preview thread") },
+          { name: "longpress", label: gt`Preview thread` },
           ...(canArchive ? [{ name: "archive", label: archiveAction.label }] : []),
           ...(snoozable ? [{ name: "snooze", label: snoozeAction.label }] : []),
         ]}
@@ -509,7 +506,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         <View className="flex-row items-center gap-1.5">
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Restart stuck thread")}
+            accessibilityLabel={gt`Restart stuck thread`}
             accessibilityState={{ busy: props.restarting, disabled: props.restarting }}
             disabled={props.restarting}
             hitSlop={4}
@@ -519,13 +516,13 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
           >
             <Text className="font-t3-medium text-sm text-danger-foreground">
               {props.restarting
-                ? gt("Restarting", { $context: "stuck thread restart in progress" })
-                : gt("Restart", { $context: "interrupt a stuck run and send continue" })}
+                ? gt({ context: "stuck thread restart in progress" })`Restarting`
+                : gt({ context: "interrupt a stuck run and send continue" })`Restart`}
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Dismiss stuck warning")}
+            accessibilityLabel={gt`Dismiss stuck warning`}
             hitSlop={6}
             className="size-9 items-center justify-center rounded-full bg-subtle active:opacity-60"
             onPress={() => {
@@ -539,13 +536,13 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
       ) : isCompletion && !narrow ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Mark {title} as read", { title: thread.title })}
+          accessibilityLabel={gt`Mark ${{ title: thread.title }} as read`}
           hitSlop={4}
           className="items-center justify-center rounded-full border border-border px-3 active:opacity-60"
           style={{ minHeight: 34 }}
           onPress={() => props.onMarkRead(thread, props.entry.sinceMs)}
         >
-          <Text className="font-t3-medium text-xs text-foreground-muted">{gt("Mark read")}</Text>
+          <Text className="font-t3-medium text-xs text-foreground-muted">{gt`Mark read`}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -553,9 +550,9 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
 
   const markReadSwipeAction = isCompletion
     ? {
-        accessibilityLabel: gt("Mark {title} as read", { title: thread.title }),
+        accessibilityLabel: gt`Mark ${{ title: thread.title }} as read`,
         icon: "checkmark.circle" as const,
-        label: gt("Read", { $context: "verb, mark thread read" }),
+        label: gt({ context: "verb, mark thread read" })`Read`,
         onPress: () => props.onMarkRead(thread, props.entry.sinceMs),
       }
     : undefined;

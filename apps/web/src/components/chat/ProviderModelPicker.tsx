@@ -8,8 +8,10 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { ChevronDownIcon } from "lucide-react";
 import { RegistryContext } from "@effect/atom-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 import {
   createContext,
   memo,
@@ -21,10 +23,15 @@ import {
   useState,
 } from "react";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
+import { useEnvironmentModelPresets } from "../../hooks/useSettings";
+import { withoutComposerSpeed } from "../../modelPresets";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
+import { QuickPresetPicker } from "./QuickPresetPicker";
+import { focusCascadePanel, ModelPickerCascade } from "./ModelPickerCascade";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -115,10 +122,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   triggerClassName?: string;
   triggerLabel?: string;
   triggerAriaLabel?: string;
+  showTriggerChevron?: boolean;
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  onCombinationSelect?: (selection: ModelSelection) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -131,15 +140,83 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  automatic?: { readonly selected: boolean; readonly onSelect: () => void };
   /** Named presets in Favorites; applying one sets the whole selection and closes the picker. */
+  quickPresets?: boolean;
+  presetDefaultSelection?: ModelSelection | null | undefined;
   modelPresets?: {
     current: ModelSelection | null;
-    onApply: (preset: ModelPreset) => void;
+    preservePresetSpeed?: boolean;
+    onApply: (preset: ModelPreset, usePresetSpeed?: true) => void;
+    instanceId?: ProviderInstanceId;
   };
 }) {
-  const composerFloatingLayerProps = useComposerMenuProps();
+  const composerFloatingLayerProps = useComposerMenuProps({ preserveDraftCaret: true });
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
+  const [catalogMode, setCatalogMode] = useState<"columns" | "steps" | "advanced" | null>(null);
+  const [cascadeScope, setCascadeScope] = useState<ProviderInstanceId | null>(null);
+  const [pickedPresetId, setPickedPresetId] = useState<string | null>(null);
+  const [previousPreset, setPreviousPreset] = useState<{
+    id: string;
+    selection: ModelSelection;
+  } | null>(null);
+  const presets = useEnvironmentModelPresets(props.quickPresets ? props.environmentId : null);
+  const hasQuickPresets = Boolean(props.quickPresets && props.modelPresets && presets.length > 0);
+  const showQuickPresets = hasQuickPresets && catalogMode !== "advanced";
+  const catalogRequested = !hasQuickPresets || catalogMode !== null;
+  const currentPresetSelection = props.modelPresets?.current;
+  const matchingPresets =
+    hasQuickPresets && currentPresetSelection
+      ? presets.filter(({ modelSelection }) =>
+          modelSelectionsEqual(currentPresetSelection, modelSelection),
+        )
+      : [];
+  const currentDriver = props.instanceEntries.find(
+    (entry) => entry.instanceId === currentPresetSelection?.instanceId,
+  )?.driverKind;
+  const sameProviderPreset = (modelSelection: ModelSelection, ignoreSpeed = false) =>
+    currentPresetSelection !== null &&
+    currentPresetSelection !== undefined &&
+    currentDriver !== undefined &&
+    props.instanceEntries.some(
+      ({ instanceId, driverKind }) =>
+        instanceId === modelSelection.instanceId && driverKind === currentDriver,
+    ) &&
+    modelSelectionsEqual(
+      ignoreSpeed ? withoutComposerSpeed(currentPresetSelection) : currentPresetSelection,
+      {
+        ...(ignoreSpeed ? withoutComposerSpeed(modelSelection) : modelSelection),
+        instanceId: currentPresetSelection.instanceId,
+      },
+    );
+  const presetIdentity = currentPresetSelection && withoutComposerSpeed(currentPresetSelection);
+  const matchesPreviousIdentity =
+    previousPreset !== null &&
+    Boolean(presetIdentity && modelSelectionsEqual(previousPreset.selection, presetIdentity));
+  const currentPreset = hasQuickPresets
+    ? (presets.find(
+        ({ id, modelSelection }) =>
+          id === pickedPresetId && sameProviderPreset(modelSelection, true),
+      ) ??
+      presets.find(
+        ({ id, modelSelection }) =>
+          matchesPreviousIdentity &&
+          id === previousPreset?.id &&
+          sameProviderPreset(modelSelection, true),
+      ) ??
+      matchingPresets[0] ??
+      presets.find(({ modelSelection }) => sameProviderPreset(modelSelection)) ??
+      presets.find(({ modelSelection }) => sameProviderPreset(modelSelection, true)))
+    : undefined;
+  // Speed has its own control. Keep the displayed preset across a speed-only edit.
+  if (currentPreset && presetIdentity) {
+    if (currentPreset.id !== previousPreset?.id || !matchesPreviousIdentity) {
+      setPreviousPreset({ id: currentPreset.id, selection: presetIdentity });
+    }
+  } else if (previousPreset) {
+    setPreviousPreset(null);
+  }
   const registry = useContext(RegistryContext);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -154,11 +231,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for newly released models on every open; a parent, a keybinding or the palette can open the picker, so no one handler sees them all
   useEffect(() => {
-    if (isMenuOpen) refreshModelCatalog();
-  }, [isMenuOpen]);
+    if (isMenuOpen && catalogRequested) refreshModelCatalog();
+  }, [isMenuOpen, catalogRequested]);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const initialTarget = useRef<ReturnType<typeof takeOpenTarget>>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
@@ -183,10 +261,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const triggerTitle = selectedModel
     ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
     : props.model === ANTIGRAVITY_DEFAULT_MODEL
-      ? gt("Choose model")
-      : props.model || gt("Choose model");
+      ? gt`Choose model`
+      : props.model || gt`Choose model`;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
-    isUnavailable ? gt("{model} (Unavailable)", { model }) : model;
+    isUnavailable ? gt`${{ model }} (Unavailable)` : model;
   const triggerLabel = selectedModel
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : triggerTitle;
@@ -194,6 +272,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
+    if (!open) setCatalogMode(null);
     props.onOpenChange?.(open);
     if (props.open === undefined) {
       setUncontrolledIsMenuOpen(open);
@@ -228,6 +307,36 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     popupRef.current
       ?.querySelector<HTMLButtonElement>("[data-composer-permissions-trigger]")
       ?.click();
+  };
+
+  const openAdvanced = () => {
+    popupRef.current?.focus({ preventScroll: true });
+    setCatalogMode("advanced");
+    if (!isCoarsePointer) {
+      requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+    }
+  };
+  const openCascade = (source: "hover" | "activate", scope: ProviderInstanceId | null) => {
+    setCascadeScope(scope);
+    // With the account named in the preset menu, the first column is Model (panel 1).
+    const firstPanel = scope ? 1 : 0;
+    if (catalogMode === "columns") {
+      if (source === "activate") focusCascadePanel(popupRef.current, firstPanel);
+      return;
+    }
+    const rightSpace = window.innerWidth - (popupRef.current?.getBoundingClientRect().left ?? 0);
+    const stacked = isCoarsePointer || rightSpace < 720;
+    if (stacked && source === "hover") return;
+    if (stacked) popupRef.current?.focus({ preventScroll: true });
+    setCatalogMode(stacked ? "steps" : "columns");
+    if (source === "activate") focusCascadePanel(popupRef.current, firstPanel);
+  };
+  const applyPreset = (preset: ModelPreset, usePresetSpeed?: true) => {
+    if (props.disabled) return;
+    setPickedPresetId(preset.id);
+    if (usePresetSpeed) props.modelPresets?.onApply(preset, true);
+    else props.modelPresets?.onApply(preset);
+    setIsMenuOpen(false);
   };
 
   const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
@@ -266,19 +375,29 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   });
   const multipleLabel = selectedEntries
     ? selectedEntries.length === 0
-      ? gt("Choose models")
+      ? gt`Choose models`
       : selectedEntries.length > 2
-        ? gt("{count, plural, one {{models}, {count} more} other {{models}, {count} more}}", {
-            models: selectedEntries
-              .slice(0, 2)
-              .map((selection) => selection.label)
-              .join(", "),
-            count: selectedEntries.length - 2,
-          })
+        ? gt`${plural(
+            { count: selectedEntries.length - 2 },
+            {
+              one: part`${{
+                models: selectedEntries
+                  .slice(0, 2)
+                  .map((selection) => selection.label)
+                  .join(", "),
+              }}, ${{ count: selectedEntries.length - 2 }} more`,
+              other: part`${{
+                models: selectedEntries
+                  .slice(0, 2)
+                  .map((selection) => selection.label)
+                  .join(", "),
+              }}, ${{ count: selectedEntries.length - 2 }} more`,
+            },
+          )}`
         : selectedEntries.map((selection) => selection.label).join(", ")
     : undefined;
   const allModelNames = selectedEntries
-    ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt("Choose models")
+    ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt`Choose models`
     : undefined;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? triggerLabel,
@@ -288,7 +407,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     .filter(Boolean)
     .join(" · ");
 
-  const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
+  const triggerText = props.triggerLabel ?? multipleLabel ?? currentPreset?.name ?? triggerTitle;
   const triggerTextProps = {
     className: cn(
       "min-w-0 flex-1 overflow-hidden truncate",
@@ -323,19 +442,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(props.onOpenProviderSetup ? { onOpenProviderSetup: props.onOpenProviderSetup } : {})}
       getModelDisabledReason={(instanceId, model) =>
         props.disabled
-          ? gt("Model picker is disabled")
+          ? gt`Model picker is disabled`
           : (props.getModelDisabledReason?.(instanceId, model) ?? null)
       }
       onInstanceModelChange={handleInstanceModelChange}
       {...(props.modelPresets
         ? {
             modelPresets: {
-              current: props.modelPresets.current,
-              onApply: (preset: ModelPreset) => {
-                if (props.disabled) return;
-                props.modelPresets?.onApply(preset);
-                setIsMenuOpen(false);
-              },
+              ...props.modelPresets,
+              onApply: applyPreset,
             },
           }
         : {})}
@@ -352,6 +467,41 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     />
   );
 
+  const catalog = (
+    <>
+      {props.effortColumn ? (
+        <DockedPickerContext value={{ modelLabel: triggerTitle }}>
+          <div className="flex w-190 max-h-(--available-height) max-w-[min(calc(100vw-1.5rem),var(--available-width))] flex-col">
+            {/* One fixed height, so a model with more options never resizes the popup. Short
+                  windows shrink it and keep the footer. */}
+            <div className="flex h-120 min-h-0 max-sm:flex-col">
+              {picker}
+              <div
+                data-model-picker-effort
+                className="flex min-h-0 w-44 flex-col border-l border-border/70 bg-muted/40 sm:shrink-0 max-sm:h-44 max-sm:max-h-[45%] max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
+                    return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  searchInputRef.current?.focus();
+                }}
+              >
+                {props.effortColumn}
+              </div>
+            </div>
+            {props.footer}
+          </div>
+        </DockedPickerContext>
+      ) : (
+        picker
+      )}
+      {props.selectedModels === undefined && !docked ? (
+        <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
+      ) : null}
+    </>
+  );
+
   return (
     <Popover
       open={isMenuOpen}
@@ -363,8 +513,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         setIsMenuOpen(open);
       }}
       onOpenChangeComplete={(open) => {
-        const target = takeOpenTarget(triggerRef.current);
+        const target = initialTarget.current;
+        initialTarget.current = null;
         if (open && docked && target) openTarget(target);
+        if (!open) setCatalogMode(null);
       }}
     >
       <PopoverTrigger
@@ -372,7 +524,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <ComposerControl
             ref={triggerRef}
             aria-label={[
-              props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+              props.triggerAriaLabel ??
+                props.triggerLabel ??
+                allModelNames ??
+                currentPreset?.name ??
+                triggerLabel,
+              currentPreset ? triggerLabel : null,
               props.triggerDetail,
             ]
               .filter(Boolean)
@@ -381,14 +538,20 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             data-chat-provider-model-picker="true"
             data-composer-shortcut={props.triggerShortcuts}
             onClick={(event) => {
-              if (!isMenuOpen || !docked) return;
+              if (!docked) return;
               const target = takeOpenTarget(triggerRef.current);
               if (!target) return;
+              setCatalogMode("advanced");
+              if (!isMenuOpen) {
+                initialTarget.current = target;
+                return;
+              }
               // A shortcut aimed at the open picker moves within it instead of closing it.
               (
                 event as typeof event & { preventBaseUIHandler?: () => void }
               ).preventBaseUIHandler?.();
-              openTarget(target);
+              if (showQuickPresets) popupRef.current?.focus({ preventScroll: true });
+              window.requestAnimationFrame(() => openTarget(target));
             }}
             className={cn(
               "min-w-0 shrink justify-between whitespace-nowrap",
@@ -463,7 +626,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
-          {props.triggerSuffix}
+          {currentPreset ? null : props.triggerSuffix}
+          {hasQuickPresets || props.showTriggerChevron ? (
+            <ChevronDownIcon
+              aria-hidden="true"
+              className="size-3! shrink-0"
+              data-composer-control-chevron=""
+            />
+          ) : null}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>
@@ -481,47 +651,124 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
-        align={props.popupAlign ?? "start"}
+        initialFocus={
+          isCoarsePointer
+            ? popupRef
+            : showQuickPresets
+              ? () =>
+                  popupRef.current?.querySelector<HTMLElement>(
+                    '[data-quick-preset][aria-pressed="true"]:not(:disabled)',
+                  ) ??
+                  popupRef.current?.querySelector<HTMLElement>(
+                    "[data-quick-preset]:not(:disabled)",
+                  ) ??
+                  popupRef.current?.querySelector<HTMLElement>(
+                    "[data-cascade-row]:not(:disabled)",
+                  ) ??
+                  popupRef.current
+              : searchInputRef
+        }
+        align={hasQuickPresets ? "start" : (props.popupAlign ?? "start")}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
-        {...(docked
-          ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
+        side={docked ? "top" : "bottom"}
+        {...(docked || hasQuickPresets
+          ? { collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
         className="before:hidden"
+        variant={catalogMode === "columns" && !props.automatic ? "bare" : "default"}
         padding="none"
         touchBackdrop
       >
-        {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) flex-col">
-              {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
-              </div>
-              {props.footer}
-            </div>
-          </DockedPickerContext>
-        ) : (
-          picker
-        )}
-        {props.selectedModels === undefined && !docked ? (
-          <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
+        {props.automatic ? (
+          <div className="border-b border-border/70 p-1">
+            <Button
+              variant={props.automatic.selected ? "secondary" : "ghost-muted"}
+              size="sm"
+              className="w-full justify-start"
+              aria-pressed={props.automatic.selected}
+              onClick={() => {
+                props.automatic?.onSelect();
+                setIsMenuOpen(false);
+              }}
+            >
+              <T>Automatic</T>
+            </Button>
+          </div>
         ) : null}
+        {showQuickPresets && props.modelPresets ? (
+          <div
+            // Natural height: the columns stretch to the taller of the preset list and the
+            // catalog, so opening All models widens the menu without a jump or empty space.
+            className={cn(
+              "flex max-h-(--available-height) w-max",
+              catalogMode === "columns" && "dropdown-glass rounded-lg",
+            )}
+          >
+            {catalogMode !== "steps" ? (
+              <div className="flex min-h-0 shrink-0">
+                <QuickPresetPicker
+                  environmentId={props.environmentId}
+                  presets={presets}
+                  activeInstanceId={props.activeInstanceId}
+                  selectedPresetId={currentPreset?.id}
+                  currentSelection={currentPresetSelection}
+                  defaultSelection={props.presetDefaultSelection}
+                  entries={props.instanceEntries}
+                  keybindings={props.keybindings}
+                  terminalOpen={props.terminalOpen ?? false}
+                  getModelDisabledReason={props.getModelDisabledReason}
+                  onApply={applyPreset}
+                  preservePresetSpeed={props.modelPresets.preservePresetSpeed}
+                  catalogOpen={catalogMode === "columns"}
+                  onShowAll={openCascade}
+                  onScopeChange={setCascadeScope}
+                  onAdvanced={openAdvanced}
+                />
+              </div>
+            ) : null}
+            {catalogMode === "columns" || catalogMode === "steps" ? (
+              <ModelPickerCascade
+                key={cascadeScope ?? "all"}
+                scope={cascadeScope}
+                entries={props.instanceEntries}
+                models={props.modelOptionsByInstance}
+                current={props.modelPresets.current}
+                stacked={catalogMode === "steps"}
+                getDisabledReason={(id, model) =>
+                  props.getModelDisabledReason?.(id, model) ??
+                  (props.lockedProvider !== null &&
+                  !props.instanceEntries.some(
+                    (entry) =>
+                      entry.instanceId === id &&
+                      entry.driverKind === props.lockedProvider &&
+                      (props.lockedContinuationGroupKey == null ||
+                        entry.continuationGroupKey === props.lockedContinuationGroupKey),
+                  )
+                    ? gt`Unavailable`
+                    : null)
+                }
+                onApply={(selection) => {
+                  if (props.disabled) return;
+                  if (props.onCombinationSelect) props.onCombinationSelect(selection);
+                  else props.onInstanceModelChange(selection.instanceId, selection.model);
+                  setIsMenuOpen(false);
+                }}
+                onBack={() => {
+                  setCatalogMode(null);
+                  requestAnimationFrame(() =>
+                    popupRef.current
+                      ?.querySelector<HTMLElement>("[data-model-cascade-trigger]")
+                      ?.focus(),
+                  );
+                }}
+                onAdvanced={openAdvanced}
+              />
+            ) : null}
+          </div>
+        ) : (
+          catalog
+        )}
       </PopoverPopup>
     </Popover>
   );

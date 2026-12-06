@@ -25,7 +25,9 @@ export function findAssistantCitationSourceAnchor(
   citation: AssistantCitation,
 ): AssistantCitationSourceAnchor | null {
   const source = [
-    ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+    ...document.querySelectorAll<HTMLElement>(
+      "[data-assistant-citation-viewport] [data-assistant-citation-source]",
+    ),
   ].find(
     (element) =>
       element.dataset.assistantCitationSource === citation.messageId &&
@@ -186,6 +188,14 @@ export function captureAssistantMessageOpening(
   let rawEnd = Math.min(text.trimEnd().length, rawStart + RESPONSE_OPENING_LENGTH);
   if (splitsSurrogatePair(text, rawEnd)) rawEnd -= 1;
   return createAssistantTextSelector(text, rawStart, rawEnd);
+}
+
+/** Uses the same text stream as citation navigation, including table-cell boundaries. */
+export function captureAssistantTableRow(source: HTMLElement, row: HTMLTableRowElement) {
+  const stream = readAssistantText(source);
+  const first = stream.chunks.find((chunk) => row.contains(chunk.node));
+  const last = stream.chunks.findLast((chunk) => row.contains(chunk.node));
+  return first && last ? createAssistantTextSelector(stream.text, first.start, last.end) : null;
 }
 
 function rawTextOffset(text: string, normalizedOffset: number): number {

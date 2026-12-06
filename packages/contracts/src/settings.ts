@@ -15,6 +15,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import {
   EnvironmentId,
   ForwardCompatibleNullable,
+  CliArgsString,
   ForwardCompatibleOptional,
   OmittedWhenNull,
   ProjectId,
@@ -71,6 +72,14 @@ import {
   SpeechModelUnloadTimeout,
   SpeechPostProcessingPromptSettings,
 } from "./speech.ts";
+import {
+  DisabledSkills,
+  DisabledSkillsProjectOverride,
+  McpServerConfig,
+  McpServerName,
+  McpServerProjectOverrides,
+  McpServers,
+} from "./agentTools.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
@@ -341,6 +350,9 @@ const NotificationSoundSetting = Schema.Union([NotificationSound, RetiredNotific
 
 /** Minutes a running thread may go without a new event before it counts as stuck; 0 turns it off. */
 export const MAX_STUCK_THREAD_MINUTES = 1440;
+export const DEFAULT_NTFY_SERVER_URL = "https://ntfy.sh";
+/** Shortest topic a phone alert is sent to; a short one could be guessed on a public server. */
+export const MIN_NTFY_TOPIC_LENGTH = 24;
 export const StuckThreadMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_STUCK_THREAD_MINUTES }),
 );
@@ -421,13 +433,6 @@ export const ContextContinueSuggestionPercent = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 100 }),
 );
 const DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT = 60;
-
-/** Local hour at which the end-of-day summary's day begins. */
-export const DayStartHour = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 }));
-/** Local "HH:MM" for the end-of-day summary reminder; empty is off. */
-export const EndOfDayReminderTime = Schema.String.check(
-  Schema.isPattern(/^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/),
-);
 
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
@@ -671,6 +676,8 @@ export const ClientSettingsSchema = Schema.Struct({
   onboardingCompletedAt: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  // Mirrors ServerSettings.githubStarPromptDismissed; synced directly rather than via UnifiedSettings.
+  githubStarPromptDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   persistComposerContextStrip: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -698,8 +705,6 @@ export const ClientSettingsSchema = Schema.Struct({
   contextContinueSuggestionPercent: ContextContinueSuggestionPercent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT)),
   ),
-  dayStartHour: DayStartHour.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
-  endOfDayReminderTime: EndOfDayReminderTime.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Tap buttons above the empty composer after a completed run: the predicted prompt, Go, Status. */
   quickRepliesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** What the quick replies show when the last message fits no rule: "classic" is Go and Status. */
@@ -747,6 +752,16 @@ export const ClientSettingsSchema = Schema.Struct({
   hideThreadDetails: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   hideTerminalToggle: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   hideCyberAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Thread details card section ids, top first. Sections missing here take their default place,
+  // so new sections appear and unknown ids survive a downgrade. Empty means the default order.
+  threadDetailsOrder: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  // Sidebar thread row item ids per line ("top", "title", "bottom", "hidden"). Ids missing from
+  // every line use the client's default line, so new items appear and unknown ids survive a downgrade.
+  sidebarRowLayout: Schema.Record(Schema.String, Schema.Array(Schema.String)).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
@@ -771,16 +786,12 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
-  /** System voice that reads replies in voice mode; empty picks the best installed one. */
+  /** System voice that reads replies aloud; empty picks the best installed one. */
   voiceReplyVoice: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** How fast replies are read aloud, by the system voice or the reading voice command. */
   voiceReadingSpeed: VoiceReadingSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
   /** A Read aloud button on assistant replies. */
   readAloudButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Touch layout: "auto" turns it on for touch screens (iPhone, iPad); device-local. */
-  touchMode: Schema.Literals(["auto", "on", "off"]).pipe(
-    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
-  ),
   /** How fast the live voice talks. */
   liveVoicePace: VoiceLivePace.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_LIVE_PACE)),
@@ -977,7 +988,7 @@ export const CodexSettings = makeProviderSettingsSchema(
         },
       }),
     ),
-    launchArgs: TrimmedString.pipe(
+    launchArgs: CliArgsString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Launch arguments",
@@ -1449,6 +1460,8 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "continueThreadsAfterServerUpdate",
   "responseStreamingMode",
   "speechProjectCustomWords",
+  "mcpServers",
+  "disabledSkills",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1491,6 +1504,9 @@ export const ProjectSettingsOverrides = Schema.Struct({
   providerInstances: Schema.optionalKey(
     Schema.Record(ProviderInstanceId, ProjectProviderInstanceOverride),
   ),
+  // Sparse: merged per name over the environment's value, not a replacement.
+  mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
+  disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
 } satisfies Record<
   ProjectScopedServerSettingKey | "providerInstances" | "projectContextPath",
   unknown
@@ -1699,12 +1715,22 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_VOCABULARY)),
   ),
   /**
-   * Sends a push to every subscribed browser when a thread starts needing the user (an approval,
-   * a question, or no progress for `webPushStuckMinutes`). Off sends nothing.
+   * Posts phone alerts to an ntfy topic (`ntfyServerUrl`/`ntfyTopic`) when a thread needs the user
+   * or finishes. Off sends nothing.
    */
-  webPushEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Minutes a running thread may go without an event before it is pushed as stuck; 0 never. */
-  webPushStuckMinutes: StuckThreadMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
+  ntfyEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The ntfy topic. Anyone who knows it can read the alerts, so it is a long random secret. */
+  ntfyTopic: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** ntfy server; a self-hosted server works too. */
+  ntfyServerUrl: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_NTFY_SERVER_URL)),
+  ),
+  /** Alert when a thread waits for an approval or an answer. */
+  ntfyNeedsYou: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Alert when a thread's run finishes. */
+  ntfyFinished: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Send "A thread needs you" instead of the thread title. */
+  ntfyGenericText: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
@@ -1785,11 +1811,16 @@ export const ServerSettings = Schema.Struct({
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Fold once so restarts cannot undo later UI resets. */
   projectSettingsFolded: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Rename old default provider names once so users can choose them again. */
+  providerDisplayNamesMigrated: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
 
   enableAgentDeviceAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Enabling the Device panel must not grant providers device control. */
   enableDeviceSupport: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceOnboardingCompleted: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  githubStarPromptDismissed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   deviceHosts: SshDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   easDeviceHosts: EasDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   simlockDeviceHosts: SimlockDeviceHostConfigs.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1836,6 +1867,8 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Beta: agents reach HTTP MCP servers T3 signed in to through T3, which adds the sign-in. */
+  mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1955,6 +1988,10 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
+  /** MCP servers T3 adds to every provider session, keyed by server name. */
+  mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Skill names hidden from every agent on this environment. */
+  disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -1970,7 +2007,7 @@ export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | un
 
 // Must match each driver's enabled decoding default.
 const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
-  ["cursor", "grok", "fx", "kiro", "muse", "pi", "opencode", "antigravity"].map((driver) =>
+  ["cursor", "fx", "kiro", "muse", "pi", "opencode", "antigravity"].map((driver) =>
     ProviderDriverKind.make(driver),
   ),
 );
@@ -1988,6 +2025,7 @@ const defaultEnabledForDriver = (driver: ProviderDriverKind): boolean =>
 export const resolveProviderInstanceEnabled = (
   instance: Pick<ProviderInstanceConfig, "driver" | "enabled" | "config">,
 ): boolean => {
+  if (instance.driver === "grok") return false;
   const configEnabled = providerInstanceConfigEnabledFlag(instance.config);
   if (instance.enabled === false || configEnabled === false) {
     return false;
@@ -2000,14 +2038,15 @@ export const resolveProjectProviderInstanceEnabled = (
   projectId: ProjectId | null,
   instanceId: ProviderInstanceId,
 ): boolean => {
+  const instanceConfig = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  if (instanceConfig?.driver === "grok") return false;
   const override =
     projectId === null
       ? undefined
       : settings.projectSettingsOverrides[projectId]?.providerInstances?.[instanceId]?.enabled;
   if (override !== undefined) return override;
-  const instanceConfig = Object.hasOwn(settings.providerInstances, instanceId)
-    ? settings.providerInstances[instanceId]
-    : undefined;
   return instanceConfig !== undefined
     ? resolveProviderInstanceEnabled(instanceConfig)
     : isUnconfiguredDefaultInstanceEnabled(instanceId);
@@ -2217,13 +2256,23 @@ export const ServerSettingsPatch = Schema.Struct({
   linkPreviewCommand: Schema.optionalKey(TrimmedString),
   voiceReadingCommand: Schema.optionalKey(TrimmedString),
   voiceVocabulary: Schema.optionalKey(VoiceVocabulary),
-  webPushEnabled: Schema.optionalKey(Schema.Boolean),
-  webPushStuckMinutes: Schema.optionalKey(StuckThreadMinutes),
+  ntfyEnabled: Schema.optionalKey(Schema.Boolean),
+  ntfyTopic: Schema.optionalKey(TrimmedString),
+  ntfyServerUrl: Schema.optionalKey(TrimmedString),
+  ntfyNeedsYou: Schema.optionalKey(Schema.Boolean),
+  ntfyFinished: Schema.optionalKey(Schema.Boolean),
+  ntfyGenericText: Schema.optionalKey(Schema.Boolean),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   antigravityCliQuota: Schema.optionalKey(Schema.Boolean),
+  /** A fresh balance; the host keeps the earlier reading that measures the spending rate. */
+  recordApiGrantReading: Schema.optionalKey(
+    Schema.Struct({ account: ApiGrantAccount, reading: ApiGrantReading }),
+  ),
+  // Applied under the settings service's write lock, only while still unset.
+  migrateApiGrantSnapshots: Schema.optionalKey(ApiGrantSnapshots),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
@@ -2272,6 +2321,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enableAgentDeviceAccess: Schema.optionalKey(Schema.Boolean),
   enableDeviceSupport: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
+  githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),
   deviceHosts: Schema.optionalKey(SshDeviceHostConfigs),
   easDeviceHosts: Schema.optionalKey(EasDeviceHostConfigs),
   simlockDeviceHosts: Schema.optionalKey(SimlockDeviceHostConfigs),
@@ -2294,6 +2344,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),
@@ -2366,6 +2417,12 @@ export const ServerSettingsPatch = Schema.Struct({
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
+  /**
+   * Each entry replaces one server; `null` removes it. A sensitive variable
+   * sent back with `valueRedacted` and no value keeps its stored secret.
+   */
+  mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
+  disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2406,7 +2463,9 @@ export function requiredScopesForServerSettingsPatch(
       key === "providerInstances" ||
       key === "usageLimitSources" ||
       key === "textGenerators" ||
-      key === "secretProviders"
+      key === "secretProviders" ||
+      // A server is a command T3 runs for every agent, like a provider binary.
+      key === "mcpServers"
     ) {
       changesProviders = true;
     } else {
@@ -2418,6 +2477,14 @@ export function requiredScopesForServerSettingsPatch(
   // Removing a secret provider also clears the settings fields that read from it.
   if (Object.values(patch.secretProviders ?? {}).some((entry) => entry === null)) {
     changesSettings = true;
+  }
+  // A project's own server is a command too. Switching an inherited one on or off is a setting.
+  if (
+    Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>
+      Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
+    )
+  ) {
+    changesProviders = true;
   }
   return [
     ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
@@ -2487,6 +2554,7 @@ export const ClientSettingsPatch = Schema.Struct({
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),
   fontSizeCode: Schema.optionalKey(CodeFontSize),
@@ -2508,8 +2576,6 @@ export const ClientSettingsPatch = Schema.Struct({
   sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
   contextContinueSuggestionPercent: Schema.optionalKey(ContextContinueSuggestionPercent),
-  dayStartHour: Schema.optionalKey(DayStartHour),
-  endOfDayReminderTime: Schema.optionalKey(EndOfDayReminderTime),
   quickRepliesEnabled: Schema.optionalKey(Schema.Boolean),
   quickRepliesFallback: Schema.optionalKey(Schema.Literals(["none", "classic"])),
   autoContinueEnabled: Schema.optionalKey(Schema.Boolean),
@@ -2531,6 +2597,8 @@ export const ClientSettingsPatch = Schema.Struct({
   hideThreadDetails: Schema.optionalKey(Schema.Boolean),
   hideTerminalToggle: Schema.optionalKey(Schema.Boolean),
   hideCyberAccess: Schema.optionalKey(Schema.Boolean),
+  threadDetailsOrder: Schema.optionalKey(Schema.Array(Schema.String)),
+  sidebarRowLayout: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(
@@ -2545,7 +2613,6 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceReplyVoice: Schema.optionalKey(Schema.String),
   voiceReadingSpeed: Schema.optionalKey(VoiceReadingSpeed),
   readAloudButton: Schema.optionalKey(Schema.Boolean),
-  touchMode: Schema.optionalKey(Schema.Literals(["auto", "on", "off"])),
   liveVoicePace: Schema.optionalKey(VoiceLivePace),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),

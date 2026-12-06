@@ -16,10 +16,6 @@ vi.mock("./FocusedApprovalContent", () => ({
     <article>{target.draft.subject}</article>
   ),
 }));
-vi.mock("gt-react-native", () => ({
-  useGT: () => (template: string, fields: Record<string, string>) =>
-    template.replace(/\{(\w+)\}/g, (_, key: string) => fields[key] ?? ""),
-}));
 vi.mock("react-native", () => ({
   Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
     <button onClick={onPress}>{children}</button>

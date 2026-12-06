@@ -21,7 +21,7 @@ export function HostClientSettingsSection() {
   const environmentId = readHostClientSettingsEnvironment();
   if (environmentId === null) return null;
   return (
-    <SettingsSection id="this-device" title={gt("This device")}>
+    <SettingsSection id="this-device" title={gt`This device`}>
       <CopyHostClientSettingsRow environmentId={environmentId} />
     </SettingsSection>
   );
@@ -38,9 +38,7 @@ function CopyHostClientSettingsRow({ environmentId }: { readonly environmentId: 
       {...setting("copy-host-client-settings")}
       description={
         message ??
-        gt(
-          "Replaces this browser's settings with the ones the desktop app on this machine uses. Touch mode, microphones, voices and shortcuts stay as they are on this device.",
-        )
+        gt`Replaces this browser's settings with the ones the desktop app on this machine uses. Microphones, voices and shortcuts stay as they are on this device.`
       }
       control={
         <Button
@@ -55,13 +53,13 @@ function CopyHostClientSettingsRow({ environmentId }: { readonly environmentId: 
             }).catch((error: unknown) => errorText(error));
             setBusy(false);
             if (outcome === "none") {
-              setMessage(gt("The desktop app has not saved any settings on this machine."));
+              setMessage(gt`The desktop app has not saved any settings on this machine.`);
             } else if (outcome !== "imported" && outcome !== "skipped") {
               setMessage(outcome);
             }
           }}
         >
-          {gt("Copy settings")}
+          {gt`Copy settings`}
         </Button>
       }
     />

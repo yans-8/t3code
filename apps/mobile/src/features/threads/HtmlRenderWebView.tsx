@@ -41,7 +41,7 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
-function useHtmlRenderTheme() {
+export function useHtmlRenderTheme() {
   const { themeId, themeAppearance, themeVariables, systemColorsActive } =
     useAppearancePreferences();
   return mobileHtmlRenderTheme({
@@ -293,7 +293,7 @@ export function ThreadHtmlRender(props: {
       <View className="min-h-11 flex-row items-center border-b border-border-subtle">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Preview {title}", { title })}
+          accessibilityLabel={gt`Preview ${{ title }}`}
           accessibilityState={{ expanded }}
           className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 px-3 active:opacity-70"
           onPress={() => setExpanded((value) => !value)}
@@ -310,7 +310,7 @@ export function ThreadHtmlRender(props: {
         {uri !== null && !failed ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Open {title}", { title })}
+            accessibilityLabel={gt`Open ${{ title }}`}
             className="size-11 items-center justify-center"
             onPress={() =>
               navigation.navigate("ThreadAttachment", {
@@ -355,7 +355,7 @@ export function ThreadHtmlRender(props: {
           ) : failed || asset._tag === "Failure" ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Reload {title}", { title })}
+              accessibilityLabel={gt`Reload ${{ title }}`}
               className="flex-1 items-center justify-center"
               onPress={() => {
                 retried.current = false;

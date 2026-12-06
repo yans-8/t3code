@@ -61,9 +61,9 @@ export function useThreadHeaderMenu(props: {
   const nowMs = useNowAfter(nextSnoozeChange);
   if (!PERSONAL_SHELL || thread === undefined) return null;
   const entries: MenuAction[] = [
-    { id: "open-session-mode", title: gt("Open in Session"), image: "rectangle.split.2x1" },
-    { id: "copy-thread", title: gt("Copy thread"), image: "text.bubble" },
-    { id: "copy-thread-id", title: gt("Copy thread ID"), image: "doc.on.doc" },
+    { id: "open-session-mode", title: gt`Open in Session`, image: "rectangle.split.2x1" },
+    { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
+    { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
   ];
   const callbacks: Record<string, () => void> = {
     "open-session-mode": () => {
@@ -78,7 +78,7 @@ export function useThreadHeaderMenu(props: {
         m,
       );
       void copyThreadReference(target).then((copied) => {
-        if (!copied) Dialog.alert(target.failureTitle, gt("Try copying this thread again."));
+        if (!copied) Dialog.alert(target.failureTitle, gt`Try copying this thread again.`);
       });
     },
     "copy-thread-id": () => copyTextWithHaptic(thread.id, { target: "thread-id" }),
@@ -87,7 +87,7 @@ export function useThreadHeaderMenu(props: {
   if (props.canOperate && thread.archivedAt !== null) {
     entries.unshift({
       id: "unarchive",
-      title: gt("Unarchive", { $context: "verb, swipe action" }),
+      title: gt({ context: "verb, swipe action" })`Unarchive`,
       image: "arrow.uturn.backward",
     });
     callbacks.unarchive = () => void actions.unarchiveThread(thread);
@@ -98,7 +98,7 @@ export function useThreadHeaderMenu(props: {
       buildMoveToFolderMenuItem(folders, thread.source.tags, m),
       {
         id: "rename",
-        title: gt("Rename", { $context: "verb, thread action" }),
+        title: gt({ context: "verb, thread action" })`Rename`,
         image: "square.and.pencil",
       },
       ...buildThreadTitleRegenerationMenuItems(
@@ -114,7 +114,7 @@ export function useThreadHeaderMenu(props: {
     if (threadCanArchive(thread.runtime)) {
       entries.push({
         id: "archive",
-        title: gt("Archive", { $context: "verb, thread action" }),
+        title: gt({ context: "verb, thread action" })`Archive`,
         image: "archivebox",
       });
       callbacks.archive = () => {
@@ -128,12 +128,12 @@ export function useThreadHeaderMenu(props: {
     if (capabilities?.threadSnooze) {
       const now = new Date(nowMs).toISOString();
       if (effectiveSnoozed(thread, { now })) {
-        entries.push({ id: "unsnooze", title: gt("Wake thread"), image: "clock" });
+        entries.push({ id: "unsnooze", title: gt`Wake thread`, image: "clock" });
         callbacks.unsnooze = () => void actions.unsnoozeThread(thread);
       } else if (canSnooze(thread, { now })) {
         entries.push({
           id: "snooze",
-          title: gt("Snooze", { $context: "verb, thread action" }),
+          title: gt({ context: "verb, thread action" })`Snooze`,
           image: "clock",
         });
         callbacks.snooze = props.openSnooze;
@@ -145,17 +145,17 @@ export function useThreadHeaderMenu(props: {
         pinned
           ? {
               id: "unpin",
-              title: gt("Unpin", { $context: "verb, thread action" }),
+              title: gt({ context: "verb, thread action" })`Unpin`,
               image: "pin.slash",
             }
-          : { id: "pin", title: gt("Pin", { $context: "verb, thread action" }), image: "pin" },
+          : { id: "pin", title: gt({ context: "verb, thread action" })`Pin`, image: "pin" },
       );
       callbacks.pin = () => void actions.pinThread(thread);
       callbacks.unpin = () => void actions.unpinThread(thread);
     }
   }
   if (props.openFind) {
-    entries.push({ id: "find", title: gt("Find in thread"), image: "magnifyingglass" });
+    entries.push({ id: "find", title: gt`Find in thread`, image: "magnifyingglass" });
     callbacks.find = props.openFind;
   }
   const menuItem = (entry: MenuAction): AppBarMenuItem => {
@@ -182,17 +182,17 @@ export function useThreadHeaderMenu(props: {
       ? null
       : {
           id: "starred-messages",
-          title: gt("Starred messages"),
+          title: gt`Starred messages`,
           icon: "star",
           items: starred.map((target) => ({
             id: `starred:${target.messageId}`,
-            title: target.preview ?? gt("Earlier message"),
+            title: target.preview ?? gt`Earlier message`,
             subtitle:
               target.role === "user"
-                ? gt("You", { $context: "author of a starred message" })
+                ? gt({ context: "author of a starred message" })`You`
                 : target.role === "assistant"
-                  ? gt("Reply", { $context: "noun, an assistant reply" })
-                  : gt("In earlier history"),
+                  ? gt({ context: "noun, an assistant reply" })`Reply`
+                  : gt`In earlier history`,
             icon:
               target.role === "user" ? "person" : target.role === null ? "clock" : "bubble.left",
             onPress: () =>
@@ -203,14 +203,14 @@ export function useThreadHeaderMenu(props: {
           })),
         };
   return {
-    title: gt("Thread actions"),
+    title: gt`Thread actions`,
     icon: "ellipsis",
     items: [
       ...(continuation?.supported && props.canOperate && thread.archivedAt === null
         ? [
             {
               id: "continue-in-new-thread",
-              title: gt("Continue in new thread"),
+              title: gt`Continue in new thread`,
               icon: "plus.bubble",
               disabled: continuation.continuing || continuation.disabledReason !== null,
               onPress: () =>
@@ -222,7 +222,7 @@ export function useThreadHeaderMenu(props: {
       ...layoutThreadRowMenu(entries, layout, { nested: true }, m).map(menuItem),
       {
         id: "customize-menu",
-        title: gt("Customize menu"),
+        title: gt`Customize menu`,
         icon: "slider.horizontal.3",
         onPress: () => navigation.navigate("SettingsPersonal"),
       },

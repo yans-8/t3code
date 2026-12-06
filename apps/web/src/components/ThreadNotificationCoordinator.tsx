@@ -5,10 +5,16 @@ import {
   type PendingSubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  sessionCoordinatorIdFromTag,
+  ThreadId,
+} from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -24,7 +30,7 @@ import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
-import { environmentThreadShells } from "../state/threads";
+import { environmentThreadDetails, environmentThreadShells } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -35,20 +41,28 @@ import {
   unlockNotificationAudio,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
-import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "./Sidebar.logic";
+import { isConfirmedMailTurn } from "./threadReviewSummary";
+import { ThreadNotificationDescription } from "./ThreadNotificationDescription";
+import { resolveNeedsYouReason } from "./Sidebar.logic";
+import {
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import {
   createThreadNotificationGate,
   isSnoozedForNotification,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
+  type ThreadNotificationTarget,
 } from "./ThreadNotificationCoordinator.logic";
 import { toastManager } from "./ui/toast";
+import { openSessionMode } from "./sessionMode/sessionModeNavigation";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
-  readonly status: SidebarThreadStatus;
+  readonly status: ThreadListStatus;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -97,11 +111,22 @@ export function startThreadNotifications(
       openToasts.delete(key);
     }
   };
-  const activeThread = () =>
-    (router.state.matches.at(-1)?.params ?? {}) as {
-      environmentId?: EnvironmentId;
-      threadId?: ThreadId;
-    };
+  const activeThread = () => {
+    const match = router.state.matches.at(-1);
+    const params = match?.params as
+      | {
+          environmentId?: EnvironmentId;
+          threadId?: ThreadId;
+          sessionThreadId?: string;
+        }
+      | undefined;
+    const search = match?.search as { pane?: unknown } | undefined;
+    const pane = search?.pane;
+    if (params?.sessionThreadId && typeof pane === "string") {
+      return parseScopedThreadKey(pane) ?? {};
+    }
+    return params ?? {};
+  };
   const closeOpenedThreadToasts = () => {
     const { environmentId, threadId } = activeThread();
     if (environmentId === undefined || threadId === undefined) return;
@@ -137,6 +162,62 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
   ) => {
     const { thread, status } = state;
+    const target: ThreadNotificationTarget | undefined =
+      kind === "completion" && thread.latestRun?.assistantMessageId
+        ? {
+            kind: "reply",
+            environmentId,
+            threadId: thread.id,
+            messageId: thread.latestRun.assistantMessageId,
+          }
+        : state.requestId !== null && (status === "approval" || status === "input")
+          ? {
+              kind: status === "input" ? "question" : "approval",
+              environmentId,
+              threadId: thread.id,
+              requestId: state.requestId,
+            }
+          : undefined;
+    const ref = { environmentId, threadId: thread.id };
+    if (
+      kind === "completion" &&
+      isConfirmedMailTurn(
+        registry.get(environmentThreadDetails.visibleTurnItemsAtom(ref)),
+        thread.latestRun?.runId ?? null,
+      )
+    )
+      return;
+    const reason = resolveNeedsYouReason(thread);
+    const navigateToThread = () => {
+      const currentThreads = watched.get(environmentId)?.previous;
+      const lane = currentThreads?.get(thread.id)?.thread;
+      if (
+        lane &&
+        lane.archivedAt === null &&
+        lane.deletedAt === null &&
+        lane.settledOverride !== "settled"
+      ) {
+        for (const tag of lane.source.tags ?? []) {
+          const parentId = sessionCoordinatorIdFromTag(tag);
+          if (!parentId || parentId === lane.id) continue;
+          const coordinator = currentThreads?.get(ThreadId.make(parentId))?.thread;
+          if (!coordinator || coordinator.archivedAt !== null || coordinator.deletedAt !== null)
+            continue;
+          void openSessionMode(
+            router,
+            { environmentId, threadId: coordinator.id },
+            { environmentId, threadId: lane.id },
+            target,
+          );
+          return;
+        }
+      }
+      void router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId: thread.id },
+        ...(target === undefined ? {} : { state: { threadNotificationTarget: target } }),
+      });
+    };
     if (
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -175,9 +256,20 @@ export function startThreadNotifications(
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: (
+          <ThreadNotificationDescription
+            refToThread={ref}
+            title={thread.title}
+            requestId={state.requestId}
+            reason={reason ? m(reason) : null}
+          />
+        ),
         data: {
           hideCopyButton: true,
+          onActivate: () => {
+            toastManager.close(toastId);
+            navigateToThread();
+          },
           leadingIcon:
             kind === "completion" ? (
               <CircleCheckIcon aria-hidden className="size-4 text-success-foreground" />
@@ -190,16 +282,6 @@ export function startThreadNotifications(
             ) : (
               <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
             ),
-        },
-        actionProps: {
-          children: m(msg("Open thread")),
-          onClick: () => {
-            toastManager.close(toastId);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
-          },
         },
       });
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
@@ -214,7 +296,7 @@ export function startThreadNotifications(
       return;
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body: reason ? `${thread.title} · ${m(reason)}` : thread.title,
         tag: threadNotificationTag(environmentId, thread.id),
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
@@ -225,10 +307,7 @@ export function startThreadNotifications(
         notification.close();
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
+        navigateToThread();
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
@@ -269,7 +348,7 @@ export function startThreadNotifications(
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
-      let status = resolveSidebarThreadStatus(thread);
+      let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       const needsAttention =
         status === "input" ||

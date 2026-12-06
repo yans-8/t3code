@@ -15,6 +15,7 @@ Dictate into the composer, citation comments, diff/file annotations, PR comments
 In **Settings → Voice → Transcription**, filter by language, download a model, and select **Use model** (reuses matching files from Handy or the Hugging Face cache, or link an existing file via **Use existing**—Core ML/ONNX/MLX builds aren't supported).
 
 - **Advanced**: Configure GPU/CPU (**Auto** falls back to CPU once on GPU error), idle unload timeout, and **Streaming transcription** (disable if live preview lags).
+- **Unload now** in **Advanced** frees the loaded model from memory while the engine is idle. The model stays downloaded and selected and loads again when you next transcribe.
 
 ## Dictate and shortcuts
 
@@ -22,21 +23,12 @@ In **Settings → Voice → Transcription**, filter by language, download a mode
 - Configure tap vs. hold behavior in **Settings → Voice → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
 
-## Voice mode (web and desktop)
-
-Talk with the agent hands-free in one thread. Press the voice mode button (sound-wave icon) beside the microphone to turn it on; press it again to turn it off. It is off by default and resets when you switch threads.
-
-- The microphone opens while the agent is idle. About 1.5 seconds of quiet after you speak sends the message, using your chosen transcription destination.
-- When the agent finishes, its reply is read aloud by your system voice (on macOS, the voice in **System Settings → Accessibility → Spoken Content**), or by your own [reading voice command](./voice-reading-command.md) when one is set, skipping code blocks; long replies stop after a few paragraphs. **Settings → Voice → Reading speed** sets how fast. The system voice stays on your device and costs nothing.
-- The microphone stays closed while a reply is read, so it never hears the reply. Press the speaker button to skip the rest and talk; starting voice input, typing, or sending also stops the reading.
-- If you discard a recording with `Esc`, voice mode waits until you start voice input yourself.
-
 ## Read a reply aloud (web and desktop)
 
 - Turn on **Settings → Voice → Read aloud button** to add a speaker button to each reply. While that reply is read, the button stops it.
 - **Read last reply aloud** in the command palette, or `mod+alt+s`, reads the open thread's latest reply; press it again to stop.
-- Only one thing is read at a time: starting another reading stops the one playing. `Esc` stops whatever is being read, including voice mode's reading, after which voice mode listens for you. When nothing is being read, `Esc` keeps its usual meaning.
-- It reads the whole reply, skipping code blocks, with the same reading voice and speed as voice mode.
+- Only one thing is read at a time: starting another reading stops the one playing. `Esc` stops whatever is being read. When nothing is being read, `Esc` keeps its usual meaning.
+- It reads the whole reply, skipping code blocks, with your system voice (on macOS, the voice in **System Settings → Accessibility → Spoken Content**) or your own [reading voice command](./voice-reading-command.md) when one is set. **Settings → Voice → Reading speed** sets how fast.
 
 ## Improve recognition and cleanup
 

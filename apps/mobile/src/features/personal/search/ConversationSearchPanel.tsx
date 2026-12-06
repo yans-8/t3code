@@ -141,7 +141,7 @@ function ConversationPreviewSheet(props: {
   const [copied, setCopied] = useState(false);
 
   return (
-    <Sheet title={result.source || gt("Conversation")} onClose={props.onClose}>
+    <Sheet title={result.source || gt`Conversation`} onClose={props.onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 16, gap: 14 }}
@@ -191,8 +191,8 @@ function ConversationPreviewSheet(props: {
             />
             <Text className="text-sm font-t3-semibold text-primary-foreground">
               {project
-                ? gt("Continue in {destination}", { destination: label(project) })
-                : gt("Choose destination")}
+                ? gt`Continue in ${{ destination: label(project) }}`
+                : gt`Choose destination`}
             </Text>
           </Pressable>
 
@@ -202,11 +202,11 @@ function ConversationPreviewSheet(props: {
               className="min-h-[44px] justify-center"
               onPress={() => setChoosing(!choosing)}
             >
-              <Text>{gt("Change project")}</Text>
+              <Text>{gt`Change project`}</Text>
             </Pressable>
           ) : null}
           {choosing && projects.length === 0 ? (
-            <Text>{gt("Add a project to start a new thread.")}</Text>
+            <Text>{gt`Add a project to start a new thread.`}</Text>
           ) : null}
           {choosing &&
             projects.map((p) => (
@@ -240,7 +240,7 @@ function ConversationPreviewSheet(props: {
                 type="monochrome"
               />
               <Text className="text-sm font-t3-medium text-foreground">
-                {copied ? gt("Copied") : result.id !== null ? gt("Copy ID") : gt("Copy link")}
+                {copied ? gt`Copied` : result.id !== null ? gt`Copy ID` : gt`Copy link`}
               </Text>
             </Pressable>
           ) : null}
@@ -258,7 +258,7 @@ function ConversationPreviewSheet(props: {
                 tintColorClassName="accent-foreground"
                 type="monochrome"
               />
-              <Text className="text-sm font-t3-medium text-foreground">{gt("Open link")}</Text>
+              <Text className="text-sm font-t3-medium text-foreground">{gt`Open link`}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -375,11 +375,9 @@ export function ConversationSearchPanel(props: {
       }
       const message =
         thrownErrorMessage(squashAtomCommandFailure(response), m) ??
-        gt("The search could not be run.");
+        gt`The search could not be run.`;
       failures.push(
-        searchable.length > 1
-          ? gt("{environment}: {message}", { environment: environment.label, message })
-          : message,
+        searchable.length > 1 ? gt`${{ environment: environment.label }}: ${{ message }}` : message,
       );
     }
     // Older combined-search hosts may return index rows alone. Their normal thread search fills in local matches without rerunning the index.
@@ -404,7 +402,7 @@ export function ConversationSearchPanel(props: {
           (error: unknown) => ({
             host,
             rows: null,
-            error: thrownErrorMessage(error, m) ?? gt("The search could not be run."),
+            error: thrownErrorMessage(error, m) ?? gt`The search could not be run.`,
           }),
         ),
       ),
@@ -414,10 +412,7 @@ export function ConversationSearchPanel(props: {
       if (result.rows) {
         liveSucceeded = true;
         for (const row of result.rows) add(result.host, row);
-      } else
-        failures.push(
-          gt("{environment}: {message}", { environment: result.host.label, message: result.error }),
-        );
+      } else failures.push(gt`${{ environment: result.host.label }}: ${{ message: result.error }}`);
     }
     const missedIndex = searchable.some((host) => host.indexed) && index === undefined;
     activeSearch.current = null;
@@ -428,7 +423,7 @@ export function ConversationSearchPanel(props: {
       ...(index === undefined ? {} : { index }),
       failures:
         (missedIndex || (index === undefined && !liveSucceeded)) && failures.length === 0
-          ? [gt("Search was interrupted. Try again.")]
+          ? [gt`Search was interrupted. Try again.`]
           : failures,
     });
   });
@@ -463,7 +458,7 @@ export function ConversationSearchPanel(props: {
     } catch {
       if (startingEntry.current === entry) {
         startingEntry.current = null;
-        Dialog.alert(gt("Could not start the thread"), gt("Drafts could not be loaded."));
+        Dialog.alert(gt`Could not start the thread`, gt`Drafts could not be loaded.`);
       }
       return;
     }
@@ -478,7 +473,7 @@ export function ConversationSearchPanel(props: {
           candidate.archivedAt == null,
       );
     if (project === undefined) {
-      Dialog.alert(gt("Add a project first"), gt("Add a project to start a new thread."));
+      Dialog.alert(gt`Add a project first`, gt`Add a project to start a new thread.`);
       return;
     }
     const { result } = entry;
@@ -505,8 +500,8 @@ export function ConversationSearchPanel(props: {
     if (action.kind === "thread") {
       if (!connectedEnvironmentIds.has(action.environmentId)) {
         Dialog.alert(
-          gt("Thread unavailable"),
-          gt("That thread is on an environment this app is not connected to."),
+          gt`Thread unavailable`,
+          gt`That thread is on an environment this app is not connected to.`,
         );
         return;
       }
@@ -549,15 +544,15 @@ export function ConversationSearchPanel(props: {
         )}
         <Text className="flex-1 text-sm font-t3-medium text-foreground" numberOfLines={2}>
           {shown?.pending === true
-            ? gt("Searching all conversations for “{query}”…", { query })
+            ? gt`Searching all conversations for “${{ query }}”…`
             : shown !== null
-              ? gt("Search all conversations again")
-              : gt("Search all conversations for “{query}”", { query })}
+              ? gt`Search all conversations again`
+              : gt`Search all conversations for “${{ query }}”`}
         </Text>
       </Pressable>
       {shown?.index ? (
         <Text className="px-1 pt-2 text-sm text-foreground-muted">
-          {gt("Conversation index · {host}", { host: shown.index })}
+          {gt`Conversation index · ${{ host: shown.index }}`}
         </Text>
       ) : null}
       {shown?.failures.map((failure) => (
@@ -570,7 +565,7 @@ export function ConversationSearchPanel(props: {
       shown.entries.length === 0 &&
       shown.failures.length === 0 ? (
         <Text className="px-1 pt-2 text-sm text-foreground-muted">
-          {gt("No conversations found")}
+          {gt`No conversations found`}
         </Text>
       ) : null}
       {shown !== null && shown.entries.length > 0 ? (

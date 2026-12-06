@@ -1,4 +1,18 @@
-import type { ToolLifecycleItemType } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Notification,
+  OrchestrationV2TurnItem,
+  ToolLifecycleItemType,
+} from "@t3tools/contracts";
+
+export function truncatedCommandNotificationPrefix(
+  notification: Pick<OrchestrationV2Notification, "source" | "summary">,
+): string | undefined {
+  if (notification.source.kind !== "command") return undefined;
+  // Match the single-command summary written by backgroundWorkNotification.
+  return /^Command "(.+)…" (?:finished|failed|was stopped|updated)(?: \(exit -?\d+\))?$/u.exec(
+    notification.summary,
+  )?.[1];
+}
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -42,6 +56,27 @@ export function dynamicToolSurface(toolName: string | null | undefined, input: u
     (/\bsky\s*\./u.test(code) || /["']@oai\/sky["']/u.test(code))
     ? ("computer" as const)
     : undefined;
+}
+
+export function isComputerUseItem(item: OrchestrationV2TurnItem): boolean {
+  return (
+    item.type === "dynamic_tool" &&
+    (item.toolSurface === "computer" ||
+      item.toolSource?.kind === "computer" ||
+      dynamicToolSurface(item.toolName, item.input) === "computer")
+  );
+}
+
+export function isActiveComputerUseItem(
+  item: OrchestrationV2TurnItem,
+  runId: string | null,
+): boolean {
+  return (
+    runId !== null &&
+    item.runId === runId &&
+    (item.status === "running" || item.status === "waiting") &&
+    isComputerUseItem(item)
+  );
 }
 
 export type DynamicToolTitle =
@@ -189,8 +224,8 @@ function collectPaths(value: unknown, paths: string[], seen: Set<string>, depth:
     return;
   }
   for (const key of PATH_KEYS) {
-    const candidate = asTrimmedString(record[key]);
-    if (!candidate || seen.has(candidate)) {
+    const candidate = record[key];
+    if (typeof candidate !== "string" || !candidate.trim() || seen.has(candidate)) {
       continue;
     }
     seen.add(candidate);

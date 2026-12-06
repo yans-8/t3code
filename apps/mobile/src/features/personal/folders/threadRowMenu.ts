@@ -144,7 +144,7 @@ export function layoutThreadRowMenu(
     ...ordered.slice(0, TOP_LEVEL_LIMIT),
     {
       id: "more",
-      title: resolve(msg("More", { $context: "menu that holds more thread actions" })),
+      title: resolve(msg({ context: "menu that holds more thread actions" })`More`),
       image: "ellipsis.circle",
       subactions: ordered.slice(TOP_LEVEL_LIMIT),
     },

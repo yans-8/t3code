@@ -1,10 +1,11 @@
 import { readDeviceMark, writeDeviceMark } from "../../threads/personal/deviceMarks";
-import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import {
   createContext,
   use,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -15,9 +16,7 @@ import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/pre
 import { useAtomCommand } from "../../../state/use-atom-command";
 import {
   isSharedSlotTab,
-  sharedSlotAbsentee,
-  navigationCustomizationAvailable,
-  resolveHiddenNavigationTabs,
+  effectiveHiddenNavigationTabs,
   resolveSelectedNavigationTab,
 } from "./navigation-tab-order";
 import {
@@ -40,8 +39,10 @@ import { needsYouQueueAtom } from "../../personal/needs-you-state";
 /** Max time to wait after cached shells load before flipping an empty Needs you launch to Threads. */
 const STARTUP_LIVE_WAIT_MS = 600;
 
-export type WorkspaceTabsContextValue = {
-  readonly state: WorkspaceTabsState;
+// The context carries no tab state, so its value survives tab switches. Every mounted tab reads it,
+// and a value that changed per switch re-rendered all of them, hidden ones included.
+export type WorkspaceTabsControls = {
+  readonly stateAtom: Atom.Atom<WorkspaceTabsState>;
   readonly dispatch: Dispatch<WorkspaceTabsAction>;
   readonly isTabActive: (tab: WorkspaceTab) => boolean;
   readonly bottomClearance: number;
@@ -57,26 +58,29 @@ export type WorkspaceTabsContextValue = {
   readonly cancelSearch: (tab: WorkspaceSearchTab) => void;
 };
 
-/**
- * Per-slot workspace context provided inside each retained native tab. Kept distinct from
- * `HostWorkspaceTabsContext` so updating the selected tab on the host does not propagate a
- * context invalidation through every retained hidden tab tree.
- */
-export const WorkspaceTabsContext = createContext<WorkspaceTabsContextValue | null>(null);
+export const WorkspaceTabsContext = createContext<WorkspaceTabsControls | null>(null);
 
-/** Live host-level workspace tabs context provided by `WorkspaceTabsProvider`. */
-export const HostWorkspaceTabsContext = createContext<WorkspaceTabsContextValue | null>(null);
+const noWorkspaceTabsAtom = Atom.make<WorkspaceTabsState | null>(null);
 
-export function useHostWorkspaceTabs() {
-  const host = use(HostWorkspaceTabsContext);
-  if (host !== null) return host;
+export function useWorkspaceTabControls() {
   return use(WorkspaceTabsContext);
 }
 
+/** Re-renders only when the selected value changes, unlike `useWorkspaceTabs`. */
+export function useWorkspaceTabsSelector<A>(
+  select: (state: WorkspaceTabsState) => A,
+): A | undefined {
+  const controls = use(WorkspaceTabsContext);
+  return useAtomValue(controls?.stateAtom ?? noWorkspaceTabsAtom, (state) =>
+    state === null ? undefined : select(state),
+  );
+}
+
+/** The whole tab state. Re-renders on every tab change, so tab panes use the selector instead. */
 export function useWorkspaceTabs() {
-  const slot = use(WorkspaceTabsContext);
-  if (slot !== null) return slot;
-  return use(HostWorkspaceTabsContext);
+  const controls = use(WorkspaceTabsContext);
+  const state = useWorkspaceTabsSelector((current) => current);
+  return useMemo(() => (controls && state ? { ...controls, state } : null), [controls, state]);
 }
 
 type MobilePreferencesResult = Atom.Type<typeof mobilePreferencesAtom>;
@@ -86,16 +90,15 @@ function resolveWorkspaceTabsSelection(
   state: WorkspaceTabsState,
   preferences: MobilePreferencesResult,
 ): WorkspaceTabsState {
-  // The personal shell has no hidden or reordered tabs; its layout rule applies in the provider.
+  // The personal shell has no hidden or reordered tabs; its layout rule applies in `state` below.
   if (PERSONAL_SHELL) return state;
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   const order = resolveWorkspaceTabOrder(saved?.navigationTabOrder);
-  const hidden = [
-    ...(navigationCustomizationAvailable()
-      ? resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs)
-      : []),
-    sharedSlotAbsentee(state.selectedTab, saved?.sharedSlotTab),
-  ];
+  const hidden = effectiveHiddenNavigationTabs(
+    saved?.hiddenNavigationTabs,
+    state.selectedTab,
+    saved?.sharedSlotTab,
+  );
   const selected = resolveSelectedNavigationTab(order, hidden, state.selectedTab);
   return selected && selected !== state.selectedTab
     ? workspaceTabsReducer(state, { type: "select", tab: selected })
@@ -104,8 +107,9 @@ function resolveWorkspaceTabsSelection(
 
 // One model per provider. Handlers on frozen screens keep stale closures, so
 // they read the current selection from the registry at call time.
-function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
+function createWorkspaceTabsModel(selectedTab: WorkspaceTab | undefined, usesSplitView: boolean) {
   const stored = Atom.make(initialWorkspaceTabsState(selectedTab));
+  const splitView = Atom.make(usesSplitView);
   const reselectRevision = Atom.make(0);
   const searchSubmitRevision = Atom.make(0);
   const scrollOffsets: Record<WorkspaceSearchTab, number> = {
@@ -118,13 +122,22 @@ function createWorkspaceTabsModel(selectedTab?: WorkspaceTab) {
     session: 0,
     settings: 0,
   };
+  const resolved = Atom.make((get) =>
+    resolveWorkspaceTabsSelection(get(stored), get(mobilePreferencesAtom)),
+  );
   return {
     stored,
+    splitView,
     reselectRevision,
     searchSubmitRevision,
-    resolved: Atom.make((get) =>
-      resolveWorkspaceTabsSelection(get(stored), get(mobilePreferencesAtom)),
-    ),
+    resolved,
+    // Beside a sidebar Needs you lives at the top of Threads, so its tab shows Threads.
+    state: Atom.make((get): WorkspaceTabsState => {
+      const current = get(resolved);
+      if (!PERSONAL_SHELL) return current;
+      const selected = resolvePersonalSelectedTab(current.selectedTab, get(splitView));
+      return selected === current.selectedTab ? current : { ...current, selectedTab: selected };
+    }),
     getScrollOffset: (tab: WorkspaceSearchTab) => scrollOffsets[tab],
     recordScrollOffset: (tab: WorkspaceSearchTab, offset: number) => {
       scrollOffsets[tab] = offset;
@@ -138,14 +151,20 @@ export function WorkspaceTabsProvider(props: {
   readonly initialTab?: WorkspaceTab;
 }) {
   const registry = use(RegistryContext);
+  const { layout } = useAdaptiveWorkspaceLayout();
   const [resumeSession] = useState(
     () => PERSONAL_SHELL && readDeviceMark("session.foreground") === true,
   );
   const [model] = useState(() =>
     createWorkspaceTabsModel(
       props.initialTab ?? (resumeSession ? "session" : PERSONAL_SHELL ? "needsYou" : undefined),
+      layout.usesSplitView,
     ),
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the personal tab rule reads the split view from the registry so tab panes re-render only through their selectors
+  useLayoutEffect(() => {
+    registry.set(model.splitView, layout.usesSplitView);
+  }, [registry, model, layout.usesSplitView]);
   const startupTabPending = useRef(
     PERSONAL_SHELL && !resumeSession && props.initialTab === undefined,
   );
@@ -205,16 +224,10 @@ export function WorkspaceTabsProvider(props: {
       unsubWorkspace();
     };
   }, [registry, model]);
-  const { layout } = useAdaptiveWorkspaceLayout();
-  const resolved = useAtomValue(model.resolved);
+  // Keeps the tab state alive without re-rendering this provider on each change.
+  useAtomMount(model.state);
   const reselectRevision = useAtomValue(model.reselectRevision);
   const searchSubmitRevision = useAtomValue(model.searchSubmitRevision);
-  // Beside a sidebar Needs you lives at the top of Threads, so its tab shows Threads.
-  const personalTab = PERSONAL_SHELL
-    ? resolvePersonalSelectedTab(resolved.selectedTab, layout.usesSplitView)
-    : resolved.selectedTab;
-  const state =
-    personalTab === resolved.selectedTab ? resolved : { ...resolved, selectedTab: personalTab };
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const dispatch = (action: WorkspaceTabsAction) => {
     if (action.type === "select" || action.type === "search") {
@@ -223,12 +236,10 @@ export function WorkspaceTabsProvider(props: {
         writeDeviceMark("session.foreground", action.type === "select" && action.tab === "session");
     }
     if (action.type === "select" && !(props.settingsOpen ?? false)) {
-      const currentResolved = registry.get(model.resolved).selectedTab;
-      const currentActive = PERSONAL_SHELL
-        ? resolvePersonalSelectedTab(currentResolved, layout.usesSplitView)
-        : currentResolved;
+      const splitView = registry.get(model.splitView);
+      const currentActive = registry.get(model.state).selectedTab;
       const targetActive = PERSONAL_SHELL
-        ? resolvePersonalSelectedTab(action.tab, layout.usesSplitView)
+        ? resolvePersonalSelectedTab(action.tab, splitView)
         : action.tab;
       if (currentActive === targetActive) {
         registry.set(model.reselectRevision, registry.get(model.reselectRevision) + 1);
@@ -241,13 +252,10 @@ export function WorkspaceTabsProvider(props: {
   const notifySearchSubmit = () => {
     registry.set(model.searchSubmitRevision, registry.get(model.searchSubmitRevision) + 1);
   };
-  const context = {
-    state,
+  const context: WorkspaceTabsControls = {
+    stateAtom: model.state,
     dispatch,
-    isTabActive: (tab: WorkspaceTab) =>
-      (PERSONAL_SHELL
-        ? resolvePersonalSelectedTab(registry.get(model.resolved).selectedTab, layout.usesSplitView)
-        : registry.get(model.resolved).selectedTab) === tab,
+    isTabActive: (tab: WorkspaceTab) => registry.get(model.state).selectedTab === tab,
     bottomClearance: 0,
     settingsOpen: props.settingsOpen ?? false,
     reselectRevision,
@@ -260,5 +268,5 @@ export function WorkspaceTabsProvider(props: {
       dispatch({ type: "cancel", tab });
     },
   };
-  return <HostWorkspaceTabsContext value={context}>{props.children}</HostWorkspaceTabsContext>;
+  return <WorkspaceTabsContext value={context}>{props.children}</WorkspaceTabsContext>;
 }

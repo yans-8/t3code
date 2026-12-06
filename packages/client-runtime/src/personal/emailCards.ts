@@ -32,7 +32,7 @@ export const EMAIL_CARD_STATES: ReadonlyArray<EmailCardState> = [
   "sent",
 ];
 
-export const EMAIL_FENCE_LANGUAGE = "email";
+const EMAIL_FENCE_LANGUAGE = "email";
 
 // task_id and code are pasted into a command line the agent runs.
 const COMMAND_TOKEN = /^[A-Za-z0-9_.:-]+$/;

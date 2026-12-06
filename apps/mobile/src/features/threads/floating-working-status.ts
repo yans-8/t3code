@@ -72,8 +72,8 @@ export function connectionFloatingStatus(
   // Show what was known without claiming that the remote process has stopped.
   const stopLabel = (connection: string) =>
     input.lastStop === "unresponsive"
-      ? resolve(msg("Stop unanswered · {connection}", { connection }))
-      : resolve(msg("Stop requested · {connection}", { connection }));
+      ? resolve(msg`Stop unanswered · ${{ connection }}`)
+      : resolve(msg`Stop requested · ${{ connection }}`);
   const unavailable = (label: string): FloatingWorkingStatus => ({
     kind: "connection",
     label: input.lastStop ? stopLabel(label) : label,
@@ -89,15 +89,12 @@ export function connectionFloatingStatus(
       return unavailable(
         input.connectionError
           ? resolve(
-              msg("Failed to connect to {environmentLabel}: {connectionError}", {
-                environmentLabel,
-                connectionError: input.connectionError,
-              }),
+              msg`Failed to connect to ${{ environmentLabel }}: ${{ connectionError: input.connectionError }}`,
             )
-          : resolve(msg("Failed to connect to {environmentLabel}", { environmentLabel })),
+          : resolve(msg`Failed to connect to ${{ environmentLabel }}`),
       );
     case "available":
-      return unavailable(resolve(msg("{environmentLabel} is not connected", { environmentLabel })));
+      return unavailable(resolve(msg`${{ environmentLabel }} is not connected`));
     case "connecting":
     case "reconnecting":
       return input.lastStop

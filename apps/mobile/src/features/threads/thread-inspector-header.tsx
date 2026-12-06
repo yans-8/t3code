@@ -19,7 +19,7 @@ export function ThreadInspectorHeader(
         subtitle={props.subtitle}
         actions={[
           {
-            accessibilityLabel: gt("Maximize thread"),
+            accessibilityLabel: gt`Maximize thread`,
             icon: "arrow.up.left.and.arrow.down.right",
             onPress: props.onMaximize,
           },
@@ -30,14 +30,10 @@ export function ThreadInspectorHeader(
   return (
     <SheetHeader
       title={props.title}
-      subtitle={
-        props.returnTitle ? gt("Return to {thread}", { thread: props.returnTitle }) : props.subtitle
-      }
+      subtitle={props.returnTitle ? gt`Return to ${{ thread: props.returnTitle }}` : props.subtitle}
       onClose={props.onClose}
       accessibilityLabel={
-        props.returnTitle
-          ? gt("Return to {thread}", { thread: props.returnTitle })
-          : gt("Close thread")
+        props.returnTitle ? gt`Return to ${{ thread: props.returnTitle }}` : gt`Close thread`
       }
     />
   );

@@ -27,13 +27,13 @@ export function ComposerAttachmentButton(props: {
   const hasMenu = (props.supportsFiles || props.onPickCamera !== undefined) && !props.disabled;
   const button = (
     <Pressable
-      accessibilityLabel={gt("Add attachment")}
+      accessibilityLabel={gt`Add attachment`}
       accessibilityRole="button"
       accessibilityActions={
         hasMenu && props.showsGallery
           ? [
-              ...(props.onPickCamera ? [{ name: "takePhoto", label: gt("Take Photo") }] : []),
-              ...(props.supportsFiles ? [{ name: "chooseFiles", label: gt("Choose Files") }] : []),
+              ...(props.onPickCamera ? [{ name: "takePhoto", label: gt`Take Photo` }] : []),
+              ...(props.supportsFiles ? [{ name: "chooseFiles", label: gt`Choose Files` }] : []),
             ]
           : undefined
       }
@@ -68,7 +68,7 @@ export function ComposerAttachmentButton(props: {
   return (
     <Menu
       accessible={!props.showsGallery}
-      accessibilityLabel={gt("Add attachment")}
+      accessibilityLabel={gt`Add attachment`}
       accessibilityRole="button"
       shouldOpenOnLongPress={props.showsGallery}
       actions={actions.map((action) => ({ ...action, title: m(action.title) }))}

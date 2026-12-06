@@ -257,7 +257,7 @@ export function MessageScrubber({
       <View
         accessible={messages.length > 1}
         accessibilityRole="adjustable"
-        accessibilityLabel={gt("Message scrubber")}
+        accessibilityLabel={gt`Message scrubber`}
         accessibilityValue={{
           min: 1,
           max: messages.length,

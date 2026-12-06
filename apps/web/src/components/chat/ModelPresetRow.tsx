@@ -1,4 +1,5 @@
 import { MODEL_PRESET_NAME_MAX_LENGTH, type ModelPreset } from "@t3tools/contracts";
+import { remainingPercent } from "@t3tools/shared/usageLimits";
 import { T, useGT } from "gt-react";
 import { memo, useState } from "react";
 import { BookmarkIcon, BookmarkPlusIcon, CheckIcon, EllipsisIcon } from "lucide-react";
@@ -35,7 +36,20 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
   const { preset, state } = props;
   const [actionsOpen, setActionsOpen] = useState(false);
   const unavailable = state.kind === "unavailable";
-  const detail = unavailable ? state.reason : state.summary;
+  const limits = state.entry?.snapshot.usageLimits;
+  const model = preset.modelSelection.model;
+  const [now] = useState(Date.now);
+  const applicableWindows = limits?.unavailable
+    ? []
+    : (limits?.windows ?? []).filter(
+        (window) =>
+          (window.modelIds === undefined || window.modelIds.includes(model)) &&
+          (window.providerIds === undefined ||
+            window.providerIds.includes(model.split("/")[0] ?? "")) &&
+          (window.resetsAt === undefined || Date.parse(window.resetsAt) > now),
+      );
+  const quota =
+    applicableWindows.length > 0 ? Math.min(...applicableWindows.map(remainingPercent)) : null;
   const row = (
     <ComboboxItem
       hideIndicator
@@ -67,7 +81,9 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
       )}
       <div className="flex min-w-0 flex-1 flex-col text-left">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate text-sm font-normal leading-snug">{preset.name}</span>
+          <span className="min-w-0 wrap-anywhere text-sm font-medium leading-snug">
+            {preset.name}
+          </span>
           {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
           {unavailable ? (
             <Badge variant="outline" size="sm">
@@ -75,15 +91,14 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
             </Badge>
           ) : null}
         </div>
-        <span
-          className="min-w-0 truncate text-xs leading-snug text-muted-foreground"
-          onPointerEnter={(event) => {
-            const text = event.currentTarget;
-            text.title = text.scrollWidth > text.clientWidth ? detail : "";
-          }}
-        >
-          {detail}
+        <span className="wrap-anywhere text-xs leading-snug text-muted-foreground">
+          {state.summary}
         </span>
+        {unavailable ? (
+          <span className="wrap-anywhere text-xs leading-snug text-muted-foreground">
+            {state.reason}
+          </span>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {/* React events from the menu's portal bubble to the row, which would take them as picking
@@ -102,7 +117,7 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
                   variant="ghost-muted"
                   // The row takes the trigger's own press, so the click opens the menu itself.
                   onClick={() => setActionsOpen(true)}
-                  aria-label={gt("Preset actions: {name}", { name: preset.name })}
+                  aria-label={gt`Preset actions: ${{ name: preset.name }}`}
                 />
               }
             >
@@ -131,6 +146,11 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
             </MenuPopup>
           </Menu>
         </span>
+        {quota === null ? null : (
+          <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground">
+            {gt`${{ remaining: quota }}% left`}
+          </span>
+        )}
         {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
       </div>
     </ComboboxItem>
@@ -185,7 +205,7 @@ export function ModelPresetFooter(props: {
     <ModelPresetNameForm
       key={props.naming.mode === "rename" ? props.naming.preset.id : "create"}
       initialName={props.naming.mode === "rename" ? props.naming.preset.name : ""}
-      submitLabel={props.naming.mode === "rename" ? gt("Rename") : gt("Save")}
+      submitLabel={props.naming.mode === "rename" ? gt`Rename` : gt`Save`}
       onSubmit={props.onSubmit}
       onCancel={props.onCancel}
     />
@@ -214,8 +234,8 @@ function ModelPresetNameForm(props: {
         autoFocus
         value={name}
         maxLength={MODEL_PRESET_NAME_MAX_LENGTH}
-        placeholder={gt("Preset name")}
-        aria-label={gt("Preset name")}
+        placeholder={gt`Preset name`}
+        aria-label={gt`Preset name`}
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
           // The picker's own keys (Escape closes it, arrows move its list) stay out of the field.

@@ -1,10 +1,25 @@
 import type { ApiGrantAccount, ApiGrantSnapshot, ApiGrantSnapshots } from "@t3tools/contracts";
 
 /** The two ChatGPT Pro API grants Usage shows, in display order. */
-const API_GRANT_ACCOUNTS = [
+export const API_GRANT_ACCOUNTS = [
   ["yan", "Yan"],
   ["sonam", "Sonam"],
 ] as const satisfies ReadonlyArray<readonly [ApiGrantAccount, string]>;
+
+const REFRESH_AFTER = 30 * 60_000;
+
+/** A page entry reads only accounts whose last successful reading (or recent attempt) is stale. */
+export function dueApiGrantAccounts(
+  snapshots: ApiGrantSnapshots | null | undefined,
+  now: number,
+  attemptedAt: Partial<Record<ApiGrantAccount, number>> = {},
+): ApiGrantAccount[] {
+  return API_GRANT_ACCOUNTS.flatMap(([account]) => {
+    const checked = Date.parse(snapshots?.[account]?.checkedAt ?? "");
+    const last = Math.max(Number.isFinite(checked) ? checked : 0, attemptedAt[account] ?? 0);
+    return last === 0 || now - last >= REFRESH_AFTER ? [account] : [];
+  });
+}
 
 const DAY = 24 * 60 * 60_000;
 const STALE_AFTER = DAY;
@@ -59,6 +74,10 @@ export function recordApiGrantReading(
   reading: Omit<ApiGrantSnapshot, "earlier">,
 ): ApiGrantSnapshots {
   const current = snapshots ?? {};
+  // Paired and desktop clients can receive the same single-flight result; never
+  // replace the earlier sample (or a more recent reading) with a duplicate.
+  const previous = current[account];
+  if (previous && Date.parse(previous.checkedAt) >= Date.parse(reading.checkedAt)) return current;
   const earlier = earlierApiGrantReading(current[account], reading);
   return { ...current, [account]: earlier ? { ...reading, earlier } : reading };
 }

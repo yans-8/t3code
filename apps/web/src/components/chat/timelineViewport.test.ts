@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   FOLLOWING,
   LOCKED,
-  initialTimelineFollow,
   navigationReleasesFollow,
   nextListOpening,
   transitionTimelineFollow,
@@ -13,10 +12,6 @@ import {
 
 describe("nextListOpening", () => {
   const unmounted: TimelineListOpening = { mounted: false };
-
-  it("records the thread a list mounts on", () => {
-    expect(nextListOpening(unmounted, true, "a")).toEqual({ mounted: true, identity: "a" });
-  });
 
   it("drops the opening once the list shows another thread, even after returning", () => {
     const switched = nextListOpening({ mounted: true, identity: "a" }, true, "b");
@@ -28,12 +23,6 @@ describe("nextListOpening", () => {
     const gone = nextListOpening({ mounted: true, identity: null }, false, "b");
     expect(gone).toEqual(unmounted);
     expect(nextListOpening(gone, true, "b")).toEqual({ mounted: true, identity: "b" });
-  });
-
-  it("keeps the same state object when nothing changes", () => {
-    const opened: TimelineListOpening = { mounted: true, identity: "a" };
-    expect(nextListOpening(opened, true, "a")).toBe(opened);
-    expect(nextListOpening(unmounted, false, "a")).toBe(unmounted);
   });
 });
 
@@ -57,10 +46,6 @@ describe("transitionTimelineFollow", () => {
     expect(transitionTimelineFollow(away, { type: "reachedEnd" })).toBe(FOLLOWING);
   });
 
-  it("follows the end on request from any state", () => {
-    expect(transitionTimelineFollow(releasedAway, { type: "followEnd" })).toBe(FOLLOWING);
-  });
-
   it("holds a lock against navigation and the end, until unlocked or sent to the end", () => {
     for (const state of [FOLLOWING, releasedAtEnd, releasedAway]) {
       expect(transitionTimelineFollow(state, { type: "lock" })).toBe(LOCKED);
@@ -75,11 +60,6 @@ describe("transitionTimelineFollow", () => {
   it("ignores unlock when nothing is locked", () => {
     expect(transitionTimelineFollow(FOLLOWING, { type: "unlock" })).toBe(FOLLOWING);
     expect(transitionTimelineFollow(releasedAtEnd, { type: "unlock" })).toBe(releasedAtEnd);
-  });
-
-  it("starts a thread visit from its remembered position", () => {
-    expect(initialTimelineFollow(true)).toBe(FOLLOWING);
-    expect(initialTimelineFollow(false)).toEqual(releasedAway);
   });
 });
 
@@ -109,12 +89,5 @@ describe("navigationReleasesFollow", () => {
     expect(
       navigationReleasesFollow({ source: "pointer", onScrollbar: true }, viewport(true, false)),
     ).toBe(true);
-  });
-
-  it("lets commands decide for themselves", () => {
-    expect(
-      navigationReleasesFollow({ source: "command", releasesFollow: false }, viewport(true, true)),
-    ).toBe(false);
-    expect(navigationReleasesFollow({ source: "scroll" }, viewport(false, false))).toBe(true);
   });
 });

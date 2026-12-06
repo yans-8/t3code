@@ -92,27 +92,27 @@ export function SessionActionsMenu(
 ) {
   const gt = useGT();
   const items = [
-    { id: "open", title: gt("Open thread"), image: "arrow.up.right", perform: props.onOpenThread },
+    { id: "open", title: gt`Open thread`, image: "arrow.up.right", perform: props.onOpenThread },
     {
       id: "continue",
-      title: gt("Continue Session in new thread"),
+      title: gt`Continue Session in new thread`,
       image: "plus.bubble",
       perform: props.onContinue,
     },
     {
       id: "fresh",
       title: props.freshSessionStarting
-        ? gt("Preparing a fresh Atlas session…")
-        : gt("Start fresh Atlas session"),
+        ? gt`Preparing a fresh Atlas session…`
+        : gt`Start fresh Atlas session`,
       image: "arrow.counterclockwise",
       perform: props.onFreshSession,
     },
-    { id: "exit", title: gt("Exit session mode"), image: "xmark", perform: props.onExit },
+    { id: "exit", title: gt`Exit session mode`, image: "xmark", perform: props.onExit },
   ].filter((item) => item.perform);
   if (items.length === 0) return null;
   return (
     <Menu
-      accessibilityLabel={gt("Session actions")}
+      accessibilityLabel={gt`Session actions`}
       actions={items.map(({ id, title, image }) => ({
         id,
         title,

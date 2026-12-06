@@ -64,7 +64,7 @@ function QuickReplyChip(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      accessibilityActions={[{ name: "edit", label: gt("Edit suggestion") }]}
+      accessibilityActions={[{ name: "edit", label: gt`Edit suggestion` }]}
       onAccessibilityAction={(event) => {
         if (!props.disabled && event.nativeEvent.actionName === "edit") props.onEdit();
       }}
@@ -136,7 +136,7 @@ function AutoContinueCountdown(props: {
     <View className="flex-row items-center gap-2 rounded-2xl border border-focus bg-card py-1 pl-3 pr-1">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Send now: {text}", { text: props.text })}
+        accessibilityLabel={gt`Send now: ${{ text: props.text }}`}
         disabled={props.disabled}
         onPress={() => {
           void Haptics.selectionAsync();
@@ -147,7 +147,7 @@ function AutoContinueCountdown(props: {
         <SymbolView name="timer" size={16} tintColorClassName="accent-foreground" />
         <View className="min-w-0 flex-1">
           <Text className="font-t3-medium text-sm text-foreground">
-            {gt("Continuing in {seconds} s", { seconds: remaining })}
+            {gt`Continuing in ${{ seconds: remaining }} s`}
           </Text>
           <Text numberOfLines={1} className="text-xs text-foreground-muted">
             {props.text}
@@ -156,9 +156,7 @@ function AutoContinueCountdown(props: {
       </Pressable>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Stop", {
-          $context: "verb, cancels the automatic follow-up message",
-        })}
+        accessibilityLabel={gt({ context: "verb, cancels the automatic follow-up message" })`Stop`}
         onPress={() => {
           void Haptics.selectionAsync();
           props.onStop();
@@ -166,7 +164,7 @@ function AutoContinueCountdown(props: {
         className="min-h-12 min-w-20 items-center justify-center rounded-full bg-danger px-5 active:opacity-70"
       >
         <Text className="font-t3-bold text-base text-danger-foreground">
-          {gt("Stop", { $context: "verb, cancels the automatic follow-up message" })}
+          {gt({ context: "verb, cancels the automatic follow-up message" })`Stop`}
         </Text>
       </Pressable>
     </View>
@@ -379,9 +377,7 @@ export function ComposerPersonalBar(props: {
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("{used}% context · Continue in new thread", {
-              used: contextContinue.used,
-            })}
+            accessibilityLabel={gt`${{ used: contextContinue.used }}% context · Continue in new thread`}
             disabled={contextContinue.continuing}
             onPress={() => void contextContinue.onContinue()}
             className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
@@ -400,15 +396,13 @@ export function ComposerPersonalBar(props: {
               className="min-w-0 flex-1 font-t3-medium text-xs text-foreground"
             >
               {contextContinue.continuing
-                ? gt("Continuing in new thread…")
-                : gt("{used}% context · Continue in new thread", {
-                    used: contextContinue.used,
-                  })}
+                ? gt`Continuing in new thread…`
+                : gt`${{ used: contextContinue.used }}% context · Continue in new thread`}
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Dismiss")}
+            accessibilityLabel={gt`Dismiss`}
             disabled={contextContinue.continuing}
             className="size-11 items-center justify-center"
             onPress={() => {
@@ -435,25 +429,25 @@ export function ComposerPersonalBar(props: {
       {showChips && props.compactSuggestions ? (
         <Menu
           accessibilityRole="button"
-          accessibilityLabel={gt("Quick replies")}
+          accessibilityLabel={gt`Quick replies`}
           actions={chips.map((chip, index) => ({
             id: `reply-${index}`,
             title: chip,
             subactions: [
               {
                 id: `send-${index}`,
-                title: gt("Send"),
+                title: gt`Send`,
                 image: "arrow.up",
                 attributes: { disabled: sending },
               },
               {
                 id: `edit-${index}`,
-                title: gt("Edit suggestion"),
+                title: gt`Edit suggestion`,
                 image: "pencil",
                 attributes: { disabled: sending },
               },
               ...(index === 0 && hasPredictionChip
-                ? [{ id: "dismiss", title: gt("Dismiss suggestion"), image: "xmark" }]
+                ? [{ id: "dismiss", title: gt`Dismiss suggestion`, image: "xmark" }]
                 : []),
             ],
           }))}
@@ -477,7 +471,7 @@ export function ComposerPersonalBar(props: {
               tintColorClassName="accent-foreground-secondary"
             />
             <Text className="text-sm font-t3-medium text-foreground-secondary">
-              {gt("Quick replies")}
+              {gt`Quick replies`}
             </Text>
           </View>
         </Menu>
@@ -486,7 +480,7 @@ export function ComposerPersonalBar(props: {
           entering={FadeInDown.duration(160)}
           exiting={FadeOut.duration(100)}
           accessibilityRole="toolbar"
-          accessibilityLabel={gt("Quick replies")}
+          accessibilityLabel={gt`Quick replies`}
           className="gap-2"
         >
           {predicted !== null && hasPredictionChip ? (
@@ -500,17 +494,17 @@ export function ComposerPersonalBar(props: {
               />
               <Menu
                 accessibilityRole="button"
-                accessibilityLabel={gt("Suggestion actions")}
+                accessibilityLabel={gt`Suggestion actions`}
                 actions={[
                   {
                     id: "edit",
-                    title: gt("Edit suggestion"),
+                    title: gt`Edit suggestion`,
                     image: "pencil",
                     attributes: { disabled: sending },
                   },
                   {
                     id: "dismiss",
-                    title: gt("Dismiss suggestion"),
+                    title: gt`Dismiss suggestion`,
                     image: "xmark",
                     attributes: { disabled: sending },
                   },

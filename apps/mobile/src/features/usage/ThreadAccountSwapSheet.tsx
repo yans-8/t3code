@@ -5,7 +5,7 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -154,7 +154,7 @@ export function ThreadAccountSwapSheet(props: {
     const provider = accounts.find((account) => account.instanceId === instanceId);
     return provider ? providerAccountLabel(provider) : instanceId;
   };
-  const chooseLabel = gt("Choose an account");
+  const chooseLabel = gt`Choose an account`;
   const destinationLabel = to ? accountLabel(to) : chooseLabel;
 
   const persist = (entries: readonly SwapEntry[]) => {
@@ -168,15 +168,14 @@ export function ThreadAccountSwapSheet(props: {
     setResult(null);
     const failed: SwapEntry[] = [];
     for (const entry of entries) {
+      // Kept outside the try: React Compiler cannot compile conditionals inside one.
+      const input = {
+        threadId: entry.id,
+        modelSelection: undo ? entry.before : entry.after,
+        expectedModelSelection: undo ? entry.after : entry.before,
+      };
       try {
-        const response = await saveSelection({
-          environmentId,
-          input: {
-            threadId: entry.id,
-            modelSelection: undo ? entry.before : entry.after,
-            expectedModelSelection: undo ? entry.after : entry.before,
-          },
-        });
+        const response = await saveSelection({ environmentId, input });
         if (response._tag !== "Success") failed.push(entry);
       } catch {
         failed.push(entry);
@@ -192,17 +191,10 @@ export function ThreadAccountSwapSheet(props: {
     const entries = selected;
     if (entries.length === 0) return;
     Dialog.confirm({
-      title: gt("{count, plural, one {Swap # thread?} other {Swap # threads?}}", {
-        count: entries.length,
-      }),
-      message: gt(
-        "They move to {account} and keep their conversation. You can undo the last swap from this sheet.",
-        { account: destinationLabel },
-      ),
-      confirmText: gt("{count, plural, one {Swap # thread} other {Swap # threads}}", {
-        count: entries.length,
-      }),
-      cancelText: gt("Cancel"),
+      title: gt`${plural({ count: entries.length }, { one: part`Swap ${{ count: entries.length }} thread?`, other: part`Swap ${{ count: entries.length }} threads?` })}`,
+      message: gt`They move to ${{ account: destinationLabel }} and keep their conversation. You can undo the last swap from this sheet.`,
+      confirmText: gt`${plural({ count: entries.length }, { one: part`Swap ${{ count: entries.length }} thread`, other: part`Swap ${{ count: entries.length }} threads` })}`,
+      cancelText: gt`Cancel`,
       onConfirm: () => void run(entries, false),
     });
   };
@@ -211,13 +203,10 @@ export function ThreadAccountSwapSheet(props: {
     const entries = history;
     if (entries.length === 0) return;
     Dialog.confirm({
-      title: gt("Undo last swap?"),
-      message: gt(
-        "{count, plural, one {# thread returns to its previous account.} other {# threads return to their previous accounts.}}",
-        { count: entries.length },
-      ),
-      confirmText: gt("Undo swap"),
-      cancelText: gt("Cancel"),
+      title: gt`Undo last swap?`,
+      message: gt`${plural({ count: entries.length }, { one: part`${{ count: entries.length }} thread returns to its previous account.`, other: part`${{ count: entries.length }} threads return to their previous accounts.` })}`,
+      confirmText: gt`Undo swap`,
+      cancelText: gt`Cancel`,
       onConfirm: () => void run(entries, true),
     });
   };
@@ -225,7 +214,7 @@ export function ThreadAccountSwapSheet(props: {
   const archivedPending = includeArchived && (archived.isLoading || archived.error !== null);
 
   return (
-    <Sheet title={gt("Swap thread accounts")} onClose={props.onClose} dismissDisabled={busy}>
+    <Sheet title={gt`Swap thread accounts`} onClose={props.onClose} dismissDisabled={busy}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"
@@ -233,24 +222,22 @@ export function ThreadAccountSwapSheet(props: {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
       >
         <Text className="text-sm text-foreground-muted">
-          {gt(
-            "Preview the models each thread will use. Clear any threads that need to stay on their current account.",
-          )}
+          {gt`Preview the models each thread will use. Clear any threads that need to stay on their current account.`}
         </Text>
         <View className="overflow-hidden rounded-[18px] border-continuous bg-grouped-card">
           <PickerRow
-            label={gt("From")}
+            label={gt`From`}
             value={
               from === ""
                 ? chooseLabel
                 : from === SWAP_ALL_ACCOUNTS
-                  ? gt("All accounts")
+                  ? gt`All accounts`
                   : accountLabel(from)
             }
             disabled={busy}
             separated={false}
             actions={[
-              choice(SWAP_ALL_ACCOUNTS, gt("All accounts"), from),
+              choice(SWAP_ALL_ACCOUNTS, gt`All accounts`, from),
               ...accounts.map((account) =>
                 choice(account.instanceId, providerAccountLabel(account), from),
               ),
@@ -263,7 +250,7 @@ export function ThreadAccountSwapSheet(props: {
             }}
           />
           <PickerRow
-            label={gt("To")}
+            label={gt`To`}
             value={destinationLabel}
             disabled={busy}
             separated
@@ -276,32 +263,32 @@ export function ThreadAccountSwapSheet(props: {
             }}
           />
           <PickerRow
-            label={gt("Project")}
-            value={project ? (projectLabels.get(project) ?? project) : gt("All projects")}
+            label={gt`Project`}
+            value={project ? (projectLabels.get(project) ?? project) : gt`All projects`}
             disabled={busy}
             separated
             actions={[
-              choice("", gt("All projects"), project),
+              choice("", gt`All projects`, project),
               ...[...projectLabels].map(([id, title]) => choice(id, title, project)),
             ]}
             onSelect={(id) => setProject(fromMenuId(id))}
           />
           <PickerRow
-            label={gt("Folder")}
+            label={gt`Folder`}
             value={
-              folder ? (folders.find(({ id }) => id === folder)?.name ?? folder) : gt("All folders")
+              folder ? (folders.find(({ id }) => id === folder)?.name ?? folder) : gt`All folders`
             }
             disabled={busy}
             separated
             actions={[
-              choice("", gt("All folders"), folder),
+              choice("", gt`All folders`, folder),
               ...folders.map(({ id, name }) => choice(id, name, folder)),
             ]}
             onSelect={(id) => setFolder(fromMenuId(id))}
           />
           <View className="border-t border-border-subtle">
             <ListToggleRow
-              label={gt("Include archived threads")}
+              label={gt`Include archived threads`}
               value={includeArchived}
               disabled={busy}
               onValueChange={setIncludeArchived}
@@ -310,7 +297,7 @@ export function ThreadAccountSwapSheet(props: {
         </View>
 
         {includeArchived && archived.isLoading ? (
-          <Text className="text-sm text-foreground-muted">{gt("Loading archived threads…")}</Text>
+          <Text className="text-sm text-foreground-muted">{gt`Loading archived threads…`}</Text>
         ) : null}
         {includeArchived && archived.error ? (
           <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
@@ -318,7 +305,7 @@ export function ThreadAccountSwapSheet(props: {
           </Text>
         ) : null}
         {from && preview.length === 0 && !archived.isLoading ? (
-          <Text className="text-sm text-foreground-muted">{gt("No matching threads.")}</Text>
+          <Text className="text-sm text-foreground-muted">{gt`No matching threads.`}</Text>
         ) : null}
         {preview.length > 0 ? (
           <View className="overflow-hidden rounded-[18px] border-continuous">
@@ -333,8 +320,8 @@ export function ThreadAccountSwapSheet(props: {
                     : reason === "choose-destination"
                       ? accountLabel(before.instanceId)
                       : reason === "busy"
-                        ? gt("Work in progress")
-                        : gt("No matching model selection")
+                        ? gt`Work in progress`
+                        : gt`No matching model selection`
                 }
                 selected={after !== null && !excluded.has(id)}
                 disabled={busy || after === null}
@@ -357,17 +344,13 @@ export function ThreadAccountSwapSheet(props: {
           <View accessibilityLiveRegion="polite" className="gap-1">
             <Text className="text-sm text-foreground">
               {result.undo
-                ? gt("{count, plural, one {Restored # thread.} other {Restored # threads.}}", {
-                    count: result.count,
-                  })
-                : gt("{count, plural, one {Switched # thread.} other {Switched # threads.}}", {
-                    count: result.count,
-                  })}
+                ? gt`${plural({ count: result.count }, { one: part`Restored ${{ count: result.count }} thread.`, other: part`Restored ${{ count: result.count }} threads.` })}`
+                : gt`${plural({ count: result.count }, { one: part`Switched ${{ count: result.count }} thread.`, other: part`Switched ${{ count: result.count }} threads.` })}`}
             </Text>
             {result.failed.length > 0 ? (
               <>
                 <Text className="text-sm text-foreground-muted">
-                  {gt("Skipped threads that were busy, changed, or unavailable.")}
+                  {gt`Skipped threads that were busy, changed, or unavailable.`}
                 </Text>
                 {result.failed.map(({ id, title }) => (
                   <Text key={id} className="text-sm text-foreground-muted" numberOfLines={1}>
@@ -380,7 +363,7 @@ export function ThreadAccountSwapSheet(props: {
         ) : null}
         {!writable ? (
           <Text className="text-sm text-foreground-muted">
-            {gt("This connection cannot change threads.")}
+            {gt`This connection cannot change threads.`}
           </Text>
         ) : null}
 
@@ -389,17 +372,15 @@ export function ThreadAccountSwapSheet(props: {
             tone="primary"
             label={
               busy
-                ? gt("Working…")
-                : gt("{count, plural, one {Swap # thread} other {Swap # threads}}", {
-                    count: selected.length,
-                  })
+                ? gt`Working…`
+                : gt`${plural({ count: selected.length }, { one: part`Swap ${{ count: selected.length }} thread`, other: part`Swap ${{ count: selected.length }} threads` })}`
             }
             loading={busy}
             disabled={!writable || busy || selected.length === 0 || archivedPending}
             onPress={confirmSwap}
           />
           <Button
-            label={gt("Undo last swap")}
+            label={gt`Undo last swap`}
             disabled={!writable || busy || history.length === 0}
             onPress={confirmUndo}
           />

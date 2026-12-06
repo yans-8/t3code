@@ -7,7 +7,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as AntigravityInstallation from "../provider/AntigravityInstallation.ts";
 import * as AntigravityCliQuota from "./AntigravityCliQuota.ts";
 
-// Shape of `agy -p /quota --output-format json` from agy 1.5.18.
+// Shape of `agy usage --json` (identical to `agy -p /quota --output-format json`).
 const QUOTA_OUTPUT = JSON.stringify({
   conversation_id: "",
   status: "SUCCESS",
@@ -102,7 +102,7 @@ it.effect("reads each model group's weekly and 5-hour windows without a shell", 
         }),
     });
     expect(runs.map(({ command, args }) => [command, args])).toEqual([
-      ["/opt/agy/bin/agy", ["-p", "/quota", "--output-format", "json"]],
+      ["/opt/agy/bin/agy", ["usage", "--json"]],
     ]);
     expect(accounts).toEqual([
       {

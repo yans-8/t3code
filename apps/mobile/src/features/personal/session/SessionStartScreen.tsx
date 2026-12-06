@@ -3,7 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { listSessionCoordinators } from "@t3tools/client-runtime/personal/session-mode";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { AsyncResult } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -91,8 +91,8 @@ export function SessionStartScreen() {
     } catch (error) {
       setStarting(false);
       Dialog.alert(
-        gt("Could not start the session"),
-        errorDisplayMessage(error, m) ?? gt("The first message could not be queued."),
+        gt`Could not start the session`,
+        errorDisplayMessage(error, m) ?? gt`The first message could not be queued.`,
       );
       return;
     }
@@ -126,7 +126,7 @@ export function SessionStartScreen() {
         {hero !== null ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Resume {title}", { title: hero.thread.title })}
+            accessibilityLabel={gt`Resume ${{ title: hero.thread.title }}`}
             onPress={() =>
               setSessionCoordinator(scopeThreadRef(hero.thread.environmentId, hero.thread.id))
             }
@@ -134,7 +134,7 @@ export function SessionStartScreen() {
           >
             <View className="flex-row items-center justify-between gap-2">
               <Text textRole="caption" className="font-t3-semibold uppercase text-primary-text">
-                {hero.openLaneCount > 0 ? gt("Active session") : gt("Resume last session")}
+                {hero.openLaneCount > 0 ? gt`Active session` : gt`Resume last session`}
               </Text>
               <Text textRole="caption" className="text-foreground-muted">
                 <RelativeTime timestamp={hero.lastActivityAt} />
@@ -145,10 +145,7 @@ export function SessionStartScreen() {
                 {hero.thread.title}
               </Text>
               <Text textRole="footnote" className="text-foreground-muted">
-                {gt(
-                  "{count, plural, =0 {No open lanes} one {1 open lane} other {{count} open lanes}}",
-                  { count: hero.openLaneCount },
-                )}
+                {gt`${plural({ count: hero.openLaneCount }, { "=0": part`No open lanes`, one: part`1 open lane`, other: part`${{ count: hero.openLaneCount }} open lanes` })}`}
               </Text>
             </View>
             <View className="flex-row items-center justify-center gap-2 rounded-full bg-primary py-2.5">
@@ -159,14 +156,14 @@ export function SessionStartScreen() {
                 type="monochrome"
               />
               <Text textRole="footnote" className="font-t3-semibold text-primary-foreground">
-                {gt("Resume session")}
+                {gt`Resume session`}
               </Text>
             </View>
           </Pressable>
         ) : null}
 
         {olderCoordinators.length > 0 ? (
-          <ListSection title={gt("Recent sessions")}>
+          <ListSection title={gt`Recent sessions`}>
             {olderCoordinators.map((summary, index) => (
               <View
                 key={`${summary.thread.environmentId}:${summary.thread.id}`}
@@ -186,10 +183,7 @@ export function SessionStartScreen() {
                       {summary.thread.title}
                     </Text>
                     <Text textRole="footnote" className="text-foreground-muted">
-                      {gt(
-                        "{count, plural, =0 {No open lanes} one {1 open lane} other {{count} open lanes}}",
-                        { count: summary.openLaneCount },
-                      )}
+                      {gt`${plural({ count: summary.openLaneCount }, { "=0": part`No open lanes`, one: part`1 open lane`, other: part`${{ count: summary.openLaneCount }} open lanes` })}`}
                       {" · "}
                       <RelativeTime timestamp={summary.lastActivityAt} />
                     </Text>
@@ -210,7 +204,7 @@ export function SessionStartScreen() {
         <View className="gap-3 rounded-[22px] border border-border bg-card p-4">
           <View className="flex-row items-center justify-between gap-2">
             <Text textRole="headline" className="font-t3-bold">
-              {gt("Start a new session")}
+              {gt`Start a new session`}
             </Text>
             {canQuickStart ? (
               <Pressable
@@ -220,7 +214,7 @@ export function SessionStartScreen() {
                 className="min-h-9 flex-row items-center gap-1 rounded-full px-2.5 active:opacity-60"
               >
                 <Text textRole="footnote" className="font-t3-medium text-primary-text">
-                  {showOverrideFields ? gt("Hide") : gt("Customize")}
+                  {showOverrideFields ? gt`Hide` : gt`Customize`}
                 </Text>
                 <SymbolView
                   name={showOverrideFields ? "chevron.up" : "chevron.down"}
@@ -241,7 +235,7 @@ export function SessionStartScreen() {
           {showOverrideFields ? (
             <>
               {starts.length === 0 ? (
-                <Button label={gt("Start a project thread")} onPress={startNewTask} />
+                <Button label={gt`Start a project thread`} onPress={startNewTask} />
               ) : (
                 <View>
                   {starts.map((entry) => {
@@ -268,8 +262,8 @@ export function SessionStartScreen() {
               <AppTextInput
                 value={shownPrompt}
                 onChangeText={setPrompt}
-                placeholder={gt("First message, for example: start atlas in session mode")}
-                accessibilityLabel={gt("First message")}
+                placeholder={gt`First message, for example: start atlas in session mode`}
+                accessibilityLabel={gt`First message`}
                 multiline
               />
             </>
@@ -278,7 +272,7 @@ export function SessionStartScreen() {
           <Button
             tone={hero === null ? "primary" : "secondary"}
             fullWidth
-            label={gt("Start session")}
+            label={gt`Start session`}
             loading={starting}
             disabled={!canQuickStart}
             onPress={() => {

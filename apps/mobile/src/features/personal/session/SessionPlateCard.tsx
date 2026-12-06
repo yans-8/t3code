@@ -159,9 +159,7 @@ function PlateActions({
               messageId: MessageId.make(stable + "-request"),
               role: "user",
               text:
-                gt(
-                  "Prepare this Session task using its existing context and prepared work. Show any decision or outgoing draft for review.",
-                ) +
+                gt`Prepare this Session task using its existing context and prepared work. Show any decision or outgoing draft for review.` +
                 "\n\n" +
                 plate.headers.map((h, i) => h + ": " + row.cells[i]).join("\n") +
                 "\n\nSession thread: " +
@@ -192,7 +190,7 @@ function PlateActions({
       onOpen(ref);
     };
     await applyLaneAction().catch((cause: unknown) => {
-      setError(cause instanceof Error ? cause.message : gt("Could not open this task lane."));
+      setError(cause instanceof Error ? cause.message : gt`Could not open this task lane.`);
     });
     pending.current = false;
     setBusy(null);
@@ -212,12 +210,12 @@ function PlateActions({
         );
         const action =
           lane.action === "open"
-            ? gt("Open")
+            ? gt`Open`
             : lane.action === "reopen"
-              ? gt("Reopen")
+              ? gt`Reopen`
               : lane.action === "start"
-                ? gt("Start")
-                : gt("Unavailable");
+                ? gt`Start`
+                : gt`Unavailable`;
         const disabled =
           busy !== null ||
           readDenied ||

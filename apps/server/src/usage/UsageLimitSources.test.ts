@@ -152,6 +152,8 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
     const [snapshot] = yield* sources.current;
     expect(snapshot).toMatchObject({ kind: "http", accounts: [], quotaAccounts: accounts });
     expect(snapshot?.origin).toBeUndefined();
+    // The token may scope the dataset, so this source is never shared across environments.
+    expect(snapshot?.endpoint).toBeUndefined();
     usedPercent = 101;
     yield* sources.refresh;
     const [failed] = yield* sources.current;
@@ -190,6 +192,57 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
     ]),
   );
 });
+
+it.effect("names an anonymous HTTP quota source by its exact path", () =>
+  Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    expect((yield* sources.current).map((source) => source.endpoint)).toEqual([
+      "https://quota.test/quota",
+      "https://quota.test/quota/",
+    ]);
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("bare")]: {
+            kind: "http",
+            url: "https://quota.test/quota",
+            managementKey: "",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("slash")]: {
+            kind: "http",
+            url: "https://quota.test/quota/",
+            managementKey: "",
+            enabled: true,
+          },
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ version: 1, accounts: [] })),
+            ),
+          ),
+        ),
+      ),
+      NodeCrypto.layer,
+      noCliQuota,
+    ]),
+  ),
+);
 
 it.effect("reads a management key from its secret provider", () => {
   const authorizations: Array<string | undefined> = [];
@@ -249,108 +302,6 @@ it.effect("reads a management key from its secret provider", () => {
           Effect.sync(() => {
             authorizations.push(request.headers.authorization);
             return HttpClientResponse.fromWeb(request, Response.json({ files: [] }));
-          }),
-        ),
-      ),
-      NodeCrypto.layer,
-      noCliQuota,
-    ]),
-  );
-});
-
-it.effect("keeps an account's last good reading when the hub's next read of it is refused", () => {
-  let refused = true;
-  let workspace = "account-a";
-  let listsIdentity = true;
-  const readAccount = Effect.gen(function* () {
-    const sources = yield* UsageLimitSources.make;
-    return Effect.gen(function* () {
-      yield* sources.refresh;
-      const [source] = yield* sources.current;
-      return source?.accounts[0]?.usageLimits;
-    });
-  });
-  return Effect.gen(function* () {
-    const read = yield* readAccount;
-    // Nothing to keep yet: the account stays listed as unreadable.
-    expect(yield* read).toMatchObject({ windows: [], unavailable: { reason: "probeFailed" } });
-    refused = false;
-    const good = yield* read;
-    expect(good?.windows.map((window) => window.usedPercent)).toEqual([78]);
-    expect(good?.unavailable).toBeUndefined();
-    refused = true;
-    expect(yield* read).toEqual(good);
-    // The same auth file now holds another login, whose reading is unknown.
-    workspace = "account-b";
-    expect(yield* read).toMatchObject({ windows: [], unavailable: { reason: "probeFailed" } });
-    // A file that lists no login cannot show whether the next one is the same.
-    listsIdentity = false;
-    refused = false;
-    yield* read;
-    refused = true;
-    expect(yield* read).toMatchObject({ windows: [], unavailable: { reason: "probeFailed" } });
-  }).pipe(
-    Effect.provide([
-      ServerSettings.layerTest({
-        usageLimitSources: {
-          [UsageLimitSourceId.make("hub")]: {
-            kind: "cliproxy",
-            url: "http://hub.test:8317",
-            managementKey: "management-secret",
-            enabled: true,
-          },
-        },
-      }),
-      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
-        shouldRunScopeWork: () => Effect.succeed(false),
-      }),
-      Layer.succeed(SecretResolver.SecretResolver, {
-        label: (provider) => Effect.succeed(provider),
-        read: (references) => Effect.succeed(references.map(() => undefined)),
-        invalidate: () => Effect.void,
-      }),
-      Layer.succeed(
-        HttpClient.HttpClient,
-        HttpClient.make((request) =>
-          Effect.sync(() => {
-            if (new URL(request.url).pathname.endsWith("/auth-files")) {
-              return HttpClientResponse.fromWeb(
-                request,
-                Response.json({
-                  files: [
-                    {
-                      id: "first.json",
-                      auth_index: "a",
-                      provider: "codex",
-                      ...(listsIdentity
-                        ? {
-                            email: "first@example.com",
-                            id_token: { chatgpt_account_id: workspace },
-                          }
-                        : {}),
-                    },
-                  ],
-                }),
-              );
-            }
-            const usage = {
-              plan_type: "pro",
-              rate_limit: {
-                secondary_window: {
-                  used_percent: 78,
-                  reset_at: 4070908800,
-                  limit_window_seconds: 604800,
-                },
-              },
-            };
-            return HttpClientResponse.fromWeb(
-              request,
-              Response.json(
-                refused
-                  ? { status_code: 429, body: "{}" }
-                  : { status_code: 200, body: JSON.stringify(usage) },
-              ),
-            );
           }),
         ),
       ),
@@ -434,12 +385,6 @@ it.each([
     model: "claude-fable-5-2",
     expected: at(5),
   },
-  {
-    name: "no account of the driver",
-    accounts: [{ driver: "codex", windows: [spent("five_hour", 1)] }],
-    model: "claude-haiku-5-5",
-    expected: null,
-  },
   // regression: #30778 only the accounts the hub routes the model to can refill it
   {
     name: "an account of another driver the hub routes the model to counts",
@@ -449,34 +394,6 @@ it.each([
     ],
     model: "gpt-5.6-sol",
     expected: at(3),
-  },
-  {
-    name: "an account that lists no models is left out of an alias",
-    accounts: [{ windows: [spent("five_hour", 1)] }, { models: [], windows: [] }],
-    model: "opus",
-    expected: at(1),
-  },
-  {
-    name: "a hub thinking suffix routes by its base model",
-    accounts: [
-      { driver: "codex", models: ["gpt-5.2"], windows: [spent("five_hour", 3)] },
-      { models: ["claude-sonnet-4-6"], windows: [] },
-    ],
-    model: "gpt-5.2(high)",
-    expected: at(3),
-  },
-  {
-    name: "an own-driver account whose model list was unread still counts",
-    accounts: [
-      { windows: [spent("five_hour", 1)] },
-      {
-        driver: "antigravity",
-        models: ["claude-sonnet-4-6"],
-        windows: [spent("3p-5h", 8)],
-      },
-    ],
-    model: "claude-sonnet-4-6",
-    expected: at(1),
   },
 ])("hub pool reset: $name", ({ accounts, model, expected }) => {
   expect(
@@ -532,17 +449,16 @@ it.effect("the reset fallback refreshes its hub, and a stalled hub cannot hold t
   }),
 );
 
-it.effect("runs the agy CLI only on a user's request and keeps its reading in between", () => {
+it.effect("reads the agy CLI on every refresh and keeps its last reading when a read fails", () => {
   let runs = 0;
+  let failing = false;
   return Effect.gen(function* () {
     const sources = yield* UsageLimitSources.make;
     yield* sources.refresh;
-    expect(runs).toBe(0);
-    expect(yield* sources.current).toEqual([]);
-
-    yield* sources.refreshOnDemand;
+    const before = runs;
+    failing = true;
     yield* sources.refresh;
-    expect(runs).toBe(1);
+    expect(runs).toBe(before + 1);
     expect(yield* sources.current).toMatchObject([
       {
         id: "agy-cli",
@@ -568,15 +484,20 @@ it.effect("runs the agy CLI only on a user's request and keeps its reading in be
       ),
       NodeCrypto.layer,
       Layer.mock(AntigravityCliQuota.AntigravityCliQuota)({
-        read: Effect.sync(() => {
+        read: Effect.suspend(() => {
           runs += 1;
-          return [
+          if (failing) {
+            return Effect.fail(
+              new AntigravityCliQuota.AntigravityCliQuotaError({ reason: "failed" }),
+            );
+          }
+          return Effect.succeed([
             {
               id: "gemini-models",
               label: "Gemini Models",
               windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 24 }],
             },
-          ];
+          ]);
         }),
       }),
     ]),
@@ -586,7 +507,7 @@ it.effect("runs the agy CLI only on a user's request and keeps its reading in be
 it.effect("reports an agy failure as the source's error", () =>
   Effect.gen(function* () {
     const sources = yield* UsageLimitSources.make;
-    yield* sources.refreshOnDemand;
+    yield* sources.refresh;
     expect(yield* sources.current).toMatchObject([
       {
         kind: "agy",

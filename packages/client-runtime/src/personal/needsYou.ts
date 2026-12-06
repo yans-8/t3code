@@ -11,9 +11,7 @@ import { isShownUnderParent } from "../state/threadShell.ts";
 import type { StuckThread } from "./stuckThreads.ts";
 
 /** The first candidate that parses as a date, in epoch milliseconds; 0 when none does. */
-export function firstValidTimestampMs(
-  ...candidates: ReadonlyArray<string | null | undefined>
-): number {
+function firstValidTimestampMs(...candidates: ReadonlyArray<string | null | undefined>): number {
   for (const candidate of candidates) {
     if (candidate == null) continue;
     const parsed = Date.parse(candidate);

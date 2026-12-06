@@ -134,16 +134,15 @@ export function useContextWindowContinue(input: {
     input.serverConfig?.environment.capabilities.threadFreshSessionFork === true;
   const sourceRun = serverProjection === null ? null : latestForkableRun(serverProjection.runs);
   const disabledReason = !input.canOperate
-    ? gt("This connection cannot change threads.")
+    ? gt`This connection cannot change threads.`
     : !input.atStoppingPoint
-      ? gt("Available once the thread finishes its current work.")
+      ? gt`Available once the thread finishes its current work.`
       : sourceRun === null
-        ? gt("Available after the first run finishes.")
+        ? gt`Available after the first run finishes.`
         : null;
 
   const reviewDisabledReason =
-    disabledReason ??
-    (canReviewContext ? null : gt("This connection cannot save project context."));
+    disabledReason ?? (canReviewContext ? null : gt`This connection cannot save project context.`);
 
   const retryMark =
     "t3code:continuation-context:" +
@@ -174,7 +173,7 @@ export function useContextWindowContinue(input: {
     if (!isAtomCommandInterrupted(result)) {
       Dialog.alert(
         title,
-        errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? gt("An error occurred."),
+        errorDisplayMessage(squashAtomCommandFailure(result), messages) ?? gt`An error occurred.`,
       );
     }
   };
@@ -191,8 +190,8 @@ export function useContextWindowContinue(input: {
     release();
     if (failure) {
       Dialog.alert(
-        gt("Could not continue in a new thread"),
-        errorDisplayMessage(failure.error, messages) ?? gt("An error occurred."),
+        gt`Could not continue in a new thread`,
+        errorDisplayMessage(failure.error, messages) ?? gt`An error occurred.`,
       );
     }
   };
@@ -271,8 +270,8 @@ export function useContextWindowContinue(input: {
         open,
         missing: () =>
           Dialog.alert(
-            gt("The new thread did not reach this client"),
-            gt("Reconnect and open it from the thread list."),
+            gt`The new thread did not reach this client`,
+            gt`Reconnect and open it from the thread list.`,
           ),
         run: async () => {
           if (mode === "review") {
@@ -299,14 +298,14 @@ export function useContextWindowContinue(input: {
                   });
                   if (result._tag !== "Success") {
                     if (!appAtomRegistry.get(atom) && visible())
-                      reportFailure(result, gt("Could not continue in a new thread"));
+                      reportFailure(result, gt`Could not continue in a new thread`);
                     throw squashAtomCommandFailure(result);
                   }
                   waitingForContext = false;
                   return result.value;
                 },
                 (error) =>
-                  errorDisplayMessage(error, messages) ?? gt("Could not save project context."),
+                  errorDisplayMessage(error, messages) ?? gt`Could not save project context.`,
               );
             }
           } else {
@@ -320,7 +319,7 @@ export function useContextWindowContinue(input: {
               },
             });
             if (result._tag !== "Success") {
-              if (visible()) reportFailure(result, gt("Could not continue in a new thread"));
+              if (visible()) reportFailure(result, gt`Could not continue in a new thread`);
               return false;
             }
           }
@@ -377,7 +376,7 @@ export function ContextRing(props: {
     (tone === "error" ? dangerColor : tone === "warning" ? warningColor : mutedColor) ?? "gray",
   );
 
-  const label = gt("Context: {used}% used", { used });
+  const label = gt`Context: ${{ used }}% used`;
   const ring = (
     <View
       accessible
@@ -398,7 +397,7 @@ export function ContextRing(props: {
               : "font-t3-medium text-2xs tabular-nums text-warning-foreground"
           }
         >
-          {gt("{used}%", { used, $context: "context window percent used, compact" })}
+          {gt({ context: "context window percent used, compact" })`${{ used }}%`}
         </Text>
       ) : null}
     </View>
@@ -407,21 +406,18 @@ export function ContextRing(props: {
   return (
     <Menu
       accessibilityLabel={label}
-      title={gt("{used} of {max} tokens", {
-        used: usedTokens.toLocaleString(),
-        max: maxTokens.toLocaleString(),
-      })}
+      title={gt`${{ used: usedTokens.toLocaleString() }} of ${{ max: maxTokens.toLocaleString() }} tokens`}
       actions={[
         {
           id: "continue-in-new-thread",
-          title: continuing ? gt("Continuing…") : gt("Continue in new thread"),
-          subtitle: reviewDisabledReason ?? gt("Reviews context before archiving"),
+          title: continuing ? gt`Continuing…` : gt`Continue in new thread`,
+          subtitle: reviewDisabledReason ?? gt`Reviews context before archiving`,
           image: "plus.bubble",
           attributes: { disabled: reviewDisabledReason !== null || continuing },
         },
         {
           id: "continue-keep-open",
-          title: gt("Continue & keep open"),
+          title: gt`Continue & keep open`,
           ...(disabledReason === null ? {} : { subtitle: disabledReason }),
           image: "arrow.triangle.branch",
           attributes: { disabled: disabledReason !== null || continuing },

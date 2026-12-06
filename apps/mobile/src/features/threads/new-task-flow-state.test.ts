@@ -84,11 +84,6 @@ describe("resolveRouteDraft", () => {
     });
   });
 
-  it("leaves a flow that already bound a draft alone", () => {
-    const flow = { ...INITIAL_NEW_TASK_FLOW_STATE, draftKey: "new-task:other" };
-    expect(resolveRouteDraft({ ...base, flow })).toEqual({ kind: "none" });
-  });
-
   it("waits for hydration, and for the stamped environment's projects", () => {
     expect(resolveRouteDraft({ ...base, draftsLoaded: false, stamp: undefined })).toEqual({
       kind: "pending",

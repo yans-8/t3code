@@ -21,21 +21,17 @@ import {
   useVisibleThreadShells,
 } from "../state/entities";
 import { useEnvironments } from "../state/environments";
-import { NeedsYouHome } from "../touch/NeedsYouHome";
-import { useTouchLayout } from "../touch/touchLayout";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
-  const { phone } = useTouchLayout();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  // On a phone the home screen is the Needs-you queue, not a fresh draft.
-  return phone ? <NeedsYouHome /> : <IndexDraftLanding />;
+  return <IndexDraftLanding />;
 }
 
 function IndexDraftLanding() {
@@ -97,7 +93,7 @@ function IndexDraftLanding() {
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
   const gt = useGT();
-  const contentArea = workspaceAreaProps("home", 1, gt("Home", { $context: "the home screen" }));
+  const contentArea = workspaceAreaProps("home", 1, gt({ context: "the home screen" })`Home`);
   return (
     <SidebarInset
       {...contentArea}

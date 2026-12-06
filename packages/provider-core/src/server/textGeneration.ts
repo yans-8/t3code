@@ -118,7 +118,28 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface ProjectContextGenerationInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+  reviewProjectDestinations?: boolean;
+}
+export interface ProjectContextGenerationResult {
+  edits: ReadonlyArray<{ before: string; after: string }>;
+  updates?:
+    | ReadonlyArray<{
+        text: string;
+        belongsInSourceProject: boolean;
+        destination?: string | null;
+      }>
+    | undefined;
+}
 export interface ProviderTextGeneration {
+  readonly generateProjectContext?: (
+    input: ProjectContextGenerationInput,
+  ) => Effect.Effect<ProjectContextGenerationResult, TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

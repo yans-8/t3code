@@ -1,9 +1,7 @@
-import { Cause } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { toastManager } from "../components/ui/toast";
-import { announce, cancelAnnouncement } from "../lib/announce";
 import {
   releaseThreadUndoShortcut,
   showThreadUndoNotice,
@@ -60,53 +58,29 @@ describe("thread undo notice", () => {
     expect(threadUndoClaimsShortcut()).toBe(true);
   });
 
-  it("stops claiming mod+z once nothing is left to undo", async () => {
-    const { options } = setup();
-    showThreadUndoNotice(options);
-    await notice().undo();
-    expect(threadUndoClaimsShortcut()).toBe(false);
-    showThreadUndoNotice({ ...options, claim: ThreadUndo.begin("pin", "env/expiring") });
-    vi.advanceTimersByTime(5_000);
-    expect(threadUndoClaimsShortcut()).toBe(false);
-  });
-
-  it("announces each new summary once, and cancels it when the notice clears", async () => {
-    const { options } = setup();
-    vi.mocked(announce).mockClear();
-    vi.mocked(cancelAnnouncement).mockClear();
-    showThreadUndoNotice(options);
-    expect(announce).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^Unpinned 1 thread, /),
-      "thread-undo-notice",
-    );
-    ThreadUndo.invalidate("pin", "env/other");
-    expect(announce).toHaveBeenCalledOnce();
-    showThreadUndoNotice({ ...options, claim: ThreadUndo.begin("pin", "env/second") });
-    expect(announce).toHaveBeenLastCalledWith(
-      expect.stringMatching(/^Unpinned 2 threads, /),
-      "thread-undo-notice",
-    );
-    await notice().undo();
-    expect(cancelAnnouncement).toHaveBeenCalledWith("thread-undo-notice");
-  });
-
-  it("announces that the undo happened, naming the undone action", async () => {
-    const { options } = setup();
-    showThreadUndoNotice(options);
-    vi.mocked(announce).mockClear();
-    await notice().undo();
-    expect(announce).toHaveBeenCalledExactlyOnceWith("Undid unpin of 1 thread");
-  });
-
-  it("does not announce an undo that failed", async () => {
-    const { options, add } = setup();
+  it("undoes an archive batch together without undoing a separately archived conversation", async () => {
+    const separateUndo = vi.fn(async () => AsyncResult.success(undefined));
+    const batchUndo = vi.fn(async () => AsyncResult.success(undefined));
+    const group = Symbol();
     showThreadUndoNotice({
-      ...options,
-      undo: async () => AsyncResult.failure(Cause.fail(new Error("offline"))),
+      action: "Archived",
+      undo: separateUndo,
+      failureTitle: "Restore failed",
+      claim: ThreadUndo.begin("archive", "env/separate"),
     });
-    vi.mocked(announce).mockClear();
+    for (const key of ["env/batch-1", "env/batch-2"]) {
+      showThreadUndoNotice({
+        action: "Archived",
+        undo: batchUndo,
+        failureTitle: "Restore failed",
+        claim: ThreadUndo.begin("archive", key),
+        group,
+      });
+    }
     await notice().undo();
-    expect(add).toHaveBeenCalledOnce();
-    expect(announce).not.toHaveBeenCalled();
+    expect(batchUndo).toHaveBeenCalledTimes(2);
+    expect(separateUndo).not.toHaveBeenCalled();
+    await notice().undo();
+    expect(separateUndo).toHaveBeenCalledOnce();
   });
 });

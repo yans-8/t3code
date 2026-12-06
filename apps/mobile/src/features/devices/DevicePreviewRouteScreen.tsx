@@ -157,11 +157,9 @@ export function DevicePreviewScreen({
   const confirmShutDownDevice = () => {
     if (!preview || shuttingDown) return;
     Dialog.confirm({
-      title: gt("Shut down {device}?", { device: preview.name }),
-      message: gt(
-        "This stops the simulator or emulator on the host. Close the preview instead to leave it running.",
-      ),
-      confirmText: gt("Shut down"),
+      title: gt`Shut down ${{ device: preview.name }}?`,
+      message: gt`This stops the simulator or emulator on the host. Close the preview instead to leave it running.`,
+      confirmText: gt`Shut down`,
       destructive: true,
       onConfirm: () => {
         void shutDownDevice();
@@ -177,7 +175,7 @@ export function DevicePreviewScreen({
       )
       .map((host) => ({
         id: `retry-${host.id}`,
-        title: gt("Retry {host}", { host: host.label }),
+        title: gt`Retry ${{ host: host.label }}`,
         icon: "arrow.clockwise" as const,
         onPress: () => {
           void retryHost({ environmentId, input: { retryHostId: host.id } });
@@ -187,7 +185,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "check-device-tools",
-            title: gt("Check device tool versions"),
+            title: gt`Check device tool versions`,
             icon: "arrow.clockwise" as const,
             onPress: () => {
               void retryHost({ environmentId, input: { inspectOnly: true } });
@@ -197,7 +195,7 @@ export function DevicePreviewScreen({
       : []),
     {
       id: "device-tools",
-      title: gt("Device tool versions"),
+      title: gt`Device tool versions`,
       icon: "info.circle",
       onPress: () =>
         Dialog.alert(
@@ -222,7 +220,7 @@ export function DevicePreviewScreen({
     },
     {
       id: "reload",
-      title: gt("Reload stream"),
+      title: gt`Reload stream`,
       icon: "arrow.clockwise" as const,
       disabled: !preview || shuttingDown,
       onPress: () => {
@@ -234,7 +232,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "back",
-            title: gt("Back", { $context: "Android back button" }),
+            title: gt({ context: "Android back button" })`Back`,
             icon: "arrow.left",
             disabled: !inputConnected,
             onPress: () => streamRef.current?.back(),
@@ -243,7 +241,7 @@ export function DevicePreviewScreen({
       : []),
     {
       id: "app-switcher",
-      title: gt("App switcher"),
+      title: gt`App switcher`,
       icon: "square.on.square",
       disabled: !inputConnected,
       onPress: () => streamRef.current?.appSwitcher(),
@@ -252,7 +250,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "rotate",
-            title: gt("Rotate device"),
+            title: gt`Rotate device`,
             icon: "arrow.clockwise" as const,
             disabled: !inputConnected,
             onPress: () => streamRef.current?.rotate(),
@@ -261,7 +259,7 @@ export function DevicePreviewScreen({
       : []),
     {
       id: "shutdown",
-      title: shuttingDown ? gt("Shutting down…") : gt("Shut down device"),
+      title: shuttingDown ? gt`Shutting down…` : gt`Shut down device`,
       icon: "power",
       destructive: true,
       disabled: !preview || shuttingDown,
@@ -274,7 +272,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "devices",
-            title: gt("Devices", { $context: "device list heading" }),
+            title: gt({ context: "device list heading" })`Devices`,
             inline: true,
             items: previews.map((device) => ({
               id: device.key,
@@ -293,14 +291,21 @@ export function DevicePreviewScreen({
       {embedded ? (
         <>
           <AppBar
-            title={preview?.name ?? gt("Devices", { $context: "screen title" })}
+            title={preview?.name ?? gt({ context: "screen title" })`Devices`}
             actions={[
               {
-                accessibilityLabel: gt("Maximize device"),
+                accessibilityLabel: gt({ context: "device home button" })`Home`,
+                icon: "house",
+                disabled: !inputConnected,
+                onPress: pressHome,
+              },
+              {
+                accessibilityLabel: gt`Maximize device`,
                 icon: "arrow.up.left.and.arrow.down.right",
                 onPress: () => onMaximize(preview?.key ?? null),
               },
             ]}
+            menus={[{ title: gt`Device options`, icon: "ellipsis", items: menuItems }]}
           />
           <View style={{ height: barOverlap }} />
         </>
@@ -318,7 +323,7 @@ export function DevicePreviewScreen({
           {state.data !== null && !state.error && initialDeviceKey && !preview ? (
             <>
               <AppText className="text-center text-base text-foreground">
-                {gt("Original device is disconnected")}
+                {gt`Original device is disconnected`}
               </AppText>
               {previews.map((device) => (
                 <Button
@@ -328,7 +333,7 @@ export function DevicePreviewScreen({
                   onPress={() => setSelectedKey(device.key)}
                 />
               ))}
-              <Button label={gt("Return to conversation")} tone="text" onPress={onClose} />
+              <Button label={gt`Return to conversation`} tone="text" onPress={onClose} />
             </>
           ) : state.error ? (
             <>
@@ -336,7 +341,7 @@ export function DevicePreviewScreen({
                 {state.error}
               </AppText>
               <View className="items-center">
-                <Button label={gt("Retry")} tone="secondary" onPress={state.refresh} />
+                <Button label={gt`Retry`} tone="secondary" onPress={state.refresh} />
               </View>
             </>
           ) : focused && foreground ? (
@@ -344,20 +349,7 @@ export function DevicePreviewScreen({
           ) : null}
         </View>
       )}
-      {embedded ? (
-        <View
-          className="flex-row items-center justify-center gap-2 px-3 py-2"
-          style={{ paddingBottom: Math.max(insets.bottom, 8) }}
-        >
-          <ControlPill
-            accessibilityLabel={gt("Home", { $context: "device home button" })}
-            icon="house"
-            disabled={!inputConnected}
-            onPress={pressHome}
-          />
-          <DeviceOptionsMenu items={menuItems} />
-        </View>
-      ) : controlsVisible ? (
+      {embedded ? null : controlsVisible ? (
         <Animated.View
           entering={OVERLAY_ENTERING}
           exiting={OVERLAY_EXITING}
@@ -366,19 +358,19 @@ export function DevicePreviewScreen({
         >
           {preview && inputConnected ? (
             <Pressable
-              accessibilityLabel={gt("Hide device controls")}
+              accessibilityLabel={gt`Hide device controls`}
               className="absolute inset-0 bg-black/30"
               onPress={() => setControlsVisible(false)}
             />
           ) : null}
           <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
             <GlassSurface className="flex-row items-center gap-1 p-1">
-              <SheetCloseButton accessibilityLabel={gt("Close device preview")} onClose={onClose} />
+              <SheetCloseButton accessibilityLabel={gt`Close device preview`} onClose={onClose} />
               <AppText numberOfLines={1} className="flex-1 text-center font-t3-medium text-base">
-                {preview?.name ?? gt("Devices", { $context: "screen title" })}
+                {preview?.name ?? gt({ context: "screen title" })`Devices`}
               </AppText>
               <ControlPill
-                accessibilityLabel={gt("Home", { $context: "device home button" })}
+                accessibilityLabel={gt({ context: "device home button" })`Home`}
                 icon="house"
                 disabled={!inputConnected}
                 onPress={pressHome}
@@ -397,9 +389,9 @@ export function DevicePreviewScreen({
           }}
         >
           <GlassSurface className="flex-row items-center gap-1 p-1">
-            <SheetCloseButton accessibilityLabel={gt("Close device preview")} onClose={onClose} />
+            <SheetCloseButton accessibilityLabel={gt`Close device preview`} onClose={onClose} />
             <ControlPill
-              accessibilityLabel={gt("Show device controls")}
+              accessibilityLabel={gt`Show device controls`}
               icon="chevron.down"
               onPress={() => setControlsVisible(true)}
             />
@@ -416,13 +408,13 @@ function DeviceOptionsMenu({ items }: { readonly items: ReadonlyArray<AppBarMenu
     <Menu
       actions={menuActionsFromAppBarItems(items)}
       isAnchoredToRight
-      title={gt("Device options")}
+      title={gt`Device options`}
       onPressAction={({ nativeEvent }) => {
         const action = findAppBarMenuItem(items, nativeEvent.event);
         if (action && !action.disabled) action.onPress();
       }}
     >
-      <ControlPill icon="ellipsis" accessibilityLabel={gt("Device options")} />
+      <ControlPill icon="ellipsis" accessibilityLabel={gt`Device options`} />
     </Menu>
   );
 }
@@ -470,7 +462,7 @@ function OpenDevicePreview({
             {error}
           </AppText>
           <View className="items-center">
-            <Button label={gt("Retry")} tone="secondary" onPress={refresh} />
+            <Button label={gt`Retry`} tone="secondary" onPress={refresh} />
           </View>
         </>
       ) : (

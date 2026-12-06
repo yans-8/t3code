@@ -12,4 +12,17 @@ describe("buildTranscriptionPostProcessingPrompt", () => {
     expect(cued).toContain('Correction cue: "so\\"rry".');
     expect(cued.indexOf("Correction cue")).toBeLessThan(cued.indexOf("<transcript>"));
   });
+
+  it("lists personal vocabulary as spelling hints only when there are terms", () => {
+    const draft = { text: "", selection: { start: 0, end: 0 } };
+    expect(buildTranscriptionPostProcessingPrompt("Clean.", "open DEA", draft)).not.toContain(
+      "Spelling hints",
+    );
+    const hinted = buildTranscriptionPostProcessingPrompt("Clean.", "open DEA", draft, "", [
+      "Dia",
+      "Woofus",
+    ]);
+    expect(hinted).toContain("<spelling_hints>\nDia\nWoofus\n</spelling_hints>");
+    expect(hinted.indexOf("Spelling hints")).toBeLessThan(hinted.indexOf("<transcript>"));
+  });
 });

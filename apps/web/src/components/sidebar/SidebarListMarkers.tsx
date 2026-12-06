@@ -1,3 +1,5 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { ThreadActivityIndicators } from "./ThreadActivityIndicators";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -115,6 +117,7 @@ export function SidebarSectionHeader(props: {
   label: string;
   /** A muted trailing count. */
   count: number;
+  hiddenActivityThreads?: readonly EnvironmentThreadShell[] | undefined;
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
@@ -130,7 +133,12 @@ export function SidebarSectionHeader(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className={cn("relative mx-0.5 h-8", props.className)}
+      className={cn(
+        "relative mx-0.5 min-h-8 pt-1",
+        shelf !== "settled" &&
+          "before:pointer-events-none before:absolute before:inset-x-2.5 before:top-0 before:h-px before:bg-sidebar-border/55 first:before:hidden",
+        props.className,
+      )}
     >
       <CollapsibleSectionHeader
         data-sidebar-row={`shelf:${shelf}`}
@@ -138,7 +146,14 @@ export function SidebarSectionHeader(props: {
         expanded={props.toggle.expanded}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
         data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        accessory={
+          <>
+            {props.hiddenActivityThreads ? (
+              <ThreadActivityIndicators hiddenThreads={props.hiddenActivityThreads} />
+            ) : null}
+            <span className="font-normal tabular-nums">{props.count}</span>
+          </>
+        }
       >
         {props.label}
       </CollapsibleSectionHeader>

@@ -41,9 +41,9 @@ export function MarkdownFileEditor(props: {
     if (saving) return;
     if (draft === original) props.onClose();
     else
-      Alert.alert(gt("Discard changes?"), undefined, [
-        { text: gt("Cancel"), style: "cancel" },
-        { text: gt("Discard"), style: "destructive", onPress: props.onClose },
+      Alert.alert(gt`Discard changes?`, undefined, [
+        { text: gt`Cancel`, style: "cancel" },
+        { text: gt`Discard`, style: "destructive", onPress: props.onClose },
       ]);
   };
   const format = (prefix: string, suffix?: string) => {
@@ -60,29 +60,29 @@ export function MarkdownFileEditor(props: {
       input: { cwd: props.cwd, relativePath: props.relativePath },
     };
     const before = await readFile(target);
-    if (!AsyncResult.isSuccess(before)) return gt("Could not save file. Try again.");
+    if (!AsyncResult.isSuccess(before)) return gt`Could not save file. Try again.`;
     if (
       before.value.contents !== original ||
       before.value.truncated ||
       before.value.exists === false
     ) {
-      return gt("The file changed on the host. Copy your changes before reopening it.");
+      return gt`The file changed on the host. Copy your changes before reopening it.`;
     }
     const result = await writeFile({
       environmentId: props.environmentId,
       input: { cwd: props.cwd, relativePath: props.relativePath, contents: draft },
     });
-    if (!AsyncResult.isSuccess(result)) return gt("Could not save file. Try again.");
+    if (!AsyncResult.isSuccess(result)) return gt`Could not save file. Try again.`;
     const after = await readFile(target);
     return !AsyncResult.isSuccess(after) || after.value.contents !== draft || after.value.truncated
-      ? gt("Could not confirm the saved file. Copy your changes before closing.")
+      ? gt`Could not confirm the saved file. Copy your changes before closing.`
       : null;
   };
   const save = async () => {
     if (saving || draft === original || !props.canWrite) return;
     setSaving(true);
     setError(null);
-    const failure = await persist().catch(() => gt("Could not save file. Try again."));
+    const failure = await persist().catch(() => gt`Could not save file. Try again.`);
     setSaving(false);
     if (failure) setError(failure);
     else await props.onSaved();
@@ -101,7 +101,7 @@ export function MarkdownFileEditor(props: {
               disabled={saving}
               className="min-h-12 justify-center"
             >
-              <Text className="text-foreground">{gt("Cancel")}</Text>
+              <Text className="text-foreground">{gt`Cancel`}</Text>
             </Pressable>
             <Text
               className="flex-1 px-3 text-center font-t3-medium text-foreground"
@@ -122,7 +122,7 @@ export function MarkdownFileEditor(props: {
                     : "font-t3-medium text-accent"
                 }
               >
-                {saving ? gt("Saving…") : gt("Save")}
+                {saving ? gt`Saving…` : gt`Save`}
               </Text>
             </Pressable>
           </View>
@@ -134,14 +134,14 @@ export function MarkdownFileEditor(props: {
               contentContainerStyle={{ paddingHorizontal: 8 }}
             >
               {[
-                { label: gt("Bold"), mark: "B", prefix: "**", suffix: "**" },
-                { label: gt("Italic"), mark: "I", prefix: "_", suffix: "_" },
-                { label: gt("Heading"), mark: "H", prefix: "## " },
-                { label: gt("List"), mark: "•", prefix: "- " },
-                { label: gt("Checklist"), mark: "☐", prefix: "- [ ] " },
-                { label: gt("Link"), mark: "↗", prefix: "[", suffix: "](https://)" },
-                { label: gt("Code"), mark: "`", prefix: "`", suffix: "`" },
-                { label: gt("Quote"), mark: "❯", prefix: "> " },
+                { label: gt`Bold`, mark: "B", prefix: "**", suffix: "**" },
+                { label: gt`Italic`, mark: "I", prefix: "_", suffix: "_" },
+                { label: gt`Heading`, mark: "H", prefix: "## " },
+                { label: gt`List`, mark: "•", prefix: "- " },
+                { label: gt`Checklist`, mark: "☐", prefix: "- [ ] " },
+                { label: gt`Link`, mark: "↗", prefix: "[", suffix: "](https://)" },
+                { label: gt`Code`, mark: "`", prefix: "`", suffix: "`" },
+                { label: gt`Quote`, mark: "❯", prefix: "> " },
               ].map((item) => (
                 <Pressable
                   key={item.mark}
@@ -164,7 +164,7 @@ export function MarkdownFileEditor(props: {
           <TextInput
             ref={inputRef}
             className="text-foreground"
-            accessibilityLabel={gt("Markdown source")}
+            accessibilityLabel={gt`Markdown source`}
             multiline
             value={draft}
             onChangeText={setDraft}

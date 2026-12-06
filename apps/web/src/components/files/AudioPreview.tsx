@@ -1,7 +1,12 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useParams } from "@tanstack/react-router";
 import { LoaderCircleIcon, PauseIcon, PlayIcon, TriangleAlertIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { createContext, useContext, useRef, useState } from "react";
+import { audioMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 
+import { setThreadMediaPlaying } from "../../speech/threadMediaPlayback";
+import { resolveThreadRouteRef } from "../../threadRoutes";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { middleTruncateAttachmentName } from "../composerInlineChip";
@@ -10,6 +15,17 @@ import { Spinner } from "../ui/spinner";
 export const AudioPreviewUnmountContext = createContext<((audio: HTMLAudioElement) => void) | null>(
   null,
 );
+
+export const AudioPreviewThreadContext = createContext<ScopedThreadRef | null>(null);
+
+/** Chromium has no AIFF demuxer, so a known audio extension does not make a file playable. */
+export function browserCanPlayAudio(file: { readonly name: string; readonly mimeType?: string }) {
+  const mime = file.mimeType?.split(";", 1)[0]?.trim().toLowerCase();
+  const type = mime?.startsWith("audio/")
+    ? mime
+    : audioMimeTypeFromExtension(file.name.slice(file.name.lastIndexOf(".")));
+  return type == null || document.createElement("audio").canPlayType(type) !== "";
+}
 
 type AudioPreviewProps = {
   readonly src: string;
@@ -31,10 +47,25 @@ export function AudioPreview(props: AudioPreviewProps) {
   );
 }
 
+function useAudioActivity() {
+  const params = useParams({ strict: false });
+  const threadRef = useContext(AudioPreviewThreadContext) ?? resolveThreadRouteRef(params);
+  return {
+    onPlaying: (event: React.SyntheticEvent<HTMLAudioElement>) =>
+      setThreadMediaPlaying(event.currentTarget, threadRef),
+    clear: (element: HTMLAudioElement) => setThreadMediaPlaying(element, null),
+  };
+}
+
 function StandardAudioPreview(props: AudioPreviewProps) {
   const onUnmount = useContext(AudioPreviewUnmountContext);
+  const activity = useAudioActivity();
   const audioRef = useStableCallback((audio: HTMLAudioElement | null) => {
-    if (audio) return () => onUnmount?.(audio);
+    if (audio)
+      return () => {
+        activity.clear(audio);
+        onUnmount?.(audio);
+      };
   });
   const [loadedSource, setLoadedSource] = useState<{ src: string; revision: string } | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -57,9 +88,18 @@ function StandardAudioPreview(props: AudioPreviewProps) {
           if (revision !== null && loadedSource === null) setLoadedSource({ src, revision });
         }}
         onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
-        onError={() => {
+        onPlaying={activity.onPlaying}
+        onEmptied={(event) => activity.clear(event.currentTarget)}
+        onPause={(event) => {
+          activity.clear(event.currentTarget);
+          setPlaying(false);
+        }}
+        onEnded={(event) => {
+          activity.clear(event.currentTarget);
+          setPlaying(false);
+        }}
+        onError={(event) => {
+          activity.clear(event.currentTarget);
           setPlaying(false);
           setLoadedSource(null);
           if (src === props.src) props.onError?.();
@@ -77,6 +117,7 @@ function AudioChip(props: AudioPreviewProps) {
   const gt = useGT();
   const audio = useRef<HTMLAudioElement | null>(null);
   const onUnmount = useContext(AudioPreviewUnmountContext);
+  const activity = useAudioActivity();
   const [loadedSource, setLoadedSource] = useState<string | null>(null);
   const src = loadedSource ?? props.src;
   const [playing, setPlaying] = useState(false);
@@ -88,6 +129,7 @@ function AudioChip(props: AudioPreviewProps) {
     if (element)
       return () => {
         element.pause();
+        activity.clear(element);
         onUnmount?.(element);
         audio.current = null;
       };
@@ -96,13 +138,13 @@ function AudioChip(props: AudioPreviewProps) {
   const open = props.onOpen ?? (props.failed ? props.onRetry : undefined);
   const actionLabel = props.failed
     ? props.onOpen
-      ? gt("Audio unavailable. Open {name}", { name: props.name })
-      : gt("Audio unavailable. Retry {name}", { name: props.name })
+      ? gt`Audio unavailable. Open ${{ name: props.name }}`
+      : gt`Audio unavailable. Retry ${{ name: props.name }}`
     : loading
-      ? gt("Loading {name}", { name: props.name })
+      ? gt`Loading ${{ name: props.name }}`
       : playing
-        ? gt("Pause {name}", { name: props.name })
-        : gt("Play {name}", { name: props.name });
+        ? gt`Pause ${{ name: props.name }}`
+        : gt`Play ${{ name: props.name }}`;
   const Icon = props.failed
     ? TriangleAlertIcon
     : loading
@@ -117,7 +159,7 @@ function AudioChip(props: AudioPreviewProps) {
       {...(props.failed ? { state: "invalid" as const } : {})}
       {...(props.variant === "bubble" ? { shape: "bubble" as const } : {})}
       className="relative isolate overflow-hidden"
-      title={props.failed ? gt("Audio unavailable. Open the file or retry playback.") : props.name}
+      title={props.failed ? gt`Audio unavailable. Open the file or retry playback.` : props.name}
     >
       <span
         aria-hidden
@@ -153,8 +195,8 @@ function AudioChip(props: AudioPreviewProps) {
             onClick={open}
             aria-label={
               props.failed && !props.onOpen
-                ? gt("Retry {name}", { name: props.name })
-                : gt("Preview {name}", { name: props.name })
+                ? gt`Retry ${{ name: props.name }}`
+                : gt`Preview ${{ name: props.name }}`
             }
           >
             {middleTruncateAttachmentName(props.name)}
@@ -165,7 +207,7 @@ function AudioChip(props: AudioPreviewProps) {
       </ContextChipLabel>
       <span dir="ltr" className="shrink-0 self-baseline text-3xs text-current">
         {props.failed
-          ? gt("Unavailable")
+          ? gt`Unavailable`
           : loading
             ? "..."
             : duration > 0
@@ -195,9 +237,18 @@ function AudioChip(props: AudioPreviewProps) {
           }}
           onTimeUpdate={(event) => setElapsed(event.currentTarget.currentTime)}
           onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => setPlaying(false)}
-          onError={() => {
+          onPlaying={activity.onPlaying}
+          onEmptied={(event) => activity.clear(event.currentTarget)}
+          onPause={(event) => {
+            activity.clear(event.currentTarget);
+            setPlaying(false);
+          }}
+          onEnded={(event) => {
+            activity.clear(event.currentTarget);
+            setPlaying(false);
+          }}
+          onError={(event) => {
+            activity.clear(event.currentTarget);
             if (src === props.src) props.onError?.();
             else {
               setPlaying(false);

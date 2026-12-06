@@ -42,6 +42,7 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
 ) {}
 
 type TextGenerationOp =
+  | "generateProjectContext"
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -115,6 +116,16 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
+    if (
+      operation === "generateProjectContext" &&
+      (unusable || exhaustedUsageWindow(selected, now, selection.model))
+    ) {
+      return yield* new TextGenerationError({
+        operation,
+        detail:
+          "The tested project context model is unavailable; choose an available Codex provider.",
+      });
+    }
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
@@ -174,6 +185,21 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
+    generateProjectContext: Effect.fn("TextGeneration.generateProjectContext")(function (input) {
+      return generate(
+        "generateProjectContext",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) =>
+          service.generateProjectContext?.({ ...input, modelSelection }) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateProjectContext",
+              detail: "This provider cannot update project context.",
+            }),
+          ),
+      );
+    }),
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
       return generate(
         "generateCommitMessage",

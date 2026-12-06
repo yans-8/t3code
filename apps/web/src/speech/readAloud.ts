@@ -1,53 +1,18 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
-import { create } from "zustand";
+import { claimReading, currentReadingKey, stopReading } from "./readingPlaybackStore";
+export {
+  claimReading,
+  currentReadingKey,
+  stopReading,
+  useReadingKey,
+  useIsReading,
+  useReadingPause,
+  toggleReadingPause,
+} from "./readingPlaybackStore";
 
-import { speakText } from "./voiceConversation";
-
-/** The person stopped the reading, or another reading took its place. */
-export type ReadingStopReason = "stopped" | "replaced";
-
-interface Reading {
-  readonly key: string;
-  readonly stop: (reason: ReadingStopReason) => void;
-}
-
-const useReadingStore = create<{ readonly reading: Reading | null }>(() => ({ reading: null }));
-
-/**
- * Makes `key` the one reading that plays, stopping the one before it. Returns a release to call
- * when the reading ends on its own; it does nothing once the reading was stopped or replaced.
- */
-export function claimReading(key: string, stop: (reason: ReadingStopReason) => void): () => void {
-  const previous = useReadingStore.getState().reading;
-  const reading: Reading = { key, stop };
-  useReadingStore.setState({ reading });
-  previous?.stop("replaced");
-  return () => {
-    if (useReadingStore.getState().reading === reading) useReadingStore.setState({ reading: null });
-  };
-}
-
-/** Stops whatever is being read; false when nothing was. */
-export function stopReading(): boolean {
-  const { reading } = useReadingStore.getState();
-  if (reading === null) return false;
-  useReadingStore.setState({ reading: null });
-  reading.stop("stopped");
-  return true;
-}
-
-export function currentReadingKey(): string | null {
-  return useReadingStore.getState().reading?.key ?? null;
-}
-
-export function useReadingKey(): string | null {
-  return useReadingStore((state) => state.reading?.key ?? null);
-}
-
-export function useIsReading(key: string | null): boolean {
-  return useReadingStore((state) => key !== null && state.reading?.key === key);
-}
+import type { ReadingPlayback } from "./readingVoice";
+import { speakText } from "./replySpeech";
 
 export function readingKeyForReply(threadRef: ScopedThreadRef, itemId: string): string {
   return `${scopedThreadKey(threadRef)}:${itemId}`;
@@ -59,10 +24,16 @@ export function readAloud(
   text: string,
   environmentId?: EnvironmentId,
   voiceName?: string,
+  threadRef?: ScopedThreadRef,
 ): void {
-  let stopSpeech: (() => void) | null = null;
-  const release = claimReading(key, () => stopSpeech?.());
-  stopSpeech = speakText(text, release, voiceName, environmentId);
+  let stopSpeech: ReadingPlayback | null = null;
+  const release = claimReading(
+    key,
+    () => stopSpeech?.(),
+    (paused) => stopSpeech?.setPaused?.(paused),
+    threadRef,
+  );
+  stopSpeech = speakText(text, release, voiceName, environmentId, release.markPlaying);
 }
 
 /** Reads a reply aloud, or stops it when it is the one being read. */
@@ -76,5 +47,5 @@ export function toggleReadingReply(
     stopReading();
     return;
   }
-  readAloud(key, prose, threadRef.environmentId);
+  readAloud(key, prose, threadRef.environmentId, undefined, threadRef);
 }

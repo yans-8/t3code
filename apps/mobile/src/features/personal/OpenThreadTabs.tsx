@@ -228,7 +228,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
     <GestureDetector gesture={pan}>
       <View
         accessibilityRole="tablist"
-        accessibilityLabel={gt("Open threads")}
+        accessibilityLabel={gt`Open threads`}
         className="flex-1 justify-center"
       >
         <ScrollView
@@ -268,14 +268,12 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                 <Pressable
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
-                  accessibilityLabel={
-                    waiting ? gt("{title}, needs you", { title: tab.title }) : tab.title
-                  }
+                  accessibilityLabel={waiting ? gt`${{ title: tab.title }}, needs you` : tab.title}
                   accessibilityHint={
-                    active ? gt("Current open thread.") : gt("Tap to switch, long-press to close.")
+                    active ? gt`Current open thread.` : gt`Tap to switch, long-press to close.`
                   }
                   accessibilityActions={
-                    active ? undefined : [{ name: "closeTab", label: gt("Close tab") }]
+                    active ? undefined : [{ name: "closeTab", label: gt`Close tab` }]
                   }
                   onAccessibilityAction={(event) => {
                     if (event.nativeEvent.actionName === "closeTab") close(tab.key);
@@ -310,7 +308,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                 {active ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Close {title} tab", { title: tab.title })}
+                    accessibilityLabel={gt`Close ${{ title: tab.title }} tab`}
                     onPress={() => close(tab.key)}
                     className="items-center justify-center pr-1 active:opacity-60"
                     style={{ width: STRIP_HEIGHT, height: STRIP_HEIGHT }}

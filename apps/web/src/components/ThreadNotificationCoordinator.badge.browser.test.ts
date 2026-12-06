@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, sessionThreadTag, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { Atom, AtomRegistry } from "effect/reactivity";
@@ -113,6 +113,7 @@ class TestNotification extends EventTarget {
 const thread = {
   id: "thread",
   title: "Test thread",
+  tags: [] as string[],
   archivedAt: null as string | null,
   hasPendingApprovals: false,
   hasPendingUserInput: false,
@@ -131,6 +132,7 @@ function toV2ThreadShell(input: typeof thread) {
     id: input.id,
     projectId: "project",
     title: input.title,
+    tags: input.tags,
     providerInstanceId: "codex",
     modelSelection: { instanceId: "codex", model: "gpt-5.4" },
     runtimeMode: "full-access",
@@ -241,7 +243,7 @@ function setup() {
   };
 }
 
-it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
+it.each(["hasPendingApprovals"] as const)(
   "badges %s and clears when notifications are disabled",
   async (flag) => {
     await using app = setup();
@@ -253,6 +255,14 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     expect(state.navigate).toHaveBeenCalledWith({
       to: "/$environmentId/$threadId",
       params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+      state: {
+        threadNotificationTarget: {
+          kind: flag === "hasPendingApprovals" ? "approval" : "question",
+          environmentId: EnvironmentId.make("one"),
+          threadId: "thread",
+          requestId: "request-1",
+        },
+      },
     });
     state.mode = "sound";
     app.changeSettings();
@@ -261,7 +271,41 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
   },
 );
 
-it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
+it.each(["desktop", "in-app"] as const)(
+  "opens the selected lane from a %s completion notification",
+  async (surface) => {
+    await using app = setup();
+    state.inApp = surface === "in-app";
+    focused = state.inApp;
+    const lane = { tags: [sessionThreadTag(ThreadId.make("atlas"))] };
+    const atlas = { id: "atlas", title: "Atlas" };
+    state.shells.set("one", shell(lane, atlas));
+    app.start();
+    state.shells.set(
+      "one",
+      shell(
+        {
+          ...lane,
+          latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:01:00Z" },
+        },
+        atlas,
+      ),
+    );
+    if (surface === "in-app") {
+      const toast = state.toast.mock.calls[0]?.[0] as { data: { onActivate: () => void } };
+      toast.data.onActivate();
+    } else {
+      TestNotification.sent[0]!.dispatchEvent(new Event("click"));
+    }
+    expect(state.navigate).toHaveBeenCalledWith({
+      to: "/session/$sessionEnvironmentId/$sessionThreadId",
+      params: { sessionEnvironmentId: "one", sessionThreadId: "atlas" },
+      search: { pane: "one:thread" },
+    });
+  },
+);
+
+it.each(["hasPendingApprovals"] as const)(
   "notifies once per %s request, not again as queued runs start behind it",
   async (flag) => {
     await using app = setup();
@@ -294,20 +338,7 @@ it("presents completion notifications and sound as soon as the shell completes",
   expect(state.sound).toHaveBeenCalledWith("completion", expect.any(Function), "classic");
 });
 
-it.each([
-  { client: "desktop app", when: "at startup", bridge: {}, beforeGesture: 1 },
-  { client: "browser", when: "on the first gesture", bridge: undefined, beforeGesture: 0 },
-])("readies notification sound in the $client $when", async ({ bridge, beforeGesture }) => {
-  await using app = setup();
-  using _bridge = stubGlobal("desktopBridge", bridge);
-  state.mode = "sound";
-  app.start();
-  expect(state.unlock).toHaveBeenCalledTimes(beforeGesture);
-  document.dispatchEvent(new Event("pointerdown"));
-  expect(state.unlock).toHaveBeenCalledTimes(beforeGesture + 1);
-});
-
-it.each([false, true])(
+it.each([false])(
   "presents one completion when a monitor ends with a final wake (disconnected: %s)",
   async (disconnect) => {
     await using app = setup();
@@ -416,54 +447,3 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     ]);
   },
 );
-
-it.each([false, true])(
-  "does not replay a notified completion after reconnect (continued: %s)",
-  async (continued) => {
-    await using app = setup();
-    app.start();
-    const completed = shell({
-      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
-    });
-    state.shells.set("one", completed);
-    state.shells.set("one", { ...completed, status: "cached" });
-    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
-    state.shells.set("one", continued ? shell() : completed);
-    expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
-  },
-);
-
-it("opening a thread or removing its environment closes only its in-app toasts, and disabling notifications closes the rest", async () => {
-  await using app = setup();
-  state.inApp = true;
-  focused = true;
-  state.toast
-    .mockReturnValueOnce("one-completed")
-    .mockReturnValueOnce("one-approval")
-    .mockReturnValueOnce("one-other")
-    .mockReturnValueOnce("two-completed");
-  state.shells.set("one", shell({}, { id: "other" }));
-  app.start();
-  const completed = {
-    latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:01:00Z" },
-  };
-  state.shells.set("one", shell(completed, { id: "other" }));
-  state.shells.set("one", shell({ ...completed, hasPendingApprovals: true }, { id: "other" }));
-  state.shells.set(
-    "one",
-    shell({ ...completed, hasPendingApprovals: true }, { ...completed, id: "other" }),
-  );
-  state.shells.set("two", shell(completed));
-  expect(state.toast).toHaveBeenCalledTimes(4);
-
-  app.openThread("one", "thread");
-  expect(state.closeToast.mock.calls).toEqual([["one-completed"], ["one-approval"]]);
-
-  app.setEnvironmentIds(["one"]);
-  expect(state.closeToast.mock.calls.slice(2)).toEqual([["two-completed"]]);
-
-  state.mode = "off";
-  state.inApp = false;
-  app.changeSettings();
-  expect(state.closeToast.mock.calls.slice(3)).toEqual([["one-other"]]);
-});

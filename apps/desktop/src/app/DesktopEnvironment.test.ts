@@ -38,6 +38,19 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("uses the personal Mac bundle name for desktop chrome", () =>
+    Effect.gen(function* () {
+      const environment = yield* makeEnvironment({
+        isPackaged: true,
+        resourcesPath: "/Applications/T3 Yan.app/Contents/Resources",
+      });
+
+      assert.equal(environment.displayName, "T3 Yan");
+      assert.equal(environment.branding.baseName, "T3 Yan");
+      assert.equal(environment.stateDir, "/Users/alice/.t3/userdata");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

@@ -1,5 +1,6 @@
 import { createChildThreadApprovalsAtom } from "@t3tools/client-runtime/state/thread-requests";
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
 import {
@@ -20,6 +21,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
+import { environmentPresentations } from "./presentation";
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -33,6 +35,7 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   connectionAtomRuntime,
   threadFamilies.snapshotAtom,
   environmentShell.statusAtom,
+  environmentShell.commandHistoryAtom,
 );
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
@@ -41,9 +44,31 @@ export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
 );
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
+  connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
 });
+const continuedRunKeysAtom = Atom.make((get) => {
+  const keys = new Set<string>();
+  for (const thread of get(environmentThreadShells.threadShellsAtom)) {
+    const origin = thread.forkedFrom;
+    if (
+      thread.archivedAt !== null ||
+      thread.lineage.continuation !== true ||
+      origin?.type !== "run"
+    ) {
+      continue;
+    }
+    const sourceKey = scopedThreadKey(scopeThreadRef(thread.environmentId, origin.threadId));
+    keys.add(JSON.stringify([sourceKey, origin.runId]));
+  }
+  return keys;
+});
+
+export const continuedRunAtom = Atom.family((key: string) =>
+  Atom.make((get) => get(continuedRunKeysAtom).has(key)).pipe(Atom.setIdleTTL(5 * 60_000)),
+);
+
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

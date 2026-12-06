@@ -47,7 +47,7 @@ export function MessageActionSheet(props: {
     action();
   };
   return (
-    <Sheet title={gt("Message")} onClose={props.onClose}>
+    <Sheet title={gt`Message`} onClose={props.onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 20 }}
@@ -56,15 +56,15 @@ export function MessageActionSheet(props: {
           {actions.includes("copy") ? (
             <ListActionRow
               icon="doc.on.doc"
-              label={gt("Copy")}
+              label={gt`Copy`}
               onPress={() => run(() => copyTextWithHaptic(target.text))}
             />
           ) : null}
           {actions.includes("reply") && thread.canOperate ? (
             <ListActionRow
               icon="arrow.uturn.backward"
-              label={gt("Reply", { $context: "verb, quote the message in a reply" })}
-              description={gt("Quotes this message in the composer")}
+              label={gt({ context: "verb, quote the message in a reply" })`Reply`}
+              description={gt`Quotes this message in the composer`}
               onPress={() =>
                 run(() => {
                   const quote = formatSelectionQuote(target.text);
@@ -76,7 +76,7 @@ export function MessageActionSheet(props: {
           {actions.includes("pin") ? (
             <ListActionRow
               icon={pinned ? "pin.slash" : "pin"}
-              label={pinned ? gt("Unpin") : gt("Pin to top")}
+              label={pinned ? gt`Unpin` : gt`Pin to top`}
               onPress={() =>
                 run(() => setPinnedReply(thread.threadKey, pinned ? null : target.itemId))
               }
@@ -85,14 +85,14 @@ export function MessageActionSheet(props: {
           {actions.includes("read-aloud") ? (
             <ListActionRow
               icon={{ ios: props.reading ? "stop.fill" : "speaker.wave.2", android: "chat" }}
-              label={props.reading ? gt("Stop reading") : gt("Read aloud")}
+              label={props.reading ? gt`Stop reading` : gt`Read aloud`}
               onPress={() => run(() => props.onReadAloud(target))}
             />
           ) : null}
           {actions.includes("star") ? (
             <ListActionRow
               icon={starred ? "star.fill" : "star"}
-              label={starred ? gt("Unstar") : gt("Star", { $context: "verb, mark a message" })}
+              label={starred ? gt`Unstar` : gt({ context: "verb, mark a message" })`Star`}
               onPress={() =>
                 run(() =>
                   toggleStarredMessage(thread.environmentId, thread.threadId, target.messageId),

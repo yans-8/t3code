@@ -55,7 +55,7 @@ export function MessageMoreButton(props: {
       name="star.fill"
       size={props.iconSize - 2}
       tintColorClassName="accent-warning-foreground"
-      accessibilityLabel={gt("Starred")}
+      accessibilityLabel={gt`Starred`}
     />
   ) : null;
 
@@ -69,7 +69,7 @@ export function MessageMoreButton(props: {
         {starIndicator}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Message actions")}
+          accessibilityLabel={gt`Message actions`}
           onPress={open}
           onLongPress={open}
           className="size-11 items-center justify-center"
@@ -98,12 +98,12 @@ export function MessageMoreButton(props: {
   });
 
   const menuActions = [
-    ...(actions.includes("copy") ? [{ id: "copy", title: gt("Copy"), image: "doc.on.doc" }] : []),
+    ...(actions.includes("copy") ? [{ id: "copy", title: gt`Copy`, image: "doc.on.doc" }] : []),
     ...(actions.includes("reply") && thread.canOperate
       ? [
           {
             id: "reply",
-            title: gt("Reply", { $context: "verb, quote the message in a reply" }),
+            title: gt({ context: "verb, quote the message in a reply" })`Reply`,
             image: "arrowshape.turn.up.left",
           },
         ]
@@ -112,7 +112,7 @@ export function MessageMoreButton(props: {
       ? [
           {
             id: "pin",
-            title: pinned ? gt("Unpin") : gt("Pin to top"),
+            title: pinned ? gt`Unpin` : gt`Pin to top`,
             image: pinned ? "pin.slash" : "pin",
           },
         ]
@@ -121,7 +121,7 @@ export function MessageMoreButton(props: {
       ? [
           {
             id: "read-aloud",
-            title: reading ? gt("Stop reading") : gt("Read aloud"),
+            title: reading ? gt`Stop reading` : gt`Read aloud`,
             image: reading ? "stop.fill" : "speaker.wave.2",
           },
         ]
@@ -130,7 +130,7 @@ export function MessageMoreButton(props: {
       ? [
           {
             id: "star",
-            title: starred ? gt("Unstar") : gt("Star", { $context: "verb, mark a message" }),
+            title: starred ? gt`Unstar` : gt({ context: "verb, mark a message" })`Star`,
             image: starred ? "star.slash" : "star",
           },
         ]
@@ -168,8 +168,8 @@ export function MessageMoreButton(props: {
           if (fallbackWarned.current) return;
           fallbackWarned.current = true;
           Dialog.alert(
-            gt("Reading with the phone's voice"),
-            reason ?? gt("The reading voice command did not return audio."),
+            gt`Reading with the phone's voice`,
+            reason ?? gt`The reading voice command did not return audio.`,
           );
         },
       });
@@ -181,7 +181,7 @@ export function MessageMoreButton(props: {
       {starIndicator}
       <Menu
         accessibilityRole="button"
-        accessibilityLabel={gt("Message actions")}
+        accessibilityLabel={gt`Message actions`}
         actions={menuActions}
         onPressAction={({ nativeEvent }) => handleAction(nativeEvent.event)}
       >

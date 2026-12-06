@@ -38,7 +38,7 @@ const first = EnvironmentId.make("first");
 const second = EnvironmentId.make("second");
 const desktopSettings = {
   ...DEFAULT_CLIENT_SETTINGS,
-  dayStartHour: 8,
+  stuckThreadMinutes: 8,
   threadMenuLayout: { order: ["archive"], hidden: [] },
 };
 const capability = { environment: { capabilities: { hostClientSettings: true } } };
@@ -69,9 +69,10 @@ describe("desktop settings sync", () => {
     expect(mocks.command.mock.calls[1]?.slice(1, 3)).toEqual([
       mocks.save,
       expect.objectContaining({
-        dayStartHour: desktopSettings.dayStartHour,
         threadMenuLayout: desktopSettings.threadMenuLayout,
-        hostClientSettings: expect.objectContaining({ dayStartHour: desktopSettings.dayStartHour }),
+        hostClientSettings: expect.objectContaining({
+          stuckThreadMinutes: desktopSettings.stuckThreadMinutes,
+        }),
       }),
     ]);
   });
@@ -95,7 +96,6 @@ describe("desktop settings sync", () => {
       ]);
       expect(patch).toMatchObject({ hostClientSettingsCopiedFrom: "Second Mac" });
       expect(patch).not.toHaveProperty("threadMenuLayout");
-      expect(patch).not.toHaveProperty("dayStartHour");
     } finally {
       dispose();
     }

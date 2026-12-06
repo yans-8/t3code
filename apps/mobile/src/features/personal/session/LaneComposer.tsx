@@ -79,9 +79,9 @@ export function LaneComposer({
     setSending(false);
     if (AsyncResult.isFailure(sent)) {
       Dialog.alert(
-        gt("Could not send"),
+        gt`Could not send`,
         errorDisplayMessage(squashAtomCommandFailure(sent), m) ??
-          gt("The message could not be queued."),
+          gt`The message could not be queued.`,
       );
     }
     return true;
@@ -160,8 +160,8 @@ export function LaneComposer({
   const showInlineStop =
     PERSONAL_SHELL && working === true && onStop !== undefined && !dictationActive && send !== null;
   const destinationLabel = working
-    ? gt("Queue for {destination}", { destination })
-    : gt("Reply to {destination}", { destination });
+    ? gt`Queue for ${{ destination }}`
+    : gt`Reply to ${{ destination }}`;
 
   return (
     <View className="border-t border-border bg-screen">
@@ -170,10 +170,10 @@ export function LaneComposer({
           className="px-3 pt-1 text-xs text-foreground-muted"
           numberOfLines={1}
           accessibilityLabel={
-            text.length === 0 && !voiceInput.isBusy ? gt("Working…") : destinationLabel
+            text.length === 0 && !voiceInput.isBusy ? gt`Working…` : destinationLabel
           }
         >
-          {text.length === 0 && !voiceInput.isBusy ? gt("Working…") : destinationLabel}
+          {text.length === 0 && !voiceInput.isBusy ? gt`Working…` : destinationLabel}
         </Text>
       )}
       {!voiceInput.isBusy && (
@@ -206,7 +206,7 @@ export function LaneComposer({
             </View>
           ) : voiceInput.state.phase === "preparing" && !holdCancelArmed ? (
             <Text className="min-w-0 shrink text-sm text-foreground-muted" numberOfLines={1}>
-              {gt("Preparing voice input")}
+              {gt`Preparing voice input`}
             </Text>
           ) : null}
           <ComposerDictationHoldHints
@@ -250,7 +250,7 @@ export function LaneComposer({
                   <IconButton
                     icon="arrow.up"
                     variant="primary"
-                    accessibilityLabel={gt("Send dictation")}
+                    accessibilityLabel={gt`Send dictation`}
                     onPress={() => {
                       void finishAndSendVoice();
                     }}
@@ -264,7 +264,7 @@ export function LaneComposer({
       {(!showDictationBar || liveDictation) &&
         (send === null && text.length === 0 && !voiceInput.isBusy ? (
           <Text textRole="footnote" className="px-4 py-2 text-foreground-muted">
-            {gt("This connection cannot send")}
+            {gt`This connection cannot send`}
           </Text>
         ) : (
           <View className="flex-row items-end gap-1.5 px-3 py-2">
@@ -282,7 +282,7 @@ export function LaneComposer({
               }}
               onFocus={() => setEditorFocused(true)}
               onBlur={() => setEditorFocused(false)}
-              placeholder={send === null ? gt("This connection cannot send") : placeholder}
+              placeholder={send === null ? gt`This connection cannot send` : placeholder}
               editable={send !== null && (!voiceInput.freezesEditor || liveDictation !== null)}
               multiline
               accessibilityLabel={placeholder}
@@ -343,19 +343,19 @@ export function LaneComposer({
               />
             )}
             {showInlineStop ? (
-              <IconButton icon="stop.fill" accessibilityLabel={gt("Stop run")} onPress={onStop} />
+              <IconButton icon="stop.fill" accessibilityLabel={gt`Stop run`} onPress={onStop} />
             ) : null}
             {showStop ? (
               <IconButton
                 icon="stop.fill"
                 variant="danger"
-                accessibilityLabel={gt("Stop agent")}
+                accessibilityLabel={gt`Stop agent`}
                 onPress={onStop}
               />
             ) : voicePrimary || liveDictation ? null : (
               <ComposerActionButton
                 icon={working && PERSONAL_SHELL ? "list.number" : "arrow.up"}
-                accessibilityLabel={working && PERSONAL_SHELL ? destinationLabel : gt("Send")}
+                accessibilityLabel={working && PERSONAL_SHELL ? destinationLabel : gt`Send`}
                 disabled={send === null || trimmed.length === 0 || sending}
                 onPress={() => {
                   void submitText(trimmed);

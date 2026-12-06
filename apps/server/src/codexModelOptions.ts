@@ -12,3 +12,10 @@ export function getCodexServiceTierOptionValue(
     (getModelSelectionBooleanOptionValue(modelSelection, "fastMode") === true ? "fast" : undefined)
   );
 }
+
+export function getCodexExecutionServiceTierOptionValue(
+  modelSelection: ModelSelection | null | undefined,
+): string | undefined {
+  const tier = getCodexServiceTierOptionValue(modelSelection);
+  return tier?.toLowerCase() === "ultrafast" ? "priority" : tier;
+}

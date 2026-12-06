@@ -5,7 +5,7 @@ import type { DraftComposerAttachment } from "./composerImages";
 import { composerImageGallery } from "./composerImageGallery";
 import { contextImageGallery } from "./contextImageGallery";
 import { messageImageGallery, viewedImageGallery } from "../features/threads/messageImageGallery";
-import { filePreviewGallery, filePreviewKey, filePreviewName } from "./filePreviewGallery";
+import { filePreviewGallery, filePreviewKey } from "./filePreviewGallery";
 import { resolveMarkdownMediaPreview } from "./markdownMedia";
 
 vi.mock("./uuid", () => ({}));
@@ -178,36 +178,5 @@ describe("image preview groups", () => {
         },
       });
     }
-  });
-
-  it("matches remote originals despite metadata and property order differences", () => {
-    const environmentId = EnvironmentId.make("test");
-    const a: FilePreviewItem = {
-      kind: "image",
-      environmentId,
-      resource: { _tag: "attachment", attachmentId: "a", fileName: "old.png" },
-    };
-    const b: FilePreviewItem = {
-      kind: "image",
-      environmentId,
-      resource: {
-        attachmentId: "a",
-        _tag: "attachment",
-        fileName: "new.png",
-        mimeType: "image/png",
-      },
-    };
-    expect(filePreviewKey(a)).toBe(filePreviewKey(b));
-    expect(filePreviewGallery(b, [a])).toEqual([b]);
-  });
-});
-
-describe("filePreviewName", () => {
-  it.each([
-    ["https://drop.example.com/My%20Screenshot.png", "My Screenshot.png"],
-    ["https://drop.example.com/caf%C3%A9.png?size=2", "café.png"],
-    ["https://drop.example.com/100%.png", "100%.png"],
-  ])("titles %s with its decoded file name", (uri, name) => {
-    expect(filePreviewName({ kind: "image", uri })).toBe(name);
   });
 });

@@ -1,16 +1,18 @@
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import {
   HTML_RENDER_COLUMN_WIDTH,
+  HTML_RENDER_FULLSCREEN_PARAM,
   htmlRenderFileName,
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
-import { Maximize2Icon } from "lucide-react";
+import { ChevronsDownUpIcon, ChevronRightIcon, Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { cn } from "~/lib/utils";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
@@ -40,6 +42,7 @@ export function HtmlRenderFrame(props: {
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
+  readonly collapsible?: boolean;
   /** Offers "Pin to side" for this render; unset where it is already the pinned view. */
   readonly pin?: { readonly threadRef: ScopedThreadRef; readonly itemId: string };
 }) {
@@ -75,6 +78,7 @@ export function HtmlRenderFrame(props: {
   const failed = loaded === null && assetUrl._tag === "Failure";
   const refresh = useAssetUrlRefresh(props.environmentId, resource);
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const { onFullscreenChange } = props;
   // Tied to the viewer's lifetime: unmounting while expanded must still release
   // the timeline's follow pin, which a close handler alone never reaches.
@@ -87,14 +91,18 @@ export function HtmlRenderFrame(props: {
   }, [expanded, onFullscreenChange]);
 
   return (
-    <div ref={observeBox} className="group/html-render relative" style={{ height }}>
+    <div
+      ref={observeBox}
+      className="group/html-render relative"
+      style={{ height: collapsed ? undefined : height }}
+    >
       {src !== null ? (
         <>
           <HtmlRenderDocument
             src={src}
             title={title}
             threadRef={props.threadRef}
-            className="block size-full"
+            className={cn("block size-full", collapsed && "hidden")}
             containScroll
             onContentHeight={(height) => {
               rememberContentHeight(attachmentId, height);
@@ -102,45 +110,75 @@ export function HtmlRenderFrame(props: {
             }}
             onFullscreenChange={onFullscreenChange}
           />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
-            {props.pin ? (
-              <PinToSideButton
-                threadRef={props.pin.threadRef}
-                itemId={props.pin.itemId}
-                htmlRender={props.htmlRender}
-                overlay
-              />
+          <div
+            className={cn(
+              collapsed
+                ? "flex items-center gap-2 rounded-lg bg-muted/40 px-2 py-1.5"
+                : "absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100",
+            )}
+          >
+            {collapsed ? <span className="min-w-0 flex-1 truncate text-xs">{title}</span> : null}
+            {props.collapsible ? (
+              <SharedTooltipTrigger
+                label={collapsed ? gt`Show preview` : gt`Collapse preview`}
+                render={
+                  <Button
+                    aria-label={collapsed ? gt`Show preview` : gt`Collapse preview`}
+                    aria-expanded={!collapsed}
+                    size="icon-xs"
+                    variant={collapsed ? "ghost-muted" : "glass"}
+                    onClick={() => setCollapsed((value) => !value)}
+                  />
+                }
+              >
+                {collapsed ? <ChevronRightIcon aria-hidden /> : <ChevronsDownUpIcon aria-hidden />}
+              </SharedTooltipTrigger>
             ) : null}
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  aria-label={gt("Open full screen")}
-                  size="icon-xs"
-                  variant="glass"
-                  onClick={async () => {
-                    const url =
-                      loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
-                        ? src
-                        : await refresh().catch(() => null);
-                    if (url !== null) setExpandedSrc(url);
-                    else
-                      toastManager.add({
-                        type: "error",
-                        title: gt("Page unavailable"),
-                        description: gt("Reconnect to the environment and try again."),
-                      });
-                  }}
-                />
-              }
-              label={
-                <>
-                  <T>Open full screen</T>
-                </>
-              }
-              side="left"
-            >
-              <Maximize2Icon className="size-3.5" />
-            </SharedTooltipTrigger>
+            {collapsed ? null : (
+              <>
+                {props.pin ? (
+                  <PinToSideButton
+                    threadRef={props.pin.threadRef}
+                    itemId={props.pin.itemId}
+                    htmlRender={props.htmlRender}
+                    overlay
+                  />
+                ) : null}
+                <SharedTooltipTrigger
+                  render={
+                    <Button
+                      aria-label={gt`Open full screen`}
+                      size="icon-xs"
+                      variant="glass"
+                      onClick={async () => {
+                        const url =
+                          loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
+                            ? src
+                            : await refresh().catch(() => null);
+                        if (url !== null) {
+                          const fullscreenUrl = new URL(url, window.location.href);
+                          fullscreenUrl.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+                          setExpandedSrc(fullscreenUrl.href);
+                        } else
+                          toastManager.add({
+                            type: "error",
+                            title: gt`Page unavailable`,
+                            description: gt`Reconnect to the environment and try again.`,
+                          });
+                      }}
+                    />
+                  }
+                  label={
+                    <>
+                      <T>Open full screen</T>
+                    </>
+                  }
+                  side="left"
+                >
+                  <Maximize2Icon className="size-3.5" />
+                </SharedTooltipTrigger>
+              </>
+            )}
           </div>
           {expandedSrc !== null ? (
             <HtmlRenderDialog

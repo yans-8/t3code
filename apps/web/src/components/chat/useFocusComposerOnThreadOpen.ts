@@ -1,6 +1,8 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect } from "react";
 
+import { consumeContinuationComposerFocus } from "../../continuationUiState";
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
 
 /** Restores thread focus, landing the caret a frame after composer entry. */
@@ -19,8 +21,17 @@ export function useFocusComposerOnThreadOpen(
       root,
       focusComposer: () => {
         frame = window.requestAnimationFrame(() => {
-          // Double-clicking a sidebar row opens its thread and its rename field in one gesture.
-          if (document.activeElement?.matches("[data-sidebar-row] input")) return;
+          if (consumeContinuationComposerFocus(scopedThreadKey(threadRef))) {
+            focusComposer();
+            return;
+          }
+          // Preserve focus placed by keyboard navigation, an inline rename, or the draft project picker trigger.
+          if (
+            document.activeElement?.matches(
+              '[data-sidebar-row] input, [data-sidebar-row][aria-current="page"]:focus-visible, [data-draft-project-trigger]',
+            )
+          )
+            return;
           focusComposer();
         });
       },

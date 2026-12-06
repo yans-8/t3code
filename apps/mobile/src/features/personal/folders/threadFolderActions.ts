@@ -162,7 +162,7 @@ export async function createThreadFolder(): Promise<ThreadFolder | null> {
   }
   const name = await promptFolderName({
     title: m(msg("New folder")),
-    confirmText: m(msg("Create", { $context: "verb, create a folder" })),
+    confirmText: m(msg({ context: "verb, create a folder" })`Create`),
     initialValue: "",
   });
   if (name === null) return null;
@@ -173,7 +173,7 @@ export async function createThreadFolder(): Promise<ThreadFolder | null> {
 export async function renameThreadFolder(folder: ThreadFolder): Promise<void> {
   const name = await promptFolderName({
     title: m(msg("Rename folder")),
-    confirmText: m(msg("Rename", { $context: "verb, rename a folder" })),
+    confirmText: m(msg({ context: "verb, rename a folder" })`Rename`),
     initialValue: folder.name,
   });
   if (name === null || name === folder.name) return;
@@ -188,7 +188,7 @@ export async function renameThreadFolder(folder: ThreadFolder): Promise<void> {
  */
 export function deleteThreadFolder(folder: ThreadFolder): void {
   Dialog.confirm({
-    title: m(msg("Delete {name}?", { name: folder.name })),
+    title: m(msg`Delete ${{ name: folder.name }}?`),
     message: m(msg("Its threads go back to their usual places. No thread is deleted.")),
     confirmText: m(msg("Delete folder")),
     destructive: true,

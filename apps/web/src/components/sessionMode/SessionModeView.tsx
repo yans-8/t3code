@@ -1,48 +1,56 @@
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useStableReviewQueue } from "../useStableReviewQueue";
+import {
+  parseScopedThreadKey,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  SESSION_COORDINATOR_TAG,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
-import { ChevronDownIcon, InfoIcon, LogOutIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { InfoIcon, LogOutIcon, RotateCcwIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef } from "react";
 
 import { isElectron } from "~/env";
-import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { m } from "../../i18n/messages";
+import { refreshArchivedThreadsForEnvironment } from "../../lib/archivedThreadsState";
 import { readThreadShell, useQuietThreadShell, useQuietThreadShells } from "../../state/entities";
+import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
 import { threadEnvironment } from "../../state/threads";
-import {
-  threadTriagePermitted,
-  useOrchestrationCommand,
-} from "../../state/use-orchestration-command";
-import { useTouchLayout } from "../../touch/touchLayout";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useNeedsYouQueue } from "../nextNeedsYou";
-import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { resolveNeedsYouReason } from "../Sidebar.logic";
+import { NextNeedsYouButton } from "../chat/NextNeedsYouButton";
+import { ThreadCycle } from "../chat/useThreadCycle";
+import {
+  consumeContinuationComposerFocus,
+  hasContinuationComposerFocus,
+} from "../../continuationUiState";
+import { ContinuationSaveStatus } from "../ContinuationSaveStatus";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SessionCoordinator, SessionLane } from "./SessionLane";
-import { SessionLanePager, SessionPlateSheet, useVerticalPull } from "./SessionLanePager";
-import {
-  closedLaneUndo,
-  laneSlotCount,
-  lanesThatLeft,
-  listSessionLaneThreads,
-  splitLanes,
-} from "@t3tools/client-runtime/personal/session-mode";
+import { closedLaneUndo, lanesThatLeft, listSessionLaneThreads } from "./sessionMode.logic";
+import { startFreshAtlasSession } from "./freshAtlasSession";
 import { exitSessionMode } from "./sessionModeNavigation";
 
 interface Lane {
@@ -51,97 +59,203 @@ interface Lane {
   readonly title: string;
 }
 
-/**
- * Session mode: the coordinator thread with its plate on the left, and one lane per item it
- * opened to the right. Lanes that do not fit wait as tabs. On an iPad two lanes share the row;
- * on a phone the lanes page one per screen and the plate comes down over them as a sheet.
- */
-export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRef }) {
-  const { coordinatorRef } = props;
+const PLATE_TAB = "plate";
+
+export function SessionModeView(props: {
+  readonly coordinatorRef: ScopedThreadRef;
+  readonly pane: string | undefined;
+  readonly onSelectPane: (pane: string | undefined) => void;
+}) {
+  const { coordinatorRef, pane } = props;
   const gt = useGT();
   const router = useRouter();
-  const { touch, phone, tablet } = useTouchLayout();
+  const verticalTabs = useMediaQuery("md");
+  const showNext = useClientSettings((settings) => settings.showNextNeedsYouButton);
   const source = useClientSettings((settings) => settings.sessionLaneSource);
   const coordinatorKey = scopedThreadKey(coordinatorRef);
   const coordinator = useQuietThreadShell(coordinatorRef);
+  const canTagCoordinator = useEnvironmentScope(
+    coordinatorRef.environmentId,
+    AuthOrchestrationOperateScope,
+  );
+  const coordinatorNeedsTag =
+    coordinator !== null && !coordinator.source.tags?.includes(SESSION_COORDINATOR_TAG);
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, { reportFailure: false });
+  const recordSessionVisit = useEffectEvent(() => {
+    void setThreadTag({
+      environmentId: coordinatorRef.environmentId,
+      input: {
+        threadId: coordinatorRef.threadId,
+        tag: SESSION_COORDINATOR_TAG,
+        tagged: true,
+      },
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records a session visit once its host thread and write scope are available
+  useEffect(() => {
+    if (canTagCoordinator && coordinatorNeedsTag) recordSessionVisit();
+  }, [canTagCoordinator, coordinatorNeedsTag]);
   const snapshotLoaded = useEnvironmentShellHasSnapshot(coordinatorRef.environmentId);
   const shells = useQuietThreadShells();
   const needsYouQueue = useNeedsYouQueue();
+  const attentionByKey = new Map(needsYouQueue.map((entry) => [entry.key, entry.kind]));
   const sessionLanes: ReadonlyArray<Lane> = listSessionLaneThreads(shells, coordinatorRef).map(
     (thread) => {
       const ref = scopeThreadRef(thread.environmentId, thread.id);
       return { key: scopedThreadKey(ref), ref, title: thread.title };
     },
   );
-  const needsYouLanes: ReadonlyArray<Omit<Lane, "title">> = needsYouQueue.filter(
+  const reviewQueue = useStableReviewQueue(needsYouQueue, coordinatorKey);
+  const needsYouLanes: ReadonlyArray<Omit<Lane, "title">> = reviewQueue.visible.filter(
     (entry) => entry.key !== coordinatorKey,
   );
-  const lanes = source === "session" ? sessionLanes : needsYouLanes;
+  const requested = pane ? parseScopedThreadKey(pane) : null;
+  const requestedShell = requested ? readThreadShell(requested) : null;
+  const candidates = source === "session" ? sessionLanes : needsYouLanes;
+  // Next can select another environment or an unread result that becomes read on entry.
+  const lanes =
+    requested &&
+    requestedShell &&
+    !requestedShell.archivedAt &&
+    !requestedShell.deletedAt &&
+    pane !== coordinatorKey &&
+    !candidates.some((lane) => lane.key === pane)
+      ? [...candidates, { key: scopedThreadKey(requested), ref: requested }]
+      : candidates;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const composerLanes = useRef(new Set<string>());
+  const restoreEditorIn = useRef<string | null>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const tabId = useId();
+  const activePane =
+    pane !== undefined && (pane === coordinatorKey || lanes.some((lane) => lane.key === pane))
+      ? pane
+      : PLATE_TAB;
+  const activeLane = lanes.find((lane) => lane.key === activePane);
+  const sessionLayoutKey = `t3.session-layout:${coordinatorKey}`;
+  const messages = useMessages();
+  const laneTabs = lanes.map((lane) => {
+    const shell = readThreadShell(lane.ref);
+    const reason = shell === null ? null : resolveNeedsYouReason(shell);
+    const attention = attentionByKey.get(lane.key);
+    const status = shell === null ? null : resolveThreadListStatus(shell);
+    return {
+      key: lane.key,
+      title: shell?.title ?? gt`Lane`,
+      status:
+        reason !== null
+          ? messages(reason)
+          : attention === "review"
+            ? gt`Ready to review`
+            : attention === "quiet"
+              ? gt`No recent progress`
+              : status === "working" || status === "preparing"
+                ? gt`Working`
+                : status === "waiting"
+                  ? gt`Waiting`
+                  : status === "failed"
+                    ? gt`Failed`
+                    : null,
+      attention: attention !== undefined || reason !== null,
+    };
+  });
+  const tabs = [
+    { key: coordinatorKey, title: gt`General`, status: null, attention: false },
+    { key: PLATE_TAB, title: gt`Plate`, status: null, attention: false },
+    ...laneTabs,
+  ];
+  const activeTabIndex = tabs.findIndex((tab) => tab.key === activePane);
 
-  // An iPad needs the app sidebar's width for two lanes; it comes back when session mode closes.
+  // Give session lanes the available width, restoring the sidebar on exit.
   const { open: sidebarOpen, setOpen } = useSidebar();
   const setSidebarOpen = useEffectEvent((open: boolean) => setOpen(open));
   const sidebarWasOpen = useEffectEvent(() => sidebarOpen);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the app sidebar for the lanes on an iPad and restores it on exit
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the app sidebar for session lanes and restores it on exit
   useEffect(() => {
-    if (!tablet) return;
     const wasOpen = sidebarWasOpen();
     if (wasOpen) setSidebarOpen(false);
     return () => {
       if (wasOpen) setSidebarOpen(true);
     };
-  }, [tablet]);
-  const [areaNode, setAreaNode] = useState<HTMLDivElement | null>(null);
-  const [areaWidth, setAreaWidth] = useState<number | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the lane area, whose width decides how many lanes fit side by side
-  useEffect(() => {
-    if (areaNode === null) return;
-    return observeResize(areaNode, (entries) => {
-      const width = entries.at(-1)?.contentRect.width;
-      if (width !== undefined) setAreaWidth(width);
+  }, []);
+  const selectTab = (index: number, focus = false) => {
+    const tab = tabs[index];
+    if (!tab) return;
+    restoreEditorIn.current = !focus && composerLanes.current.has(tab.key) ? tab.key : null;
+    props.onSelectPane(tab.key === PLATE_TAB ? undefined : tab.key);
+    if (focus) tabListRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals the active tab in the navigation, including notification deep links
+  useLayoutEffect(() => {
+    tabListRef.current?.querySelectorAll('[role="tab"]')[activeTabIndex]?.scrollIntoView({
+      block: "nearest",
+      inline: verticalTabs ? "start" : "nearest",
     });
-  }, [areaNode]);
-  const laneSlots = laneSlotCount(lanes.length, areaWidth, tablet ? "tablet" : "desktop");
-  const [promotedKey, setPromotedKey] = useState<string | null>(null);
-  const { visible, waiting } = splitLanes(lanes, laneSlots, promotedKey);
+  }, [activeTabIndex, tabListRef, verticalTabs]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores focus after an explicitly selected lane and its lazy composer have mounted
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (
+      !panel ||
+      (restoreEditorIn.current !== activePane && !hasContinuationComposerFocus(activePane))
+    )
+      return;
+    const restore = () => {
+      const editor = panel.querySelector<HTMLElement>(
+        '[data-chat-composer-form] [contenteditable="true"][role="textbox"]',
+      );
+      if (!editor) return false;
+      consumeContinuationComposerFocus(activePane);
+      editor.focus({ preventScroll: true });
+      restoreEditorIn.current = null;
+      return true;
+    };
+    if (restore()) return;
+    const observer = new MutationObserver(() => {
+      if (restore()) observer.disconnect();
+    });
+    observer.observe(panel, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [activePane, panelRef, restoreEditorIn]);
 
   const { unsettleThread, unarchiveThread } = useThreadActions();
-  const settleThread = useOrchestrationCommand(
-    threadEnvironment.settle,
-    { reportFailure: false },
-    threadTriagePermitted,
-  );
+  const archiveThread = useOrchestrationCommand(threadEnvironment.archive, {
+    reportFailure: false,
+  });
   const reportFailure = (title: string, result: Parameters<typeof squashAtomCommandFailure>[0]) => {
     toastManager.add(
       stackedThreadToast({
         type: "error",
         title,
         description:
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt("An error occurred."),
+          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`An error occurred.`,
       }),
     );
   };
   const closeLane = async (ref: ScopedThreadRef) => {
-    const result = await settleThread({
+    const result = await archiveThread({
       environmentId: ref.environmentId,
       input: { threadId: ref.threadId },
     });
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      reportFailure(gt("Could not close the lane"), result);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) reportFailure(gt`Could not close the lane`, result);
+      return;
     }
+    refreshArchivedThreadsForEnvironment(ref.environmentId);
   };
 
   const announceClosed = useEffectEvent((lane: Lane) => {
     const undo = closedLaneUndo(readThreadShell(lane.ref));
     toastManager.add({
       type: "info",
-      title: gt("Closed {title}", { title: lane.title }),
+      title: gt`Closed ${{ title: lane.title }}`,
       timeout: 5_000,
       ...(undo === null
         ? {}
         : {
             actionProps: {
-              children: gt("Undo"),
+              children: gt`Undo`,
               onClick: () => {
                 void (async () => {
                   const result =
@@ -149,7 +263,7 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
                       ? await unsettleThread(lane.ref)
                       : await unarchiveThread(lane.ref);
                   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                    reportFailure(gt("Could not reopen the lane"), result);
+                    reportFailure(gt`Could not reopen the lane`, result);
                   }
                 })();
               },
@@ -168,22 +282,16 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the user when a lane of this session closes, through the toast manager, which lives outside React
   useEffect(() => announceLanesThatLeft(trackedLanes), [trackedLanes]);
 
-  const [plateOpen, setPlateOpen] = useState(false);
-  const platePull = useVerticalPull("down", false, () => setPlateOpen(true));
-
-  const laneCostLabel = gt(
-    "Items still on the plate cost nothing. Each open lane is one agent session: one opening turn that reads the item's prepared work, plus one turn per reply.",
-  );
+  const laneCostLabel = gt`Items still on the plate cost nothing. Each open lane is one agent session: one opening turn that reads the item's prepared work, plus one turn per reply.`;
   const sourceToggle = (
     <ToggleGroup
-      aria-label={gt("Lanes")}
+      aria-label={gt`Lanes`}
       className="shrink-0"
-      size={touch ? "lg" : undefined}
       value={[source]}
       onValueChange={(next) => {
         const value = next[0];
         if (value === "session" || value === "needs-you") {
-          setPromotedKey(null);
+          props.onSelectPane(undefined);
           void updateClientSettings({ sessionLaneSource: value });
         }
       }}
@@ -196,87 +304,82 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
       </Toggle>
     </ToggleGroup>
   );
-  const coordinatorPane = (className: string) =>
-    coordinator === null && snapshotLoaded ? (
-      <p className={cn("p-3 text-xs text-muted-foreground", className)}>
-        <T>This thread is no longer there.</T>
-      </p>
-    ) : (
-      <SessionCoordinator threadRef={coordinatorRef} className={className} />
-    );
-  const noLanes = (
-    <Empty className="min-h-0 flex-1 justify-center-safe">
-      <EmptyHeader>
-        {source === "session" ? (
-          <>
-            <EmptyTitle>{gt("No lanes open")}</EmptyTitle>
-            <EmptyDescription>
-              {phone
-                ? gt('Open the plate and ask the coordinator to open items, for example "do 3, 5".')
-                : gt('Ask the coordinator to open items, for example "do 3, 5".')}
-            </EmptyDescription>
-          </>
-        ) : (
-          <EmptyTitle>{gt("Nothing needs you")}</EmptyTitle>
-        )}
-      </EmptyHeader>
-    </Empty>
-  );
   const exitSession = () => void exitSessionMode(router, coordinatorRef);
 
-  if (phone) {
-    return (
-      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-        {/* Pulling the top bar or the pager down brings the plate down. */}
-        <WorkspacePageHeader
-          electron={isElectron}
-          className="touch-none gap-1 border-b"
-          {...platePull.handlers}
-        >
-          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
-            <T>Session</T>
-          </h1>
-          <Button
-            className="shrink-0"
-            variant="outline"
-            size="sm-touch"
-            aria-expanded={plateOpen}
-            onClick={() => setPlateOpen(true)}
-          >
-            <T>Plate</T>
-            <ChevronDownIcon />
-          </Button>
-          <Button
-            className="shrink-0"
-            variant="ghost"
-            size="icon-xl"
-            aria-label={gt("Exit session mode")}
-            onClick={exitSession}
-          >
-            <LogOutIcon />
-          </Button>
-        </WorkspacePageHeader>
-        <SessionLanePager
-          key={source}
-          lanes={lanes}
-          onDone={(ref) => void closeLane(ref)}
-          empty={noLanes}
-          pullHandlers={platePull.handlers}
-        />
-        <SessionPlateSheet
-          open={plateOpen}
-          onOpenChange={setPlateOpen}
-          toolbar={
-            <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-3 py-1.5">
-              {sourceToggle}
-            </div>
-          }
-        >
-          {coordinatorPane("min-h-0 flex-1")}
-        </SessionPlateSheet>
-      </SidebarInset>
-    );
-  }
+  const freshSessionButton = canTagCoordinator && coordinator?.archivedAt === null && (
+    <Button
+      className="ms-auto shrink-0"
+      variant="ghost"
+      size="xs"
+      aria-label={gt`Start fresh Atlas session`}
+      onClick={() => void startFreshAtlasSession(router, coordinatorRef)}
+    >
+      <RotateCcwIcon />
+      <T>Start fresh Atlas session</T>
+    </Button>
+  );
+
+  const tabButtons = tabs.map((tab, index) => (
+    <div key={tab.key} className="flex min-w-0 items-center">
+      <SharedTooltipTrigger
+        key={tab.key}
+        label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+        side={verticalTabs ? "right" : "bottom"}
+        render={
+          <button
+            type="button"
+            role="tab"
+            id={`${tabId}-${index}`}
+            aria-selected={tab.key === activePane}
+            aria-controls={`${tabId}-panel`}
+            aria-label={tab.status === null ? tab.title : `${tab.title} · ${tab.status}`}
+            tabIndex={tab.key === activePane ? 0 : -1}
+            onPointerEnter={() => {
+              if (source === "needs-you") reviewQueue.hold(tab.key);
+            }}
+            onFocus={() => {
+              if (source === "needs-you") reviewQueue.hold(tab.key);
+            }}
+            onClick={() => selectTab(index)}
+            onKeyDown={(event) => {
+              const rtl =
+                !verticalTabs && getComputedStyle(event.currentTarget).direction === "rtl";
+              const forward = verticalTabs ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight";
+              const backward = verticalTabs ? "ArrowUp" : rtl ? "ArrowRight" : "ArrowLeft";
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? tabs.length - 1
+                    : event.key === forward
+                      ? (index + 1) % tabs.length
+                      : event.key === backward
+                        ? (index + tabs.length - 1) % tabs.length
+                        : null;
+              if (next === null) return;
+              event.preventDefault();
+              selectTab(next, true);
+            }}
+            className={cn(
+              "flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:max-w-60 md:w-full",
+              tab.key === activePane && "bg-accent font-semibold text-accent-foreground",
+            )}
+          />
+        }
+      >
+        {tab.status !== null ? (
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 shrink-0 rounded-full bg-muted-foreground",
+              tab.attention && "bg-primary",
+            )}
+          />
+        ) : null}
+        <span className="min-w-0 max-md:truncate md:line-clamp-2">{tab.title}</span>
+      </SharedTooltipTrigger>
+    </div>
+  ));
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -285,11 +388,13 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
           <T>Session</T>
         </h1>
         {coordinator ? (
-          <span className="min-w-0 truncate text-xs text-muted-foreground">
-            {coordinator.title}
-          </span>
+          <div className="min-w-0 text-xs text-muted-foreground">
+            <div className="truncate">{coordinator.title}</div>
+            {!sidebarOpen && <ContinuationSaveStatus threadKey={coordinatorKey} />}
+          </div>
         ) : null}
         {sourceToggle}
+        {showNext && <NextNeedsYouButton threadKey={activePane} />}
         <SharedTooltipTrigger
           render={
             <Button variant="ghost" size="icon-xs" aria-label={laneCostLabel}>
@@ -299,89 +404,77 @@ export function SessionModeView(props: { readonly coordinatorRef: ScopedThreadRe
           label={laneCostLabel}
           side="bottom"
         />
-        {waiting.length > 0 ? (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {gt("{count} waiting", { count: waiting.length })}
-          </span>
-        ) : null}
+        {freshSessionButton}
         <Button
-          className={cn("ms-auto shrink-0", touch && "sm:h-11")}
+          className={cn("shrink-0", !freshSessionButton && "ms-auto")}
           variant="outline"
-          size={touch ? "sm-touch" : "xs"}
+          size="xs"
           onClick={exitSession}
         >
           <LogOutIcon />
           <T>Exit session mode</T>
         </Button>
       </WorkspacePageHeader>
-      <div className="flex min-h-0 min-w-0 flex-1">
-        {/* An iPad gives the plate a little less, so two lanes fit beside it in portrait. */}
-        {coordinatorPane(tablet ? "w-[340px] shrink-0 border-e" : "w-[360px] shrink-0 border-e")}
-        <div ref={setAreaNode} className="flex min-h-0 min-w-0 flex-1">
-          {visible.length === 0
-            ? noLanes
-            : visible.map((lane) => (
-                <SessionLane
-                  key={lane.key}
-                  threadRef={lane.ref}
-                  onDone={() => void closeLane(lane.ref)}
-                  className="flex-1 basis-0 border-e last:border-e-0"
-                />
-              ))}
-          {waiting.length > 0 ? (
-            <nav
-              aria-label={gt("Waiting lanes")}
-              className={cn(
-                "flex shrink-0 flex-col gap-1 overflow-y-auto border-s py-1",
-                touch ? "w-11" : "w-8",
-              )}
-            >
-              {waiting.map((lane) => (
-                <WaitingLaneTab
-                  key={lane.key}
-                  threadRef={lane.ref}
-                  touch={touch}
-                  onSelect={() => setPromotedKey(lane.key)}
-                />
-              ))}
-            </nav>
-          ) : null}
+      <ThreadCycle
+        keys={tabs.map((tab) => tab.key)}
+        currentKey={activePane}
+        onSelect={(key) =>
+          selectTab(
+            tabs.findIndex((tab) => tab.key === key),
+            true,
+          )
+        }
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
+        <div
+          ref={tabListRef}
+          role="tablist"
+          aria-label={gt`Session lanes`}
+          aria-orientation={verticalTabs ? "vertical" : "horizontal"}
+          className="flex min-w-0 shrink-0 gap-1 overflow-x-auto border-b px-2 py-1.5 md:w-48 md:flex-col md:overflow-hidden md:border-e md:border-b-0 lg:w-60"
+        >
+          <div className="flex shrink-0 gap-1 md:flex-col md:border-b md:pb-1.5">
+            {tabButtons.slice(0, 2)}
+          </div>
+          <div className="flex gap-1 md:min-h-0 md:flex-col md:overflow-y-auto">
+            {source === "needs-you" && reviewQueue.incoming > 0 && (
+              <Button size="xs" variant="ghost-muted" onClick={reviewQueue.reveal}>
+                {gt`Show ${{ count: reviewQueue.incoming }} new`}
+              </Button>
+            )}
+            {tabButtons.slice(2)}
+          </div>
+        </div>
+        <div
+          id={`${tabId}-panel`}
+          aria-labelledby={`${tabId}-${activeTabIndex}`}
+          role="tabpanel"
+          ref={panelRef}
+          onFocusCapture={(event) => {
+            if (event.target.closest('[data-chat-composer-form] [contenteditable="true"]'))
+              composerLanes.current.add(activePane);
+            else composerLanes.current.delete(activePane);
+          }}
+          className="flex min-h-0 min-w-0 flex-1"
+        >
+          {activeLane ? (
+            <SessionLane
+              key={activeLane.key}
+              threadRef={activeLane.ref}
+              onDone={() => void closeLane(activeLane.ref)}
+              resizeStorageKey={`${sessionLayoutKey}:item:${activeLane.key}`}
+              className="min-w-0 flex-1"
+            />
+          ) : (
+            <SessionCoordinator
+              key={activePane}
+              threadRef={coordinatorRef}
+              view={activePane === coordinatorKey ? "general" : "plate"}
+              className="min-w-0 flex-1"
+            />
+          )}
         </div>
       </div>
     </SidebarInset>
-  );
-}
-
-function WaitingLaneTab(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly touch: boolean;
-  readonly onSelect: () => void;
-}) {
-  const gt = useGT();
-  const shell = useQuietThreadShell(props.threadRef);
-  const title = shell?.title ?? gt("Loading the thread…");
-  const needsYou = shell !== null && resolveNeedsYouReason(shell) !== null;
-  return (
-    <SharedTooltipTrigger
-      render={
-        <button
-          type="button"
-          aria-label={title}
-          onClick={props.onSelect}
-          className={cn(
-            "flex w-full cursor-pointer flex-col items-center gap-1.5 py-2 text-muted-foreground text-xs hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-            // A 44pt finger target across, and tall enough to aim at.
-            props.touch && "min-h-24 py-3",
-          )}
-        />
-      }
-      label={title}
-      side="left"
-    >
-      {needsYou ? <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
-      <span aria-hidden className="max-h-40 truncate [writing-mode:vertical-rl]">
-        {title}
-      </span>
-    </SharedTooltipTrigger>
   );
 }

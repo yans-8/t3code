@@ -79,3 +79,54 @@ it.effect("cleanup pinned to a provider that cannot generate text uses the text 
     );
   }),
 );
+
+it.effect("cleanup spells the host's confirmed vocabulary, minus removed terms", () =>
+  Effect.gen(function* () {
+    const prompt = yield* Ref.make("");
+    const layer = SpeechPostProcessing.layer.pipe(
+      Layer.provide(
+        Layer.succeed(TextGeneration.TextGeneration, {
+          generateTranscriptionPostProcessing: (input: { prompt: string }) =>
+            Ref.set(prompt, input.prompt).pipe(Effect.as({ transcription: "Open Dia." })),
+        } as unknown as TextGeneration.TextGeneration["Service"]),
+      ),
+      Layer.provide(
+        Layer.succeed(ProviderRegistry.ProviderRegistry, {
+          getProviders: Effect.succeed([]),
+        } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
+      ),
+      Layer.provide(
+        ServerSettings.layerTest({
+          textGenerators: {
+            [textGenerationSelection.instanceId]: {
+              kind: "openaiCompatible",
+              baseUrl: "http://127.0.0.1:18999/v1",
+              enabled: true,
+            },
+          },
+          textGenerationModelSelection: textGenerationSelection,
+          voiceVocabulary: {
+            enabled: true,
+            manual: ["Woofus"],
+            imported: ["Dia", "Terra", "woofus"],
+            excluded: ["Terra"],
+          },
+        }),
+      ),
+      Layer.provide(NodeServices.layer),
+    );
+    const result = yield* Effect.gen(function* () {
+      const postProcessing = yield* SpeechPostProcessing.SpeechPostProcessing;
+      return yield* postProcessing.process({
+        options: {
+          speechCustomWords: [],
+          speechPostProcessingPrompt: { mode: "default", customInstructions: "" },
+        },
+        transcript: "open DEA",
+        draft: { text: "", selection: { start: 0, end: 0 } },
+      } as never);
+    }).pipe(Effect.provide(layer));
+    assert.strictEqual(result.text, "Open Dia.");
+    assert.include(yield* Ref.get(prompt), "<spelling_hints>\nWoofus\nDia\n</spelling_hints>");
+  }),
+);

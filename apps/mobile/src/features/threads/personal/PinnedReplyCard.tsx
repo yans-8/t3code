@@ -32,7 +32,7 @@ export function PinnedReplyCard(props: {
       <View className="min-h-11 flex-row items-center">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={expanded ? gt("Fold pinned reply") : gt("Show pinned reply")}
+          accessibilityLabel={expanded ? gt`Fold pinned reply` : gt`Show pinned reply`}
           accessibilityState={{ expanded }}
           className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 pl-3"
           onPress={() => {
@@ -42,7 +42,7 @@ export function PinnedReplyCard(props: {
         >
           <SymbolView name="pin" size={13} tintColorClassName="accent-foreground-muted" />
           <Text numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-xs text-foreground">
-            {expanded ? gt("Pinned reply") : props.summary || gt("Pinned reply")}
+            {expanded ? gt`Pinned reply` : props.summary || gt`Pinned reply`}
           </Text>
           <SymbolView
             name={expanded ? "chevron.up" : "chevron.down"}
@@ -53,7 +53,7 @@ export function PinnedReplyCard(props: {
         {props.onJumpToMessage ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Jump to pinned reply")}
+            accessibilityLabel={gt`Jump to pinned reply`}
             className="size-11 items-center justify-center active:opacity-70"
             onPress={() => {
               void Haptics.selectionAsync();
@@ -69,7 +69,7 @@ export function PinnedReplyCard(props: {
         ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Unpin")}
+          accessibilityLabel={gt`Unpin`}
           className="size-11 items-center justify-center active:opacity-70"
           onPress={unpin}
         >
@@ -84,7 +84,7 @@ export function PinnedReplyCard(props: {
         >
           {props.children ?? (
             <Text className="text-sm text-foreground-muted">
-              {gt("This reply is no longer in the thread. It may have been reverted or removed.")}
+              {gt`This reply is no longer in the thread. It may have been reverted or removed.`}
             </Text>
           )}
         </ScrollView>

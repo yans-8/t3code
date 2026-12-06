@@ -8,7 +8,7 @@ export function ThreadTitleRegeneratingSpinner() {
       size="xs"
       tone="muted"
       className="shrink-0"
-      aria-label={gt("Regenerating title")}
+      aria-label={gt`Regenerating title`}
       data-testid="thread-title-regenerating"
     />
   );

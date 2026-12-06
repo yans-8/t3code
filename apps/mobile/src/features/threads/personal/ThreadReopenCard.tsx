@@ -1,5 +1,5 @@
 import type { ReopenHandoff } from "@t3tools/client-runtime/personal/reopen-handoff";
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { useEffectEvent, useState } from "react";
 import { Dimensions, Pressable, View, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
@@ -110,40 +110,30 @@ export function ThreadReopenCard(props: {
   const waiting = [
     ...(handoff.approvals > 0
       ? [
-          gt("{count, plural, one {{count} approval} other {{count} approvals}}", {
-            count: handoff.approvals,
-          }),
+          gt`${plural({ count: handoff.approvals }, { one: part`${{ count: handoff.approvals }} approval`, other: part`${{ count: handoff.approvals }} approvals` })}`,
         ]
       : []),
     ...(handoff.questions > 0
       ? [
-          gt("{count, plural, one {{count} question} other {{count} questions}}", {
-            count: handoff.questions,
-          }),
+          gt`${plural({ count: handoff.questions }, { one: part`${{ count: handoff.questions }} question`, other: part`${{ count: handoff.questions }} questions` })}`,
         ]
       : []),
     ...(handoff.queued > 0
       ? [
-          gt("{count, plural, one {{count} queued message} other {{count} queued messages}}", {
-            count: handoff.queued,
-          }),
+          gt`${plural({ count: handoff.queued }, { one: part`${{ count: handoff.queued }} queued message`, other: part`${{ count: handoff.queued }} queued messages` })}`,
         ]
       : []),
   ];
   const running = [
-    ...(handoff.running.run ? [gt("a run", { $context: "something still running" })] : []),
+    ...(handoff.running.run ? [gt({ context: "something still running" })`a run`] : []),
     ...(handoff.running.subagents > 0
       ? [
-          gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
-            count: handoff.running.subagents,
-          }),
+          gt`${plural({ count: handoff.running.subagents }, { one: part`${{ count: handoff.running.subagents }} subagent`, other: part`${{ count: handoff.running.subagents }} subagents` })}`,
         ]
       : []),
     ...(handoff.running.backgroundTasks > 0
       ? [
-          gt("{count, plural, one {{count} background task} other {{count} background tasks}}", {
-            count: handoff.running.backgroundTasks,
-          }),
+          gt`${plural({ count: handoff.running.backgroundTasks }, { one: part`${{ count: handoff.running.backgroundTasks }} background task`, other: part`${{ count: handoff.running.backgroundTasks }} background tasks` })}`,
         ]
       : []),
   ];
@@ -158,32 +148,32 @@ export function ThreadReopenCard(props: {
   return (
     <GestureDetector gesture={swipe}>
       <Animated.View
-        accessibilityLabel={gt("Where this thread stands")}
-        accessibilityHint={gt("Swipe sideways to dismiss")}
+        accessibilityLabel={gt`Where this thread stands`}
+        accessibilityHint={gt`Swipe sideways to dismiss`}
         className="mx-1 mb-2 mt-1 flex-row items-start gap-2 rounded-2xl border border-border bg-subtle py-2 pl-3"
         style={swipeStyle}
       >
         <View className="min-w-0 flex-1 gap-1">
           {handoff.done !== null ? (
             <Row
-              label={gt("Done", { $context: "work finished" })}
+              label={gt({ context: "work finished" })`Done`}
               value={handoff.done}
               {...(props.onDone && { onPress: props.onDone })}
             />
           ) : null}
           {waiting.length > 0 ? (
             <Row
-              label={gt("Waiting", { $context: "work waiting on the user" })}
+              label={gt({ context: "work waiting on the user" })`Waiting`}
               value={props.waitingTitle || waiting.join(" · ")}
               onPress={props.onWaiting}
             />
           ) : null}
           {handoff.next !== null ? (
-            <Row label={gt("Next", { $context: "next step" })} value={handoff.next} />
+            <Row label={gt({ context: "next step" })`Next`} value={handoff.next} />
           ) : null}
           {running.length > 0 ? (
             <Row
-              label={gt("Running", { $context: "work still in progress" })}
+              label={gt({ context: "work still in progress" })`Running`}
               value={running.join(" · ")}
               muted
             />
@@ -191,7 +181,7 @@ export function ThreadReopenCard(props: {
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Dismiss")}
+          accessibilityLabel={gt`Dismiss`}
           className="size-11 items-center justify-center"
           onPress={onDismiss}
         >

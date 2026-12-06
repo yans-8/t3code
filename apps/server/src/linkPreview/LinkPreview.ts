@@ -7,6 +7,7 @@ import {
   LinkPreviewError,
   type LinkPreviewInput,
   type LinkPreviewMessage,
+  previewableLinkSource,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -17,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { publicLinkFallback, readPublicLinkPreview } from "./PublicLinkPreview.ts";
 
 const TIMEOUT = "20 seconds";
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -26,7 +28,10 @@ export class LinkPreview extends Context.Service<
   LinkPreview,
   {
     /** Runs the configured command with the link as its only argument and reads its JSON. */
-    readonly fetch: (input: LinkPreviewInput) => Effect.Effect<LinkPreviewResult, LinkPreviewError>;
+    readonly fetch: (
+      input: LinkPreviewInput,
+      localDesktop?: boolean,
+    ) => Effect.Effect<LinkPreviewResult, LinkPreviewError>;
   }
 >()("t3/linkPreview/LinkPreview") {}
 
@@ -69,6 +74,7 @@ const decodeLinkPreviewOutput = (url: string, parsed: unknown): LinkPreviewResul
     url,
     source: boundedText(output.source, 40)?.toLowerCase() ?? "other",
     title,
+    ...(output.displayOnly === true ? { displayOnly: true as const } : {}),
     people,
     when: boundedText(output.when, 64),
     messages,
@@ -82,12 +88,28 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const processRunner = yield* ProcessRunner.ProcessRunner;
 
-  const fetch = Effect.fn("LinkPreview.fetch")(function* (input: LinkPreviewInput) {
+  const fetch = Effect.fn("LinkPreview.fetch")(function* (
+    input: LinkPreviewInput,
+    localDesktop = false,
+  ) {
     const configured = (yield* settings.getSettings.pipe(
       Effect.mapError((cause) => new LinkPreviewError({ reason: "failed", cause })),
     )).linkPreviewCommand;
     if (configured === "") {
       return yield* new LinkPreviewError({ reason: "not-configured" });
+    }
+    const source = previewableLinkSource(input.url);
+    if (source === null) return yield* new LinkPreviewError({ reason: "failed" });
+    if (source === "web") {
+      return yield* Effect.tryPromise({
+        try: (signal) => readPublicLinkPreview(input.url, signal),
+        catch: () => new LinkPreviewError({ reason: "failed" }),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: "7 seconds",
+          orElse: () => Effect.succeed(publicLinkFallback(input.url)),
+        }),
+      );
     }
     const home = yield* HostProcess.HomeDirectory;
     const command = expandHomePath(configured, home);
@@ -100,6 +122,7 @@ const make = Effect.gen(function* () {
         command,
         args: [input.url],
         cwd: home,
+        env: { T3_LINK_PREVIEW_LOCAL_DESKTOP: localDesktop ? "1" : "0" },
         timeout: TIMEOUT,
         maxOutputBytes: MAX_OUTPUT_BYTES,
       })

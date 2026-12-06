@@ -8,8 +8,9 @@ import { m } from "../i18n/messages";
 import { registerCommands } from "../shortcuts/dispatcher";
 import { readLatestAssistantReply } from "../state/entities";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { isLiveVoiceActive, stopActiveLiveVoice } from "./liveVoiceSession";
 import { currentReadingKey, stopReading, toggleReadingReply } from "./readAloud";
-import { replyProse } from "./voiceConversation";
+import { replyProse } from "./replySpeech";
 
 /** Reads the thread's latest reply aloud, or stops it when it is the one being read. */
 export function toggleReadingLastReply(threadRef: ScopedThreadRef): void {
@@ -29,7 +30,8 @@ export function registerReadAloudCommands(router: AnyRouter): () => void {
   return registerCommands(
     {
       "speech.stop": (event) => {
-        if (!stopReading()) return false;
+        // Live voice first: while it runs, Escape ends the conversation.
+        if (!stopActiveLiveVoice() && !stopReading()) return false;
         event.preventDefault();
         event.stopPropagation();
       },
@@ -44,7 +46,7 @@ export function registerReadAloudCommands(router: AnyRouter): () => void {
     {
       when: (event) =>
         !(event.target instanceof Element && event.target.closest("[data-keybinding-capture]")),
-      context: () => ({ readingAloud: currentReadingKey() !== null }),
+      context: () => ({ readingAloud: currentReadingKey() !== null || isLiveVoiceActive() }),
     },
   );
 }

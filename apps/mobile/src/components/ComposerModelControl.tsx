@@ -61,7 +61,7 @@ export function ComposerModelControl(props: {
       : "";
   const summary = traitSummary(modelDescriptors);
   const badge = props.modelOption?.providerBadge;
-  const label = props.modelOption?.label ?? props.selection?.model ?? gt("Choose model");
+  const label = props.modelOption?.label ?? props.selection?.model ?? gt`Choose model`;
   const providerNameLabel = badge
     ? providerInstanceNameLabel({
         provider: props.modelOption?.providerDriver,
@@ -97,7 +97,7 @@ export function ComposerModelControl(props: {
   const modelButton = (
     <ComposerInlineControl
       accessibilityLabel={[
-        gt("Model and reasoning settings"),
+        gt`Model and reasoning settings`,
         label,
         badge?.showBadge ? badge.displayName : null,
         traitSummary(modelDescriptors.filter(isReasoningControl)),
@@ -164,7 +164,7 @@ export function ComposerModelControl(props: {
   const heldModelButton =
     holdActions.length > 0 ? (
       <Menu
-        title={gt("Presets")}
+        title={gt`Presets`}
         actions={holdActions}
         shouldOpenOnLongPress
         onPressAction={({ nativeEvent }) => onHoldAction(nativeEvent.event)}
@@ -191,8 +191,8 @@ function ComposerSpeedControl(props: {
   const gt = useGT();
   const { choices, current } = props.speed;
   const labels = {
-    standard: gt("Standard", { $context: "model speed tier" }),
-    fast: gt("Fast", { $context: "model speed tier" }),
+    standard: gt({ context: "model speed tier" })`Standard`,
+    fast: gt({ context: "model speed tier" })`Fast`,
   };
   const alternate = choices.find((choice) => choice.id !== current.id);
   return (
@@ -202,9 +202,9 @@ function ComposerSpeedControl(props: {
         icon={{ ios: current.kind === "standard" ? "bolt" : "bolt.fill", android: "bolt" }}
         iconOnly
         showChevron={false}
-        label={gt("{speed} response speed", { speed: labels[current.kind] })}
+        label={gt`${{ speed: labels[current.kind] }} response speed`}
         accessibilityHint={
-          alternate ? gt("Switch to {speed}", { speed: labels[alternate.kind] }) : undefined
+          alternate ? gt`Switch to ${{ speed: labels[alternate.kind] }}` : undefined
         }
         selected={current.kind !== "standard"}
         disabled={props.disabled}

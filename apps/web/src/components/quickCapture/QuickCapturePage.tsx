@@ -1,3 +1,4 @@
+import { resolveNewChatDefault } from "../../lib/newChatDefault";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
@@ -8,7 +9,14 @@ import {
 import { DEFAULT_SERVER_SETTINGS, type QuickCaptureTarget } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg, useGT, useMessages } from "gt-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import {
   getClientSettings,
@@ -24,8 +32,15 @@ import {
   TextFieldSpeechControls,
   type TextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
-import { readProject, readThreadShell, useProject, useThreadShell } from "~/state/entities";
-import { readEnvironmentProviders } from "~/state/environments";
+import {
+  readProject,
+  readThreadShell,
+  useProject,
+  useProjects,
+  useQuietThreadShells,
+  useThreadShell,
+} from "~/state/entities";
+import { readEnvironmentProviders, useEnvironment, useEnvironments } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { environmentShell, useEnvironmentShellHasSnapshot } from "~/state/shell";
 import { threadEnvironment } from "~/state/threads";
@@ -34,8 +49,14 @@ import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
-import { quickCaptureTargetKey, resolveQuickCaptureDestination } from "./quickCapture.logic";
+import { Button } from "../ui/button";
+import {
+  quickCaptureTargetKey,
+  quickCaptureTargetOptions,
+  resolveQuickCaptureDestination,
+} from "./quickCapture.logic";
 
+const DRAFT_KEY = "t3.quick-capture-draft";
 const SENT_CONFIRMATION_MS = 900;
 const CONNECT_TIMEOUT_MS = 15_000;
 const MISSING_DESTINATION_MESSAGE = msg(
@@ -52,21 +73,129 @@ function closeCaptureWindow() {
   void window.desktopBridge?.quickCapture?.close().catch(() => undefined);
 }
 
+function readDraft(key: string): string {
+  try {
+    return window.localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveDraft(key: string, value: string) {
+  try {
+    if (value) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch {
+    /* Storage can be unavailable in a web session. */
+  }
+}
+
 export function QuickCapturePage() {
   const gt = useGT();
-  const target = useClientSettings((settings) => settings.quickCaptureTarget);
-  const [text, setText] = useState("");
+  const defaultTarget = useClientSettings((settings) => settings.quickCaptureTarget);
+  const [overrideKey, setOverrideKey] = useState(() => readDraft(DRAFT_KEY + ".target"));
+  const projects = useProjects();
+  const threads = useQuietThreadShells();
+  const options = quickCaptureTargetOptions({
+    projects,
+    threads,
+    selected: defaultTarget,
+    selectedKey: overrideKey,
+  });
+  const allOptions = [...options.projects, ...options.threads];
+  const target = overrideKey
+    ? (allOptions.find((option) => option.key === overrideKey)?.target ?? null)
+    : defaultTarget;
+  const [text, setText] = useState(() => readDraft(DRAFT_KEY));
+  const [source, setSource] = useState(() => readDraft(DRAFT_KEY + ".source"));
+  const isResuming = useRef(Boolean(text));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retrieves the source captured by the native global shortcut for this window
+  useEffect(() => {
+    if (isResuming.current) return;
+    let current = true;
+    void window.desktopBridge?.quickCapture
+      ?.getSource?.()
+      .then((url) => {
+        if (current && url) {
+          setSource(url);
+          if (readDraft(DRAFT_KEY)) saveDraft(DRAFT_KEY + ".source", url);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
+  const targetControl = (locked: boolean) => (
+    <div className="flex min-w-0 items-center gap-2 text-xs">
+      <select
+        className="min-w-0 max-w-[55%] truncate bg-background"
+        disabled={locked}
+        aria-label={gt`Quick capture destination`}
+        value={target ? quickCaptureTargetKey(target) : ""}
+        onChange={(event) => {
+          const option = [...options.projects, ...options.threads].find(
+            (item) => item.key === event.target.value,
+          );
+          if (option) {
+            setOverrideKey(option.key);
+            if (text) saveDraft(DRAFT_KEY + ".target", option.key);
+          }
+        }}
+      >
+        <option value="" disabled>
+          {gt`Choose destination`}
+        </option>
+        {target &&
+          ![...options.projects, ...options.threads].some(
+            (option) => option.key === quickCaptureTargetKey(target),
+          ) && <option value={quickCaptureTargetKey(target)}>{gt`Saved destination`}</option>}
+        {options.projects.map((option) => (
+          <option key={option.key} value={option.key}>
+            {gt`New thread in ${{ name: option.title }}`}
+          </option>
+        ))}
+        {options.threads.map((option) => (
+          <option key={option.key} value={option.key}>
+            {option.projectTitle} · {option.title}
+          </option>
+        ))}
+      </select>
+      {source && (
+        <button
+          type="button"
+          disabled={locked}
+          aria-label={gt`Remove source link`}
+          className="min-w-0 truncate rounded bg-muted px-2 py-0.5"
+          onClick={() => {
+            setSource("");
+            saveDraft(DRAFT_KEY + ".source", "");
+          }}
+        >
+          ↗ {source} ×
+        </button>
+      )}
+    </div>
+  );
+  const changeText = (value: string) => {
+    setText(value);
+    saveDraft(DRAFT_KEY, value);
+    saveDraft(DRAFT_KEY + ".source", value ? source : "");
+    saveDraft(DRAFT_KEY + ".target", value ? overrideKey : "");
+    if (!value) setSource("");
+  };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   if (target === null) {
     return (
       <QuickCaptureSurface
         text={text}
-        onTextChange={setText}
+        onTextChange={changeText}
         textareaRef={textareaRef}
         speech={null}
         locked={false}
+        canSend={false}
         onSubmit={() => undefined}
-        status={gt("Choose a quick capture destination in Settings → General.")}
+        destination={targetControl(false)}
+        status={null}
         statusTone="muted"
       />
     );
@@ -75,8 +204,10 @@ export function QuickCapturePage() {
     <QuickCaptureEditor
       key={quickCaptureTargetKey(target)}
       target={target}
+      targetControl={targetControl}
+      source={source}
       text={text}
-      onTextChange={setText}
+      onTextChange={changeText}
       textareaRef={textareaRef}
     />
   );
@@ -84,11 +215,15 @@ export function QuickCapturePage() {
 
 function QuickCaptureEditor({
   target,
+  targetControl,
+  source,
   text,
   onTextChange,
   textareaRef,
 }: {
   readonly target: QuickCaptureTarget;
+  readonly targetControl: (locked: boolean) => ReactNode;
+  readonly source: string;
   readonly text: string;
   readonly onTextChange: (text: string) => void;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
@@ -97,6 +232,10 @@ function QuickCaptureEditor({
   const messages = useMessages();
   const { environmentId } = target;
   const loaded = useEnvironmentShellHasSnapshot(environmentId);
+  const environment = useEnvironment(environmentId);
+  const { isReady } = useEnvironments();
+  const unknownEnvironment = isReady && environment === null;
+  const connection = environment?.connection.phase;
   const thread = useThreadShell(
     target.kind === "thread" ? scopeThreadRef(environmentId, target.threadId) : null,
   );
@@ -106,12 +245,17 @@ function QuickCaptureEditor({
   const destination = resolveQuickCaptureDestination({ target, loaded, project, thread });
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [status, setStatus] = useState<SendStatus>({ kind: "idle" });
+  const offline =
+    unknownEnvironment ||
+    connection === "offline" ||
+    connection === "error" ||
+    connection === "unsupported";
+  const canSend = !offline && (destination.kind === "thread" || destination.kind === "project");
   const locked = status.kind === "sending" || status.kind === "sent";
 
   const send = async (raw: string) => {
     const message = raw.trim();
-    if (message.length === 0 || locked) return;
-    if (destination.kind === "unset" || destination.kind === "missing") return;
+    if (message.length === 0 || locked || !canSend) return;
     setStatus({ kind: "sending" });
     // Text typed while the window was still connecting waits for the connection.
     const live = await waitForAtomValue({
@@ -140,7 +284,7 @@ function QuickCaptureEditor({
     const content = {
       messageId: newMessageId(),
       role: "user" as const,
-      text: message,
+      text: source ? message + "\n\n" + source : message,
       attachments: [],
     };
     let name: string;
@@ -167,17 +311,20 @@ function QuickCaptureEditor({
         settings,
         destinationProject.id,
         destinationProject,
-      ).settings;
+      );
       const defaultSelection =
-        projectSettings.defaultModelSelection ??
+        resolveNewChatDefault(
+          projectSettings,
+          providers,
+          destinationProject.id,
+          Date.parse(createdAt),
+        ) ??
         resolveProjectDefaultProviderModelSelection(providers, settings, destinationProject.id);
       if (defaultSelection === null) {
         setStatus({
           kind: "error",
           message: m(
-            msg("No provider is ready to start a thread in {project}.", {
-              project: destinationProject.title,
-            }),
+            msg`No provider is ready to start a thread in ${{ project: destinationProject.title }}.`,
           ),
         });
         return;
@@ -193,14 +340,14 @@ function QuickCaptureEditor({
         message: content,
         modelSelection,
         titleSeed: title,
-        runtimeMode: projectSettings.defaultRuntimeMode,
+        runtimeMode: projectSettings.settings.defaultRuntimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
         bootstrap: {
           createThread: {
             projectId: destinationProject.id,
             title,
             modelSelection,
-            runtimeMode: projectSettings.defaultRuntimeMode,
+            runtimeMode: projectSettings.settings.defaultRuntimeMode,
             interactionMode: DEFAULT_INTERACTION_MODE,
             branch: null,
             worktreePath: null,
@@ -237,18 +384,18 @@ function QuickCaptureEditor({
 
   const statusText =
     status.kind === "sending"
-      ? gt("Sending…")
+      ? gt`Sending…`
       : status.kind === "sent"
-        ? gt("Sent to {name}", { name: status.name })
+        ? gt`Sent to ${{ name: status.name }}`
         : status.kind === "error"
           ? status.message
-          : destination.kind === "thread"
-            ? gt("To {name}", { name: destination.thread.title })
-            : destination.kind === "project"
-              ? gt("New thread in {name}", { name: destination.project.title })
-              : destination.kind === "missing"
-                ? messages(MISSING_DESTINATION_MESSAGE)
-                : gt("Connecting…");
+          : unknownEnvironment || destination.kind === "missing"
+            ? messages(MISSING_DESTINATION_MESSAGE)
+            : offline
+              ? gt`${{ name: environment?.label ?? gt`The destination` }} is offline. Your capture is kept as a draft.`
+              : !loaded
+                ? gt`Connecting…`
+                : null;
 
   return (
     <SpeechTextField
@@ -267,6 +414,9 @@ function QuickCaptureEditor({
           textareaRef={textareaRef}
           speech={speech}
           locked={locked}
+          canSend={canSend}
+          destination={targetControl(locked)}
+          submitLabel={target.kind === "project" ? gt`Start in background` : gt`Send`}
           onSubmit={() => speech.submitAfterDictation((latest) => void send(latest))}
           status={statusText}
           statusTone={
@@ -274,7 +424,7 @@ function QuickCaptureEditor({
               ? "error"
               : status.kind === "sent"
                 ? "success"
-                : destination.kind === "missing"
+                : offline || destination.kind === "missing"
                   ? "error"
                   : "muted"
           }
@@ -290,6 +440,9 @@ function QuickCaptureSurface({
   textareaRef,
   speech,
   locked,
+  canSend,
+  destination,
+  submitLabel,
   onSubmit,
   status,
   statusTone,
@@ -299,6 +452,9 @@ function QuickCaptureSurface({
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly speech: TextFieldSpeech | null;
   readonly locked: boolean;
+  readonly canSend: boolean;
+  readonly destination?: ReactNode;
+  readonly submitLabel?: string;
   readonly onSubmit: () => void;
   readonly status: ReactNode;
   readonly statusTone: "muted" | "error" | "success";
@@ -315,13 +471,14 @@ function QuickCaptureSurface({
   };
   return (
     <div className="flex h-dvh flex-col gap-1.5 bg-background p-3" onKeyDown={onKeyDown}>
+      {destination}
       <textarea
         ref={textareaRef}
         autoFocus
         value={text}
         readOnly={locked || speech?.freezesEditor === true}
-        placeholder={gt("Capture a thought…")}
-        aria-label={gt("Quick capture")}
+        placeholder={gt`Capture a thought…`}
+        aria-label={gt`Quick capture`}
         className="min-h-0 flex-1 resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
         onChange={(event) => onTextChange(event.target.value)}
         onKeyDown={(event) => {
@@ -346,6 +503,13 @@ function QuickCaptureSurface({
           {status}
         </p>
         {speech ? <TextFieldSpeechControls speech={speech} disabled={locked} /> : null}
+        <Button
+          size="xs"
+          disabled={locked || !canSend || (!dictating && text.trim() === "")}
+          onClick={onSubmit}
+        >
+          {submitLabel ?? gt`Send`}
+        </Button>
       </div>
     </div>
   );

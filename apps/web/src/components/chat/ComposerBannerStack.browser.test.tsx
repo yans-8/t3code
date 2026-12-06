@@ -12,6 +12,28 @@ import {
   NoticeText,
   type ComposerBannerStackItem,
 } from "./ComposerBannerStack";
+import { contextContinueBannerItem } from "./ComposerContextMeter";
+
+it("keeps the continuation notice readable without a details tooltip", async () => {
+  const onContinue = vi.fn();
+  const onDismiss = vi.fn();
+  await using screen = await render(
+    <div className="w-36">
+      <ComposerBannerStack
+        items={[
+          contextContinueBannerItem({ usedPercent: 85, continuing: false, onContinue, onDismiss }),
+        ]}
+      />
+    </div>,
+  );
+
+  await expect.element(screen.getByText("Context is 85% full")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /^Show/ })).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Continue in new thread" }).click();
+  expect(onContinue).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Dismiss new thread suggestion" }).click();
+  expect(onDismiss).toHaveBeenCalledOnce();
+});
 
 function notice(title: string, group?: ComposerBannerStackItem["group"]): ComposerBannerStackItem {
   return { id: title, variant: "default", icon: <InfoIcon />, title, ...(group ? { group } : {}) };

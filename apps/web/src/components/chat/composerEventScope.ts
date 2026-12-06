@@ -10,7 +10,7 @@ export const composerFloatingLayerProps = {
   "data-chat-composer-floating-layer": "true",
 } as const;
 
-export function useComposerMenuProps() {
+export function useComposerMenuProps(options?: { preserveDraftCaret?: boolean }) {
   const composerRef = useComposerHandleContext();
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
 
@@ -24,14 +24,15 @@ export function useComposerMenuProps() {
             if (activeElement !== document.body && !isInsideComposerFloatingLayer(activeElement)) {
               return false;
             }
-            composerRef.current?.focusAtEnd();
+            if (options?.preserveDraftCaret) composerRef.current?.restoreDraftFocus();
+            else composerRef.current?.focusAtEnd();
             return false;
           }
         : undefined,
   };
 }
 
-function isInsideComposerFloatingLayer(target: EventTarget | null): boolean {
+export function isInsideComposerFloatingLayer(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(COMPOSER_FLOATING_LAYER_SELECTOR) !== null;
 }
 

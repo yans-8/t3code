@@ -5,7 +5,10 @@ import { MessageId, type EnvironmentId, type ThreadId } from "@t3tools/contracts
 import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { AppText } from "../../../components/ui/AppText";
 import { IconButton } from "../../../components/ui/IconButton";
-import { type ThreadFeedEntry, isThreadFindTarget } from "../../../lib/threadActivity";
+import {
+  type ThreadFeedEntry,
+  isThreadFindTarget,
+} from "@t3tools/client-runtime/work-log/thread-feed";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { useEnvironmentQuery } from "../../../state/query";
 import { finishThreadMessageJump, requestThreadMessageJump } from "../threadMessageJump";
@@ -87,8 +90,8 @@ export function ThreadFindBar(props: {
           autoCorrect={false}
           autoCapitalize="none"
           maxLength={200}
-          accessibilityLabel={gt("Find in thread")}
-          placeholder={gt("Find in thread")}
+          accessibilityLabel={gt`Find in thread`}
+          placeholder={gt`Find in thread`}
           returnKeyType="search"
           value={input}
           onChangeText={setInput}
@@ -98,25 +101,25 @@ export function ThreadFindBar(props: {
         />
         <IconButton
           icon="magnifyingglass"
-          accessibilityLabel={gt("Search")}
+          accessibilityLabel={gt`Search`}
           onPress={submit}
           disabled={!input.trim()}
         />
         <IconButton
           icon="chevron.up"
-          accessibilityLabel={gt("Previous match")}
+          accessibilityLabel={gt`Previous match`}
           onPress={() => move(-1)}
           disabled={count < 2}
         />
         <IconButton
           icon="chevron.down"
-          accessibilityLabel={gt("Next match")}
+          accessibilityLabel={gt`Next match`}
           onPress={() => move(1)}
           disabled={count < 2}
         />
         <IconButton
           icon="xmark"
-          accessibilityLabel={gt("Close find and return to reading")}
+          accessibilityLabel={gt`Close find and return to reading`}
           onPress={close}
         />
       </View>
@@ -127,10 +130,10 @@ export function ThreadFindBar(props: {
         >
           {result.error ??
             (result.isPending
-              ? gt("Searching…")
+              ? gt`Searching…`
               : count && answer
-                ? gt("{current} of {total}", { current: answer.activeIndex + 1, total: count })
-                : gt("No matches"))}
+                ? gt`${{ current: answer.activeIndex + 1 }} of ${{ total: count }}`
+                : gt`No matches`)}
         </AppText>
       ) : null}
       {text && offset !== undefined ? (

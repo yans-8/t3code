@@ -155,7 +155,7 @@ function useSessionLanes(
           : (distinct("project") ??
             distinct("host") ??
             distinct("branch") ??
-            gt("Lane {number}", { number: index + 1 }));
+            gt`Lane ${{ number: index + 1 }}`);
       return { key: scopedThreadKey(ref), ref, title: thread.title, detail, status };
     });
   };
@@ -254,7 +254,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
       return next;
     });
     if (result._tag === "Failure") {
-      Dialog.alert(gt("Could not close the lane"), gt("The thread could not be archived."));
+      Dialog.alert(gt`Could not close the lane`, gt`The thread could not be archived.`);
       return;
     }
     refreshArchivedThreadsForEnvironment(lane.ref.environmentId);
@@ -312,11 +312,11 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
   const emptyLanes = (
     <View className="flex-1 items-center justify-center gap-2 p-8">
       <Text textRole="headline" className="text-center font-t3-bold">
-        {source === "session" ? gt("No lanes open") : gt("Nothing needs you")}
+        {source === "session" ? gt`No lanes open` : gt`Nothing needs you`}
       </Text>
       {source === "session" ? (
         <Text textRole="footnote" className="text-center text-foreground-muted">
-          {gt('Ask the coordinator to open items, for example "do 3, 5".')}
+          {gt`Ask the coordinator to open items, for example "do 3, 5".`}
         </Text>
       ) : null}
     </View>
@@ -411,10 +411,10 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
             key={notice.id}
             message={
               notice.phase === "reopening"
-                ? gt("Reopening…")
+                ? gt`Reopening…`
                 : notice.phase === "failed"
-                  ? gt("Could not reopen {title}", { title: notice.lane.title })
-                  : gt("Closed {title}", { title: notice.lane.title })
+                  ? gt`Could not reopen ${{ title: notice.lane.title }}`
+                  : gt`Closed ${{ title: notice.lane.title }}`
             }
             busy={notice.phase === "reopening"}
             tone={notice.phase === "failed" ? "danger" : "default"}
@@ -424,7 +424,7 @@ export function SessionModeView(props: { readonly coordinator: ScopedThreadRef }
             {...(notice.undo !== null && notice.phase !== "reopening"
               ? {
                   action: {
-                    label: notice.phase === "failed" ? gt("Try again") : gt("Undo"),
+                    label: notice.phase === "failed" ? gt`Try again` : gt`Undo`,
                     onPress: () => void notices.reopen(notice, reopenLane),
                   },
                 }
@@ -442,8 +442,8 @@ function SourceToggle(props: {
 }) {
   const gt = useGT();
   const options: ReadonlyArray<{ readonly value: SessionLaneSource; readonly label: string }> = [
-    { value: "session", label: gt("Session") },
-    { value: "needs-you", label: gt("Needs me") },
+    { value: "session", label: gt`Session` },
+    { value: "needs-you", label: gt`Needs me` },
   ];
   return (
     <View accessibilityRole="tablist" className="flex-row rounded-full bg-secondary p-0.5">
@@ -504,7 +504,7 @@ function WideSession(props: {
     props.lanes.length <= 1 ? null : (
       <ScrollView
         horizontal={!rail}
-        accessibilityLabel={gt("Open lanes ({count})", { count: props.lanes.length })}
+        accessibilityLabel={gt`Open lanes (${{ count: props.lanes.length }})`}
         className={
           rail ? "w-40 shrink-0 border-e border-border bg-subtle" : "grow-0 border-b border-border"
         }
@@ -525,7 +525,7 @@ function WideSession(props: {
     <>
       <View className="min-h-14 flex-row items-center gap-3 border-b border-border px-4">
         <Text textRole="headline" className="font-t3-bold">
-          {gt("Session")}
+          {gt`Session`}
         </Text>
         {props.title === null ? null : (
           <Text
@@ -541,7 +541,7 @@ function WideSession(props: {
         {props.sessionMenu}
         <IconButton
           icon="xmark"
-          accessibilityLabel={gt("Exit session mode")}
+          accessibilityLabel={gt`Exit session mode`}
           onPress={props.onExit}
         />
       </View>
@@ -700,7 +700,7 @@ function PhoneSession(props: {
                   className="min-h-11 flex-row items-center gap-1 rounded-full border border-border px-3 active:opacity-70"
                 >
                   <Text textRole="caption" className="font-t3-semibold text-foreground">
-                    {props.source === "needs-you" ? gt("Needs me") : gt("Plate")}
+                    {props.source === "needs-you" ? gt`Needs me` : gt`Plate`}
                   </Text>
                   <SymbolView
                     name="chevron.down"
@@ -711,7 +711,7 @@ function PhoneSession(props: {
                 <View className="min-w-0 flex-1 px-2">
                   {activeLane === null ? (
                     <Text textRole="headline" className="font-t3-bold">
-                      {gt("Session")}
+                      {gt`Session`}
                     </Text>
                   ) : (
                     <>
@@ -790,10 +790,7 @@ function PhoneSession(props: {
           <View className="min-h-11 flex-row items-center justify-between gap-1 border-t border-border px-2">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Switch lane ({current} of {count})", {
-                current: index + 1,
-                count: props.lanes.length,
-              })}
+              accessibilityLabel={gt`Switch lane (${{ current: index + 1 }} of ${{ count: props.lanes.length }})`}
               accessibilityValue={{
                 text: [activeLane.title, activeLane.detail].filter(Boolean).join(", "),
               }}
@@ -809,15 +806,15 @@ function PhoneSession(props: {
                 <View className="size-1.5 shrink-0 rounded-full bg-warning-foreground" />
               ) : null}
               <Text textRole="footnote" className="min-w-0 shrink font-t3-semibold text-foreground">
-                {gt("Open lanes ({count})", { count: props.lanes.length })}
+                {gt`Open lanes (${{ count: props.lanes.length }})`}
               </Text>
               <SymbolView name="chevron.up" size={11} tintColorClassName="accent-icon-subtle" />
             </Pressable>
             <Button
               tone="text"
               icon="checkmark"
-              label={gt("Done")}
-              accessibilityLabel={gt("Mark lane done")}
+              label={gt`Done`}
+              accessibilityLabel={gt`Mark lane done`}
               disabled={props.closingKeys.has(activeLane.key)}
               onPress={() => props.onDone(activeLane)}
             />
@@ -844,13 +841,13 @@ function PhoneSession(props: {
             <GestureDetector gesture={pullUp}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Close the plate")}
+                accessibilityLabel={gt`Close the plate`}
                 onPress={() => togglePlate(false)}
                 className="min-h-11 flex-row items-center justify-center gap-2 border-t border-border"
               >
                 <SymbolView name="chevron.up" size={12} tintColorClassName="accent-icon-subtle" />
                 <Text textRole="footnote" className="font-t3-semibold">
-                  {gt("Close")}
+                  {gt`Close`}
                 </Text>
               </Pressable>
             </GestureDetector>
@@ -859,7 +856,7 @@ function PhoneSession(props: {
       ) : null}
       {switcherOpen ? (
         <Sheet
-          title={gt("Open lanes ({count})", { count: props.lanes.length })}
+          title={gt`Open lanes (${{ count: props.lanes.length }})`}
           onClose={() => setSwitcherOpen(false)}
         >
           <ScrollView
@@ -893,10 +890,10 @@ function LaneChoice(props: {
   const gt = useGT();
   const status =
     props.lane.status === "waiting"
-      ? gt("Waiting")
+      ? gt`Waiting`
       : props.lane.status === "working"
-        ? gt("Working")
-        : gt("Ready");
+        ? gt`Working`
+        : gt`Ready`;
   return (
     <Pressable
       accessibilityRole="button"

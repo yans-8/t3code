@@ -30,6 +30,7 @@ import {
   activeComputerUseThreadsAtom,
   COMPUTER_USE_SYMBOL,
 } from "../../threads/computer-use-activity";
+import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 
 const SEARCH_LABELS = {
   threads: msg("Search threads"),
@@ -76,8 +77,8 @@ export function WorkspaceToolbar(props: {
         identifier="workspace-sidebar-width"
         accessibilityLabel={
           duoSidebarWidth.mode === "expanded"
-            ? gt("Make sidebar narrow")
-            : gt("Make sidebar very narrow")
+            ? gt`Make sidebar narrow`
+            : gt`Make sidebar very narrow`
         }
         icon="sidebar.left"
         onPress={duoSidebarWidth.stepNarrower}
@@ -97,7 +98,7 @@ export function WorkspaceToolbar(props: {
     computerUseThreads.length > 1 ? (
       <Toolbar.Menu
         identifier="workspace-computer-use"
-        accessibilityLabel={gt("Computer Use active")}
+        accessibilityLabel={gt`Computer Use active`}
         icon={COMPUTER_USE_SYMBOL}
         tintColor={computerUseTint}
       >
@@ -113,9 +114,7 @@ export function WorkspaceToolbar(props: {
     ) : activeThread ? (
       <Toolbar.Button
         identifier="workspace-computer-use"
-        accessibilityLabel={gt("Computer Use active · Open {thread}", {
-          thread: activeThread.title,
-        })}
+        accessibilityLabel={gt`Computer Use active · Open ${{ thread: activeThread.title }}`}
         icon={COMPUTER_USE_SYMBOL}
         tintColor={computerUseTint}
         onPress={() => openComputerUseThread(activeThread)}
@@ -157,13 +156,28 @@ export function WorkspaceToolbar(props: {
     workspace.dispatch({ type: "search", tab: selectedTab });
     if (props.sidebar && !panes.primarySidebarVisible) togglePrimarySidebar();
   }, [workspace, selectedTab, props.sidebar, panes.primarySidebarVisible, togglePrimarySidebar]);
+  const searchHistory = useThreadSearchHistory(
+    (query) => {
+      enterSearch();
+      workspace.dispatch({ type: "query", query, tab: "threads" });
+      searchRef.current?.setText(query);
+      searchRef.current?.focus();
+    },
+    () => {
+      workspace.dispatch({ type: "query", query: "", tab: "threads" });
+      searchRef.current?.setText("");
+    },
+  );
   const focusSearch = () => {
     if (!isTabActive(selectedTab)) return false;
     if (explicitSearchButton || duoSearch || !NATIVE_LIQUID_GLASS_SUPPORTED) enterSearch();
     searchRef.current?.focus();
     return true;
   };
-  const cancelSearch = () => workspace.cancelSearch(selectedTab);
+  const cancelSearch = () => {
+    if (selectedTab === "threads") searchHistory.remember(tab.query);
+    workspace.cancelSearch(selectedTab);
+  };
   const searchFocused = () =>
     tab.searchMode === "resting"
       ? enterSearch()
@@ -218,7 +232,7 @@ export function WorkspaceToolbar(props: {
   const searchButton = explicitSearchButton ? (
     <Toolbar.Button
       identifier="workspace-search"
-      accessibilityLabel={searchVisible ? gt("Close search") : searchLabel}
+      accessibilityLabel={searchVisible ? gt`Close search` : searchLabel}
       icon={searchVisible ? "xmark" : "magnifyingglass"}
       onPress={
         searchVisible
@@ -266,15 +280,17 @@ export function WorkspaceToolbar(props: {
                   onFocus: searchFocused,
                   onBlur: () => workspace.dispatch({ type: "expand", tab: selectedTab }),
                   onSearchButtonPress: () => {
+                    if (selectedTab === "threads") searchHistory.remember(tab.query);
                     searchRef.current?.blur();
-                    workspace.notifySearchSubmit?.();
+                    workspace.notifySearchSubmit();
                   },
-                  onChangeText: ({ nativeEvent }) =>
+                  onChangeText: ({ nativeEvent }) => {
                     workspace.dispatch({
                       type: "query",
                       query: nativeEvent.text,
                       tab: selectedTab,
-                    }),
+                    });
+                  },
                   onCancelButtonPress: cancelSearch,
                 }
               : undefined,
@@ -292,6 +308,9 @@ export function WorkspaceToolbar(props: {
           {searchButton}
           {selectedTab === "threads" ? computerUseButton : null}
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
+          {selectedTab === "threads" && searchHistory.menu
+            ? createNativeHeaderMenu(searchHistory.menu)
+            : null}
           {composeButton}
           {compose === null ||
           isDuoDevice(deviceType) ||

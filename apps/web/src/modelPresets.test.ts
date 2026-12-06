@@ -6,7 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveModelPresetState } from "./modelPresets";
+import { applyComposerPreset, moveModelPreset, resolveModelPresetState } from "./modelPresets";
 import { deriveProviderInstanceEntries } from "./providerInstances";
 
 const instanceId = ProviderInstanceId.make("codex_work");
@@ -124,4 +124,27 @@ describe("resolveModelPresetState", () => {
       }),
     ).toMatchObject({ kind: "unavailable", reason: "Start a new thread to switch providers." });
   });
+});
+
+describe("moveModelPreset", () => {
+  const a = { ...preset(undefined), id: "a" };
+  const b = { ...preset(undefined), id: "b" };
+  it("swaps a preset with its neighbor and leaves the ends in place", () => {
+    expect(moveModelPreset([a, b], "b", -1).map(({ id }) => id)).toEqual(["b", "a"]);
+    expect(moveModelPreset([a, b], "a", -1)).toEqual([a, b]);
+    expect(moveModelPreset([a, b], "b", 1)).toEqual([a, b]);
+  });
+});
+
+it.each(["standard", "priority"])("keeps the composer's %s tier when applying a preset", (tier) => {
+  const entries = deriveProviderInstanceEntries([codexProvider()]);
+  const current = preset([{ id: "serviceTier", value: tier }]).modelSelection;
+  const presetSelection = preset([
+    { id: "reasoningEffort", value: "high" },
+    { id: "serviceTier", value: tier === "standard" ? "priority" : "standard" },
+  ]).modelSelection;
+  expect(applyComposerPreset(presetSelection, current, entries).options).toEqual([
+    { id: "reasoningEffort", value: "high" },
+    { id: "serviceTier", value: tier },
+  ]);
 });

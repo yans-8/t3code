@@ -22,7 +22,7 @@ import {
 const watch = createStuckThreadWatch();
 
 /** The stuck-thread set, by scoped thread key, for atom readers such as the Needs you queue. */
-export const stuckThreadsAtom = watch.stuckThreadsAtom;
+const stuckThreadsAtom = watch.stuckThreadsAtom;
 
 /** Stuck threads by scoped thread key; changes only when a thread becomes or stops being stuck. */
 export const stuckThreads = {

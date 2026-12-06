@@ -13,7 +13,9 @@ type GestureCallbacks = {
 const gesture = vi.hoisted(() => ({ callbacks: null as GestureCallbacks | null }));
 
 vi.mock("react-native", () => ({
+  AccessibilityInfo: { sendAccessibilityEvent: vi.fn() },
   Linking: {},
+  Platform: { OS: "ios" },
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   Pressable: ({
@@ -48,6 +50,7 @@ vi.mock("react-native-reanimated", () => ({
   withTiming: (value: unknown) => value,
   withSpring: (value: unknown) => value,
 }));
+vi.mock("react-native-worklets", () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 vi.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light", Medium: "medium", Rigid: "rigid" },
   NotificationFeedbackType: { Warning: "warning" },

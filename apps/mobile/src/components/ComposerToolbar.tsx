@@ -302,7 +302,7 @@ export function ComposerRunStatus(props: {
       <View className="min-w-0 shrink flex-row items-center gap-2">
         {working ? <View className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
         <Text className="min-w-0 shrink text-sm text-foreground-muted">
-          {working ? gt("Working…") : gt("Paused")}
+          {working ? gt`Working…` : gt`Paused`}
         </Text>
       </View>
       {props.onAction ? (
@@ -323,7 +323,7 @@ export function ComposerRunStatus(props: {
             type="monochrome"
           />
           <Text className={cn("text-sm font-t3-semibold", working && "text-danger-foreground")}>
-            {working ? gt("Stop run") : gt("Resume thread")}
+            {working ? gt`Stop run` : gt`Resume thread`}
           </Text>
         </Pressable>
       ) : null}

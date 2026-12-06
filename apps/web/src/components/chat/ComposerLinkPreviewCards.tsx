@@ -1,8 +1,9 @@
-import type { LinkPreview } from "@t3tools/contracts";
+import type { LinkPreview, PublicLinkCard } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import {
   BriefcaseBusinessIcon,
   CircleAlertIcon,
+  ExternalLinkIcon,
   LinkIcon,
   MailIcon,
   MessageSquareIcon,
@@ -16,10 +17,12 @@ import {
   useLinkPreviewStore,
 } from "../../lib/linkPreviewStore";
 import { previewableLinkSource } from "../../lib/linkPreview";
+import { ensureLocalApi } from "../../localApi";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
+import { toastManager } from "../ui/toast";
 
 const SHOWN_MESSAGES = 3;
 
@@ -77,13 +80,31 @@ function PreviewBody({ preview }: { readonly preview: LinkPreview }) {
 
 function LinkPreviewCard({
   entry,
-  draftKey,
+  onDismiss,
 }: {
-  readonly entry: LinkPreviewEntry;
-  readonly draftKey: string;
+  readonly entry:
+    | LinkPreviewEntry
+    | { readonly url: string; readonly status: "ready"; readonly preview: LinkPreview };
+  readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
   const source = entry.status === "ready" ? entry.preview.source : previewableLinkSource(entry.url);
+  const sourceLabel =
+    source === "superhuman"
+      ? "Superhuman"
+      : source === "slack"
+        ? "Slack"
+        : source === "linkedin"
+          ? "LinkedIn"
+          : ((entry.status === "ready" ? entry.preview.siteName : undefined) ??
+            new URL(entry.url).hostname);
+  const openLink = () => {
+    void ensureLocalApi()
+      .shell.openExternal(entry.url)
+      .catch(() => {
+        toastManager.add({ type: "error", title: gt`Could not open the source link` });
+      });
+  };
   return (
     <div
       data-link-preview-card={entry.status}
@@ -93,6 +114,9 @@ function LinkPreviewCard({
         <SourceIcon source={source ?? ""} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {entry.status !== "ready" || entry.preview.title !== sourceLabel ? (
+          <span className="truncate text-xs text-secondary-label">{sourceLabel}</span>
+        ) : null}
         {entry.status === "ready" ? (
           <PreviewBody preview={entry.preview} />
         ) : (
@@ -102,13 +126,13 @@ function LinkPreviewCard({
             ) : (
               <SharedTooltipTrigger
                 render={<span className="flex shrink-0 items-center" />}
-                label={entry.reason ?? gt("The preview could not be read.")}
+                label={entry.reason ?? gt`The preview could not be read.`}
               >
                 <CircleAlertIcon aria-hidden="true" className="size-3.5 text-secondary-label" />
               </SharedTooltipTrigger>
             )}
             <span className="shrink-0 text-secondary-label">
-              {entry.status === "loading" ? gt("Reading link…") : gt("Preview unavailable")}
+              {entry.status === "loading" ? gt`Reading link…` : gt`Preview unavailable`}
             </span>
             <span className="min-w-0 flex-1 truncate text-xs text-secondary-label">
               {entry.url}
@@ -116,19 +140,48 @@ function LinkPreviewCard({
           </div>
         )}
       </div>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        onClick={() => dismissLinkPreview(draftKey, entry.url)}
-        aria-label={gt("Remove link preview")}
-      >
-        <XIcon />
-      </Button>
+      {entry.status === "ready" && entry.preview.thumbnail ? (
+        <img
+          src={entry.preview.thumbnail}
+          alt=""
+          width={48}
+          height={48}
+          className="size-12 shrink-0 self-center rounded-md object-cover"
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+      ) : null}
+      <SharedTooltipTrigger
+        label={gt`Open source link`}
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={gt`Open source link`}
+            onClick={openLink}
+          >
+            <ExternalLinkIcon />
+          </Button>
+        }
+      />
+      {onDismiss ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={onDismiss}
+          aria-label={gt`Remove link preview`}
+        >
+          <XIcon />
+        </Button>
+      ) : null}
     </div>
   );
 }
 
-/** Previews of pasted links the agent will receive with the message, while their link is in it. */
+/** Previews shown while their link is still in the composer. */
 export function ComposerLinkPreviewCards({
   draftKey,
   prompt,
@@ -142,7 +195,34 @@ export function ComposerLinkPreviewCards({
   return (
     <div className="mb-3 flex flex-col gap-1.5" data-testid="composer-link-previews">
       {visible.map((entry) => (
-        <LinkPreviewCard key={entry.url} entry={entry} draftKey={draftKey} />
+        <LinkPreviewCard
+          key={entry.url}
+          entry={entry}
+          onDismiss={() => dismissLinkPreview(draftKey, entry.url)}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function SentPublicLinkCards({ cards }: { readonly cards: ReadonlyArray<PublicLinkCard> }) {
+  return (
+    <div className="mt-2 flex min-w-0 flex-col gap-1.5" data-testid="sent-link-previews">
+      {cards.map((card) => (
+        <LinkPreviewCard
+          key={card.url}
+          entry={{
+            url: card.url,
+            status: "ready",
+            preview: {
+              ...card,
+              source: "web",
+              people: [],
+              when: null,
+              messages: [],
+            },
+          }}
+        />
       ))}
     </div>
   );

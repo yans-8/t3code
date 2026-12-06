@@ -9,6 +9,7 @@ interface CenteredFileLineScrollInput {
   readonly viewportTop: number;
   readonly viewportHeight: number;
   readonly fileTop: number;
+  readonly align?: "center" | "start";
   readonly estimatedLine: LineGeometry;
   readonly renderedLine?: LineGeometry;
 }
@@ -19,6 +20,9 @@ export function resolveCenteredFileLineScrollTop(input: CenteredFileLineScrollIn
       ? input.fileTop + input.estimatedLine.top
       : input.scrollTop + input.renderedLine.top - input.viewportTop;
   const lineHeight = input.renderedLine?.height ?? input.estimatedLine.height;
-  const centeredTop = Math.max(0, lineTop - Math.max(0, (input.viewportHeight - lineHeight) / 2));
-  return Math.min(centeredTop, Math.max(0, input.scrollHeight - input.viewportHeight));
+  const inset = input.align === "start" ? 0 : Math.max(0, (input.viewportHeight - lineHeight) / 2);
+  return Math.min(
+    Math.max(0, lineTop - inset),
+    Math.max(0, input.scrollHeight - input.viewportHeight),
+  );
 }

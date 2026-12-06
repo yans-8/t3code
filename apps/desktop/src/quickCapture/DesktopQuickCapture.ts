@@ -20,6 +20,8 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { trustAppRenderer } from "../ipc/DesktopIpc.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 
+import { readCaptureSource } from "./captureSource.ts";
+
 const WINDOW_SIZE = { width: 560, height: 140 };
 
 export class DesktopQuickCapture extends Context.Service<
@@ -28,6 +30,7 @@ export class DesktopQuickCapture extends Context.Service<
     readonly initialize: Effect.Effect<void>;
     readonly configure: (settings: ClientSettings) => Effect.Effect<void>;
     readonly state: Effect.Effect<DesktopQuickCaptureState>;
+    readonly sourceFor: (senderId?: number) => Effect.Effect<string | null>;
     readonly setShortcutSuppressed: (suppressed: boolean) => Effect.Effect<void>;
     readonly close: Effect.Effect<void>;
   }
@@ -47,6 +50,7 @@ const make = Effect.gen(function* () {
   let suppressed = false;
   let captureWindow: Electron.BrowserWindow | null = null;
   let opening = false;
+  let source: Promise<string | null> | null = null;
   // macOS keeps T3 active after its last window closes; hiding it hands focus back.
   let hideAppOnClose = false;
 
@@ -64,6 +68,7 @@ const make = Effect.gen(function* () {
 
   const openWindow = Effect.gen(function* () {
     hideAppOnClose = darwin && Electron.BrowserWindow.getFocusedWindow() === null;
+    source = hideAppOnClose ? readCaptureSource() : null;
     const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
     const window = yield* electronWindow.create(
       {
@@ -106,7 +111,10 @@ const make = Effect.gen(function* () {
     });
     window.once("closed", () => {
       revoke();
-      if (captureWindow === window) captureWindow = null;
+      if (captureWindow === window) {
+        captureWindow = null;
+        source = null;
+      }
     });
     void window.loadURL(`${applicationUrl}#${QUICK_CAPTURE_PATH}`).catch(() => undefined);
   }).pipe(
@@ -183,6 +191,11 @@ const make = Effect.gen(function* () {
       Effect.ignore,
     ),
     configure,
+    sourceFor: Effect.fn("DesktopQuickCapture.sourceFor")((senderId?: number) =>
+      Effect.promise(() =>
+        liveWindow()?.webContents.id === senderId && source ? source : Promise.resolve(null),
+      ),
+    ),
     state: Effect.sync(() => ({
       accelerator,
       registered: registeredAccelerator !== null,

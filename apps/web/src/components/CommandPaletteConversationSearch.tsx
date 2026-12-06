@@ -1,15 +1,12 @@
 import {
   AuthOrchestrationOperateScope,
+  CONVERSATION_SEARCH_QUERY_MAX_LENGTH,
   type ConversationSearchResult,
   type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  conversationSearchResultAction,
-  searchableConversationQuery,
-} from "@t3tools/client-runtime/personal/conversation-search";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -46,6 +43,7 @@ import {
   type CommandPaletteSubmenuItem,
   type CommandPaletteView,
 } from "./CommandPalette.logic";
+import { findForMessageMatch, openThreadFindOnQuery } from "./chat/threadFindStore";
 import { HighlightedSearchText } from "./ThreadSearchMatch";
 import { Spinner } from "./ui/spinner";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -65,10 +63,11 @@ interface ConversationSearchRun {
   readonly query: string;
   readonly pending: boolean;
   readonly entries: ReadonlyArray<ConversationSearchEntry>;
-  readonly failures: ReadonlyArray<string>;
+  readonly failures: ReadonlyArray<{ environmentId: EnvironmentId; message: string }>;
 }
 
-const searchableQuery = searchableConversationQuery;
+const searchableQuery = (query: string) =>
+  query.trim().slice(0, CONVERSATION_SEARCH_QUERY_MAX_LENGTH).trim();
 
 function ConversationSearchResultLine(props: {
   readonly entry: ConversationSearchEntry;
@@ -123,19 +122,31 @@ export function useCommandPaletteConversationSearch(input: {
   const openLink = useOpenLink(input.linkThreadRef);
   const [run, setRun] = useState<ConversationSearchRun | null>(null);
 
-  const search = async (rawQuery: string): Promise<void> => {
+  const search = async (
+    rawQuery: string,
+    retry: ConversationSearchRun | null = null,
+  ): Promise<void> => {
     const query = searchableQuery(rawQuery);
-    if (query.length < 2 || searchable.length === 0) return;
+    const failedIds = new Set(retry?.failures.map((failure) => failure.environmentId));
+    const targets = retry
+      ? searchable.filter((host) => failedIds.has(host.environmentId))
+      : searchable;
+    if (query.length < 2 || targets.length === 0) return;
+    const targetIds = new Set(targets.map((host) => host.environmentId));
     const token = {};
-    setRun((previous) => ({
+    const retainedEntries =
+      retry?.entries.filter((entry) => !targetIds.has(entry.environmentId)) ?? [];
+    const retainedFailures =
+      retry?.failures.filter((failure) => !targetIds.has(failure.environmentId)) ?? [];
+    setRun({
       token,
       query,
       pending: true,
-      entries: previous?.query === query ? previous.entries : [],
-      failures: [],
-    }));
+      entries: retainedEntries,
+      failures: retainedFailures,
+    });
     const responses = await Promise.all(
-      searchable.map(async (environment) => ({
+      targets.map(async (environment) => ({
         environment,
         response: await searchConversations({
           environmentId: environment.environmentId,
@@ -143,10 +154,9 @@ export function useCommandPaletteConversationSearch(input: {
         }),
       })),
     );
-    const entries: ConversationSearchEntry[] = [];
-    const failures: string[] = [];
+    const entries: ConversationSearchEntry[] = [...retainedEntries];
+    const failures = [...retainedFailures];
     for (const { environment, response } of responses) {
-      if (isAtomCommandInterrupted(response)) continue;
       if (response._tag === "Success") {
         for (const result of response.value.results) {
           entries.push({
@@ -157,47 +167,62 @@ export function useCommandPaletteConversationSearch(input: {
         }
         continue;
       }
-      const message =
-        thrownErrorMessage(squashAtomCommandFailure(response), m) ??
-        gt("The search could not be run.");
-      failures.push(
-        searchable.length > 1
-          ? gt("{environment}: {message}", { environment: environment.label, message })
-          : message,
-      );
+      const message = isAtomCommandInterrupted(response)
+        ? gt`The search was interrupted.`
+        : (thrownErrorMessage(squashAtomCommandFailure(response), m) ??
+          gt`The search could not be run.`);
+      failures.push({
+        environmentId: environment.environmentId,
+        message:
+          searchable.length > 1
+            ? gt`${{ environment: environment.label }}: ${{ message }}`
+            : message,
+      });
     }
     setRun((previous) =>
       previous?.token === token ? { token, query, pending: false, entries, failures } : previous,
     );
   };
 
-  const openEntry = async (entry: ConversationSearchEntry): Promise<void> => {
-    const action = conversationSearchResultAction(entry.result, entry.environmentId);
-    if (action.kind === "none") return;
-    if (action.kind === "copy-id") {
-      await writeTextToClipboard(action.id);
-      toastManager.add({ type: "success", title: gt("Copied the conversation's ID") });
+  const openEntry = async (entry: ConversationSearchEntry, query: string): Promise<void> => {
+    const { url, id } = entry.result;
+    if (url === null) {
+      if (id === null) return;
+      await writeTextToClipboard(id);
+      toastManager.add({ type: "success", title: gt`Copied the conversation's ID` });
       return;
     }
-    if (action.kind === "thread") {
-      const { environmentId } = action;
+    const threadLink = parseThreadLinkHref(url);
+    if (threadLink) {
+      const environmentId = threadLink.environmentId ?? entry.environmentId;
       if (!environments.some((environment) => environment.environmentId === environmentId)) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Thread unavailable"),
-            description: gt("That thread is on an environment this app is not connected to."),
+            title: gt`Thread unavailable`,
+            description: gt`That thread is on an environment this app is not connected to.`,
           }),
         );
         return;
       }
+      const threadRef = scopeThreadRef(environmentId, threadLink.threadId);
       await navigate({
         to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, action.threadId)),
+        params: buildThreadRouteParams(threadRef),
       });
+      const { snippet, messageId } = entry.result;
+      if (snippet) {
+        if (findSearchTokenRanges(snippet, query).length > 0) {
+          openThreadFindOnQuery(scopedThreadKey(threadRef), {
+            ...findForMessageMatch({ snippet, ...(messageId ? { messageId } : {}) }, query),
+            highlightQuery: query,
+          });
+        } else if (snippet.toLowerCase().includes(query.toLowerCase())) {
+          openThreadFindOnQuery(scopedThreadKey(threadRef), { query });
+        }
+      }
       return;
     }
-    const { url } = action;
     if (isWebUrl(url)) {
       await openLink(url);
       return;
@@ -214,8 +239,8 @@ export function useCommandPaletteConversationSearch(input: {
     await writeTextToClipboard(url);
     toastManager.add({
       type: "info",
-      title: gt("Copied the link"),
-      description: gt("T3 Code cannot open this kind of link, so it is on your clipboard."),
+      title: gt`Copied the link`,
+      description: gt`T3 Code cannot open this kind of link, so it is on your clipboard.`,
     });
   };
 
@@ -225,14 +250,14 @@ export function useCommandPaletteConversationSearch(input: {
     initialQuery,
   });
 
-  if (searchable.length === 0) {
+  if (searchable.length === 0 && !input.inView) {
     return { entryItem: null, queryItem: null, groups: [], emptyStateMessage: null } as const;
   }
 
   const entryItem: CommandPaletteSubmenuItem = {
     kind: "submenu",
     value: "action:search-conversations",
-    title: gt("Search all conversations"),
+    title: gt`Search all conversations`,
     searchTerms: [
       "search all conversations",
       "past conversations",
@@ -251,7 +276,7 @@ export function useCommandPaletteConversationSearch(input: {
       ? {
           kind: "action",
           value: "action:search-conversations-for-query",
-          title: gt("Search all conversations for “{query}”", { query: rootQuery }),
+          title: gt`Search all conversations for “${{ query: rootQuery }}”`,
           searchTerms: [],
           icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
           keepOpen: true,
@@ -266,14 +291,20 @@ export function useCommandPaletteConversationSearch(input: {
   const showsCurrentQuery = run !== null && run.query === query;
   const groups: CommandPaletteGroup[] = [];
   const actionItems: CommandPaletteActionItem[] = [];
-  if (query.length >= 2 && !(showsCurrentQuery && !run.pending)) {
+  const retry = showsCurrentQuery && !run.pending && run.failures.length > 0 ? run : null;
+  if (query.length >= 2 && (!showsCurrentQuery || run.pending || retry)) {
     const pending = run?.pending === true && showsCurrentQuery;
+    const canRetry = retry?.failures.some(({ environmentId }) =>
+      searchable.some((host) => host.environmentId === environmentId),
+    );
     actionItems.push({
       kind: "action",
       value: "conversation-search:run",
       title: pending
-        ? gt("Searching all conversations for “{query}”…", { query })
-        : gt("Search all conversations for “{query}”", { query }),
+        ? gt`Searching all conversations for “${{ query }}”…`
+        : retry
+          ? gt`Retry search for “${{ query }}”`
+          : gt`Search all conversations for “${{ query }}”`,
       searchTerms: [],
       icon: pending ? (
         <Spinner size="md" tone="muted" aria-hidden />
@@ -281,15 +312,15 @@ export function useCommandPaletteConversationSearch(input: {
         <HistoryIcon className={ITEM_ICON_CLASS} />
       ),
       keepOpen: true,
-      ...(pending ? { disabled: true } : {}),
-      run: () => search(query),
+      ...(pending || (retry && !canRetry) ? { disabled: true } : {}),
+      run: () => search(query, retry),
     });
   }
-  for (const failure of run?.pending === false ? run.failures : []) {
+  for (const failure of showsCurrentQuery && !run.pending ? run.failures : []) {
     actionItems.push({
       kind: "action",
-      value: `conversation-search:failure:${failure}`,
-      title: failure,
+      value: `conversation-search:failure:${failure.environmentId}`,
+      title: failure.message,
       searchTerms: [],
       icon: <TriangleAlertIcon className={ITEM_ICON_CLASS} />,
       disabled: true,
@@ -299,13 +330,13 @@ export function useCommandPaletteConversationSearch(input: {
   // Always present, so the open view keeps a group to be recognized by.
   groups.push({ value: CONVERSATION_SEARCH_GROUP, label: "", items: actionItems });
 
-  const entries = run?.entries ?? [];
+  const entries = showsCurrentQuery ? run.entries : [];
   const environmentIds = new Set(entries.map((entry) => entry.environmentId));
   const showEnvironment = environmentIds.size > 1;
   if (entries.length > 0 && run !== null) {
     groups.push({
       value: "conversation-search:results",
-      label: gt("Conversations"),
+      label: gt`Conversations`,
       items: entries.map((entry, index): CommandPaletteActionItem => {
         const { result } = entry;
         const isThread = result.url !== null && parseThreadLinkHref(result.url) !== null;
@@ -314,7 +345,7 @@ export function useCommandPaletteConversationSearch(input: {
           : "";
         return {
           kind: "action",
-          value: `conversation-search:result:${index}`,
+          value: `conversation-search:result:${entry.environmentId}:${result.url ?? result.id ?? index}`,
           title: result.title,
           searchTerms: [],
           ...(result.source || result.snippet
@@ -337,7 +368,7 @@ export function useCommandPaletteConversationSearch(input: {
             <ClipboardCopyIcon className={ITEM_ICON_CLASS} />
           ),
           ...(result.url === null && result.id === null ? { disabled: true } : {}),
-          run: () => openEntry(entry),
+          run: () => openEntry(entry, run.query),
         };
       }),
     });
@@ -345,7 +376,7 @@ export function useCommandPaletteConversationSearch(input: {
 
   const emptyStateMessage =
     query.length < 2
-      ? gt("Type what to look for, then press Enter to search every conversation.")
+      ? gt`Type what to look for, then press Enter to search every conversation.`
       : null;
   const noResults =
     showsCurrentQuery && !run.pending && run.entries.length === 0 && run.failures.length === 0;
@@ -363,7 +394,7 @@ export function useCommandPaletteConversationSearch(input: {
               {
                 kind: "action",
                 value: "conversation-search:none",
-                title: gt("No conversations found"),
+                title: gt`No conversations found`,
                 searchTerms: [],
                 icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
                 disabled: true,

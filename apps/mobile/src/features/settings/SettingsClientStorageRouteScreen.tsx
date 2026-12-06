@@ -31,7 +31,7 @@ import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActi
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { formatBytes } from "../../lib/formatBytes";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import { useStoredValue } from "../threads/personal/deviceMarks";
 
 const syncTimeFormat = new Intl.DateTimeFormat(undefined, {
@@ -71,11 +71,9 @@ export function SettingsClientStorageRouteScreen() {
       savedConnectionsById[environment.environmentId]?.environmentLabel ??
       environment.environmentId;
     Dialog.confirm({
-      title: gt("Clear cache for {environment}?", { environment: label }),
-      message: gt(
-        "This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.",
-      ),
-      confirmText: gt("Clear Cache"),
+      title: gt`Clear cache for ${{ environment: label }}?`,
+      message: gt`This removes offline threads, server metadata, and cached branches for this environment. The saved connection and credentials stay intact.`,
+      confirmText: gt`Clear Cache`,
       destructive: true,
       onConfirm: () =>
         clearCache({ type: "environment", environmentId: environment.environmentId }),
@@ -84,18 +82,16 @@ export function SettingsClientStorageRouteScreen() {
 
   const confirmClearAll = () => {
     Dialog.confirm({
-      title: gt("Clear all client caches?"),
-      message: gt(
-        "This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.",
-      ),
-      confirmText: gt("Clear All Caches"),
+      title: gt`Clear all client caches?`,
+      message: gt`This removes offline data for every environment. Connections, credentials, account data, and app preferences stay intact.`,
+      confirmText: gt`Clear All Caches`,
       destructive: true,
       onConfirm: () => clearCache({ type: "all" }),
     });
   };
 
   return (
-    <SettingsScreen title={gt("Client Storage")}>
+    <SettingsScreen title={gt`Client Storage`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -103,63 +99,57 @@ export function SettingsClientStorageRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        <SettingsSection title={gt("Subway Mode")}>
+        <SettingsSection title={gt`Subway Mode`}>
           {lastSync ? (
             <View className="gap-1 border-b border-border-subtle px-4 py-3">
               <Text className="text-sm font-medium text-foreground">
-                {gt("Last sync · {date}", { date: syncTimeFormat.format(lastSync.completedAt) })}
+                {gt`Last sync · ${{ date: syncTimeFormat.format(lastSync.completedAt) }}`}
               </Text>
               <Text className="text-sm text-foreground-muted">
-                {gt("{updated} updated · {ready} ready for offline use · {missing} unavailable", {
-                  updated: lastSync.updated,
-                  ready: lastSync.ready,
-                  missing: lastSync.missing,
-                })}
+                {gt`${{ updated: lastSync.updated }} updated · ${{ ready: lastSync.ready }} ready for offline use · ${{ missing: lastSync.missing }} unavailable`}
               </Text>
               {lastSync.unavailableEnvironments > 0 ? (
                 <Text className="text-sm text-foreground-muted">
-                  {gt("Some environments could not be downloaded.")}
+                  {gt`Some environments could not be downloaded.`}
                 </Text>
               ) : null}
             </View>
           ) : null}
           <SettingsActionRow
             icon="clock"
-            label={gt("Download last 3 hours")}
-            description={gt("Save recent messages from threads updated in the last 3 hours.")}
+            label={gt`Download last 3 hours`}
+            description={gt`Save recent messages from threads updated in the last 3 hours.`}
             disabled={!connected || isClearing || downloading}
             onPress={() => downloadOfflineThreads({ scope: "last-3-hours" })}
           />
           <SettingsActionRow
             icon="clock"
-            label={gt("Download recent threads")}
-            description={gt("Save recent messages from threads updated in the last 7 days.")}
+            label={gt`Download recent threads`}
+            description={gt`Save recent messages from threads updated in the last 7 days.`}
             disabled={!connected || isClearing || downloading}
             onPress={() => downloadOfflineThreads({ scope: "recent" })}
           />
           <SettingsActionRow
             icon="arrow.down.circle"
-            label={gt("Download all threads")}
-            description={gt("Save recent messages in each thread, including archived threads.")}
+            label={gt`Download all threads`}
+            description={gt`Save recent messages in each thread, including archived threads.`}
             disabled={!connected || isClearing || downloading}
             onPress={() => downloadOfflineThreads({ scope: "all" })}
           />
           {downloading ? (
-            <Text className="px-4 pb-3 text-sm text-foreground-muted">{gt("Downloading…")}</Text>
+            <Text className="px-4 pb-3 text-sm text-foreground-muted">{gt`Downloading…`}</Text>
           ) : AsyncResult.isFailure(downloadResult) ? (
             <Text className="px-4 pb-3 text-sm text-danger-foreground">
-              {gt("Could not finish downloading threads. Try again while connected.")}
+              {gt`Could not finish downloading threads. Try again while connected.`}
             </Text>
           ) : null}
         </SettingsSection>
-        <SettingsSection title={gt("Offline threads")}>
+        <SettingsSection title={gt`Offline threads`}>
           <SettingsSwitchRow
             icon="wifi"
             tapRow
-            label={gt("Auto-refresh on Wi-Fi")}
-            subtitle={gt(
-              "Updates offline threads while the app is open on Wi-Fi. Manual downloads also work over cellular.",
-            )}
+            label={gt`Auto-refresh on Wi-Fi`}
+            subtitle={gt`Updates offline threads while the app is open on Wi-Fi. Manual downloads also work over cellular.`}
             disabled={!AsyncResult.isSuccess(preferences)}
             value={
               AsyncResult.isSuccess(preferences) &&
@@ -170,7 +160,7 @@ export function SettingsClientStorageRouteScreen() {
             }}
           />
         </SettingsSection>
-        <SettingsSection title={gt("Environment caches")}>
+        <SettingsSection title={gt`Environment caches`}>
           {AsyncResult.isFailure(summaryResult) ? (
             <View className="items-center gap-2 px-6 py-8">
               <SymbolView
@@ -231,13 +221,13 @@ export function SettingsClientStorageRouteScreen() {
         </SettingsSection>
 
         <View className="gap-3">
-          <SettingsSection title={gt("Actions")}>
+          <SettingsSection title={gt`Actions`}>
             <SettingsActionRow
               icon="trash"
               label={
                 summary
-                  ? gt("Clear {size}", { size: formatBytes(summary.payloadBytes) })
-                  : gt("Clear caches")
+                  ? gt`Clear ${{ size: formatBytes(summary.payloadBytes) }}`
+                  : gt`Clear caches`
               }
               tone="danger"
               disabled={isClearing || downloading || !summary || summary.recordCount === 0}
@@ -276,9 +266,7 @@ function CacheEnvironmentRow(props: {
       <SettingsActionRow
         icon={ENVIRONMENT_MACHINE_SYMBOLS[props.machine]}
         label={props.environmentLabel}
-        description={gt("Clear {size} of cached data", {
-          size: formatBytes(props.environment.payloadBytes),
-        })}
+        description={gt`Clear ${{ size: formatBytes(props.environment.payloadBytes) }} of cached data`}
         tone="danger"
         disabled={props.disabled}
         onPress={props.onClear}

@@ -1,0 +1,205 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  type EnvironmentId,
+  type OrchestrationV2ProjectedTurnItem,
+  sessionThreadTag,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  closedLaneUndo,
+  hasEmailFence,
+  hasMarkdownTable,
+  laneSlotCount,
+  lanesThatLeft,
+  listSessionLaneThreads,
+  pickLaneArtifact,
+  pinnedCardSummary,
+  splitLanes,
+  visibleLaneCount,
+} from "./sessionMode.logic";
+
+const ENV = "env-a" as EnvironmentId;
+const coordinator = scopeThreadRef(ENV, "coord" as ThreadId);
+const tag = sessionThreadTag("coord");
+
+function thread(
+  id: string,
+  overrides: Partial<{
+    environmentId: EnvironmentId;
+    createdAt: string;
+    archivedAt: string | null;
+    deletedAt: string | null;
+    settledOverride: "settled" | "active" | null;
+    tags: ReadonlyArray<string>;
+  }> = {},
+) {
+  return {
+    environmentId: overrides.environmentId ?? ENV,
+    id: id as ThreadId,
+    createdAt: overrides.createdAt ?? "2026-11-28T12:00:00.000Z",
+    archivedAt: overrides.archivedAt ?? null,
+    deletedAt: overrides.deletedAt ?? null,
+    settledOverride: overrides.settledOverride ?? null,
+    source: { tags: overrides.tags ?? [tag] },
+  };
+}
+
+describe("listSessionLaneThreads", () => {
+  it("lists the session's open lanes oldest first", () => {
+    const lanes = listSessionLaneThreads(
+      [
+        thread("late", { createdAt: "2026-11-28T12:05:00.000Z" }),
+        thread("early", { createdAt: "2026-11-28T12:01:00.000Z" }),
+        thread("b-tie", { createdAt: "2026-11-28T12:03:00.000Z" }),
+        thread("a-tie", { createdAt: "2026-11-28T12:03:00.000Z" }),
+        thread("settled", { settledOverride: "settled" }),
+        thread("active", { settledOverride: "active", createdAt: "2026-11-28T12:06:00.000Z" }),
+        thread("archived", { archivedAt: "2026-11-28T12:07:00.000Z" }),
+        thread("deleted", { deletedAt: "2026-11-28T12:07:00.000Z" }),
+        thread("untagged", { tags: [] }),
+        thread("other-session", { tags: [sessionThreadTag("other")] }),
+        thread("other-env", { environmentId: "env-b" as EnvironmentId }),
+        thread("coord"),
+      ],
+      coordinator,
+    );
+    expect(lanes.map((lane) => lane.id)).toEqual(["early", "a-tie", "b-tie", "late", "active"]);
+  });
+});
+
+describe("visibleLaneCount", () => {
+  it("fits lanes of the minimum width, one to three", () => {
+    expect(visibleLaneCount(null)).toBe(3);
+    expect(visibleLaneCount(200)).toBe(1);
+    expect(visibleLaneCount(700)).toBe(2);
+    expect(visibleLaneCount(5000)).toBe(3);
+  });
+});
+
+describe("laneSlotCount", () => {
+  it("gives the tab strip room only when lanes overflow", () => {
+    expect(laneSlotCount(2, 700, "desktop")).toBe(2);
+    expect(laneSlotCount(3, 1020, "desktop")).toBe(3);
+    expect(laneSlotCount(4, 1020, "desktop")).toBe(2);
+    expect(laneSlotCount(4, null, "desktop")).toBe(3);
+  });
+});
+
+describe("pinnedCardSummary", () => {
+  it("uses the email's subject", () => {
+    expect(
+      pinnedCardSummary('Draft:\n\n```email\n{"to": "a@b.c", "subject": "Re: Mailers"}\n```'),
+    ).toBe("Re: Mailers");
+    expect(pinnedCardSummary("```email\nTo: a@b.c\nSubject: Samples\n\nHi\n```")).toBe("Samples");
+  });
+
+  it("falls back to the first line of prose without markdown", () => {
+    expect(pinnedCardSummary("## **Acme** · mailers\n\nMore")).toBe("Acme · mailers");
+    expect(pinnedCardSummary("\n- `Nudge` Tatiana")).toBe("Nudge Tatiana");
+    expect(pinnedCardSummary("| # | Item |\n| --- | --- |\n| 1 | Acme |")).toBe("# · Item");
+    expect(pinnedCardSummary("```json\n{}\n```")).toBeNull();
+  });
+});
+
+describe("splitLanes", () => {
+  const lanes = ["a", "b", "c", "d", "e"].map((key) => ({ key }));
+  const keys = (list: ReadonlyArray<{ key: string }>) => list.map((lane) => lane.key);
+
+  it("shows the first lanes and keeps the rest waiting", () => {
+    const split = splitLanes(lanes, 3, null);
+    expect(keys(split.visible)).toEqual(["a", "b", "c"]);
+    expect(keys(split.waiting)).toEqual(["d", "e"]);
+  });
+
+  it("swaps a promoted tab into the last visible slot", () => {
+    const split = splitLanes(lanes, 3, "e");
+    expect(keys(split.visible)).toEqual(["a", "b", "e"]);
+    expect(keys(split.waiting)).toEqual(["c", "d"]);
+  });
+
+  it("ignores a promoted lane that is visible or gone", () => {
+    expect(keys(splitLanes(lanes, 3, "b").visible)).toEqual(["a", "b", "c"]);
+    expect(keys(splitLanes(lanes, 3, "gone").visible)).toEqual(["a", "b", "c"]);
+    expect(keys(splitLanes(lanes.slice(0, 2), 3, null).waiting)).toEqual([]);
+  });
+});
+
+describe("lanesThatLeft", () => {
+  it("returns the lanes the next list dropped", () => {
+    expect(
+      lanesThatLeft([{ key: "a" }, { key: "b" }, { key: "c" }], [{ key: "c" }, { key: "d" }]),
+    ).toEqual([{ key: "a" }, { key: "b" }]);
+  });
+});
+
+describe("closedLaneUndo", () => {
+  it("wakes a settled lane and restores an archived or unloaded one", () => {
+    const open = { archivedAt: null, deletedAt: null, settledOverride: null };
+    expect(closedLaneUndo({ ...open, settledOverride: "settled" })).toBe("unsettle");
+    expect(closedLaneUndo({ ...open, archivedAt: "2026-11-28T12:00:00.000Z" })).toBe("unarchive");
+    expect(closedLaneUndo(null)).toBe("unarchive");
+    expect(closedLaneUndo({ ...open, deletedAt: "2026-11-28T12:00:00.000Z" })).toBeNull();
+    expect(closedLaneUndo(open)).toBeNull();
+  });
+});
+
+describe("markdown detection", () => {
+  it("finds a GFM table outside code fences", () => {
+    expect(hasMarkdownTable("Plate:\n\n| # | Item |\n| --- | :---: |\n| 1 | Acme |")).toBe(true);
+    expect(hasMarkdownTable("a | b\n--- | ---\n1 | 2")).toBe(true);
+    expect(hasMarkdownTable("Title | here\n---")).toBe(false);
+    expect(hasMarkdownTable("```md\n| a | b |\n| - | - |\n```")).toBe(false);
+    expect(hasMarkdownTable("No table, just a | pipe.")).toBe(false);
+  });
+
+  it("finds an email fence", () => {
+    expect(hasEmailFence('Draft:\n\n```email\n{"to": "a@b.c"}\n```')).toBe(true);
+    expect(hasEmailFence("~~~ Email\nTo: a@b.c\n~~~")).toBe(true);
+    expect(hasEmailFence("```json\n{}\n```\n> quoted email")).toBe(false);
+    expect(hasEmailFence("````md\n```email\n```\n````")).toBe(false);
+  });
+});
+
+describe("pickLaneArtifact", () => {
+  let next = 0;
+  const reply = (text: string, extra: Record<string, unknown> = {}) =>
+    ({
+      item: { type: "assistant_message", id: `item-${next++}`, text, ...extra },
+    }) as unknown as OrchestrationV2ProjectedTurnItem;
+  const user = (text: string) =>
+    ({
+      item: { type: "user_message", id: `item-${next++}`, text },
+    }) as unknown as OrchestrationV2ProjectedTurnItem;
+  const table = "| # | Item |\n| --- | --- |\n| 1 | Acme |";
+  const card = '```email\n{"to": "a@b.c", "subject": "Hi"}\n```';
+
+  it("pins the newest plate table, not a newer reply without one", () => {
+    const old = reply(table);
+    const refreshed = reply(`Updated\n\n${table}`);
+    expect(pickLaneArtifact([old, user("refresh"), refreshed], "plate")).toBe(refreshed.item);
+    expect(pickLaneArtifact([old, user("drop 4"), reply("Dropped.")], "plate")).toBe(old.item);
+    expect(pickLaneArtifact([user("hi"), reply("No table yet.")], "plate")).toBeNull();
+  });
+
+  it("pins the newest email card, else the newest reply", () => {
+    const first = reply(card);
+    const revised = reply(`Revised\n\n${card}`);
+    const context = reply("Here is the email you're replying to:\n\n> Hi Yan");
+    expect(pickLaneArtifact([first, revised, context], "item")).toBe(revised.item);
+    const plain = reply("Situation and plan.");
+    expect(pickLaneArtifact([user("go"), plain], "item")).toBe(plain.item);
+    expect(pickLaneArtifact([user("go")], "item")).toBeNull();
+  });
+
+  it("skips commentary and delivered notes", () => {
+    const answer = reply("The answer.");
+    expect(
+      pickLaneArtifact(
+        [answer, reply(card, { phase: "commentary" }), reply("note", { delivery: "async" })],
+        "item",
+      ),
+    ).toBe(answer.item);
+  });
+});

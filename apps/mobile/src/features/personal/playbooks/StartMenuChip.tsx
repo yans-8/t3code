@@ -66,14 +66,14 @@ export function StartMenuChip(props: {
   const environmentCount = new Set(presets.map((entry) => entry.environmentId)).size;
   const actions = useMemo<MenuAction[]>(
     () => [
-      { id: "new-thread", title: gt("New thread"), image: "square.and.pencil" },
+      { id: "new-thread", title: gt`New thread`, image: "square.and.pencil" },
       ...(PERSONAL_SHELL
         ? [
-            { id: "new-folder", title: gt("New folder…"), image: "folder.badge.plus" },
+            { id: "new-folder", title: gt`New folder…`, image: "folder.badge.plus" },
             {
               id: "tidy-threads",
-              title: gt("Tidy threads"),
-              subtitle: gt("Starts a review thread"),
+              title: gt`Tidy threads`,
+              subtitle: gt`Starts a review thread`,
               image: "paintbrush",
             },
           ]
@@ -82,12 +82,12 @@ export function StartMenuChip(props: {
         ? [
             {
               id: "playbooks",
-              title: gt("Playbooks"),
+              title: gt`Playbooks`,
               displayInline: true,
               subactions: playbooks.map((playbook): MenuAction => ({
                 id: `playbook:${playbook.id}`,
                 title: playbook.name,
-                subtitle: playbook.send ? gt("Sends right away") : gt("Fills the message"),
+                subtitle: playbook.send ? gt`Sends right away` : gt`Fills the message`,
                 image: "bolt.circle",
               })),
             } satisfies MenuAction,
@@ -97,7 +97,7 @@ export function StartMenuChip(props: {
         ? [
             {
               id: "presets",
-              title: gt("New thread with preset"),
+              title: gt`New thread with preset`,
               image: "slider.horizontal.3",
               ...(presets.length <= 4 ? { displayInline: true } : {}),
               subactions: presets.map((entry, index): MenuAction => ({
@@ -150,17 +150,17 @@ export function StartMenuChip(props: {
 
   return (
     <Menu
-      title={gt("Start")}
+      title={gt`Start`}
       actions={actions}
       onPressAction={({ nativeEvent }) => select(nativeEvent.event)}
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Start a thread, a playbook or a preset")}
+        accessibilityLabel={gt`Start a thread, a playbook or a preset`}
         hitSlop={6}
       >
         <Chip
-          label={gt("Start")}
+          label={gt`Start`}
           icon="plus"
           trailingIcon="chevron.down"
           glass

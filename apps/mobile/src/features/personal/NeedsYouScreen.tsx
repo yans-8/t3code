@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import * as Haptics from "../../lib/appHaptics";
 import { AsyncResult } from "effect/reactivity";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, type ScrollViewInstance, View } from "react-native";
 
@@ -65,10 +66,10 @@ function HostAvailability({
   }
   const state =
     host.connectionState === "connected"
-      ? gt("Syncing…")
+      ? gt`Syncing…`
       : host.connectionState === "connecting" || host.connectionState === "reconnecting"
-        ? gt("Reconnecting…")
-        : gt("Not connected");
+        ? gt`Reconnecting…`
+        : gt`Not connected`;
   return (
     <View className="gap-1">
       <Text textRole="footnote" className="text-foreground">
@@ -76,20 +77,20 @@ function HostAvailability({
       </Text>
       {snapshot !== null ? (
         <Text textRole="footnote">
-          {gt("Last snapshot {time}", { time: new Date(snapshot).toLocaleString() })}
+          {gt`Last snapshot ${{ time: new Date(snapshot).toLocaleString() }}`}
         </Text>
       ) : null}
       {host.connectionState !== "connected" ? (
         <Button
-          label={gt("Retry")}
-          accessibilityLabel={gt("Retry {environment}", { environment: label })}
+          label={gt`Retry`}
+          accessibilityLabel={gt`Retry ${{ environment: label }}`}
           loading={retryState === "requesting"}
           onPress={() => void handleRetry()}
         />
       ) : null}
       {retryState === "requested" || retryState === "failed" ? (
         <Text accessibilityRole="alert" textRole="footnote">
-          {retryState === "requested" ? gt("Retry requested.") : gt("Could not retry. Try again.")}
+          {retryState === "requested" ? gt`Retry requested.` : gt`Could not retry. Try again.`}
         </Text>
       ) : null}
     </View>
@@ -120,7 +121,7 @@ function OfflineDrafts({
         return (
           <Button
             key={scopedThreadKey(ref)}
-            label={gt("Open saved draft · {thread}", { thread: shell.title })}
+            label={gt`Open saved draft · ${{ thread: shell.title }}`}
             onPress={() => openThreadDetail(ref)}
           />
         );
@@ -143,6 +144,8 @@ export function NeedsYouScreen() {
   const contentTopInset = useContentTopInset();
   const workspace = useWorkspaceTabs();
   const bottomClearance = workspace?.bottomClearance ?? 0;
+  // The machine load pill reports how far above the bottom the list must end to stay clear of it.
+  const [noticeClearance, setNoticeClearance] = useState(0);
   const reselectRevision = workspace?.reselectRevision ?? 0;
   const selectedTab = workspace?.state.selectedTab;
   const settingsOpen = workspace?.settingsOpen ?? false;
@@ -213,11 +216,8 @@ export function NeedsYouScreen() {
           <Text className="min-w-0 shrink text-sm font-t3-semibold text-foreground-muted">
             {workspaceConnectionStatusPresentation(workspaceState, m)?.label ??
               (pendingHosts.length
-                ? gt(
-                    "{count, plural, one {{count} environment disconnected} other {{count} environments disconnected}}",
-                    { count: pendingHosts.length },
-                  )
-                : gt("Syncing…"))}
+                ? gt`${plural({ count: pendingHosts.length }, { one: part`${{ count: pendingHosts.length }} environment disconnected`, other: part`${{ count: pendingHosts.length }} environments disconnected` })}`
+                : gt`Syncing…`)}
           </Text>
           <SymbolView
             name={showHosts ? "chevron.up" : "chevron.down"}
@@ -235,12 +235,12 @@ export function NeedsYouScreen() {
               />
             ))}
             <Button
-              label={gt("Environments")}
+              label={gt`Environments`}
               onPress={() => openSettings(navigation, "SettingsEnvironments")}
             />
             {isOfflineOrDisconnected ? (
               <Button
-                label={gt("Subway Mode")}
+                label={gt`Subway Mode`}
                 onPress={() => openSettings(navigation, "SettingsClientStorage")}
               />
             ) : null}
@@ -253,19 +253,19 @@ export function NeedsYouScreen() {
       !workspaceState.hasConnections ? (
         <EmptyState
           variant="plain"
-          title={gt("No environments connected")}
-          detail={gt("Add an environment to see threads waiting on you.")}
-          actionLabel={gt("Add environment")}
+          title={gt`No environments connected`}
+          detail={gt`Add an environment to see threads waiting on you.`}
+          actionLabel={gt`Add environment`}
           onAction={() => openSettings(navigation, "SettingsEnvironmentNew")}
         />
       ) : (
         <EmptyState
           variant="plain"
           title={
-            workspaceState.networkStatus === "offline" ? gt("You are offline") : gt("Not connected")
+            workspaceState.networkStatus === "offline" ? gt`You are offline` : gt`Not connected`
           }
-          detail={workspaceState.connectionError ?? gt("Reconnect to see threads waiting on you.")}
-          actionLabel={gt("Environments")}
+          detail={workspaceState.connectionError ?? gt`Reconnect to see threads waiting on you.`}
+          actionLabel={gt`Environments`}
           onAction={() => openSettings(navigation, "SettingsEnvironments")}
         />
       )
@@ -283,7 +283,7 @@ export function NeedsYouScreen() {
         contentInsetAdjustmentBehavior="never"
         contentInset={{ top: contentTopInset }}
         contentOffset={{ x: 0, y: -contentTopInset }}
-        contentContainerStyle={{ paddingBottom: bottomClearance + 16 }}
+        contentContainerStyle={{ paddingBottom: Math.max(noticeClearance, bottomClearance + 16) }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} />
         }
@@ -305,7 +305,7 @@ export function NeedsYouScreen() {
               <OfflineDrafts hosts={statusHosts} visible={visible} />
               <View className="px-5 py-2">
                 <Button
-                  label={gt("Open saved threads and drafts")}
+                  label={gt`Open saved threads and drafts`}
                   onPress={() => workspace?.dispatch({ type: "select", tab: "threads" })}
                 />
               </View>
@@ -314,7 +314,18 @@ export function NeedsYouScreen() {
           {queue.length === 0 ? emptyContent : null}
         </View>
       </ScreenScrollView>
-      <ThreadUndoNotice visible={visible} />
+      <ThreadUndoNotice
+        visible={visible}
+        onOpenThread={(target) =>
+          openThreadDetail(
+            scopeThreadRef(
+              EnvironmentId.make(target.environmentId),
+              ThreadId.make(target.threadId),
+            ),
+          )
+        }
+        onClearanceChange={setNoticeClearance}
+      />
     </>
   );
 }

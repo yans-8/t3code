@@ -1,12 +1,5 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem, ThreadFolder, ThreadMenuLayout } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  MOVE_TO_NEW_FOLDER_ID,
-  MOVE_TO_NO_FOLDER_ID,
-  moveToFolderItemId,
-  type MoveToFolderMenuId,
-  type MoveToFolderMenuState,
-} from "@t3tools/client-runtime/state/thread-folders";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -34,6 +27,8 @@ export type ThreadActionMenuId =
   | "regenerate-title"
   | "mark-unread"
   | "share-guest"
+  | "move-workspace"
+  | "continue-elsewhere"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -42,6 +37,20 @@ export type ThreadActionMenuId =
   | "archive"
   | "delete"
   | "customize-menu";
+
+export type MoveToFolderMenuId = "move-to-folder" | `move-to-folder:${string}`;
+
+const MOVE_TO_FOLDER_PREFIX = "move-to-folder:";
+const NEW_FOLDER_ID = `${MOVE_TO_FOLDER_PREFIX}new` as const;
+const NO_FOLDER_ID = `${MOVE_TO_FOLDER_PREFIX}none` as const;
+
+export interface MoveToFolderMenuState {
+  readonly folders: ReadonlyArray<ThreadFolder>;
+  /** The one folder every target is in, checked in the menu; null when none or mixed. */
+  readonly currentFolderId: string | null;
+  /** Whether any target is in a folder, so "Remove from folder" has something to do. */
+  readonly anyInFolder: boolean;
+}
 
 export function buildMoveToFolderMenuItem(
   state: MoveToFolderMenuState,
@@ -54,21 +63,34 @@ export function buildMoveToFolderMenuItem(
     icon: "folder",
     children: [
       ...state.folders.map((folder) => ({
-        id: moveToFolderItemId(folder.id),
+        id: `${MOVE_TO_FOLDER_PREFIX}${folder.id}` as const,
         label: folder.name,
         checked: folder.id === state.currentFolderId,
       })),
       {
-        id: MOVE_TO_NEW_FOLDER_ID,
+        id: NEW_FOLDER_ID,
         label: resolve(msg("New folder…")),
         icon: "folder-plus",
         separatorBefore: state.folders.length > 0,
       },
       ...(state.anyInFolder
-        ? [{ id: MOVE_TO_NO_FOLDER_ID, label: resolve(msg("Remove from folder")) }]
+        ? [{ id: NO_FOLDER_ID, label: resolve(msg("Remove from folder")) }]
         : []),
     ],
   };
+}
+
+export type MoveToFolderChoice =
+  | { readonly kind: "folder"; readonly folderId: string }
+  | { readonly kind: "new" }
+  | { readonly kind: "none" };
+
+export function parseMoveToFolderChoice(id: string): MoveToFolderChoice | null {
+  if (id === NEW_FOLDER_ID) return { kind: "new" };
+  if (id === NO_FOLDER_ID) return { kind: "none" };
+  if (!id.startsWith(MOVE_TO_FOLDER_PREFIX)) return null;
+  const folderId = id.slice(MOVE_TO_FOLDER_PREFIX.length);
+  return folderId.length === 0 ? null : { kind: "folder", folderId };
 }
 
 export type DraftActionMenuId =
@@ -89,7 +111,7 @@ export function buildDraftActionMenuItems(
   return [
     {
       id: "copy",
-      label: resolve(msg("Copy", { $context: "submenu of things to copy" })),
+      label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
       icon: "copy",
       disabled: !options.hasPath && !options.hasBranch,
       children: [
@@ -97,7 +119,7 @@ export function buildDraftActionMenuItems(
           ? [
               {
                 id: "copy-path" as const,
-                label: resolve(msg("Path", { $context: "copy the file path" })),
+                label: resolve(msg({ context: "copy the file path" })`Path`),
                 icon: "folder",
               },
             ]
@@ -106,7 +128,7 @@ export function buildDraftActionMenuItems(
           ? [
               {
                 id: "copy-branch" as const,
-                label: resolve(msg("Branch", { $context: "copy the git branch name" })),
+                label: resolve(msg({ context: "copy the git branch name" })`Branch`),
                 icon: "git-branch",
               },
             ]
@@ -164,6 +186,9 @@ export interface ThreadActionMenuState {
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
+  /** The thread's machine offers links, this client may move threads, and no move is under way. */
+  readonly canContinueElsewhere?: boolean;
+  readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Null hides the item: the server cannot start a fork in a fresh session. */
@@ -233,7 +258,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "new-thread-on-branch" as const,
-            label: resolve(msg("New thread on {branch}", { branch: state.branch })),
+            label: resolve(msg`New thread on ${{ branch: state.branch }}`),
             icon: "message-square-plus",
           },
         ]
@@ -272,7 +297,7 @@ export function buildThreadActionMenuItems(
             ? { id: "unsnooze" as const, label: resolve(msg("Wake thread")), icon: "clock" }
             : {
                 id: "snooze" as const,
-                label: resolve(msg("Snooze", { $context: "verb, snooze the thread" })),
+                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
                 icon: "clock",
                 disabled: !state.canSnoozeNow,
                 children: [
@@ -298,7 +323,6 @@ export function buildThreadActionMenuItems(
       label: resolve(msg("Rename thread")),
       icon: "pencil",
       disabled: state.canRename === false,
-      separatorBefore: true,
     },
     ...(state.supports.titleRegeneration
       ? [
@@ -318,13 +342,34 @@ export function buildThreadActionMenuItems(
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),
+    ...(state.canMoveWorkspace
+      ? [
+          {
+            id: "move-workspace" as const,
+            label: resolve(msg("Move to project…")),
+            icon: "folder",
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canContinueElsewhere
+      ? [
+          {
+            id: "continue-elsewhere" as const,
+            label: resolve(msg("Continue on another machine…")),
+            icon: "monitor-up",
+            // A move waits for nothing: the server refuses one while a turn runs.
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
     ...(state.projectFilter
       ? [
           {
             id: "filter-by-project" as const,
             label: state.projectFilter.isActive
               ? resolve(msg("Show all projects"))
-              : resolve(msg("Filter by {project}", { project: state.projectFilter.label })),
+              : resolve(msg`Filter by ${{ project: state.projectFilter.label }}`),
             icon: "folder-tree",
           },
         ]
@@ -353,7 +398,7 @@ export function buildThreadActionMenuItems(
               },
               {
                 id: "auto-settle:disabled" as const,
-                label: resolve(msg("Never", { $context: "auto-settle never" })),
+                label: resolve(msg({ context: "auto-settle never" })`Never`),
                 checked: !state.autoSettleEnabled,
               },
             ],
@@ -362,27 +407,26 @@ export function buildThreadActionMenuItems(
       : []),
     {
       id: "copy",
-      label: resolve(msg("Copy", { $context: "submenu of things to copy" })),
+      label: resolve(msg({ context: "submenu of things to copy" })`Copy`),
       icon: "copy",
-      separatorBefore: true,
       children: [
         {
           id: "copy-path",
-          label: resolve(msg("Path", { $context: "copy the file path" })),
+          label: resolve(msg({ context: "copy the file path" })`Path`),
           icon: "folder",
         },
         ...(state.branch
           ? [
               {
                 id: "copy-branch" as const,
-                label: resolve(msg("Branch", { $context: "copy the git branch name" })),
+                label: resolve(msg({ context: "copy the git branch name" })`Branch`),
                 icon: "git-branch",
               },
             ]
           : []),
         {
           id: "copy-thread",
-          label: resolve(msg("Thread", { $context: "copy the thread contents" })),
+          label: resolve(msg({ context: "copy the thread contents" })`Thread`),
           icon: "message-square",
         },
         { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
@@ -394,18 +438,18 @@ export function buildThreadActionMenuItems(
       label: resolve(msg("Archive thread")),
       icon: "archive",
       disabled: state.isRunning,
-      separatorBefore: true,
     },
     {
       id: "delete",
-      label: resolve(msg("Delete", { $context: "verb, delete the thread" })),
+      label: resolve(msg({ context: "verb, delete the thread" })`Delete`),
       destructive: true,
       icon: "trash",
     },
   ];
+  const menu = orderDefaultThreadMenuItems(items);
   return state.canOperate
-    ? items
-    : items.map((item) =>
+    ? menu
+    : menu.map((item) =>
         threadActionRequiresOperate(item.id) &&
         !(state.canTriage === true && isThreadTriageAction(item.id))
           ? {
@@ -417,4 +461,129 @@ export function buildThreadActionMenuItems(
             }
           : item,
       );
+}
+
+const THREAD_MENU_GROUPS = [
+  ["find", "open-session-mode", "new-thread-on-branch", "continue-in-new-thread"],
+  ["rename", "regenerate-title", "pin", "settle", "snooze", "mark-unread", "move-to-folder"],
+  ["copy", "share-guest"],
+  [
+    "move-workspace",
+    "continue-elsewhere",
+    "filter-by-project",
+    "turn-into-project",
+    "project-settings",
+    "auto-settle",
+  ],
+  ["archive", "delete"],
+] as const;
+
+/** Toggled pairs, such as pin and unpin, share a customizable slot. */
+export type ThreadMenuSlot = (typeof THREAD_MENU_GROUPS)[number][number];
+
+const THREAD_MENU_SLOTS: ReadonlyArray<ThreadMenuSlot> = THREAD_MENU_GROUPS.flat();
+
+export const THREAD_MENU_SETTINGS_DESTINATION = {
+  to: "/settings/appearance",
+  hash: "thread-menu-layout",
+  hashScrollIntoView: false,
+  state: { settingsTargetHighlight: true },
+} as const;
+
+export function buildCustomizeThreadMenuItem(
+  resolve: MessageResolver = m,
+): ContextMenuItem<"customize-menu"> {
+  return {
+    id: "customize-menu",
+    label: resolve(msg("Customize menu…")),
+    icon: "settings",
+    separatorBefore: true,
+  };
+}
+
+/**
+ * Rename can be moved but never hidden. Archive and delete can be hidden: the thread row has its
+ * own archive button and the command palette keeps both (Yan, 2026-12-03).
+ */
+export const THREAD_MENU_ESSENTIAL_SLOTS: ReadonlySet<string> = new Set<ThreadMenuSlot>(["rename"]);
+
+const SLOT_BY_ITEM_ID: Readonly<Record<string, string>> = {
+  unpin: "pin",
+  unsettle: "settle",
+  unsnooze: "snooze",
+};
+
+function threadMenuSlot(id: string): string {
+  return SLOT_BY_ITEM_ID[id] ?? id;
+}
+
+function orderDefaultThreadMenuItems(
+  items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const bySlot = new Map(items.map((item) => [threadMenuSlot(item.id), item]));
+  const ordered: Array<ContextMenuItem<ThreadActionMenuId>> = [];
+  for (const slots of THREAD_MENU_GROUPS) {
+    const groupStart = ordered.length;
+    for (const slot of slots) {
+      const item = bySlot.get(slot);
+      if (item)
+        ordered.push(
+          ordered.length === groupStart && groupStart > 0
+            ? { ...item, separatorBefore: true }
+            : item,
+        );
+    }
+  }
+  return ordered;
+}
+
+/** The slots in menu order: the saved order first, then the rest in default order. */
+export function resolveThreadMenuSlotOrder(
+  layout: Pick<ThreadMenuLayout, "order">,
+): ReadonlyArray<ThreadMenuSlot> {
+  const known = new Set<string>(THREAD_MENU_SLOTS);
+  const ordered = new Set<string>();
+  for (const id of layout.order) if (known.has(id)) ordered.add(id);
+  return [
+    ...(ordered as Set<ThreadMenuSlot>),
+    ...THREAD_MENU_SLOTS.filter((slot) => !ordered.has(slot)),
+  ];
+}
+
+export function isThreadMenuSlotHidden(
+  layout: Pick<ThreadMenuLayout, "hidden">,
+  slot: string,
+): boolean {
+  return !THREAD_MENU_ESSENTIAL_SLOTS.has(slot) && layout.hidden.includes(slot);
+}
+
+/**
+ * Reorders and filters the default menu. A separator sits between neighbors that came from
+ * different default groups, so moving an item into another group's run follows that run.
+ */
+export function applyThreadMenuLayout<Id extends string>(
+  items: ReadonlyArray<ContextMenuItem<Id>>,
+  layout: ThreadMenuLayout | undefined,
+): ReadonlyArray<ContextMenuItem<Id>> {
+  if (layout === undefined || (layout.order.length === 0 && layout.hidden.length === 0)) {
+    return items;
+  }
+  let group = 0;
+  const entries = items.map((item, index) => {
+    if (index > 0 && item.separatorBefore) group += 1;
+    return { item, group, slot: threadMenuSlot(item.id) };
+  });
+  const rank = new Map(resolveThreadMenuSlotOrder(layout).map((slot, index) => [slot, index]));
+  const rankOf = (slot: string) => rank.get(slot as ThreadMenuSlot) ?? Number.MAX_SAFE_INTEGER;
+  const placed = entries
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => !isThreadMenuSlotHidden(layout, entry.slot))
+    .toSorted((a, b) => rankOf(a.entry.slot) - rankOf(b.entry.slot) || a.index - b.index)
+    .map(({ entry }) => entry);
+  return placed.map(({ item, group: itemGroup }, index) => {
+    const { separatorBefore: _separatorBefore, ...rest } = item;
+    return index > 0 && placed[index - 1]!.group !== itemGroup
+      ? { ...rest, separatorBefore: true }
+      : rest;
+  });
 }

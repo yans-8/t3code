@@ -28,7 +28,7 @@ export function ChatTableRowMenu(props: {
       actions={[
         {
           id: REPLY_ROW_ACTION,
-          title: gt("Reply quoting this row"),
+          title: gt`Reply quoting this row`,
           image: "arrowshape.turn.up.left",
         },
       ]}

@@ -55,14 +55,14 @@ export function DuoSidebarRail() {
       style={{ paddingTop: insets.top + 26 }}
     >
       <RailButton
-        accessibilityLabel={gt("Show full thread list")}
+        accessibilityLabel={gt`Show full thread list`}
         onPress={() => setMode("expanded")}
       >
         <SymbolView name="sidebar.left" size={20} tintColorClassName="accent-foreground" />
       </RailButton>
       {PERSONAL_SHELL && oldest ? (
         <RailButton
-          accessibilityLabel={gt("{count} need you. Open the oldest", { count: queue.length })}
+          accessibilityLabel={gt`${{ count: queue.length }} need you. Open the oldest`}
           onPress={() => openNeedsYouEntry(oldest)}
         >
           <View className="min-w-7 items-center justify-center rounded-full bg-warning px-1.5 py-0.5">
@@ -74,7 +74,7 @@ export function DuoSidebarRail() {
       ) : null}
       {searchTab && workspace ? (
         <RailButton
-          accessibilityLabel={gt("Search")}
+          accessibilityLabel={gt`Search`}
           onPress={() => {
             setMode("expanded");
             workspace.dispatch({ type: "search", tab: searchTab });

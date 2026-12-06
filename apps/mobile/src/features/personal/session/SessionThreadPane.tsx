@@ -355,7 +355,7 @@ function ConversationReader(props: {
           className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
         >
           <Text textRole="footnote" className="text-foreground-muted">
-            {gt("Show earlier ({count})", { count: window.earlierCount })}
+            {gt`Show earlier (${{ count: window.earlierCount }})`}
           </Text>
         </Pressable>
       ) : expanded && totalMessages > 2 ? (
@@ -365,7 +365,7 @@ function ConversationReader(props: {
           className="min-h-11 items-center justify-center rounded-xl border border-border active:opacity-70"
         >
           <Text textRole="footnote" className="text-foreground-muted">
-            {gt("Hide earlier")}
+            {gt`Hide earlier`}
           </Text>
         </Pressable>
       ) : null}
@@ -422,7 +422,7 @@ function ConversationReader(props: {
         <View className="flex-row items-center gap-2" accessibilityRole="progressbar">
           <AppActivityIndicator size="small" />
           <Text textRole="footnote" className="text-foreground-muted">
-            {gt("Working")}
+            {gt`Working`}
           </Text>
         </View>
       ) : null}

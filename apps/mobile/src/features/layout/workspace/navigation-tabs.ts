@@ -4,19 +4,17 @@ import { AsyncResult } from "effect/reactivity";
 import { Platform } from "react-native";
 import {
   NAVIGATION_TAB_LABELS,
-  navigationCustomizationAvailable,
-  resolveHiddenNavigationTabs,
+  effectiveHiddenNavigationTabs,
   enabledNavigationTabs,
   overflowNavigationTabs,
   selectedNavigationTab,
-  sharedSlotAbsentee,
   visibleNavigationTabs,
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
-import { useHostWorkspaceTabs, useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
@@ -28,8 +26,8 @@ export const WORKSPACE_TAB_LABELS = {
     ? {
         threads: PERSONAL_SHELL
           ? NAVIGATION_TAB_LABELS.threads
-          : msg("Chats", { $context: "navigation tab, list of chat threads" }),
-        pullRequests: msg("PRs", { $context: "navigation tab, pull requests" }),
+          : msg({ context: "navigation tab, list of chat threads" })`Chats`,
+        pullRequests: msg({ context: "navigation tab, pull requests" })`PRs`,
       }
     : {}),
 };
@@ -61,15 +59,10 @@ export function useNavigationTabOrder() {
 
 export function useHiddenNavigationTabs() {
   const preferences = useAtomValue(mobilePreferencesAtom);
-  const selected = useWorkspaceTabs()?.state.selectedTab ?? "threads";
+  const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   if (PERSONAL_SHELL) return [];
-  return [
-    ...(navigationCustomizationAvailable()
-      ? resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs)
-      : []),
-    sharedSlotAbsentee(selected, saved?.sharedSlotTab),
-  ];
+  return effectiveHiddenNavigationTabs(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
 }
 
 export function useEnabledNavigationTabs() {
@@ -86,9 +79,8 @@ export function useWorkspaceTabBar(): {
 } {
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
-  const workspace = useHostWorkspaceTabs();
-  const selectedTab = workspace?.state.selectedTab ?? "threads";
-  const settingsOpen = workspace?.settingsOpen ?? false;
+  const selectedTab = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
+  const settingsOpen = useWorkspaceTabControls()?.settingsOpen ?? false;
   if (PERSONAL_SHELL) {
     return {
       visible: order,

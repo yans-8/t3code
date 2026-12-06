@@ -1,5 +1,41 @@
-import { msg, useGT, useMessages } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
+import { msg, useGT, useMessages, type Msg } from "gt-react";
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  GripVerticalIcon,
+  EyeOffIcon,
+  EyeIcon,
+  SearchIcon,
+  MessageSquareIcon,
+  MessageSquarePlusIcon,
+  PinIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  FolderIcon,
+  PencilIcon,
+  RefreshCwIcon,
+  MailOpenIcon,
+  UserPlusIcon,
+  FolderTreeIcon,
+  MonitorUpIcon,
+  FolderPlusIcon,
+  TimerIcon,
+  CopyIcon,
+  SettingsIcon,
+  ArchiveIcon,
+  TrashIcon,
+} from "lucide-react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import {
@@ -7,9 +43,10 @@ import {
   resolveThreadMenuSlotOrder,
   THREAD_MENU_ESSENTIAL_SLOTS,
   type ThreadMenuSlot,
-} from "@t3tools/client-runtime/personal/thread-menu-layout";
+} from "../threadActionMenu.logic";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
+import { cn } from "~/lib/utils";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -20,20 +57,46 @@ const SLOT_LABELS = {
   "continue-in-new-thread": msg("Continue in new thread"),
   pin: msg("Pin thread"),
   settle: msg("Settle thread"),
-  snooze: msg("Snooze", { $context: "verb, snooze the thread" }),
+  snooze: msg({ context: "verb, snooze the thread" })`Snooze`,
   "move-to-folder": msg("Move to folder"),
   rename: msg("Rename thread"),
   "regenerate-title": msg("Regenerate title"),
   "mark-unread": msg("Mark unread"),
   "share-guest": msg("Share with guest"),
+  "move-workspace": msg("Move to project…"),
+  "continue-elsewhere": msg("Continue on another machine…"),
   "filter-by-project": msg("Filter by project"),
   "turn-into-project": msg("Turn into project"),
   "auto-settle": msg("Auto-settle behavior"),
-  copy: msg("Copy", { $context: "submenu of things to copy" }),
+  copy: msg({ context: "submenu of things to copy" })`Copy`,
   "project-settings": msg("Project settings"),
   archive: msg("Archive thread"),
-  delete: msg("Delete", { $context: "verb, delete the thread" }),
-} satisfies Record<ThreadMenuSlot, ReturnType<typeof msg>>;
+  delete: msg({ context: "verb, delete the thread" })`Delete`,
+} satisfies Record<ThreadMenuSlot, string | Msg>;
+
+const SLOT_ICONS = {
+  find: SearchIcon,
+  "open-session-mode": MessageSquareIcon,
+  "new-thread-on-branch": MessageSquarePlusIcon,
+  "continue-in-new-thread": MessageSquarePlusIcon,
+  pin: PinIcon,
+  settle: CircleCheckIcon,
+  snooze: ClockIcon,
+  "move-to-folder": FolderIcon,
+  rename: PencilIcon,
+  "regenerate-title": RefreshCwIcon,
+  "mark-unread": MailOpenIcon,
+  "share-guest": UserPlusIcon,
+  "move-workspace": FolderIcon,
+  "continue-elsewhere": MonitorUpIcon,
+  "filter-by-project": FolderTreeIcon,
+  "turn-into-project": FolderPlusIcon,
+  "auto-settle": TimerIcon,
+  copy: CopyIcon,
+  "project-settings": SettingsIcon,
+  archive: ArchiveIcon,
+  delete: TrashIcon,
+} satisfies Record<ThreadMenuSlot, typeof SearchIcon>;
 
 export function ThreadMenuLayoutRow() {
   const gt = useGT();
@@ -41,78 +104,179 @@ export function ThreadMenuLayoutRow() {
   const searchableSetting = useSearchableSetting();
   const layout = useClientSettings((settings) => settings.threadMenuLayout);
   const slots = resolveThreadMenuSlotOrder(layout);
+  const visible = slots.filter((slot) => !isThreadMenuSlotHidden(layout, slot));
+  const hidden = slots.filter((slot) => isThreadMenuSlotHidden(layout, slot));
   const isDefault = layout.order.length === 0 && layout.hidden.length === 0;
-
-  const move = (index: number, steps: number) => {
-    const next = [...slots];
-    const [slot] = next.splice(index, 1);
-    if (slot === undefined) return;
-    next.splice(index + steps, 0, slot);
-    updateClientSettings({ threadMenuLayout: { order: next, hidden: layout.hidden } });
-  };
-  const setShown = (slot: ThreadMenuSlot, shown: boolean) => {
-    const hidden = layout.hidden.filter((id) => id !== slot);
-    updateClientSettings({
-      threadMenuLayout: { order: layout.order, hidden: shown ? hidden : [...hidden, slot] },
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const save = (next: typeof layout) => {
+    updateClientSettings({ threadMenuLayout: next });
+    toastManager.add({
+      title: gt`Menu updated`,
+      timeout: 4000,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => updateClientSettings({ threadMenuLayout: layout }),
+      },
     });
   };
-
+  const move = (slot: ThreadMenuSlot, target: ThreadMenuSlot) => {
+    const from = slots.indexOf(slot),
+      to = slots.indexOf(target);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = [...slots];
+    next.splice(from, 1);
+    next.splice(to, 0, slot);
+    save({ order: next, hidden: layout.hidden });
+  };
+  const setShown = (slot: ThreadMenuSlot, shown: boolean) => {
+    const next = layout.hidden.filter((id) => id !== slot);
+    save({ order: layout.order, hidden: shown ? next : [...next, slot] });
+  };
+  const onDragEnd = (event: DragEndEvent) => {
+    if (event.over) move(event.active.id as ThreadMenuSlot, event.over.id as ThreadMenuSlot);
+  };
   return (
     <SettingsRow
       {...searchableSetting("thread-menu-layout")}
-      description={gt(
-        "Reorder or hide items in the thread right-click menu. Items that do not apply to a thread stay out of its menu. Rename can move but not hide. The command palette keeps every action.",
-      )}
       resetAction={
         isDefault ? null : (
           <SettingResetButton
-            ariaLabel={gt("Reset thread menu order and visibility")}
-            onClick={() => updateClientSettings({ threadMenuLayout: { order: [], hidden: [] } })}
+            ariaLabel={gt`Reset thread menu order and visibility`}
+            onClick={() => save({ order: [], hidden: [] })}
           />
         )
       }
     >
-      <ol
-        aria-label={gt("Thread menu items, top first")}
-        className="mt-3 divide-y divide-border/60 rounded-lg border border-border/60"
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToVerticalAxis]}
+        onDragEnd={onDragEnd}
       >
-        {slots.map((slot, index) => {
-          const name = m(SLOT_LABELS[slot]);
-          const essential = THREAD_MENU_ESSENTIAL_SLOTS.has(slot);
-          return (
-            <li key={slot} className="flex items-center gap-2 py-1.5 ps-3 pe-1.5">
-              <span className="w-5 text-xs tabular-nums text-muted-foreground">{index + 1}</span>
-              <span className="min-w-0 flex-1 text-sm leading-5 break-words">{name}</span>
-              <Switch
-                checked={!isThreadMenuSlotHidden(layout, slot)}
-                disabled={essential}
-                onCheckedChange={(checked) => setShown(slot, Boolean(checked))}
-                aria-label={gt("Show {name} in the menu", { name })}
+        <SortableContext items={visible} strategy={verticalListSortingStrategy}>
+          <ol
+            aria-label={gt`Thread menu items, top first`}
+            className="mt-3 max-w-md rounded-lg border border-border/60 bg-popover p-1 shadow-sm"
+          >
+            {visible.map((slot, index) => (
+              <MenuEditorRow
+                key={slot}
+                slot={slot}
+                name={m(SLOT_LABELS[slot])}
+                index={index}
+                count={visible.length}
+                onMove={(delta) => {
+                  const target = visible[index + delta];
+                  if (target) move(slot, target);
+                }}
+                onHide={() => setShown(slot, false)}
               />
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost-muted"
-                disabled={index === 0}
-                aria-label={gt("Move {name} up", { name })}
-                onClick={() => move(index, -1)}
-              >
-                <ArrowUpIcon />
-              </Button>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost-muted"
-                disabled={index === slots.length - 1}
-                aria-label={gt("Move {name} down", { name })}
-                onClick={() => move(index, 1)}
-              >
-                <ArrowDownIcon />
-              </Button>
-            </li>
-          );
-        })}
-      </ol>
+            ))}
+          </ol>
+        </SortableContext>
+      </DndContext>
+      {hidden.length > 0 && (
+        <div className="mt-4 max-w-md">
+          <p className="mb-1 text-xs font-medium text-muted-foreground">
+            {gt`Hidden items`} ({hidden.length})
+          </p>
+          <ul className="rounded-lg border border-border/60 p-1">
+            {hidden.map((slot) => {
+              const Icon = SLOT_ICONS[slot];
+              const name = m(SLOT_LABELS[slot]);
+              return (
+                <li
+                  key={slot}
+                  className="flex min-h-9 items-center gap-3 px-2 text-sm text-muted-foreground"
+                >
+                  <Icon className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1">{name}</span>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Show ${{ name }} in the menu`}
+                    onClick={() => setShown(slot, true)}
+                  >
+                    <EyeIcon />
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </SettingsRow>
+  );
+}
+
+function MenuEditorRow(props: {
+  slot: ThreadMenuSlot;
+  name: string;
+  index: number;
+  count: number;
+  onMove: (delta: number) => void;
+  onHide: () => void;
+}) {
+  const gt = useGT();
+  const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id: props.slot });
+  const Icon = SLOT_ICONS[props.slot];
+  const essential = THREAD_MENU_ESSENTIAL_SLOTS.has(props.slot);
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        "group flex min-h-9 items-center gap-2 rounded-md px-1 text-sm hover:bg-accent focus-within:bg-accent",
+        isDragging && "relative z-10 bg-popover shadow-md",
+      )}
+    >
+      <span
+        ref={setActivatorNodeRef}
+        {...listeners}
+        aria-hidden
+        className="flex size-6 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing"
+      >
+        <GripVerticalIcon className="size-4" />
+      </span>
+      <Icon className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">{props.name}</span>
+      {essential ? (
+        <span className="px-2 text-xs text-muted-foreground">{gt`Required`}</span>
+      ) : (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={gt`Hide ${{ name: props.name }} from the menu`}
+          onClick={props.onHide}
+        >
+          <EyeOffIcon />
+        </Button>
+      )}
+      <span className="flex opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost-muted"
+          disabled={props.index === 0}
+          aria-label={gt`Move ${{ name: props.name }} up`}
+          onClick={() => props.onMove(-1)}
+        >
+          <ArrowUpIcon />
+        </Button>
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost-muted"
+          disabled={props.index === props.count - 1}
+          aria-label={gt`Move ${{ name: props.name }} down`}
+          onClick={() => props.onMove(1)}
+        >
+          <ArrowDownIcon />
+        </Button>
+      </span>
+    </li>
   );
 }

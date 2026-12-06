@@ -1,7 +1,7 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveThreadTitlePresentation } from "@t3tools/shared/threadTitleIcon";
-import { useGT } from "gt-react-native";
+import { part, plural, useGT } from "gt-react-native";
 import { Fragment } from "react";
 import { Pressable, View } from "react-native";
 
@@ -22,8 +22,7 @@ function ActivityRow(props: {
   const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const gt = useGT();
   const { displayTitle, mark } = resolveThreadTitlePresentation(thread.title);
-  const projectName =
-    project === null ? null : project.isScratch ? gt("No project") : project.title;
+  const projectName = project === null ? null : project.isScratch ? gt`No project` : project.title;
   return (
     <>
       <Pressable
@@ -95,20 +94,17 @@ export function NeedsYouAllClear() {
         </View>
         <View className="min-w-0 flex-1 gap-0.5">
           <Text textRole="title" className="font-t3-bold text-foreground">
-            {gt("All caught up")}
+            {gt`All caught up`}
           </Text>
           <Text className="text-sm text-foreground-muted">
             {working.length > 0
-              ? gt(
-                  "{count, plural, one {{count} thread is still working.} other {{count} threads are still working.}}",
-                  { count: working.length },
-                )
-              : gt("No threads are waiting on you.")}
+              ? gt`${plural({ count: working.length }, { one: part`${{ count: working.length }} thread is still working.`, other: part`${{ count: working.length }} threads are still working.` })}`
+              : gt`No threads are waiting on you.`}
           </Text>
         </View>
       </View>
-      <ActivitySection heading={gt("Working now")} threads={working} working />
-      <ActivitySection heading={gt("Finished recently")} threads={finished} working={false} />
+      <ActivitySection heading={gt`Working now`} threads={working} working />
+      <ActivitySection heading={gt`Finished recently`} threads={finished} working={false} />
     </View>
   );
 }

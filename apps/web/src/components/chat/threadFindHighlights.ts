@@ -1,3 +1,4 @@
+import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
 import { findThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { THREAD_FIND_BLOCK_TAGS } from "@t3tools/shared/threadFindBlockTags";
@@ -16,7 +17,11 @@ interface ThreadFindRange {
   readonly range: Range;
 }
 
-export function collectThreadFindRanges(container: HTMLElement, query: string): ThreadFindRange[] {
+export function collectThreadFindRanges(
+  container: HTMLElement,
+  query: string,
+  tokenQuery?: string,
+): ThreadFindRange[] {
   if (query.length === 0) return [];
 
   const ranges: ThreadFindRange[] = [];
@@ -28,23 +33,56 @@ export function collectThreadFindRanges(container: HTMLElement, query: string): 
     if (!rowId) continue;
 
     let text = "";
-    let nodes: { node: Node; start: number; end: number }[] = [];
+    let nodes: { node: Node; start: number; end: number; crlf: boolean }[] = [];
+    // Each CRLF is one character in the matched text but two in the DOM node.
+    const domOffset = (entry: (typeof nodes)[number], offset: number) => {
+      let raw = offset - entry.start;
+      if (!entry.crlf) return raw;
+      const value = entry.node.nodeValue ?? "";
+      for (let index = value.indexOf("\r\n"); index !== -1 && index < raw;) {
+        raw++;
+        index = value.indexOf("\r\n", index + 2);
+      }
+      return raw;
+    };
     const flush = () => {
       let startIndex = 0;
       let endIndex = 0;
-      for (const offset of findThreadSearchOccurrences(text, query)) {
-        while (startIndex < nodes.length && nodes[startIndex]!.end <= offset) startIndex++;
+      const appendRange = (matchStart: number, matchEnd: number, primary: boolean) => {
+        while (startIndex < nodes.length && nodes[startIndex]!.end <= matchStart) startIndex++;
         if (endIndex < startIndex) endIndex = startIndex;
-        while (endIndex < nodes.length && nodes[endIndex]!.end < offset + query.length) endIndex++;
+        while (endIndex > startIndex && nodes[endIndex - 1]!.end >= matchEnd) endIndex--;
+        while (endIndex < nodes.length && nodes[endIndex]!.end < matchEnd) endIndex++;
         const start = nodes[startIndex];
         const end = nodes[endIndex];
-        if (!start || !end) continue;
+        if (!start || !end) return;
         const range = container.ownerDocument.createRange();
-        range.setStart(start.node, offset - start.start);
-        range.setEnd(end.node, offset + query.length - end.start);
-        const occurrence = occurrenceByRowId.get(rowId) ?? 0;
+        range.setStart(start.node, domOffset(start, matchStart));
+        range.setEnd(end.node, domOffset(end, matchEnd));
+        const occurrence = primary ? (occurrenceByRowId.get(rowId) ?? 0) : -1;
         ranges.push({ rowId, occurrence, range });
-        occurrenceByRowId.set(rowId, occurrence + 1);
+        if (primary) occurrenceByRowId.set(rowId, occurrence + 1);
+      };
+      const primary = findThreadSearchOccurrences(text, query);
+      if (tokenQuery) {
+        const primaryStarts = new Set(primary);
+        const secondary = findSearchTokenRanges(text, tokenQuery).filter(
+          ({ start, end }) => !(primaryStarts.has(start) && end - start === query.length),
+        );
+        let index = 0;
+        for (const { start, end } of secondary) {
+          while (primary[index] !== undefined && primary[index]! <= start) {
+            const offset = primary[index++]!;
+            appendRange(offset, offset + query.length, true);
+          }
+          appendRange(start, end, false);
+        }
+        for (; index < primary.length; index++) {
+          const offset = primary[index]!;
+          appendRange(offset, offset + query.length, true);
+        }
+      } else {
+        for (const offset of primary) appendRange(offset, offset + query.length, true);
       }
       text = "";
       nodes = [];
@@ -63,7 +101,7 @@ export function collectThreadFindRanges(container: HTMLElement, query: string): 
         const value = node.nodeValue ?? "";
         const start = text.length;
         text += inPre ? value : value.replace(/\r?\n/g, " ");
-        nodes.push({ node, start, end: text.length });
+        nodes.push({ node, start, end: text.length, crlf: !inPre && value.includes("\r\n") });
       }
       for (const child of node.childNodes) visit(child, inPre || tag === "pre");
       if (block) flush();
@@ -115,9 +153,12 @@ export function useThreadFindHighlights(input: {
   readonly query: string;
   readonly activeRowId: string | null;
   readonly activeOccurrence: number;
+  readonly tokenHighlight?: { readonly rowId: string; readonly query: string } | null;
   readonly onActiveRange: (range: Range | null) => void;
 }): void {
   const { container, query, activeRowId, activeOccurrence, onActiveRange } = input;
+  const tokenRowId = input.tokenHighlight?.rowId;
+  const tokenQuery = input.tokenHighlight?.query;
 
   const rangesRef = useRef<readonly ThreadFindRange[]>([]);
   const paintRef = useRef<ReturnType<typeof makeThreadFindHighlightPainter> | null>(null);
@@ -155,7 +196,11 @@ export function useThreadFindHighlights(input: {
             ({ range }) => !row.contains(range.startContainer) || !row.contains(range.endContainer),
           )
         ) {
-          matches = collectThreadFindRanges(row as HTMLElement, query);
+          matches = collectThreadFindRanges(
+            row as HTMLElement,
+            query,
+            row.getAttribute("data-timeline-row-id") === tokenRowId ? tokenQuery : undefined,
+          );
           cache.set(row, matches);
         }
         for (const match of matches) ranges.push(match);
@@ -221,7 +266,7 @@ export function useThreadFindHighlights(input: {
       rangesRef.current = [];
       clearHighlights();
     };
-  }, [container, query]);
+  }, [container, query, tokenRowId, tokenQuery]);
 
   // onActiveRange is read at paint time: its identity follows the caller's
   // layout inputs, and repainting the active highlight for those is wasted work.
@@ -411,6 +456,7 @@ function makeThreadFindHighlightPainter(container: HTMLElement) {
   ) => {
     rangesByRow.clear();
     for (const match of ranges) {
+      if (match.occurrence < 0) continue;
       const row = rangesByRow.get(match.rowId) ?? [];
       row[match.occurrence] = match.range;
       rangesByRow.set(match.rowId, row);

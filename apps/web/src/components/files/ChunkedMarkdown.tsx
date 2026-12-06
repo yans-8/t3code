@@ -1,17 +1,21 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import { useRef, type KeyboardEventHandler, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
+import { useGT } from "gt-react";
 
 import { normalizeMarkdownFragmentId } from "~/components/chat/markdownFragments";
 import { Spinner } from "~/components/ui/spinner";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
+import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
 import {
   buildMarkdownFootnotesSection,
   findFootnoteRefChunkIndex,
   joinMarkdownChunks,
   LARGE_MARKDOWN_CHUNK_MAX_CHARS,
+  markdownFileHeadings,
+  type MarkdownFileHeading,
   type MarkdownChunk,
   type MarkdownFootnotes,
   type MarkdownFootnotesSection,
@@ -19,6 +23,52 @@ import {
 } from "@t3tools/shared/markdownChunks";
 
 const ESTIMATED_LINE_PX = 24;
+const HEADING_SELECTOR = "h1,h2,h3,h4,h5,h6";
+const outlineCache = new WeakMap<readonly MarkdownChunk[], readonly MarkdownFileHeading[]>();
+
+function fileOutline(chunks: readonly MarkdownChunk[]) {
+  const cached = outlineCache.get(chunks);
+  if (cached) return cached;
+  const headings = markdownFileHeadings(chunks);
+  outlineCache.set(chunks, headings);
+  return headings;
+}
+
+function chunkElement(container: HTMLElement, index: number): HTMLElement | null {
+  return container.querySelector<HTMLElement>(`[data-file-markdown-chunk="${index}"]`);
+}
+
+function headingElement(container: HTMLElement, heading: MarkdownFileHeading) {
+  return chunkElement(container, heading.chunk)?.querySelectorAll<HTMLElement>(HEADING_SELECTOR)[
+    heading.ordinal
+  ];
+}
+
+export function visibleMarkdownSourceLine(
+  root: HTMLElement | null,
+  chunks: readonly MarkdownChunk[],
+): number {
+  const viewport = root?.querySelector<HTMLElement>(
+    "[data-file-markdown-reader] .scrollbar-gutter-both",
+  );
+  if (!viewport) return 1;
+  const top = viewport.getBoundingClientRect().top;
+  const outline = fileOutline(chunks);
+  let lastAbove: number | undefined;
+  for (const heading of outline) {
+    const element = headingElement(viewport, heading);
+    if (element && element.getBoundingClientRect().top <= top + 8) lastAbove = heading.line;
+  }
+  if (lastAbove !== undefined) return lastAbove;
+  let line = 1;
+  for (const [index, chunk] of chunks.entries()) {
+    const element = chunkElement(viewport, index);
+    if (element && element.getBoundingClientRect().bottom > top) return line;
+    line += chunk.lines;
+  }
+  return 1;
+}
+
 const FOOTNOTE_TARGET_ID = /^fn-\d+$/;
 const FOOTNOTE_REF_ID = /^fnref-(\d+)(?:-(\d+))?$/;
 
@@ -67,12 +117,15 @@ export function ChunkedMarkdown(props: {
   readonly relativePath: string;
   readonly threadRef: ScopedThreadRef;
   readonly workspaceMutationId: string | null;
-  readonly onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+  readonly reader?: boolean;
+  readonly outlineOpen?: boolean;
+  readonly sourceLine?: number | undefined;
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
 }) {
-  const { chunks, onTaskListChange } = props;
+  const { chunks, onTaskListChange, sourceLine } = props;
+  const gt = useGT();
   const items: ChunkItem[] = [];
   let start = 0;
   let lines = 0;
@@ -95,6 +148,52 @@ export function ChunkedMarkdown(props: {
     props.relativePath,
   );
   const saved = savedPositions.get(positionKey);
+  const outline = props.outlineOpen ? fileOutline(chunks) : null;
+  const jumpToHeading = (heading: MarkdownFileHeading) => {
+    const list = listRef.current;
+    if (!list) return;
+    const align = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      const scroller = container.querySelector<HTMLElement>(".scrollbar-gutter-both");
+      const target = headingElement(container, heading);
+      if (scroller && target) {
+        scroller.scrollTop +=
+          target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      }
+    };
+    const mounted = containerRef.current && headingElement(containerRef.current, heading);
+    if (mounted) align();
+    else
+      void list
+        .scrollToIndex({ index: heading.chunk, viewPosition: 0, animated: false })
+        .then(align);
+  };
+  const followSourceLine = useEffectEvent((lineNumber: number) => {
+    const list = listRef.current;
+    if (!list) return;
+    if (lineNumber <= 1) {
+      list.scrollToOffset({ offset: 0, animated: false });
+      return;
+    }
+    const heading = fileOutline(chunks).findLast((entry) => entry.line <= lineNumber);
+    if (heading) {
+      jumpToHeading(heading);
+      return;
+    }
+    let line = lineNumber;
+    const chunkIndex = chunks.findIndex((chunk) => {
+      if (line <= chunk.lines) return true;
+      line -= chunk.lines;
+      return false;
+    });
+    if (chunkIndex > 0)
+      void list.scrollToIndex({ index: chunkIndex, viewPosition: 0, animated: false });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Aligns the virtual list's DOM on entry to Read.
+  useLayoutEffect(() => {
+    if (sourceLine !== undefined) followSourceLine(sourceLine);
+  }, [sourceLine]);
   // The list applies its initial index once, so wait for the saved chunk to stream in.
   const awaitingSaved = props.loading && saved !== undefined && saved.index >= items.length;
   const spinner = (
@@ -161,18 +260,22 @@ export function ChunkedMarkdown(props: {
       });
   };
 
-  const extraData = props.footnotes
-    ? `${props.definitions}\0${props.footnotes.stubs}\0${props.footnotes.definitions}\0${props.footnotes.chunkRefs.map((refs) => refs.join(",")).join("|")}`
-    : props.definitions;
+  // Rows re-render only when this changes; a new workspace revision re-mints their images.
+  const extraData = `${props.workspaceMutationId ?? ""}\0${
+    props.footnotes
+      ? `${props.definitions}\0${props.footnotes.stubs}\0${props.footnotes.definitions}\0${props.footnotes.chunkRefs.map((refs) => refs.join(",")).join("|")}`
+      : props.definitions
+  }`;
 
   return (
     <div
       ref={containerRef}
       // Clicking the text focuses the preview, so Select All stays inside it.
       tabIndex={-1}
+      data-file-markdown-reader={props.reader ? "" : undefined}
       className="flex min-h-0 flex-1 flex-col outline-none"
       onClickCapture={handleFragmentClickCapture}
-      onKeyDown={props.onKeyDown}
+      onKeyDown={selectRenderedContentOnSelectAll}
       onCopy={(event) => {
         // Select All only reaches rendered pieces; copying all of it copies the whole file.
         const list = event.currentTarget.firstElementChild;
@@ -194,6 +297,28 @@ export function ChunkedMarkdown(props: {
         event.clipboardData.setData("text/plain", joinMarkdownChunks(chunks));
       }}
     >
+      {outline ? (
+        <nav
+          aria-label={gt`Document outline`}
+          className="max-h-52 shrink-0 overflow-y-auto border-b px-3 py-2"
+        >
+          {outline.length === 0 ? (
+            <p className="px-2 text-sm text-muted-foreground">{gt`No headings`}</p>
+          ) : (
+            outline.map((heading) => (
+              <button
+                key={heading.line}
+                type="button"
+                className="block min-h-7 w-full rounded px-2 py-1 text-start text-sm hover:bg-muted focus-visible:outline focus-visible:-outline-offset-1"
+                style={{ paddingInlineStart: 8 + (heading.level - 1) * 12 }}
+                onClick={() => jumpToHeading(heading)}
+              >
+                {heading.title || gt`Untitled heading`}
+              </button>
+            ))
+          )}
+        </nav>
+      ) : null}
       <LegendList<ChunkItem>
         // The panel keeps this mounted across threads; the initial index only applies on mount.
         key={positionKey}
@@ -248,7 +373,7 @@ export function ChunkedMarkdown(props: {
           }
           if (item.chunk.text.length > LARGE_MARKDOWN_CHUNK_MAX_CHARS) {
             return (
-              <div className="pb-5">
+              <div className="pb-5" data-file-markdown-chunk={item.index}>
                 {/* One block this long (a huge fence or HTML block) is too slow to parse. */}
                 <pre className="mx-auto max-w-4xl overflow-x-auto px-6 font-mono text-xs whitespace-pre">
                   {item.chunk.text}
@@ -269,7 +394,7 @@ export function ChunkedMarkdown(props: {
                 ? CHUNK_FOOTNOTES_OMIT
                 : undefined;
           return (
-            <div className="pb-5">
+            <div className="pb-5" data-file-markdown-chunk={item.index}>
               <FileMarkdownPreview
                 text={prepared.text}
                 cwd={props.cwd}

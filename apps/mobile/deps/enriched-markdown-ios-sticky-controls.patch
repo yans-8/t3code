@@ -1,4 +1,4 @@
-From e978d5c9453d3afcb8a3f270a405f938d8cd0ecb Mon Sep 17 00:00:00 2001
+From dc635da04e3141681559a804f68851c7f25bc011 Mon Sep 17 00:00:00 2001
 From: Yan Sim <yans-8@users.noreply.github.com>
 Date: Mon, 30 Nov 2026 00:03:30 -0500
 Subject: [PATCH] fix(ios): keep code actions in view while reading long fences
@@ -8,13 +8,13 @@ Subject: [PATCH] fix(ios): keep code actions in view while reading long fences
  1 file changed, 75 insertions(+), 4 deletions(-)
 
 diff --git a/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m b/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m
-index 5db8db4c..4e9ce8cd 100644
+index 246aa7de..6eca2dd4 100644
 --- a/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m
 +++ b/packages/react-native-enriched-markdown/ios/segments/ENRMCodeBlockContainerView.m
-@@ -395,6 +395,10 @@ @interface ENRMCodeBlockContainerView () <UIContextMenuInteractionDelegate, UIGe
+@@ -472,6 +472,10 @@ @interface ENRMCodeBlockContainerView () <UIContextMenuInteractionDelegate, UIGe
  @end
  #endif
-
+ 
 +#if !TARGET_OS_OSX
 +static void *ENRMCodeToolbarScrollContext = &ENRMCodeToolbarScrollContext;
 +#endif
@@ -22,19 +22,19 @@ index 5db8db4c..4e9ce8cd 100644
  @implementation ENRMCodeBlockContainerView {
    NSAttributedString *_attributedCode;
    NSString *_cachedCode;
-@@ -414,6 +418,8 @@ @implementation ENRMCodeBlockContainerView {
+@@ -491,6 +495,8 @@ @implementation ENRMCodeBlockContainerView {
    UIFont *_headerFont;
    UIButton *_copyButton;
    UIButton *_wrapButton;
 +  UIView *_toolbar;
 +  __weak UIScrollView *_conversationScrollView;
    UITapGestureRecognizer *_tapRecognizer;
- #else
-   NSFont *_headerFont;
-@@ -464,13 +470,15 @@ - (instancetype)initWithConfig:(StyleConfig *)config
+   UIView *_fillView;
+   ENRMCodeBlockHeaderLabelView *_labelView;
+@@ -543,13 +549,15 @@ - (instancetype)initWithConfig:(StyleConfig *)config
      UIContextMenuInteraction *contextMenu = [[UIContextMenuInteraction alloc] initWithDelegate:self];
      [self addInteraction:contextMenu];
-
+ 
 +    _toolbar = [[UIView alloc] init];
 +    [self addSubview:_toolbar];
      _copyButton = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -45,10 +45,10 @@ index 5db8db4c..4e9ce8cd 100644
      [_copyButton addTarget:self action:@selector(copyCodeToPasteboard) forControlEvents:UIControlEventTouchUpInside];
 -    [self addSubview:_copyButton];
 +    [_toolbar addSubview:_copyButton];
-
+ 
      _tapRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleCodeBlockTap:)];
      _tapRecognizer.delegate = self;
-@@ -565,13 +573,76 @@ - (void)layoutHeaderButton
+@@ -741,13 +749,76 @@ - (void)layoutHeaderButton
    CGFloat iconSlack = (headerH - iconWidth) / 2;
    CGFloat buttonLeft = MAX(self.bounds.size.width - [self contentInset] - headerH + iconSlack, 0);
    CGFloat buttonTop = MAX([self headerCenterY] - headerH / 2, 0);
@@ -66,7 +66,7 @@ index 5db8db4c..4e9ce8cd 100644
 +  _copyButton.frame = CGRectMake(buttonLeft, buttonTop, headerH, headerH);
  #endif
  }
-
+ 
  #if !TARGET_OS_OSX
 +- (void)updateToolbarPosition
 +{
@@ -127,7 +127,7 @@ index 5db8db4c..4e9ce8cd 100644
  - (void)setShowsWrapButton:(BOOL)showsWrapButton
  {
    if (_showsWrapButton == showsWrapButton) {
-@@ -584,7 +655,7 @@ - (void)setShowsWrapButton:(BOOL)showsWrapButton
+@@ -760,7 +831,7 @@ - (void)setShowsWrapButton:(BOOL)showsWrapButton
                                    withConfiguration:ENRMCodeBlockHeaderSymbolConfiguration(_config)]
                   forState:UIControlStateNormal];
      [_wrapButton addTarget:self action:@selector(toggleWrap) forControlEvents:UIControlEventTouchUpInside];
@@ -136,3 +136,6 @@ index 5db8db4c..4e9ce8cd 100644
      [self updateWrapButtonAppearance];
    }
    _wrapButton.hidden = !showsWrapButton;
+-- 
+2.54.0 (Apple Git-157)
+

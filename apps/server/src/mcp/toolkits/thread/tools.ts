@@ -29,11 +29,12 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+    "Pin, snooze, settle, archive, mark a thread unread, or move it to a personal sidebar folder. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. `move_to_folder` needs `folder`: a folder name (created if no folder has it, matched ignoring case) or null to take the thread out of its folder. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -47,18 +48,27 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "archive",
       "unarchive",
       "mark_unread",
+      "move_to_folder",
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
+    folder: Schema.optional(Schema.NullOr(TrimmedNonEmptyString.check(Schema.isMaxLength(64)))),
   }),
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,
     Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
+    Schema.Struct({
+      folderId: Schema.NullOr(Schema.String),
+      folderName: Schema.NullOr(Schema.String),
+      folderCreated: Schema.Boolean,
+      moved: Schema.Boolean,
+    }),
   ]),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
   dependencies: [
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
+    ServerSettings.ServerSettingsService,
     SecureRandom.SecureRandom,
   ],
 })
@@ -169,7 +179,7 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
 const ThreadTransferTool = Tool.make("t3_thread_transfer", {
   ...commandTool,
   description:
-    "Move context between threads. Omit `threadId` for this thread. fork: copy it from `sourcePoint` (default latest stable run) into a new thread with the same setup; no turn runs yet. continue: fork the latest run into a fresh session seeded with a summary, then settle the source. merge_back: merge it from `sourcePoint` into a related `targetThreadId` in the same project. status: its context transfers.",
+    "Move context between threads. Omit `threadId` for this thread. fork: copy from `sourcePoint` (default latest stable run) into a new thread with the same setup; no turn runs. continue: start a fresh session from the latest run summary; archive the source after saving project context. merge_back: copy from `sourcePoint` to a related `targetThreadId` in the same project. status: list context transfers.",
   parameters: Schema.Struct({
     action: Schema.Literals(["fork", "continue", "merge_back", "status"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
@@ -182,8 +192,14 @@ const ThreadTransferTool = Tool.make("t3_thread_transfer", {
     Schema.Struct({
       sequence: NonNegativeInt,
       targetThreadId: ThreadId,
-      sourceSettled: Schema.optional(
-        Schema.Union([Schema.Boolean, Schema.Literal("when_turn_ends")]),
+      sourceArchived: Schema.optional(Schema.Boolean),
+      contextUpdate: Schema.optional(
+        Schema.Struct({
+          status: Schema.Literals(["updated", "unchanged", "failed", "not_configured"]),
+          path: Schema.NullOr(Schema.String),
+          updatedAt: Schema.NullOr(Schema.String),
+          error: Schema.optional(Schema.String),
+        }),
       ),
     }),
     Schema.Struct({

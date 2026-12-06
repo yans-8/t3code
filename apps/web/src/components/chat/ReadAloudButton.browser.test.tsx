@@ -8,14 +8,18 @@ import { readingKeyForReply, stopReading, useIsReading } from "../../speech/read
 import { act, render } from "../../../test/render";
 import { ReadAloudButton } from "./ReadAloudButton";
 
-const speech = vi.hoisted(() => ({ texts: [] as string[], ends: [] as Array<() => void> }));
+const speech = vi.hoisted(() => ({
+  texts: [] as string[],
+  ends: [] as Array<() => void>,
+  setPaused: vi.fn(),
+}));
 
-vi.mock("../../speech/voiceConversation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../speech/voiceConversation")>()),
+vi.mock("../../speech/replySpeech", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../speech/replySpeech")>()),
   speakText: (text: string, onEnd: () => void) => {
     speech.texts.push(text);
     speech.ends.push(onEnd);
-    return () => {};
+    return Object.assign(() => {}, { setPaused: speech.setPaused });
   },
 }));
 
@@ -42,13 +46,17 @@ it("reads a reply aloud and turns into its stop button while reading", async () 
     act(() => screen.container.querySelectorAll("button")[index]!.click());
 
   await click(0);
-  expect(labels()).toEqual(["Stop reading", "Read aloud"]);
+  expect(labels()).toEqual(["Pause reading", "Stop reading", "Read aloud"]);
+  await click(0);
+  expect(labels()[0]).toBe("Resume reading");
+  await click(0);
+  expect(speech.setPaused.mock.calls).toEqual([[true], [false]]);
   expect(speech.texts).toEqual(["I fixed the bug."]);
 
-  await click(1);
-  expect(labels()).toEqual(["Read aloud", "Stop reading"]);
+  await click(2);
+  expect(labels()).toEqual(["Read aloud", "Pause reading", "Stop reading"]);
 
-  await click(1);
+  await click(2);
   expect(labels()).toEqual(["Read aloud", "Read aloud"]);
 
   await click(0);

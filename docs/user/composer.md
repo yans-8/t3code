@@ -11,7 +11,7 @@ Use the composer to send prompts, attach files, reference threads or pull reques
 
 The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed.
 
-- Disable live styling in **Settings → Chat → Rich text composer**.
+- Disable live styling, list continuation and nesting, and wrapping of selected text in **Settings → Chat → Rich text composer**.
 - Standard Markdown triggers (`- `, `1. `, `- [ ] `, `> `, `# `, `---`, and ` ``` ` + Enter) create lists, quotes, headings, rules, and code blocks.
 - In lists/quotes, `Shift+Enter` continues (or exits on an empty line), and `Tab` / `Shift+Tab` indents or outdents.
 - In code blocks, `Enter` keeps indentation, `Tab` / `Shift+Tab` indents selected lines, and closing ` ``` ` + Enter (or two blank lines) exits the block.
@@ -27,6 +27,11 @@ Files upload to the environment's machine as soon as you attach them, and all up
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
+
+In the desktop app, when the thread's environment runs on this computer, drag a
+folder onto the composer or choose **Folder…** from the attach button to add its
+path. Nothing is uploaded, so there is no size limit; the agent reads the folder
+in place.
 
 See [images and videos](#images-and-videos-in-messages) for previewing and saving media.
 
@@ -54,6 +59,10 @@ Shortcuts while a turn is running:
 
 Slash commands (such as `/compact` or `/context`) wait for the current turn to finish rather than steering into it. [Goal](#goals) commands are the exception.
 
+On web and desktop, sending while a tool approval is visible queues the message and leaves the approval pending. Use the approval controls to decide the request. **Stop run** stays available above the composer while you write a follow-up.
+
+When a rejected send and a newer draft are both present, **Retry failed message** retries the saved message in place. **Restore failed message** brings it into the composer for review and saves your current draft separately. Review delivery against the conversation before resending when T3 could not confirm delivery.
+
 ## Queue messages offline on mobile
 
 Mobile keeps local copies of draft attachments so you can preview them and queue messages offline. Uploads resume on reconnect, and drafts/queued messages survive app restarts and T3 Connect sign-out (restored when signing back into the same account).
@@ -75,17 +84,10 @@ Mobile keeps local copies of draft attachments so you can preview them and queue
 }
 ```
 
-## Compare two models
-
-In an existing thread (web and desktop), open the model picker and click **Compare with…**, then pick a model or preset; or run **Compare next message with…** from the command palette. Your next message goes to both: this thread keeps its model, and a second thread, forked from the last finished reply, runs the other model beside it in the right panel. Once a reply finishes, **Keep this reply** archives the other thread (Undo brings the comparison back).
-
-- Both threads work in the same folder, so prompts that edit files can collide.
-- When the thread has no finished reply yet, or the fork fails, the second thread starts without the earlier conversation and says so.
-
 ## Quote an assistant response
 
-- **Web and desktop**: Select text in an assistant message and click **Cite in composer**. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
-- **Mobile**: Long-press an assistant response, select text, and tap **Cite**. Tap a quote chip to edit its comment, remove it, or jump to the source message.
+- **Web and desktop**: Select text in an assistant message or an expanded proposed plan and click **Cite in composer**. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.
+- **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. Tap a quote chip to edit its comment, remove it, or jump to the source.
 - **Reply with a quote** (web and desktop): Click **Reply** beside the selection (or press `mod+alt+r`) to start your message with the selection as a Markdown `>` quote. In a table, hover a row and click its reply icon to quote that row as `Header: value` pairs.
 - **Keep a reply in view** (web and desktop): Click the pin in a reply's actions, or run **Pin last reply to side** from the command palette, to show it in the right panel while the chat scrolls on. It stays current while the agent edits it; pinning another reply replaces it.
 
@@ -93,7 +95,7 @@ Quoted text and comments count toward the message length limit and are preserved
 
 ## Recall a sent prompt
 
-Press `ArrowUp` in an empty composer to cycle backward through earlier prompts in the thread, and `ArrowDown` to move forward. Only prompt text is restored (not attachments or context chips). Editing a recalled prompt turns it into a normal draft.
+On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the thread. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with thread and machine mentions. Editing a recalled prompt turns it into a normal draft.
 
 ## Suggested next prompt
 
@@ -149,7 +151,8 @@ Type `/` for commands or `$` for skills from the selected environment and provid
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
 - When the provider reports a context limit, a ring beside the send button shows how full the context window is; hover it for token counts. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
-- To keep working with a small context, click the ring and choose **Continue in new thread** (also in the command palette and a thread's menu). The new thread starts a fresh session from a [summary of this one](./portable-handoffs.md), and this thread is settled. When a finished thread is fuller than **Settings → Chat → Suggest a new thread** (60% by default), the composer suggests it; a dismissed suggestion returns only after the context fills another 10%.
+- To keep working with a small context, click the ring and choose **Continue in new thread** (also in the command palette and a thread's menu). The new thread starts a fresh session from a [summary of this one](./portable-handoffs.md), and opens while T3 saves project context in the background. T3 tells you when it archives the original thread. If it needs a decision, it keeps the original open and lets you review the updates from the notification. When a finished thread is fuller than **Settings → Chat → Suggest a new thread** (60% by default), the composer suggests it; a dismissed suggestion returns only after the context fills another 10%.
+- In Session mode, choose **Start fresh Atlas session** to load the current Plate in a new conversation. When the Plate is ready, your open lanes move to the new session with their history and approvals, and the old coordinator is archived. If preparing the Plate fails, the old session stays open.
 
 ## Goals
 
@@ -166,12 +169,13 @@ Attached context—files, terminal excerpts, diff/file review comments, preview 
 
 - **Pull requests (`#`)**: On web and desktop, type `#` to browse recent PRs in the current repository (linked PRs appear first), type digits to match by number, or type a word to search by text.
 - **Threads (`@`)**: Type `@` and part of a thread title to reference a thread on the same server (or on a linked machine when Linked environments is enabled). You can also drag threads from the sidebar onto the composer, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand. Dropping a thread from an unlinked environment attaches a snapshot transcript file instead.
+- **Projects (`@`)**: Type `@` and part of a project name to insert its folder path. Projects on the thread's machine appear with their full paths, even outside the current workspace. This references the project folder without changing the thread's workspace; the agent's file access permissions still apply.
 - **Models (`@`)**: Type `@` and part of a model or provider name (e.g. `@opus` or `@opus:opencode`) to reference a model in your prompt (such as for delegation) without changing the thread's model.
 - **Images vs. files**: Images keep a thumbnail shelf above the composer plus optional inline chips; files live only as inline chips (deleting the last chip removes the file).
 
 ## Attached files
 
-Select any file chip in a draft or sent message to preview it (syntax-highlighted code/JSON, rendered/raw Markdown/HTML/CSV/TSV, audio playback, and ZIP folder browsing up to 50 MB). Large text files show a truncated preview—save the file to read it in full.
+Select any file chip in a draft or sent message to preview it (syntax-highlighted code/JSON, rendered/raw Markdown/HTML/CSV/TSV, audio playback, and ZIP folder browsing). Select **Load anyway** when a remote attachment exceeds the preview download limit.
 
 When a preview asks for a file password, enter it and select **Unlock**. T3 Code uses the password on your device. Web and desktop can unlock supported PDF, ZIP, Office, and OpenDocument files. The mobile app can unlock ZIP attachments, and Android can unlock PDFs. Ebooks protected by DRM need a compatible reader.
 

@@ -39,7 +39,6 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
-vi.mock("gt-react-native", () => ({ useGT: () => (text: string) => text }));
 vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));

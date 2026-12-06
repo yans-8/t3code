@@ -24,6 +24,7 @@ import { Fragment, useLayoutEffect, useState } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -39,7 +40,13 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { UsageApiGrants } from "./UsageApiGrants";
+import { limitDay } from "./UsageBarMeta";
+import { useApiGrants } from "./useApiGrants";
+import { openThreadAccountSwap } from "../ThreadAccountSwapDialog";
+import { UsageDefaultModel } from "./UsageDefaultModel";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { filterLimitPresentations, SONAM_CODEX_ACCOUNT } from "./usageLimitVisibility";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -143,20 +150,11 @@ function WindowBar({
   const summary =
     timeLeft === null
       ? resetsIn
-        ? gt("{label}: {remaining}% left, {resetsIn}", { label, remaining, resetsIn })
-        : gt("{label}: {remaining}% left", { label, remaining })
+        ? gt`${{ label }}: ${{ remaining }}% left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining }}% left`
       : resetsIn
-        ? gt("{label}: {remaining}% left, {timeLeft}% of the window left, {resetsIn}", {
-            label,
-            remaining,
-            timeLeft,
-            resetsIn,
-          })
-        : gt("{label}: {remaining}% left, {timeLeft}% of the window left", {
-            label,
-            remaining,
-            timeLeft,
-          });
+        ? gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left`;
 
   return (
     <SharedTooltipTrigger
@@ -174,8 +172,8 @@ function WindowBar({
           <div className="flex flex-col gap-0.5">
             <span className="text-foreground">
               {timeLeft !== null
-                ? gt("{remaining}% left · {timeLeft}% of the window left", { remaining, timeLeft })
-                : gt("{remaining}% left", { remaining })}
+                ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
+                : gt`${{ remaining }}% left`}
             </span>
             {timeLeft !== null ? (
               <span className="text-muted-foreground">
@@ -185,8 +183,8 @@ function WindowBar({
             {resetsAt ? (
               <span className="text-muted-foreground">
                 {resetsIn
-                  ? gt("Resets {resetsAt} · {resetsIn}", { resetsAt, resetsIn })
-                  : gt("Resets {resetsAt}", { resetsAt })}
+                  ? gt`Resets ${{ resetsAt }} · ${{ resetsIn }}`
+                  : gt`Resets ${{ resetsAt }}`}
               </span>
             ) : null}
           </div>
@@ -246,7 +244,7 @@ export function LimitWindows({
             <span className="flex min-w-0 items-center gap-2 text-xs">
               <span className="truncate text-muted-foreground">{window.label}</span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {gt("{remaining}% left", { remaining: remainingPercent(window) })}
+                {gt`${{ remaining: remainingPercent(window) }}% left`}
               </span>
             </span>
             <WindowBar color={color} window={window} now={now} />
@@ -366,7 +364,7 @@ export function ResetCredits({
               disabled={busy || !canManageProviders}
               onClick={() => confirm(choice)}
             >
-              {busy ? gt("Using…") : choice.actionLabel}
+              {busy ? gt`Using…` : choice.actionLabel}
             </Button>
           ) : null}
         </div>
@@ -387,41 +385,102 @@ export function ResetCredits({
 export function UsageLimitsSection({
   selectedEnvironmentIds,
   hiddenProviders,
+  hiddenLimits,
+  onHiddenLimitsChange,
   now,
 }: {
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
+  readonly hiddenLimits: readonly string[] | undefined;
+  readonly onHiddenLimitsChange: (keys: readonly string[]) => void;
   readonly now: number;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const gt = useGT();
+  const grants = useApiGrants(now);
+  const expiringCredits = hiddenProviders.has("codex")
+    ? []
+    : grants.flatMap(({ label, remainingUsd, endsAt, projection }) => {
+        if (!remainingUsd || endsAt === null || endsAt <= now) return [];
+        // Grant ends are calendar days; noon keeps the day in any timezone.
+        const date = limitDay(endsAt + 12 * 3_600_000);
+        // Credit on course to lapse is listed however far off its end is.
+        if (projection) {
+          return [
+            gt`${{ label }} API credit: about ${{ amount: `$${projection.unusedUsd.toFixed(0)}` }} will go unused on ${{ date }}`,
+          ];
+        }
+        if (endsAt - now > 7 * 86_400_000) return [];
+        return [
+          gt`${{ label }} API credit ${{ amount: `$${remainingUsd.toFixed(2)}` }}, ends ${{ date }}`,
+        ];
+      });
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
-  const isVisible = (driver: ServerProvider["driver"]) => !hiddenDrivers.has(driver);
-  const selected = new Map(
-    [...presentations].flatMap(([id, presentation]) => {
-      if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(id)) return [];
-      const config = presentation.serverConfig;
-      if (hiddenDrivers.size === 0 || config === null) return [[id, presentation] as const];
-      return [
-        [
-          id,
-          {
-            ...presentation,
-            serverConfig: {
-              ...config,
-              providers: config.providers.filter((provider) => isVisible(provider.driver)),
-              usageLimitSources: config.usageLimitSources?.flatMap((source) => {
-                const accounts = source.accounts.filter((account) => isVisible(account.driver));
-                return accounts.length === 0 && source.accounts.length > 0
-                  ? []
-                  : [{ ...source, accounts }];
-              }),
-            },
-          },
-        ] as const,
-      ];
-    }),
+  const selected =
+    selectedEnvironmentIds === null
+      ? presentations
+      : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
+  const [defaultEnvironmentId, defaultEnvironment] =
+    [...selected].find(
+      ([id, presentation]) => id === primaryEnvironmentId && presentation.serverConfig,
+    ) ??
+    [...selected].find(([, presentation]) => presentation.serverConfig) ??
+    [];
+  const scoped =
+    hiddenDrivers.size === 0
+      ? selected
+      : filterLimitPresentations(
+          selected,
+          (driver) => !hiddenDrivers.has(driver),
+          (_, __, kind) => kind !== "agy" || !hiddenProviders.has("antigravity"),
+        );
+  const limits = (
+    <div className="flex flex-col gap-4">
+      <UsageLimitsPooled
+        presentations={scoped}
+        now={now}
+        hiddenLimits={hiddenLimits}
+        onHiddenLimitsChange={onHiddenLimitsChange}
+        expiringCredits={expiringCredits}
+        showSpare={!defaultEnvironment?.serverConfig}
+      />
+      {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
+      {[...scoped].flatMap(([environmentId, presentation]) => {
+        const providers = presentation.serverConfig?.providers;
+        if (!providers?.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)) return [];
+        return [
+          <div key={environmentId}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openThreadAccountSwap({ environmentId, from: SONAM_CODEX_ACCOUNT })}
+            >
+              <T>Swap thread accounts</T>
+            </Button>
+          </div>,
+        ];
+      })}
+    </div>
   );
-  return <UsageLimitsPooled presentations={selected} now={now} />;
+  if (!defaultEnvironmentId || !defaultEnvironment?.serverConfig) return limits;
+  return (
+    <UsageDefaultModel
+      environmentId={defaultEnvironmentId}
+      providers={defaultEnvironment.serverConfig.providers}
+      now={now}
+      recommendationAccounts={
+        new Set(
+          (scoped.get(defaultEnvironmentId)?.serverConfig?.providers ?? []).map(
+            (provider) => provider.instanceId,
+          ),
+        )
+      }
+      environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
+    >
+      {limits}
+    </UsageDefaultModel>
+  );
 }

@@ -73,7 +73,7 @@ export function ThreadFileNavigatorPane(props: {
           ? entriesQuery.error
           : fileAccess.isPending
             ? null
-            : (fileAccess.error ?? gt("This connection cannot read host files."))
+            : (fileAccess.error ?? gt`This connection cannot read host files.`)
       }
       isPending={fileAccess.isPending || entriesQuery.isPending}
       isRefreshing={entriesQuery.isRefreshing}
@@ -93,18 +93,18 @@ export function ThreadFileNavigatorPane(props: {
   return (
     <SheetPane>
       <AppBar
-        title={gt("Files", { $context: "screen title, workspace files" })}
+        title={gt({ context: "screen title, workspace files" })`Files`}
         subtitle={props.projectName}
         menus={[searchMenu]}
         search={{
           value: searchQuery,
           onChangeText: setSearchQuery,
-          placeholder: contents ? gt("Search file contents") : gt("Search files"),
+          placeholder: contents ? gt`Search file contents` : gt`Search files`,
         }}
         refresh={
           contents
             ? undefined
-            : { accessibilityLabel: gt("Refresh files"), onPress: entriesQuery.refresh }
+            : { accessibilityLabel: gt`Refresh files`, onPress: entriesQuery.refresh }
         }
       />
       <ScreenContent insetHorizontal>

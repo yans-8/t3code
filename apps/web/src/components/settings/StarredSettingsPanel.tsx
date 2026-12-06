@@ -1,3 +1,4 @@
+import type { ClientSettings } from "@t3tools/contracts";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import { StarIcon } from "lucide-react";
@@ -7,6 +8,7 @@ import { updateClientSettings, useClientSettings } from "../../hooks/useSettings
 import { ensureLocalApi } from "../../localApi";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toggleStarredSetting } from "./SettingsDeclutter";
 import {
@@ -23,6 +25,47 @@ import {
   type SettingsSearchItem,
 } from "./settingsSearch";
 import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchItems";
+
+type ClientSettingToggle = {
+  [K in keyof ClientSettings]: ClientSettings[K] extends boolean ? K : never;
+}[keyof ClientSettings];
+
+const STARRED_TOGGLES: Readonly<Partial<Record<string, ClientSettingToggle>>> = {
+  "next-needs-you-auto-advance": "nextNeedsYouAutoAdvance",
+  "next-needs-you-button": "showNextNeedsYouButton",
+  "source-control-controls": "showSourceControlControls",
+  "hide-thread-details": "hideThreadDetails",
+  "hide-terminal-toggle": "hideTerminalToggle",
+  "hide-cyber-access": "hideCyberAccess",
+  "quick-replies": "quickRepliesEnabled",
+  "auto-continue": "autoContinueEnabled",
+  "chat-jump-acceleration": "chatJumpAcceleration",
+  "read-aloud-button": "readAloudButton",
+};
+
+function StarredToggle(props: { readonly setting: ClientSettingToggle; readonly title: string }) {
+  const checked = useClientSettings((settings) => settings[props.setting]);
+  return (
+    <Switch
+      checked={checked}
+      aria-label={props.title}
+      onCheckedChange={(value) => void updateClientSettings({ [props.setting]: value })}
+    />
+  );
+}
+
+function StarredReadingSpeed() {
+  const gt = useGT();
+  const readingSpeed = useClientSettings((settings) => settings.voiceReadingSpeed);
+  return <span className="text-xs text-muted-foreground">{gt`${{ speed: readingSpeed }}×`}</span>;
+}
+
+function StarredSettingValue(props: { readonly id: string; readonly title: string }) {
+  const toggle = STARRED_TOGGLES[props.id];
+  if (toggle !== undefined) return <StarredToggle setting={toggle} title={props.title} />;
+  if (props.id === "voice-reading-speed") return <StarredReadingSpeed />;
+  return null;
+}
 
 /** Every starred setting, by page, each with a link that jumps to its row. */
 export function StarredSettingsPanel() {
@@ -63,7 +106,7 @@ export function StarredSettingsPanel() {
             titleAction={
               hiddenPages.includes(group.to) ? (
                 <Badge variant="outline" size="sm">
-                  {gt("Hidden page")}
+                  {gt`Hidden page`}
                 </Badge>
               ) : null
             }
@@ -77,19 +120,20 @@ export function StarredSettingsPanel() {
                   status={
                     hiddenRows.includes(item.id) ? (
                       <Badge variant="outline" size="sm">
-                        {gt("Hidden", { $context: "settings search result state" })}
+                        {gt({ context: "settings search result state" })`Hidden`}
                       </Badge>
                     ) : undefined
                   }
                   control={
                     <>
+                      <StarredSettingValue id={item.id} title={title} />
                       <SharedTooltipTrigger
-                        label={gt("Unstar")}
+                        label={gt`Unstar`}
                         render={
                           <Button
                             size="icon-xs"
                             variant="ghost-muted"
-                            aria-label={gt("Unstar {title}", { title })}
+                            aria-label={gt`Unstar ${{ title }}`}
                             onClick={() => toggleStarredSetting(item.id)}
                           >
                             <StarIcon className="fill-current text-primary" />
@@ -97,7 +141,7 @@ export function StarredSettingsPanel() {
                         }
                       />
                       <Button size="xs" variant="outline" onClick={() => open(item)}>
-                        {gt("Open", { $context: "verb, jumps to a setting on its page" })}
+                        {gt({ context: "verb, jumps to a setting on its page" })`Open`}
                       </Button>
                     </>
                   }
@@ -129,7 +173,7 @@ export function SettingsDeclutterResetSection() {
   const reset = async () => {
     const confirmed = await settlePromise(() =>
       ensureLocalApi().dialogs.confirm(
-        gt("Reset starred and hidden settings? Every setting and page shows again, unstarred."),
+        gt`Reset starred and hidden settings? Every setting and page shows again, unstarred.`,
         { variant: "destructive" },
       ),
     );
@@ -142,12 +186,10 @@ export function SettingsDeclutterResetSection() {
   };
 
   return (
-    <SettingsSection id="settings-layout" title={gt("Settings layout")}>
+    <SettingsSection id="settings-layout" title={gt`Settings layout`}>
       <SettingsRow
         {...setting("reset-starred-hidden-settings")}
-        description={gt(
-          "Unstar every setting and show every hidden setting and page. Hover a setting or page to star or hide it.",
-        )}
+        description={gt`Unstar every setting and show every hidden setting and page. Hover a setting or page to star or hide it.`}
         control={
           <Button
             size="xs"
@@ -155,7 +197,7 @@ export function SettingsDeclutterResetSection() {
             disabled={nothingToReset}
             onClick={() => void reset()}
           >
-            {gt("Reset", { $context: "verb, clears stars and hidden settings" })}
+            {gt({ context: "verb, clears stars and hidden settings" })`Reset`}
           </Button>
         }
       />

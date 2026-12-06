@@ -12,6 +12,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadShells } from "../../state/threads";
 import { buildThreadRouteParams, resolveThreadRouteTarget } from "../../threadRoutes";
 import { toastManager } from "../ui/toast";
+import type { ThreadNotificationTarget } from "../ThreadNotificationCoordinator.logic";
 
 function sessionRouteParams(ref: ScopedThreadRef) {
   return { sessionEnvironmentId: ref.environmentId, sessionThreadId: ref.threadId };
@@ -32,14 +33,23 @@ export function sessionCoordinatorRefFromParams(params: {
 }
 
 /** The coordinator of the open session, or null outside session mode. */
-function readSessionCoordinatorRef(router: AnyRouter): ScopedThreadRef | null {
+export function readSessionCoordinatorRef(router: AnyRouter): ScopedThreadRef | null {
   return sessionCoordinatorRefFromParams(routeParams(router));
 }
 
-export function openSessionMode(router: AnyRouter, coordinator: ScopedThreadRef): Promise<void> {
+export function openSessionMode(
+  router: AnyRouter,
+  coordinator: ScopedThreadRef,
+  lane?: ScopedThreadRef,
+  notificationTarget?: ThreadNotificationTarget,
+): Promise<void> {
   return router.navigate({
     to: "/session/$sessionEnvironmentId/$sessionThreadId",
     params: sessionRouteParams(coordinator),
+    ...(lane === undefined ? {} : { search: { pane: scopedThreadKey(lane) } }),
+    ...(notificationTarget === undefined
+      ? {}
+      : { state: { threadNotificationTarget: notificationTarget } }),
   });
 }
 

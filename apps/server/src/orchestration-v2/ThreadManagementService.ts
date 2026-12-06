@@ -1,3 +1,12 @@
+// @effect-diagnostics runEffectInsideEffect:off -- the filesystem helper invokes a dependency-free generator callback.
+import * as ProjectStore from "./ProjectStore.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import {
+  defaultProjectContextPath,
+  updateProjectContext,
+  type ProjectContextOutcome,
+} from "./ProjectContextUpdate.ts";
 import type {
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -11,6 +20,7 @@ import type {
 } from "./ProjectionStore.ts";
 import {
   type ChatAttachment,
+  type ContinuationContextReview,
   CommandId,
   isDelegatedAppThread,
   isListedThreadLineage,
@@ -41,12 +51,14 @@ import {
   type ProviderSessionId,
   resolveProjectProviderInstanceEnabled,
   RunId,
+  sessionCoordinatorIdFromTag,
   type ScheduledTaskId,
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as Clock from "effect/Clock";
@@ -72,13 +84,18 @@ import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimit.ts";
 import { projectTurnItemForDetail } from "./WireProjection.ts";
-import { cancelledBeforeStart } from "./RestartBackgroundNote.ts";
+import { cancelledBeforeStart, latestRestartContinuation } from "./RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+
+class ProjectContextSaveError extends Schema.TaggedError<ProjectContextSaveError>()(
+  "ProjectContextSaveError",
+  { detail: Schema.String },
+) {}
 
 export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 
@@ -217,6 +234,8 @@ export interface ThreadManagementInterruptInput {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly runId?: RunId;
+  /** Target the current restart continuation of the named run. */
+  readonly followRestart?: boolean;
   readonly reason?: string;
 }
 
@@ -443,6 +462,8 @@ export interface ThreadManagementServiceShape {
     readonly itemId: TurnItemId;
   }) => Effect.Effect<OrchestrationV2GetTurnItemResult, Orchestrator.OrchestratorV2Error>;
   readonly getThreadRecords: Orchestrator.OrchestratorV2["Service"]["getThreadRecords"];
+  readonly getWorkspaceMoveBlocker: Orchestrator.OrchestratorV2["Service"]["getWorkspaceMoveBlocker"];
+  readonly hasUnsettledCheckpointCapture: Orchestrator.OrchestratorV2["Service"]["hasUnsettledCheckpointCapture"];
   readonly getThreadProjection: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2ThreadProjection, Orchestrator.OrchestratorV2Error>;
@@ -483,6 +504,7 @@ export interface ThreadManagementServiceShape {
   >;
   readonly getThreadShell: Orchestrator.OrchestratorV2["Service"]["getThreadShell"];
   readonly listAppOwnedChildThreadIds: Orchestrator.OrchestratorV2["Service"]["listAppOwnedChildThreadIds"];
+  readonly findAppOwnedTaskThreadId: Orchestrator.OrchestratorV2["Service"]["findAppOwnedTaskThreadId"];
   readonly getThreadLinkMetadata: Orchestrator.OrchestratorV2["Service"]["getThreadLinkMetadata"];
   readonly getThreadTitles: Orchestrator.OrchestratorV2["Service"]["getThreadTitles"];
   /** Omit `projectId` to list every project's threads. Side chats are never listed. */
@@ -530,12 +552,15 @@ export interface ThreadManagementServiceShape {
   >;
   /**
    * Forks the thread's latest stable point into a new thread that starts a fresh provider session
-   * from a history summary, then settles the source. A source that cannot settle stays active.
+   * from a history summary. Archives the source after saving project context.
    */
   readonly continueInNewThread: (input: {
     readonly threadId: ThreadId;
     readonly targetThreadId: ThreadId;
     readonly commandId: CommandId;
+    readonly retryContextOnly?: boolean;
+    readonly reviewProjectDestinations?: boolean;
+    readonly contextDestinations?: ReadonlyArray<ProjectId>;
     readonly title?: string;
     readonly byOwnAgent: boolean;
     readonly createdBy: OrchestrationV2Actor;
@@ -544,7 +569,9 @@ export interface ThreadManagementServiceShape {
     {
       readonly sequence: number;
       readonly targetThreadId: ThreadId;
-      readonly sourceSettled: boolean | "when_turn_ends";
+      readonly sourceArchived: boolean;
+      readonly contextUpdate: ProjectContextOutcome;
+      readonly contextReview?: ContinuationContextReview;
     },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
@@ -615,23 +642,10 @@ export function isTerminalRunStatus(
   );
 }
 
-export function latestRun(
+function latestRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs">,
 ): OrchestrationV2Run | undefined {
   return projection.runs.toSorted((left, right) => right.ordinal - left.ordinal)[0];
-}
-
-function latestRestartContinuation(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  run: OrchestrationV2Run,
-): OrchestrationV2Run {
-  let current = run;
-  for (let hops = 0; hops < runs.length; hops++) {
-    const next = runs.find((candidate) => candidate.restartContinuationOfRunId === current.id);
-    if (next === undefined) break;
-    current = next;
-  }
-  return current;
 }
 
 export function latestActiveRun(
@@ -657,12 +671,15 @@ function latestSteerableRun(
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
+const SESSION_REFILL_BATCH_WINDOW = "3 seconds";
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
 const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
 const make = Effect.gen(function* () {
+  const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+  const textGeneration = yield* Effect.serviceOption(TextGeneration.TextGeneration);
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -942,11 +959,9 @@ const make = Effect.gen(function* () {
     }
     const steerableRun = latestSteerableRun(target);
     // A fresh send, or one that asks for a result, never joins a running turn.
+    const startsNewTurn = input.freshContext === true || input.outputSchema !== undefined;
     const mode =
-      (input.freshContext || input.outputSchema !== undefined) &&
-      (input.mode === "steer" || input.mode === "restart")
-        ? "queue"
-        : input.mode;
+      startsNewTurn && (input.mode === "steer" || input.mode === "restart") ? "queue" : input.mode;
     const explicitSteer = mode === "steer" || mode === "restart";
     const missingSteeringTarget = explicitSteer && steerableRun === undefined;
     // A command receipt outlives its target turn. Dispatch validates and replays it.
@@ -961,14 +976,17 @@ const make = Effect.gen(function* () {
       OrchestrationV2Command,
       { readonly type: "message.dispatch" }
     >["dispatchMode"];
-    if ((explicitSteer || mode === "auto") && steerableRun !== undefined) {
+    if (!startsNewTurn && (explicitSteer || mode === "auto") && steerableRun !== undefined) {
       dispatchMode = {
         type: mode === "restart" ? "restart_active" : "steer_active",
         targetRunId: steerableRun.id,
       };
     } else {
       dispatchMode = {
-        type: mode === "queue" ? "queue_after_active" : "start_immediately",
+        type:
+          mode === "queue" || (startsNewTurn && steerableRun !== undefined)
+            ? "queue_after_active"
+            : "start_immediately",
       };
     }
 
@@ -1140,11 +1158,18 @@ const make = Effect.gen(function* () {
     const afterSequence = yield* orchestrator
       .getThreadEventSequence(input.threadId)
       .pipe(Effect.mapError(loadError));
-    const target = yield* getProjectThreadRecords(input, ["runs"]);
+    const readRuns = getProjectThreadRecords(
+      input,
+      ["runs"],
+      input.runId === undefined
+        ? undefined
+        : { runIds: [input.runId], includeRestartContinuations: true },
+    ).pipe(Effect.map(({ runs }) => runs));
+    const runs = yield* readRuns;
     const selectedRun =
       input.runId === undefined
-        ? latestRun(target)
-        : target.runs.find((candidate) => candidate.id === input.runId);
+        ? (latestUnheldRun(runs) ?? undefined)
+        : runs.find((candidate) => candidate.id === input.runId);
     if (input.runId !== undefined && selectedRun === undefined) {
       return yield* new ThreadManagementRunNotFoundError({
         threadId: input.threadId,
@@ -1157,14 +1182,21 @@ const make = Effect.gen(function* () {
     // A restart cuts a run and continues it as a new run. Follow that chain,
     // so a cut run is not the answer while its continuation is pending.
     // Runs per matching event and is already covered by the waitForThread span.
+    let targetRunId = selectedRun.id;
     const outcome = Effect.fnUntraced(function* (runs: ReadonlyArray<OrchestrationV2Run>) {
-      const current = runs.find((candidate) => candidate.id === selectedRun.id);
-      if (current === undefined) {
+      const found = runs.find((candidate) => candidate.id === targetRunId);
+      if (found === undefined) {
         return yield* new ThreadManagementRunNotFoundError({
           threadId: input.threadId,
-          runId: selectedRun.id,
+          runId: targetRunId,
         });
       }
+      const current =
+        input.runId === undefined && found.status === "cancelled"
+          ? (latestUnheldRun(runs.filter((candidate) => candidate.ordinal <= found.ordinal)) ??
+            found)
+          : found;
+      targetRunId = current.id;
       const run = latestRestartContinuation(runs, current);
       const pending =
         isTerminalRunStatus(run.status) && (yield* orchestrator.restartContinuationPending(run));
@@ -1212,7 +1244,7 @@ const make = Effect.gen(function* () {
       timedOut: !current.settled,
       ...(current.resultRun === undefined ? {} : { resultRun: current.resultRun }),
     });
-    const initial = yield* evaluate(target.runs);
+    const initial = yield* evaluate(runs);
     if (initial.settled) return settledResult(initial);
 
     // A declined continuation records no event, so its effect settling wakes
@@ -1244,7 +1276,8 @@ const make = Effect.gen(function* () {
           (stored) =>
             untilDelegatedWorkSettled ||
             stored.event.type !== "run.updated" ||
-            stored.event.payload.id === selectedRun.id ||
+            stored.event.payload.id === targetRunId ||
+            (input.runId === undefined && stored.event.payload.ordinal < selectedRun.ordinal) ||
             stored.event.payload.restartContinuationOfRunId !== undefined,
         ),
       ),
@@ -1252,11 +1285,7 @@ const make = Effect.gen(function* () {
         ? Stream.fromEffect(orchestrator.awaitRestartContinuation(initial.run))
         : Stream.empty,
     ).pipe(
-      Stream.mapEffect(() =>
-        getProjectThreadRecords(input, ["runs"]).pipe(
-          Effect.flatMap((current) => evaluate(current.runs)),
-        ),
-      ),
+      Stream.mapEffect(() => readRuns.pipe(Effect.flatMap(evaluate))),
       Stream.filter((current) => current.settled),
       Stream.runHead,
       Effect.timeoutOption(Duration.millis(Math.max(1, input.timeoutMs))),
@@ -1266,13 +1295,111 @@ const make = Effect.gen(function* () {
     // The run may have reached a terminal status while the timeout was
     // winning the race; the final projection read decides what actually
     // happened, so only a still-active run counts as timed out.
-    return settledResult(yield* evaluate((yield* getProjectThreadRecords(input, ["runs"])).runs));
+    return settledResult(yield* readRuns.pipe(Effect.flatMap(evaluate)));
   });
+
+  const pendingSessionRefills = new Map<string, Map<ThreadId, readonly string[]>>();
+  const sessionRefillCoordinator = (
+    thread: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "tags">,
+  ) => {
+    const coordinators = (thread.tags ?? [])
+      .map(sessionCoordinatorIdFromTag)
+      .filter((id) => id !== null && id !== "" && id !== thread.id);
+    return coordinators.length === 1 ? ThreadId.make(coordinators[0]!) : null;
+  };
+  const enqueueSessionRefill = Effect.fn("orchestrationV2.threadManagement.enqueueSessionRefill")(
+    function* (
+      lane: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "projectId" | "tags">,
+      sequence: number,
+    ) {
+      const tags = lane.tags ?? [];
+      const atlasRefs = tags.filter((tag) =>
+        /^atlas:(?:[0-9a-f-]{36}|needs_call:[0-9]+|deal-plan-batch|plate-item)$/i.test(tag),
+      );
+      if (atlasRefs.length === 0) return;
+      const coordinatorId = sessionRefillCoordinator(lane);
+      if (coordinatorId === null) return;
+      const refillKey = (id: ThreadId) => `${lane.projectId.length}:${lane.projectId}${id}`;
+      const batchKey = refillKey(coordinatorId);
+      const pending = pendingSessionRefills.get(batchKey);
+      if (pending) {
+        pending.set(lane.id, atlasRefs);
+        return;
+      }
+
+      const lanes = new Map([[lane.id, atlasRefs]]);
+      pendingSessionRefills.set(batchKey, lanes);
+      yield* Effect.gen(function* () {
+        yield* Effect.sleep(SESSION_REFILL_BATCH_WINDOW);
+        pendingSessionRefills.delete(batchKey);
+        // A continuation can move the lanes while the batch is waiting.
+        const currentBatches = new Map<ThreadId, Map<ThreadId, readonly string[]>>();
+        for (const [laneId, refs] of lanes) {
+          const current = yield* orchestrator.getThreadShell(laneId);
+          if (
+            !current ||
+            current.archivedAt !== null ||
+            current.deletedAt !== null ||
+            current.projectId !== lane.projectId
+          )
+            continue;
+          const currentId = sessionRefillCoordinator(current);
+          if (currentId === null) continue;
+          const pending = pendingSessionRefills.get(refillKey(currentId));
+          if (pending) {
+            pending.set(laneId, refs);
+            continue;
+          }
+          const batch = currentBatches.get(currentId) ?? new Map();
+          batch.set(laneId, refs);
+          currentBatches.set(currentId, batch);
+        }
+        for (const [currentId, completedLanes] of currentBatches) {
+          const coordinator = yield* orchestrator.getThreadShell(currentId);
+          if (
+            !coordinator ||
+            coordinator.projectId !== lane.projectId ||
+            coordinator.archivedAt !== null ||
+            coordinator.deletedAt !== null ||
+            coordinator.settledOverride === "settled"
+          )
+            continue;
+          const batchId = `session-refill:${currentId}:${sequence}`;
+          yield* dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`server:${batchId}`),
+            threadId: currentId,
+            messageId: MessageId.make(`message:${batchId}`),
+            text:
+              "Atlas Session automatic refill. These Atlas lanes settled after their agents finished. " +
+              "Follow the atlas-session coordinator refresh workflow once for this entire batch. " +
+              "Verify completion from Atlas before reporting it. For a deal-plan batch or an item opened directly from Plate, use the lane's final result to identify the Atlas items before checking them. " +
+              "Report what was confirmed in one short line and post the full current desk table, keeping other open lanes available. " +
+              "Keep still-open items eligible for picking. Do not change any Atlas records or open lanes as part of this refill. " +
+              "Do not show identifiers in your reply. Settled lanes and Atlas references: " +
+              [...completedLanes]
+                .map(([threadId, atlasRefs]) => `${threadId} (${atlasRefs.join(", ")})`)
+                .join("; "),
+            notification: {
+              source: { kind: "command" },
+              outcome: "updated",
+              summary: "Refreshing the Atlas Plate",
+            },
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "system",
+            creationSource: "server",
+          });
+        }
+      }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
+    },
+  );
 
   const settleAfterRun: ThreadManagementServiceShape["settleAfterRun"] = Effect.fn(
     "orchestrationV2.threadManagement.settleAfterRun",
   )(function* (input) {
     const requestedAt = yield* DateTime.now;
+    const requestedSequence = yield* orchestrator.getThreadEventSequence(input.threadId);
     const { run } = yield* waitForThread({ ...input, timeoutMs: SETTLE_AFTER_RUN_WAIT_MS });
     if (run?.status !== "completed") return;
     // A message steered into this run and read after the request supersedes it.
@@ -1294,6 +1421,24 @@ const make = Effect.gen(function* () {
     const trySettle = Effect.gen(function* () {
       const sequence = yield* orchestrator.getThreadEventSequence(input.threadId);
       const records = yield* getProjectThreadRecords(input, ["runs"]);
+      // An explicit unsettle after the request cancels it, even on an active thread. A new run's
+      // dispatch also emits thread.unsettled, but clears the override instead of pinning it active.
+      const unsettled = yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId: input.threadId,
+          afterSequence: requestedSequence,
+          throughSequence: sequence,
+          eventType: "thread.unsettled",
+        })
+        .pipe(
+          Stream.filter(
+            (stored) =>
+              stored.event.type === "thread.unsettled" &&
+              stored.event.payload.settledOverride === "active",
+          ),
+          Stream.runHead,
+        );
+      if (Option.isSome(unsettled)) return true;
       // Settling ends every watch; one the agent started after asking to settle must outlive it.
       if (
         threadPullRequestsOf(records.thread).some(
@@ -1367,6 +1512,12 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         expectedLatestRunId: latest.id,
       }).pipe(
+        Effect.tap((result) =>
+          !result.replayed &&
+          result.storedEvents.some(({ event }) => event.type === "thread.settled")
+            ? enqueueSessionRefill(records.thread, result.sequence)
+            : Effect.void,
+        ),
         Effect.as(true),
         // A notification can start between the projection read and the guarded dispatch.
         Effect.catchTags({
@@ -1411,35 +1562,486 @@ const make = Effect.gen(function* () {
     return { sequence: result.sequence };
   });
 
+  const continuationReviews = new Map<
+    ThreadId,
+    {
+      readonly review?: ContinuationContextReview;
+      readonly generate: Parameters<typeof updateProjectContext>[0]["generate"];
+      readonly automaticUpdates: Map<string, string[]>;
+      automaticResult?: ProjectContextOutcome;
+      readonly savedPaths: Set<string>;
+      readonly createdProjects: Map<ProjectId, string>;
+      assignments?: ReadonlyArray<ProjectId>;
+      saving?: boolean;
+    }
+  >();
+
+  const saveContinuationUpdates = (
+    path: string,
+    updates: ReadonlyArray<string>,
+    generate: Parameters<typeof updateProjectContext>[0]["generate"],
+  ) =>
+    updateProjectContext({
+      path,
+      conversation: updates.map((update) => `Project update: ${update}`).join("\n\n"),
+      generate,
+    });
+
   const continueInNewThread: ThreadManagementServiceShape["continueInNewThread"] = Effect.fn(
     "ThreadManagementService.continueInNewThread",
   )(function* (input) {
-    // A summary needs no checkpoint boundary, so the latest ended run counts as stable here.
-    const { runs } = yield* orchestrator.getThreadRecords(input.threadId, ["runs"]);
-    const sourceRun = latestForkableRun(runs);
-    const forked = yield* dispatch({
-      type: "thread.fork",
-      commandId: input.commandId,
-      sourceThreadId: input.threadId,
-      targetThreadId: input.targetThreadId,
-      sourcePoint:
-        sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
-      freshSession: true,
-      ...(input.title === undefined ? {} : { title: input.title }),
-      createdBy: input.createdBy,
-      creationSource: input.creationSource,
-    });
-    const sourceSettled = yield* settleThread({
-      threadId: input.threadId,
-      commandId: CommandId.make(`${input.commandId}:settle`),
-      byOwnAgent: input.byOwnAgent,
-    }).pipe(
-      Effect.map((result): boolean | "when_turn_ends" =>
-        "settlesWhenTurnEnds" in result ? "when_turn_ends" : true,
-      ),
-      Effect.orElseSucceed(() => false),
+    const managedProjects = yield* Effect.serviceOption(
+      ManagedProjectFolders.ManagedProjectFolders,
     );
-    return { sequence: forked.sequence, targetThreadId: input.targetThreadId, sourceSettled };
+    const records = yield* orchestrator.getThreadRecords(input.threadId, [
+      "messages",
+      "runs",
+      "turnItems",
+    ]);
+    const sourceRun = latestForkableRun(records.runs);
+    const latest = records.runs.reduce<OrchestrationV2Run | undefined>(
+      (a, b) => (a === undefined || b.ordinal > a.ordinal ? b : a),
+      undefined,
+    );
+    const retry =
+      input.retryContextOnly || input.contextDestinations !== undefined
+        ? yield* orchestrator.getThreadSnapshot(input.targetThreadId)
+        : null;
+    if (retry !== null) {
+      const target = retry.projection.thread;
+      const origin = target.forkedFrom;
+      if (
+        records.thread.archivedAt !== null ||
+        target.projectId !== records.thread.projectId ||
+        origin?.type !== "run" ||
+        origin.threadId !== input.threadId ||
+        origin.runId !== sourceRun?.id ||
+        origin.runId !== latest?.id
+      ) {
+        return yield* new Orchestrator.OrchestratorCommandRejectedError({
+          commandId: input.commandId,
+          commandType: "thread.fork",
+          cause: "The original thread changed or the continuation does not match.",
+        });
+      }
+    }
+    // A summary needs no checkpoint boundary, so the latest ended run counts as stable here.
+    const sequence =
+      retry?.snapshotSequence ??
+      (yield* dispatch({
+        type: "thread.fork",
+        commandId: input.commandId,
+        sourceThreadId: input.threadId,
+        targetThreadId: input.targetThreadId,
+        sourcePoint:
+          sourceRun === null ? { type: "latest_stable" } : { type: "run", runId: sourceRun.id },
+        freshSession: true,
+        continuation: true,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        createdBy: input.createdBy,
+        creationSource: input.creationSource,
+      })).sequence;
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+    const configuredPath =
+      settings.projectSettingsOverrides[records.thread.projectId]?.projectContextPath ?? null;
+    const readDestinations = Effect.gen(function* () {
+      if (Option.isNone(projects)) return [];
+      const rows = yield* projects.value.list().pipe(Effect.orDie);
+      return rows
+        .filter((project) => project.archivedAt === null)
+        .map((project) => ({
+          projectId: project.projectId,
+          title: project.title,
+          path:
+            settings.projectSettingsOverrides[project.projectId]?.projectContextPath ??
+            defaultProjectContextPath(project.workspaceRoot),
+        }));
+    });
+    const pendingReview = continuationReviews.get(input.targetThreadId);
+    let contextReview: ContinuationContextReview | undefined;
+    let reviewDestinations: ContinuationContextReview["destinations"] = [];
+    let mergeProjectContext: Parameters<typeof updateProjectContext>[0]["generate"] | undefined;
+    let contextUpdate: ProjectContextOutcome;
+    if (input.contextDestinations !== undefined) {
+      const assignments = input.contextDestinations;
+      const approved = pendingReview?.review;
+      const destinations = yield* readDestinations;
+      const paths = new Map(
+        destinations.map((destination) => [destination.projectId, destination.path]),
+      );
+      if (
+        !approved ||
+        !pendingReview ||
+        assignments.length !== approved.updates.length ||
+        pendingReview.saving ||
+        pendingReview.assignments?.some((assignment, index) => assignment !== assignments[index])
+      ) {
+        return yield* new Orchestrator.OrchestratorCommandRejectedError({
+          commandId: input.commandId,
+          commandType: "thread.fork",
+          cause: "The context review is unavailable or has changed.",
+        });
+      }
+      const approvedDestinations = new Map(
+        approved.destinations.map((destination) => [destination.projectId, destination]),
+      );
+      const updatesByDestination = new Map<
+        ProjectId,
+        { destination: ContinuationContextReview["destinations"][number]; updates: string[] }
+      >();
+      for (const [index, projectId] of assignments.entries()) {
+        const destination = approvedDestinations.get(projectId);
+        const update = approved.updates[index];
+        if (
+          update === undefined ||
+          !destination ||
+          (destination.createProject
+            ? Option.isNone(managedProjects) || input.byOwnAgent
+            : paths.get(projectId) !== destination.path)
+        ) {
+          return yield* new Orchestrator.OrchestratorCommandRejectedError({
+            commandId: input.commandId,
+            commandType: "thread.fork",
+            cause: "A destination has changed since the context review.",
+          });
+        }
+        const group = updatesByDestination.get(projectId);
+        if (group) group.updates.push(update);
+        else updatesByDestination.set(projectId, { destination, updates: [update] });
+      }
+      pendingReview.assignments = assignments;
+      pendingReview.saving = true;
+      contextUpdate = yield* Effect.tryPromise({
+        try: async (): Promise<ProjectContextOutcome> => {
+          const updatesByPath = new Map<string, string[]>();
+          for (const [projectId, { destination, updates }] of updatesByDestination) {
+            let path = destination.path;
+            if (destination.createProject && Option.isSome(managedProjects)) {
+              const createdPath = pendingReview.createdProjects.get(projectId);
+              if (createdPath) {
+                path = createdPath;
+              } else {
+                const existing = destinations.filter(
+                  ({ title }) => title.toLowerCase() === destination.title.toLowerCase(),
+                );
+                if (existing.length > 0) {
+                  throw new Error(
+                    "A project with the proposed name already exists. Reopen the review to route these updates.",
+                  );
+                }
+                const result = await Effect.runPromise(
+                  managedProjects.value.createNamedProject({ name: destination.title }),
+                );
+                path = defaultProjectContextPath(result.workspaceRoot);
+                pendingReview.createdProjects.set(projectId, path);
+              }
+            }
+            updatesByPath.set(path, [...(updatesByPath.get(path) ?? []), ...updates]);
+          }
+          let updated = pendingReview.automaticResult?.status === "updated";
+          for (const [path, updates] of updatesByPath) {
+            if (pendingReview.savedPaths.has(path)) continue;
+            const result = await saveContinuationUpdates(path, updates, pendingReview.generate);
+            pendingReview.savedPaths.add(path);
+            updated ||= result.status === "updated";
+          }
+          return { status: updated ? "updated" : "unchanged", path: null, updatedAt: null };
+        },
+        catch: (error) =>
+          new ProjectContextSaveError({
+            detail: error instanceof Error ? error.message : String(error),
+          }),
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.succeed({
+            status: "failed" as const,
+            path: null,
+            updatedAt: null,
+            error: error.detail,
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            pendingReview.saving = false;
+          }),
+        ),
+      );
+    } else if (retry !== null && pendingReview) {
+      contextUpdate = pendingReview.automaticResult ?? {
+        status: "unchanged",
+        path: null,
+        updatedAt: null,
+      };
+    } else if (
+      input.byOwnAgent ||
+      !sourceRun ||
+      sourceRun.id !== latest?.id ||
+      Option.isNone(projects) ||
+      Option.isNone(textGeneration)
+    ) {
+      contextUpdate = {
+        status: "failed",
+        path: configuredPath,
+        updatedAt: null,
+        error:
+          input.byOwnAgent || !sourceRun || sourceRun.id !== latest?.id
+            ? "Wait for the current run to finish before continuing."
+            : "Project context service is unavailable.",
+      };
+    } else {
+      const project = yield* projects.value.get(records.thread.projectId).pipe(Effect.orDie);
+      if (Option.isNone(project)) {
+        contextUpdate = {
+          status: configuredPath === null ? "not_configured" : "failed",
+          path: configuredPath,
+          updatedAt: null,
+          error:
+            "The original project is unavailable. Choose a project context file to save the review.",
+        };
+      } else {
+        // Carry unresolved history across forks, up to an already-archived continuation source.
+        let current = records;
+        let throughOrdinal = Infinity;
+        const segments: Array<string> = [];
+        let historyProblem: string | null = null;
+        const seen = new Set<string>();
+        while (!seen.has(current.thread.id)) {
+          seen.add(current.thread.id);
+          const boundedRuns = current.runs.filter((run) => run.ordinal <= throughOrdinal);
+          const boundary = contextBoundaryOrdinal({
+            runs: boundedRuns,
+            turnItems: current.turnItems,
+          });
+          const ordinalByRun = new Map(boundedRuns.map((run) => [run.id, run.ordinal]));
+          segments.unshift(
+            current.messages
+              .filter(
+                (message) =>
+                  !message.streaming &&
+                  (message.role === "user" || message.role === "assistant") &&
+                  (message.runId === null
+                    ? boundary === 0
+                    : (ordinalByRun.get(message.runId) ?? -1) >= boundary),
+              )
+              .map((message) => `${message.role}: ${message.text}`)
+              .join("\n\n"),
+          );
+          const origin = current.thread.forkedFrom;
+          if (boundary > 0 || origin?.type !== "run" || current.thread.lineage.sideChat === true)
+            break;
+          const parent = yield* orchestrator.getThreadRecords(origin.threadId, [
+            "messages",
+            "runs",
+            "turnItems",
+          ]);
+          if (current.thread.lineage.continuation === true && parent.thread.archivedAt !== null)
+            break;
+          const source = parent.runs.find((run) => run.id === origin.runId);
+          if (!source) {
+            historyProblem = "The source conversation history is incomplete.";
+            break;
+          }
+          throughOrdinal = source.ordinal;
+          current = parent;
+        }
+        const conversation = segments.join("\n\n");
+        const sourceProvider = records.thread.providerInstanceId;
+        const provider =
+          settings.providerInstances[sourceProvider]?.driver === "codex" &&
+          resolveProjectProviderInstanceEnabled(settings, records.thread.projectId, sourceProvider)
+            ? sourceProvider
+            : Object.entries(settings.providerInstances).find(
+                ([id, config]) =>
+                  config.driver === "codex" &&
+                  resolveProjectProviderInstanceEnabled(
+                    settings,
+                    records.thread.projectId,
+                    ProviderInstanceId.make(id),
+                  ),
+              )?.[0];
+        const modelSelection = provider
+          ? { instanceId: ProviderInstanceId.make(provider), model: "gpt-6.2-astra" }
+          : null;
+        const generateContext = (prompt: string, reviewProjectDestinations = false) => {
+          if (!modelSelection) {
+            throw new Error("The tested project context model requires an enabled Codex provider.");
+          }
+          return Effect.runPromise(
+            textGeneration.value.generateProjectContext!({
+              cwd: project.value.workspaceRoot,
+              prompt,
+              modelSelection,
+              ...(reviewProjectDestinations ? { reviewProjectDestinations: true } : {}),
+              projectId: records.thread.projectId,
+            }),
+          );
+        };
+        mergeProjectContext = (prompt) =>
+          generateContext(
+            "Apply only the supplied project updates to this destination document. Replace superseded facts where needed. Preserve all other content.\n\n" +
+              prompt,
+          );
+        if (input.reviewProjectDestinations) reviewDestinations = yield* readDestinations;
+        contextUpdate = yield* Effect.tryPromise({
+          try: async () => {
+            if (historyProblem) throw new Error(historyProblem);
+            return updateProjectContext({
+              path: configuredPath,
+              conversation,
+              ...(input.reviewProjectDestinations
+                ? {
+                    sourceProject: {
+                      id: records.thread.projectId,
+                      title: project.value.title,
+                      root: project.value.workspaceRoot,
+                      destinations: reviewDestinations.map(({ projectId, title, path }) => ({
+                        id: projectId,
+                        title,
+                        path,
+                      })),
+                    },
+                  }
+                : {}),
+              generate: (prompt) => generateContext(prompt, input.reviewProjectDestinations),
+            });
+          },
+          catch: (error) =>
+            new ProjectContextSaveError({
+              detail: error instanceof Error ? error.message : String(error),
+            }),
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.succeed({
+              status: "failed" as const,
+              path: configuredPath,
+              updatedAt: null,
+              error: error.detail,
+            }),
+          ),
+        );
+      }
+    }
+    let savePlan = pendingReview;
+    if (contextUpdate.status === "failed" && contextUpdate.updates && mergeProjectContext) {
+      const destinations = new Map(
+        reviewDestinations.map((destination) => [destination.projectId, destination]),
+      );
+      const automaticUpdates = new Map<string, string[]>();
+      const unresolved: string[] = [];
+      const recommendedDestinations: Array<ProjectId | null> = [];
+      for (const [index, update] of contextUpdate.updates.entries()) {
+        const recommendation = contextUpdate.recommendedDestinations?.[index];
+        const projectId = recommendation ? ProjectId.make(recommendation) : null;
+        const destination = projectId && destinations.get(projectId);
+        if (destination && !destination.createProject) {
+          const updates = automaticUpdates.get(destination.path);
+          if (updates) updates.push(update);
+          else automaticUpdates.set(destination.path, [update]);
+          continue;
+        }
+        const proposal =
+          projectId?.startsWith("new:") && Option.isSome(managedProjects) ? projectId : null;
+        if (proposal) {
+          destinations.set(proposal, {
+            projectId: proposal,
+            title: proposal.slice(4),
+            path: "",
+            createProject: true,
+          });
+        }
+        unresolved.push(update);
+        recommendedDestinations.push(proposal);
+      }
+      savePlan = {
+        ...(unresolved.length
+          ? {
+              review: {
+                updates: unresolved,
+                destinations: [...destinations.values()],
+                recommendedDestinations,
+              },
+            }
+          : {}),
+        generate: mergeProjectContext,
+        automaticUpdates,
+        savedPaths: new Set(),
+        createdProjects: new Map(),
+      };
+      continuationReviews.set(input.targetThreadId, savePlan);
+    }
+    if (savePlan && input.contextDestinations === undefined) {
+      const plan = savePlan;
+      if (plan.saving) {
+        contextUpdate = {
+          status: "failed",
+          path: null,
+          updatedAt: null,
+          error: "Project context is already being saved.",
+        };
+      } else {
+        plan.saving = true;
+        contextUpdate = yield* Effect.tryPromise({
+          try: async (): Promise<ProjectContextOutcome> => {
+            for (const [path, updates] of plan.automaticUpdates) {
+              const result = await saveContinuationUpdates(path, updates, plan.generate);
+              if (result.status === "updated" || plan.automaticResult === undefined) {
+                plan.automaticResult = result;
+              }
+              plan.automaticUpdates.delete(path);
+            }
+            return plan.automaticResult ?? { status: "unchanged", path: null, updatedAt: null };
+          },
+          catch: (error) =>
+            new ProjectContextSaveError({
+              detail: error instanceof Error ? error.message : String(error),
+            }),
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.succeed({
+              status: "failed" as const,
+              path: null,
+              updatedAt: null,
+              error: error.detail,
+            }),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              plan.saving = false;
+            }),
+          ),
+        );
+        if (contextUpdate.status !== "failed" && plan.review) {
+          contextReview = plan.review;
+          contextUpdate = {
+            status: "failed",
+            path: null,
+            updatedAt: null,
+            error: "Confirm where to save the remaining project context before archiving.",
+          };
+        }
+      }
+    }
+    const sourceArchived =
+      contextUpdate.status === "updated" || contextUpdate.status === "unchanged"
+        ? yield* dispatch({
+            type: "thread.archive",
+            threadId: input.threadId,
+            commandId: CommandId.make(`${input.commandId}:archive`),
+            continuationTargetThreadId: input.targetThreadId,
+            ...(sourceRun ? { expectedLatestRunId: sourceRun.id } : {}),
+          }).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          )
+        : false;
+    if (sourceArchived) continuationReviews.delete(input.targetThreadId);
+    return {
+      sequence,
+      targetThreadId: input.targetThreadId,
+      sourceArchived,
+      ...(contextReview ? { contextReview } : {}),
+      contextUpdate,
+    };
   });
 
   const interruptThread: ThreadManagementServiceShape["interruptThread"] = Effect.fn(
@@ -1455,6 +2057,28 @@ const make = Effect.gen(function* () {
         threadId: input.threadId,
         runId: input.runId,
       });
+    }
+    if (input.followRestart === true && explicitRun !== undefined) {
+      const result = yield* orchestrator.interruptRunFollowingRestart({
+        type: "run.interrupt",
+        threadId: input.threadId,
+        commandId: input.commandId,
+        runId: explicitRun.id,
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+      });
+      if (result.dispatch !== undefined) {
+        return { type: "interrupt_requested", run: result.run, dispatch: result.dispatch } as const;
+      }
+      if (!isTerminalRunStatus(result.run.status)) {
+        return yield* new ThreadManagementThreadNotInterruptibleError({
+          threadId: input.threadId,
+          runId: result.run.id,
+        });
+      }
+      return {
+        type: "already_terminal",
+        run: { ...result.run, status: result.run.status },
+      } as const;
     }
     if (explicitRun !== undefined && isTerminalRunStatus(explicitRun.status)) {
       return {
@@ -1483,10 +2107,10 @@ const make = Effect.gen(function* () {
         runId: input.runId,
       });
     }
-    if (input.runId !== undefined && interruptibleRun.id !== input.runId) {
+    if (explicitRun !== undefined && interruptibleRun.id !== explicitRun.id) {
       return yield* new ThreadManagementThreadNotInterruptibleError({
         threadId: input.threadId,
-        runId: input.runId,
+        runId: explicitRun.id,
       });
     }
     const dispatch = yield* orchestrator.dispatch({
@@ -1505,14 +2129,14 @@ const make = Effect.gen(function* () {
     function* (input) {
       // Under the thread lock no new run can be created between the check and the kill. The
       // settlement below dispatches, which takes that lock itself, so it runs after release.
-      const { records, target, killed } = yield* threadDispatch.withLock(
+      const { providerThreads, providerTurn, target, killed } = yield* threadDispatch.withLock(
         input.threadId,
         Effect.gen(function* () {
-          const records = yield* orchestrator.getThreadRecords(input.threadId, [
-            "runs",
-            "providerThreads",
-            "providerTurns",
-          ]);
+          const records = yield* orchestrator.getThreadRecords(
+            input.threadId,
+            ["runs", "providerThreads"],
+            { stopRunIds: [] },
+          );
           // The run Force stop acts on: the active one, else the latest that started. Queued
           // follow-ups never ran, so they neither count as targets nor supersede the request.
           const target =
@@ -1530,13 +2154,21 @@ const make = Effect.gen(function* () {
               reason: "superseded",
             });
           }
+          const providerTurn =
+            target === undefined
+              ? undefined
+              : (yield* orchestrator.getThreadRecords(input.threadId, ["providerTurns"], {
+                  providerTurnAttemptId: target.activeAttemptId,
+                })).providerTurns.findLast(
+                  (turn) => !isActiveRun(target) || turn.status === "running",
+                );
           // Shared scopes are never tracked per thread, so this only kills the thread's own agent.
           const killed = yield* agentScope.kill(input.threadId);
-          return { records, target, killed };
+          return { providerThreads: records.providerThreads, providerTurn, target, killed };
         }),
       );
       const sessionIds = new Set(
-        records.providerThreads.flatMap((providerThread) =>
+        providerThreads.flatMap((providerThread) =>
           providerThread.appThreadId === input.threadId && providerThread.providerSessionId !== null
             ? [providerThread.providerSessionId]
             : [],
@@ -1546,10 +2178,6 @@ const make = Effect.gen(function* () {
       const run = target;
       if (run !== undefined) {
         const active = isActiveRun(run);
-        const providerTurn = records.providerTurns.findLast(
-          (turn) =>
-            turn.runAttemptId === run.activeAttemptId && (!active || turn.status === "running"),
-        );
         const commandId = CommandId.make(
           `server:force-stop:${run.id}:${yield* Clock.currentTimeMillis}`,
         );
@@ -1562,6 +2190,7 @@ const make = Effect.gen(function* () {
                 threadId: input.threadId,
                 runId: run.id,
                 reason: FORCE_STOP_REASON,
+                allowAlreadySettled: true,
               })
             : orchestrator.dispatch({
                 type: "thread.background-work.settle",
@@ -1572,7 +2201,7 @@ const make = Effect.gen(function* () {
                 reason: FORCE_STOP_REASON,
               });
       }
-      const ownProviderThreadIds = records.providerThreads.flatMap((providerThread) =>
+      const ownProviderThreadIds = providerThreads.flatMap((providerThread) =>
         providerThread.appThreadId === input.threadId ? [providerThread.id] : [],
       );
       // Settling the target can promote a queued follow-up onto the same session; that run is
@@ -1580,23 +2209,27 @@ const make = Effect.gen(function* () {
       // counts. An unreadable thread counts as one, so its sessions are kept.
       const throughRunOrdinal = target?.ordinal ?? 0;
       const laterRunActive = (providerSessionId: ProviderSessionId) =>
-        orchestrator.getThreadRecords(input.threadId, ["runs", "providerThreads"]).pipe(
-          Effect.map(({ runs, providerThreads }) => {
-            const onSession = new Set(
-              providerThreads.flatMap((providerThread) =>
-                providerThread.providerSessionId === providerSessionId ? [providerThread.id] : [],
-              ),
-            );
-            return runs.some(
-              (run) =>
-                run.ordinal > throughRunOrdinal &&
-                isActiveRun(run) &&
-                run.providerThreadId !== null &&
-                onSession.has(run.providerThreadId),
-            );
-          }),
-          Effect.orElseSucceed(() => true),
-        );
+        orchestrator
+          .getThreadRecords(input.threadId, ["runs", "providerThreads"], {
+            runStatuses: ACTIVE_RUN_STATUSES,
+          })
+          .pipe(
+            Effect.map(({ runs, providerThreads }) => {
+              const onSession = new Set(
+                providerThreads.flatMap((providerThread) =>
+                  providerThread.providerSessionId === providerSessionId ? [providerThread.id] : [],
+                ),
+              );
+              return runs.some(
+                (run) =>
+                  run.ordinal > throughRunOrdinal &&
+                  isActiveRun(run) &&
+                  run.providerThreadId !== null &&
+                  onSession.has(run.providerThreadId),
+              );
+            }),
+            Effect.orElseSucceed(() => true),
+          );
       const detach = (providerSessionId: ProviderSessionId) =>
         sessions
           .detach({ providerSessionId, threadId: input.threadId, detail: FORCE_STOP_REASON })
@@ -2030,6 +2663,8 @@ const make = Effect.gen(function* () {
         );
       },
     ),
+    getWorkspaceMoveBlocker: orchestrator.getWorkspaceMoveBlocker,
+    hasUnsettledCheckpointCapture: orchestrator.hasUnsettledCheckpointCapture,
     getThreadProjection,
     getCheckpointContext,
     getThreadSnapshot,
@@ -2044,6 +2679,7 @@ const make = Effect.gen(function* () {
     listOlderSettledThreads: orchestrator.listOlderSettledThreads,
     readShellSnapshot: orchestrator.readShellSnapshot,
     getThreadShell: orchestrator.getThreadShell,
+    findAppOwnedTaskThreadId: orchestrator.findAppOwnedTaskThreadId,
     listAppOwnedChildThreadIds: Effect.fn("ThreadManagementService.listAppOwnedChildThreadIds")(
       function (threadId) {
         return ensureProjectionTranscript(threadId).pipe(
@@ -2082,8 +2718,24 @@ const layerThreadWorktreeRestoreNoop = Layer.succeed(ThreadWorktreeRestore, {
   restore: Effect.fn("ThreadWorktreeRestore.restore")(function () {
     return Effect.void;
   }),
-  takeRecreated: Effect.fn("ThreadWorktreeRestore.takeRecreated")(function () {
+  restoreLeased: Effect.fn("ThreadWorktreeRestore.restoreLeased")(function () {
+    return Effect.void;
+  }),
+  markSetupPending: Effect.fn("ThreadWorktreeRestore.markSetupPending")(function () {
+    return Effect.void;
+  }),
+  pendingSetup: Effect.fn("ThreadWorktreeRestore.pendingSetup")(function () {
     return Effect.undefined;
+  }),
+  setupDone: Effect.fn("ThreadWorktreeRestore.setupDone")(function () {
+    return Effect.void;
+  }),
+  runSetupOnce: Effect.fn("ThreadWorktreeRestore.runSetupOnce")(function* <A, E, R>(
+    _worktreePath: string,
+    setup: Effect.Effect<A, E, R>,
+    _options: { readonly recreated: boolean },
+  ) {
+    return yield* setup;
   }),
 });
 

@@ -6,7 +6,12 @@ import {
   type RunId,
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
+  MAX_THREAD_FOLDERS,
+  threadFolderIdFromTag,
+  threadFolderTag,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Semaphore from "effect/Semaphore";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
@@ -27,6 +32,7 @@ import type * as ThreadManagement from "../../../orchestration-v2/ThreadManageme
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
@@ -69,6 +75,38 @@ const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
   if (index === null) return undefined;
   const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
   return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
+});
+
+// Parallel moves into a new folder must create it once.
+const folderCreation = Semaphore.makeUnsafe(1);
+
+/** Finds a personal folder by name, ignoring case, or creates it. Null means no folder. */
+const resolveThreadFolder = Effect.fn("mcp.resolveThreadFolder")(function* (name: string | null) {
+  if (name === null) return { folderId: null, folderName: null, folderCreated: false };
+  const settings = yield* ServerSettings.ServerSettingsService;
+  return yield* folderCreation.withPermit(
+    Effect.gen(function* () {
+      const folders = (yield* settings.getSettings.pipe(Effect.mapError(unavailable)))
+        .threadFolders;
+      const existing = folders.find(
+        (folder) => folder.name.trim().toLowerCase() === name.trim().toLowerCase(),
+      );
+      if (existing) {
+        return { folderId: existing.id, folderName: existing.name, folderCreated: false };
+      }
+      if (folders.length >= MAX_THREAD_FOLDERS) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "The folder limit is reached. Delete a folder to make room for another.",
+        });
+      }
+      const id = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+      yield* settings
+        .updateSettings({ threadFolders: [...folders, { id, name: name.trim() }] })
+        .pipe(Effect.mapError(unavailable));
+      return { folderId: id, folderName: name.trim(), folderCreated: true };
+    }),
+  );
 });
 
 const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {
@@ -145,7 +183,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       };
     }),
   ),
-  t3_thread_search: McpToolAccess.reads((input) =>
+  t3_thread_search: McpToolAccess.readsHistory((input) =>
     Effect.gen(function* () {
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -431,6 +469,37 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {
       const { threads, projection, caller } = yield* readThread(input.threadId);
+      if (input.action === "move_to_folder") {
+        if (input.folder === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "move_to_folder requires folder: a folder name, or null for no folder.",
+          });
+        }
+        const target = yield* resolveThreadFolder(input.folder);
+        const tags = projection.thread.tags ?? [];
+        const targetTag = target.folderId === null ? null : threadFolderTag(target.folderId);
+        // A thread is in one folder at a time, so every other folder tag goes.
+        const changes = [
+          ...(targetTag !== null && !tags.includes(targetTag)
+            ? [{ tag: targetTag, tagged: true }]
+            : []),
+          ...tags
+            .filter((tag) => tag !== targetTag && threadFolderIdFromTag(tag) !== null)
+            .map((tag) => ({ tag, tagged: false })),
+        ];
+        for (const change of changes) {
+          yield* threads
+            .dispatch({
+              type: "thread.tag.set",
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              ...change,
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+        }
+        return { ...target, moved: changes.length > 0 };
+      }
       const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
       if (input.action === "settle") {
         return yield* threads

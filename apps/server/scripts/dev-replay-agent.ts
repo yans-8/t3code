@@ -50,6 +50,11 @@ export const SCENARIOS = [
     name: "Session plate",
     file: "./dev-replay/session_plate_transcript.ndjson",
   },
+  {
+    id: "invoice-activity",
+    name: "Invoice evidence",
+    file: "./dev-replay/invoice_activity.ndjson",
+  },
   { id: "session-lane", name: "Session lane", file: "./dev-replay/session_lane_transcript.ndjson" },
   { id: "stall", name: "Goes silent", file: "./dev-replay/stall_transcript.ndjson" },
   {
@@ -160,7 +165,7 @@ function materialize(
   value: unknown,
   live: { readonly sessionId: string; readonly workspace: string; readonly turnKey: string },
 ): unknown {
-  if (typeof value === "string") return value.replaceAll("<workspace>", live.workspace);
+  if (typeof value === "string") return value.replaceAll("<workspace>", () => live.workspace);
   if (Array.isArray(value)) return value.map((entry) => materialize(entry, live));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(

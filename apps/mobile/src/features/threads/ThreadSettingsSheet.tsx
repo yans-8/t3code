@@ -153,7 +153,7 @@ type TranslateFn = ReturnType<typeof useGT>;
 /** "98% left"; an account that is nearly out also says when its quota comes back. */
 function formatSectionQuota(quota: ProviderQuota, gt: TranslateFn, locale: string): SectionQuota {
   const low = quota.percentLeft <= LOW_QUOTA_PERCENT_LEFT;
-  const left = gt("{percent}% left", { percent: quota.percentLeft });
+  const left = gt`${{ percent: quota.percentLeft }}% left`;
   if (!low || !quota.resetsAt) return { text: left, low, resets: null };
   const time = new Date(quota.resetsAt).toLocaleString(locale, {
     month: "short",
@@ -161,7 +161,7 @@ function formatSectionQuota(quota: ProviderQuota, gt: TranslateFn, locale: strin
     hour: "numeric",
     minute: "2-digit",
   });
-  return { text: left, low, resets: gt("Resets {time}", { time }) };
+  return { text: left, low, resets: gt`Resets ${{ time }}` };
 }
 
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { readonly type: "select" }>;
@@ -325,8 +325,8 @@ export function ThreadSettingsPickerScreen(
     if (descriptor.type === "select" && typeof value === "string") {
       if (promptTraits.ultrathinkInBodyText && id === promptTraits.primarySelectDescriptor?.id) {
         Dialog.alert(
-          gt("Reasoning controlled by prompt"),
-          gt('Your prompt contains "ultrathink" in the text. Remove it to change this option.'),
+          gt`Reasoning controlled by prompt`,
+          gt`Your prompt contains "ultrathink" in the text. Remove it to change this option.`,
         );
         return;
       }
@@ -349,8 +349,8 @@ export function ThreadSettingsPickerScreen(
     if (isApplied(option)) return;
     if (!canCommitModel(option, props.providerGroups)) {
       Dialog.alert(
-        gt("Model unavailable"),
-        gt("Set up this provider on web or desktop, or select another model."),
+        gt`Model unavailable`,
+        gt`Set up this provider on web or desktop, or select another model.`,
       );
       return;
     }
@@ -444,7 +444,7 @@ export function ThreadSettingsPickerScreen(
       .then((result) => {
         setIsRefreshing(false);
         const error = providerCatalogRefreshError(result);
-        if (error) Dialog.alert(gt("Could not refresh models"), error);
+        if (error) Dialog.alert(gt`Could not refresh models`, error);
       });
   };
 
@@ -472,7 +472,7 @@ export function ThreadSettingsPickerScreen(
           accessibilityRole="header"
           className="px-4 pb-3 pt-5 text-center text-lg font-t3-semibold text-foreground"
         >
-          {gt("Model")}
+          {gt`Model`}
         </Text>
         <ScrollView
           style={[
@@ -514,18 +514,18 @@ export function ThreadSettingsPickerScreen(
                     label={descriptor.label}
                     value={
                       descriptor.currentValue
-                        ? gt("On", { $context: "a model option is switched on" })
-                        : gt("Off", { $context: "a model option is switched off" })
+                        ? gt({ context: "a model option is switched on" })`On`
+                        : gt({ context: "a model option is switched off" })`Off`
                     }
                     actions={[
                       {
                         id: "on",
-                        title: gt("On", { $context: "a model option is switched on" }),
+                        title: gt({ context: "a model option is switched on" })`On`,
                         state: descriptor.currentValue ? "on" : "off",
                       },
                       {
                         id: "off",
-                        title: gt("Off", { $context: "a model option is switched off" }),
+                        title: gt({ context: "a model option is switched off" })`Off`,
                         state: descriptor.currentValue ? "off" : "on",
                       },
                     ]}
@@ -534,7 +534,7 @@ export function ThreadSettingsPickerScreen(
                 ),
               )}
               <MenuRow
-                label={gt("Access", { $context: "agent permission mode setting" })}
+                label={gt({ context: "agent permission mode setting" })`Access`}
                 value={runtimeLabel === undefined ? "" : m(runtimeLabel)}
                 actions={runtimeModeChoices.map((choice): MenuAction => ({
                   id: choice.mode,
@@ -565,7 +565,7 @@ export function ThreadSettingsPickerScreen(
                 key={option.key}
                 label={modelSheetLabel(option)}
                 {...(option.isUnavailable
-                  ? { description: gt("Unavailable", { $context: "model cannot be used" }) }
+                  ? { description: gt({ context: "model cannot be used" })`Unavailable` }
                   : {})}
                 disabled={option.isUnavailable === true}
                 selected={isApplied(option)}
@@ -575,7 +575,7 @@ export function ThreadSettingsPickerScreen(
             ))}
             {rows.length === 0 ? (
               <Text className="px-4 py-3 text-sm text-foreground-muted">
-                {gt("No available models")}
+                {gt`No available models`}
               </Text>
             ) : null}
           </View>
@@ -598,7 +598,7 @@ export function ThreadSettingsPickerScreen(
           ) : null}
           {accounts.length > 1 ? (
             <>
-              <SectionTitle title={gt("Account")} />
+              <SectionTitle title={gt`Account`} />
               <Segments
                 items={accounts.map((group) => {
                   const quota = quotaFor(group.providerKey);
@@ -637,14 +637,14 @@ export function ThreadSettingsPickerScreen(
               )}
             >
               {props.modelChangeStatus === "saving"
-                ? gt("Saving model choice…")
+                ? gt`Saving model choice…`
                 : props.modelChangeStatus === "draft"
-                  ? gt("Applies to your next message.")
-                  : gt("Model change failed. Choose it again to retry.")}
+                  ? gt`Applies to your next message.`
+                  : gt`Model change failed. Choose it again to retry.`}
             </Text>
           ) : null}
           <Button
-            label={gt("Done", { $context: "button that closes the sheet" })}
+            label={gt({ context: "button that closes the sheet" })`Done`}
             tone="primary"
             fullWidth
             onPress={props.onClose}
@@ -733,9 +733,9 @@ export function ExistingThreadSettingsRouteScreen({
           pending.model === option.selection.model
             ? pending
             : selectedThread.modelSelection;
-        updateModelSelection(
-          withStoredThreadModelOptions(withRememberedModelOptions(option.selection), stored),
-        );
+        const selection = withStoredThreadModelOptions(option.selection, stored);
+        rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
+        updateModelSelection(selection);
       }}
       restoreSelection={withRememberedModelOptions}
       optionDescriptors={resolveProviderOptionDescriptors({

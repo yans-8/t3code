@@ -1,13 +1,13 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import * as DateTime from "effect/DateTime";
 import { T, useGT } from "gt-react";
-import { CheckIcon, ChevronDownIcon, ExternalLinkIcon } from "lucide-react";
-import { useState } from "react";
+import { CheckIcon, ExternalLinkIcon, PanelTopCloseIcon } from "lucide-react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
@@ -19,27 +19,26 @@ import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { formatShortTimestamp } from "../../timestampFormat";
-import { useTouchLayout } from "../../touch/touchLayout";
+import { EmailEvidenceProvider } from "../chat/EmailEvidenceProvider";
 import ChatMarkdown from "../ChatMarkdown";
 import ChatView from "../ChatView";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
-import { findEmailDrafts } from "../chat/EmailCard.logic";
 import { QuoteReplySourceContext } from "../chat/quoteReply";
 import type { TimelineWindow } from "../chat/timelineWindow";
-import { resolveNeedsYouReason } from "@t3tools/client-runtime/personal/needs-you";
+import { resolveNeedsYouReason } from "../Sidebar.logic";
 import { useOpenThreadPage } from "../workflows/WorkflowThreadPane";
 import { Button } from "../ui/button";
+import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import {
-  type LaneArtifactKind,
-  pickLaneArtifact,
-  pinnedCardSummary,
-} from "@t3tools/client-runtime/personal/session-mode";
+import { SessionPlateTable } from "./SessionPlateTable";
+import { readSessionPlate } from "./sessionPlate";
+import { SessionResizeHandle } from "./SessionResizeHandle";
+import { type LaneArtifactKind, pickLaneArtifact } from "./sessionMode.logic";
 
 const NO_HIDDEN_ITEMS: ReadonlySet<string> = new Set();
 
 /** The artifact a thread pins and the timeline window that leaves it out. */
-function useLaneArtifact(threadRef: ScopedThreadRef, kind: LaneArtifactKind) {
+function useLaneArtifact(threadRef: ScopedThreadRef | null, kind: LaneArtifactKind) {
   const artifact = pickLaneArtifact(useThreadVisibleTurnItems(threadRef), kind);
   const messageId = artifact?.messageId ?? null;
   const timelineWindow: TimelineWindow = {
@@ -73,7 +72,7 @@ function SessionPinnedMessage(props: {
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   // Card buttons post a user message into this thread, as they do in its timeline.
   const sendToThread = async (text: string) => {
-    if (shell === null) throw new Error(gt("Messages from apps need a started thread."));
+    if (shell === null) throw new Error(gt`Messages from apps need a started thread.`);
     const result = await startTurn({
       environmentId: props.threadRef.environmentId,
       input: {
@@ -86,23 +85,31 @@ function SessionPinnedMessage(props: {
     });
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
-      throw error instanceof Error ? error : new Error(gt("Could not send the app's message."));
+      throw error instanceof Error ? error : new Error(gt`Could not send the app's message.`);
     }
   };
   return (
-    <div className={props.className} data-quote-reply-source="true">
-      <QuoteReplySourceContext value>
-        <ChatMarkdown
-          text={props.message.text}
-          renderInsights
-          cwd={cwd}
-          threadRef={props.threadRef}
-          isStreaming={props.message.streaming}
-          streamingId={`session-pin:${props.message.id}`}
-          lineBreaks={shouldPreserveAssistantLineBreaks(props.message.text)}
-          onEmailAction={canOperate ? sendToThread : undefined}
-        />
-      </QuoteReplySourceContext>
+    <div
+      className={props.className}
+      data-quote-reply-source="true"
+      data-assistant-citation-source={props.message.messageId ?? undefined}
+      data-assistant-citation-environment={props.threadRef.environmentId}
+      data-assistant-citation-thread={props.threadRef.threadId}
+    >
+      <EmailEvidenceProvider threadRef={props.threadRef}>
+        <QuoteReplySourceContext value>
+          <ChatMarkdown
+            text={props.message.text}
+            renderInsights
+            cwd={cwd}
+            threadRef={props.threadRef}
+            isStreaming={props.message.streaming}
+            streamingId={`session-pin:${props.message.id}`}
+            lineBreaks={shouldPreserveAssistantLineBreaks(props.message.text)}
+            onEmailAction={canOperate ? sendToThread : undefined}
+          />
+        </QuoteReplySourceContext>
+      </EmailEvidenceProvider>
     </div>
   );
 }
@@ -110,7 +117,7 @@ function SessionPinnedMessage(props: {
 /** The thread's own chat, embedded as side chats are; tool diffs and commands open the thread. */
 function EmbeddedSessionChat(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly timelineWindow: TimelineWindow;
+  readonly timelineWindow?: TimelineWindow;
 }) {
   const gt = useGT();
   const openThreadPage = useOpenThreadPage();
@@ -124,13 +131,13 @@ function EmbeddedSessionChat(props: {
   };
   if (shell === null) {
     return (
-      <p className="p-3 text-xs text-muted-foreground" role="status">
-        {snapshotLoaded ? gt("This thread is no longer there.") : gt("Loading the thread…")}
+      <p className="min-w-0 flex-1 p-3 text-xs text-muted-foreground" role="status">
+        {snapshotLoaded ? gt`This thread is no longer there.` : gt`Loading the thread…`}
       </p>
     );
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <BackgroundThreadContext value>
         <ComposerHandleContext value={null}>
           <ChatView
@@ -138,7 +145,8 @@ function EmbeddedSessionChat(props: {
             threadId={props.threadRef.threadId}
             routeKind="server"
             embedded={panel}
-            timelineWindow={props.timelineWindow}
+            receiveThreadNotifications
+            {...(props.timelineWindow ? { timelineWindow: props.timelineWindow } : {})}
           />
         </ComposerHandleContext>
       </BackgroundThreadContext>
@@ -149,12 +157,19 @@ function EmbeddedSessionChat(props: {
 /** The coordinator: the plate pinned on top, then its last exchange and composer. */
 export function SessionCoordinator(props: {
   readonly threadRef: ScopedThreadRef;
-  /** Its size and edge: a column beside the lanes, or the whole phone sheet. */
+  readonly active?: boolean;
+  readonly view?: "general" | "plate";
+  readonly resizeStorageKey?: string | undefined;
+  /** Its size and edge: a column beside the lanes. */
   readonly className: string;
 }) {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "plate");
+  const { artifact, timelineWindow } = useLaneArtifact(
+    props.view === "general" ? null : props.threadRef,
+    "plate",
+  );
+  const plate = artifact && readSessionPlate(artifact.text);
   const postedAt =
     artifact === null
       ? null
@@ -166,29 +181,66 @@ export function SessionCoordinator(props: {
     // The attribute is how the embedded chat knows the keyboard is meant for it.
     <aside
       data-side-chat-pane={props.threadRef.threadId}
-      aria-label={gt("Coordinator")}
+      data-session-pane={scopedThreadKey(props.threadRef)}
+      tabIndex={-1}
+      aria-label={props.view === "plate" ? gt`Plate` : gt`Coordinator`}
       className={cn("flex min-h-0 flex-col", props.className)}
     >
-      <div className="flex max-h-[55%] shrink-0 flex-col border-b">
-        <div className="flex h-8 shrink-0 items-center gap-2 px-3 text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">
-            <T>Plate</T>
-          </span>
-          {postedAt ? <span>{postedAt}</span> : null}
+      {props.view === "general" ? (
+        <EmbeddedSessionChat threadRef={props.threadRef} />
+      ) : (
+        <div
+          className={cn(
+            "scrollbar-gutter-both flex min-h-0 flex-col",
+            props.view === "plate" ? "flex-1 overflow-y-auto" : "max-h-[55%] shrink-0 border-b",
+          )}
+        >
+          <div
+            className={cn(
+              "flex h-8 shrink-0 items-center gap-2 px-3 text-xs text-muted-foreground",
+              props.view === "plate" && "mx-auto w-full max-w-4xl",
+              props.active && "bg-accent text-accent-foreground",
+            )}
+          >
+            <span className="font-medium text-foreground">
+              <T>Plate</T>
+            </span>
+            {postedAt ? <span>{postedAt}</span> : null}
+          </div>
+          {artifact === null ? (
+            <p className="px-3 pb-3 text-xs text-muted-foreground">
+              <T>The plate appears when the coordinator publishes a task list.</T>
+            </p>
+          ) : plate ? (
+            <div className="mx-auto w-full max-w-4xl px-3 pb-3">
+              <SessionPlateTable plate={plate} coordinator={props.threadRef} />
+            </div>
+          ) : (
+            <SessionPinnedMessage
+              threadRef={props.threadRef}
+              message={artifact}
+              className={cn(
+                "px-3 pb-3",
+                props.view === "plate"
+                  ? "mx-auto w-full max-w-4xl"
+                  : "min-h-0 flex-1 overflow-y-auto",
+              )}
+            />
+          )}
         </div>
-        {artifact === null ? (
-          <p className="px-3 pb-3 text-xs text-muted-foreground">
-            <T>The plate shows here when the coordinator posts a table.</T>
-          </p>
-        ) : (
-          <SessionPinnedMessage
-            threadRef={props.threadRef}
-            message={artifact}
-            className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+      )}
+      {props.view === undefined ? (
+        <>
+          <SessionResizeHandle
+            horizontal
+            label={gt`Resize plate and conversation`}
+            minBefore={80}
+            minAfter={160}
+            storageKey={props.resizeStorageKey}
           />
-        )}
-      </div>
-      <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+          <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+        </>
+      ) : null}
     </aside>
   );
 }
@@ -197,112 +249,106 @@ export function SessionCoordinator(props: {
 export function SessionLane(props: {
   readonly threadRef: ScopedThreadRef;
   readonly onDone: () => void;
-  /** Its size: a column sharing the row, or a whole phone page. */
+  readonly onHide?: () => void;
+  readonly active?: boolean;
+  readonly resizeStorageKey?: string | undefined;
+  /** Its size: a column sharing the row. */
   readonly className: string;
 }) {
   const gt = useGT();
-  const { touch, phone } = useTouchLayout();
+  const wide = useMediaQuery({ min: 1200 });
   const openThreadPage = useOpenThreadPage();
   const shell = useQuietThreadShell(props.threadRef);
   const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "item");
   const needsYou = shell !== null && resolveNeedsYouReason(shell) !== null;
-  // On a phone the pinned card folds into the header line, to give the conversation room.
-  const [pinCollapsed, setPinCollapsed] = useState(false);
-  const collapsible = phone && artifact !== null;
-  const collapsed = collapsible && pinCollapsed;
-  const title = shell?.title ?? gt("Loading the thread…");
-  const summary =
-    collapsed && artifact !== null
-      ? pinnedCardSummary(
-          artifact.text,
-          findEmailDrafts(artifact.text).findLast((draft) => draft.subject.trim().length > 0)
-            ?.subject ?? null,
-        )
-      : null;
-  const heading = (
-    <h2 className="min-w-0 flex-1 truncate text-start text-xs font-medium">
-      {title}
-      {summary === null ? null : (
-        <span className="font-normal text-muted-foreground"> · {summary}</span>
-      )}
-    </h2>
-  );
+  const title = shell?.title ?? gt`Loading the thread…`;
   return (
     <section
       data-side-chat-pane={props.threadRef.threadId}
-      aria-label={shell?.title ?? gt("Lane")}
+      data-session-pane={scopedThreadKey(props.threadRef)}
+      tabIndex={-1}
+      aria-label={shell?.title ?? gt`Lane`}
       className={cn("flex min-h-0 min-w-0 flex-col", props.className)}
     >
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1 border-b pe-1",
-          touch ? "h-11" : "h-9 ps-3",
-          touch && !collapsible && "ps-3",
+          "flex h-9 shrink-0 items-center gap-1 border-b ps-3 pe-1",
+          props.active && "bg-accent text-accent-foreground",
         )}
       >
-        {needsYou && !collapsible ? (
+        {needsYou ? (
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
         ) : null}
-        {collapsible ? (
-          <button
-            type="button"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")}
-            onClick={() => setPinCollapsed((value) => !value)}
-            className="flex h-11 min-w-0 flex-1 items-center gap-1.5 ps-3 focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            <ChevronDownIcon
-              aria-hidden
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform",
-                collapsed && "-rotate-90",
-              )}
-            />
-            {needsYou ? (
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
-            ) : null}
-            {heading}
-          </button>
-        ) : (
-          heading
-        )}
+        <h2 className="min-w-0 flex-1 truncate text-start text-xs font-medium">{title}</h2>
         <SharedTooltipTrigger
           render={
             <Button
               variant="ghost"
-              size={touch ? "icon-xl" : "icon-xs"}
-              className={touch ? "sm:size-11" : undefined}
-              aria-label={gt("Open thread")}
+              size="icon-xs"
+              aria-label={gt`Open thread`}
               onClick={() => openThreadPage(props.threadRef)}
             >
               <ExternalLinkIcon />
             </Button>
           }
-          label={gt("Open thread")}
+          label={gt`Open thread`}
           side="bottom"
         />
-        <Button
-          variant="ghost"
-          size={touch ? "sm-touch" : "xs"}
-          className={touch ? "sm:h-11" : undefined}
-          disabled={shell === null}
-          onClick={props.onDone}
-        >
+        {props.onHide ? (
+          <SharedTooltipTrigger
+            label={gt`Hide lane`}
+            render={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={gt`Hide lane`}
+                onClick={props.onHide}
+              >
+                <PanelTopCloseIcon />
+              </Button>
+            }
+          />
+        ) : null}
+        <Button variant="ghost" size="xs" disabled={shell === null} onClick={props.onDone}>
           <CheckIcon />
-          <T>Done</T>
+          <T>Finish</T>
         </Button>
       </div>
-      {artifact === null || collapsed ? null : (
-        <SessionPinnedMessage
-          threadRef={props.threadRef}
-          message={artifact}
-          className={cn(
-            "shrink-0 overflow-y-auto border-b px-4 py-3",
-            phone ? "max-h-[40dvh]" : "max-h-[50%]",
-          )}
-        />
-      )}
-      <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+      <div className={cn("flex min-h-0 min-w-0 flex-1", wide ? "flex-row" : "flex-col")}>
+        {artifact === null ? null : (
+          <>
+            <div
+              className={cn(
+                "flex min-h-0 min-w-0 shrink-0 flex-col",
+                wide ? "basis-3/5 max-w-[calc(100%_-_324px)]" : "max-h-[50%]",
+              )}
+            >
+              <ScrollArea className="flex h-auto flex-auto flex-col">
+                <div className="chat-composer-lane py-3">
+                  <SessionPinnedMessage
+                    threadRef={props.threadRef}
+                    message={artifact}
+                    className="chat-content-lane overflow-x-clip"
+                  />
+                </div>
+              </ScrollArea>
+            </div>
+            <SessionResizeHandle
+              key={wide ? "columns" : "stacked"}
+              horizontal={!wide}
+              label={gt`Resize pinned item and conversation`}
+              minBefore={wide ? 320 : 80}
+              minAfter={wide ? 320 : 160}
+              storageKey={
+                wide && props.resizeStorageKey
+                  ? `${props.resizeStorageKey}:columns`
+                  : props.resizeStorageKey
+              }
+            />
+          </>
+        )}
+        <EmbeddedSessionChat threadRef={props.threadRef} timelineWindow={timelineWindow} />
+      </div>
     </section>
   );
 }

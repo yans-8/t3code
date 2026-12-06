@@ -71,8 +71,6 @@ export class UsageLimitSources extends Context.Service<
     readonly current: Effect.Effect<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly streamChanges: Stream.Stream<ReadonlyArray<UsageLimitSourceSnapshot>>;
     readonly refresh: Effect.Effect<void>;
-    /** A user asked for limits: also run the agy CLI, which background refreshes never start. */
-    readonly refreshOnDemand: Effect.Effect<void>;
     readonly consumeResetCredit: (
       input: UsageLimitSourceConsumeResetCreditInput,
     ) => Effect.Effect<ProviderConsumeResetCreditResult, UsageLimitSourceError>;
@@ -168,6 +166,15 @@ export const make = Effect.gen(function* () {
             endpoint: `${url.origin}${url.pathname.replace(/(\/management\.html)?\/*$/i, "")}`,
           }
         : {}),
+      // A token or query can scope the dataset, and neither may reach clients, so only an
+      // anonymous bare URL names a source that environments share. Its path is kept as is.
+      ...(config.kind === "http" &&
+      url &&
+      /^https?:$/.test(url.protocol) &&
+      !url.search &&
+      config.managementKey === ""
+        ? { endpoint: `${url.origin}${url.pathname}` }
+        : {}),
       checkedAt,
     } as const;
     const managementKey = yield* readManagementKey(config);
@@ -242,7 +249,7 @@ export const make = Effect.gen(function* () {
   // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
   const refreshLock = yield* Semaphore.make(1);
   const refreshSources = Effect.fn("UsageLimitSources.refresh")(
-    function* (onDemand: boolean) {
+    function* () {
       const settings = yield* settingsService.getSettings.pipe(
         Effect.orElseSucceed((): ServerSettings | null => null),
       );
@@ -250,13 +257,15 @@ export const make = Effect.gen(function* () {
         ([, config]) => config.enabled,
       );
       const previous = yield* Ref.get(stateRef);
-      // Background refreshes keep the last agy reading; only a user's request runs the CLI again.
+      // agy usage spends no tokens (about 2.5 s of one process), so it reads with the other limits.
       const cliQuotaSnapshot =
         settings?.antigravityCliQuota !== true
           ? Effect.succeed([])
-          : onDemand
-            ? Effect.map(readCliQuota, (snapshot) => [snapshot])
-            : Effect.succeed(previous.filter((source) => source.kind === "agy"));
+          : Effect.map(readCliQuota, (snapshot): ReadonlyArray<UsageLimitSourceSnapshot> => {
+              // A failed read keeps the last good reading, as provider probes keep their bars.
+              const last = previous.find((source) => source.kind === "agy" && !source.error);
+              return ["error" in snapshot && last ? last : snapshot];
+            });
       const [snapshots, cliQuotaSnapshots] = yield* Effect.all(
         [
           Effect.forEach(entries, ([id, config]) => readSource(id as UsageLimitSourceId, config), {
@@ -271,8 +280,7 @@ export const make = Effect.gen(function* () {
     refreshLock.withPermits(1),
     Effect.ignoreCause({ log: true }),
   );
-  const refresh = refreshSources(false);
-  const refreshOnDemand = refreshSources(true);
+  const refresh = refreshSources();
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -303,23 +311,13 @@ export const make = Effect.gen(function* () {
     return result;
   }, refreshLock.withPermits(1));
 
-  const cliQuotaEnabled = yield* settingsService.getSettings.pipe(
-    Effect.map((settings) => settings.antigravityCliQuota),
-    Effect.orElseSucceed(() => false),
-    Effect.flatMap(Ref.make),
-  );
   yield* settingsService.streamChanges.pipe(
     Stream.map((settings) => ({
       sources: settings.usageLimitSources,
       cliQuota: settings.antigravityCliQuota,
     })),
     Stream.changes,
-    // Turning the agy source on is a user's request for it, so it reads once then.
-    Stream.runForEach(({ cliQuota: enabled }) =>
-      Ref.getAndSet(cliQuotaEnabled, enabled).pipe(
-        Effect.flatMap((wasEnabled) => (enabled && !wasEnabled ? refreshOnDemand : refresh)),
-      ),
-    ),
+    Stream.runForEach(() => refresh),
     Effect.forkScoped,
   );
 
@@ -349,7 +347,6 @@ export const make = Effect.gen(function* () {
     current: Ref.get(stateRef),
     consumeResetCredit,
     refresh,
-    refreshOnDemand,
     get streamChanges() {
       return Stream.unwrap(
         Effect.gen(function* () {

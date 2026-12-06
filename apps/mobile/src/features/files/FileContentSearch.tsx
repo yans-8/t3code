@@ -28,18 +28,18 @@ export function useFileSearchMenu(
 ): AppBarMenu {
   const gt = useGT();
   return {
-    title: gt("Search in"),
+    title: gt`Search in`,
     icon: "line.3.horizontal.decrease",
     items: [
       {
         id: "names",
-        title: gt("File names"),
+        title: gt`File names`,
         selected: !contents,
         onPress: () => setContents(false),
       },
       {
         id: "contents",
-        title: gt("Contents"),
+        title: gt`Contents`,
         selected: contents,
         onPress: () => setContents(true),
       },
@@ -95,17 +95,17 @@ export function FileContentSearch(props: {
       ListEmptyComponent={
         <AppText className="p-4 text-foreground-muted">
           {props.query.length === 0
-            ? gt("Search file contents")
+            ? gt`Search file contents`
             : !valid
-              ? gt("Search text is too long")
+              ? gt`Search text is too long`
               : !current || query.isPending
-                ? gt("Searching…")
-                : (query.error ?? gt("No matches"))}
+                ? gt`Searching…`
+                : (query.error ?? gt`No matches`)}
         </AppText>
       }
       ListFooterComponent={
         current && query.data?.truncated ? (
-          <AppText className="p-4">{gt("Showing the first 100 matches")}</AppText>
+          <AppText className="p-4">{gt`Showing the first 100 matches`}</AppText>
         ) : undefined
       }
     />

@@ -1,3 +1,4 @@
+import { stopReading } from "./readingPlaybackStore";
 import {
   cancelEnvironmentSpeechModelDownload,
   downloadEnvironmentSpeechModel,
@@ -151,10 +152,7 @@ export function useVoiceTranscriptionDestination() {
     label: device
       ? APPLE_SPEECH_LABEL
       : provider && environment
-        ? gt("{provider} via {environment}", {
-            provider: CLOUD_SPEECH_LABELS[provider],
-            environment: environment.label,
-          })
+        ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environment.label }}`
         : (environment?.label ?? null),
     prepared: supported && canDictate ? connection : null,
   };
@@ -397,11 +395,13 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const request = ++startRequestRef.current;
     const owner = latestRef.current.input.ownerKey;
     if (onDevice) {
+      stopReading();
       await session.start(createTarget());
       return;
     }
     if (!prepared) return;
     if (cloudProvider) {
+      stopReading();
       await session.start(createTarget());
       return;
     }
@@ -445,6 +445,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         return;
     }
 
+    stopReading();
     await session.start(createTarget(), (latestStatus) => void handleStatus(latestStatus));
   });
 

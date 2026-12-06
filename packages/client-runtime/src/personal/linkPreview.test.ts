@@ -30,6 +30,8 @@ describe("previewableLinkSource", () => {
     expect(previewableLinkSource("https://www.LinkedIn.com/in/someone")).toBe("linkedin");
     expect(previewableLinkSource("https://notslack.com/x")).toBe("web");
     expect(previewableLinkSource("https://slack.com.evil.example/x")).toBe("web");
+    expect(previewableLinkSource("https://www.instagram.com/p/example/")).toBe("web");
+    expect(previewableLinkSource("https://user:secret@example.com/")).toBeNull();
     expect(previewableLinkSource("ftp://slack.com/x")).toBeNull();
     expect(previewableLinkSource("not a url")).toBeNull();
   });
@@ -111,6 +113,11 @@ describe("appendLinkPreviews", () => {
     expect(appendLinkPreviews(prompt, [slackPreview, gone, slackPreview])).toBe(
       `Summarize ${slackPreview.url}\n\n${formatLinkPreviewBlock(slackPreview)}`,
     );
+  });
+
+  it("keeps display-only preview contents out of the sent message", () => {
+    const prompt = `See ${slackPreview.url}`;
+    expect(appendLinkPreviews(prompt, [{ ...slackPreview, displayOnly: true }])).toBe(prompt);
   });
 
   it("leaves the message alone without previews or when the block is already there", () => {

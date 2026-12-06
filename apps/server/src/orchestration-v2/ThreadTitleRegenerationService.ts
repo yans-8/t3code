@@ -10,6 +10,8 @@ import {
   type ServerSettingsError,
   TextGenerationError,
   type ThreadId,
+  type ThreadTitleSuggestion,
+  ThreadTitleSuggestionError,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -29,7 +31,6 @@ import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
-export { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
 
 export class ThreadTitleRegenerationService extends Context.Service<
   ThreadTitleRegenerationService,
@@ -39,7 +40,10 @@ export class ThreadTitleRegenerationService extends Context.Service<
       readonly requestId: CommandId;
       readonly kind:
         | { readonly type: "initial"; readonly messageId: MessageId }
-        | { readonly type: "regenerate" };
+        | {
+            readonly type: "regenerate";
+            readonly confirmedPrompts?: ReadonlyArray<string> | undefined;
+          };
     }) => Effect.Effect<
       void,
       | OrchestratorV2Error
@@ -47,6 +51,10 @@ export class ThreadTitleRegenerationService extends Context.Service<
       | ServerSettingsError
       | ThreadManagementService.ThreadManagementProviderInstanceDisabledError
     >;
+    /** The title a regeneration would pick now, without saving it or touching the thread. */
+    readonly suggest: (
+      threadId: ThreadId,
+    ) => Effect.Effect<ThreadTitleSuggestion, ThreadTitleSuggestionError>;
   }
 >()("t3/orchestration-v2/ThreadTitleRegenerationService") {}
 
@@ -156,92 +164,111 @@ const make = Effect.gen(function* () {
       : { title, history: context.message };
   });
 
+  const propose = Effect.fn("ThreadTitleRegenerationService.propose")(function* (input: {
+    readonly threadId: ThreadId;
+    /** Absent for a suggestion, which no pending regeneration owns. */
+    readonly requestId?: CommandId;
+    readonly kind: Parameters<ThreadTitleRegenerationService["Service"]["execute"]>[0]["kind"];
+  }) {
+    const confirmedPrompts =
+      input.kind.type === "regenerate" ? input.kind.confirmedPrompts : undefined;
+    const projection = yield* threads.getThreadRecords(
+      input.threadId,
+      confirmedPrompts === undefined ? ["messages"] : [],
+      input.kind.type === "initial"
+        ? { messageIds: [input.kind.messageId] }
+        : confirmedPrompts === undefined
+          ? { messageRoles: ["user", "assistant"] }
+          : {},
+    );
+    if (
+      input.requestId !== undefined &&
+      projection.thread.titleRegeneration?.requestId !== input.requestId
+    ) {
+      return { status: "stale" as const };
+    }
+
+    const project = yield* projects.get(projection.thread.projectId);
+    if (Option.isNone(project)) {
+      return { status: "failed" as const, message: "This thread's project no longer exists." };
+    }
+
+    let context: {
+      readonly message: string;
+      readonly attachments: ReadonlyArray<ChatAttachment>;
+    };
+    if (input.kind.type === "initial") {
+      const messageId = input.kind.messageId;
+      const message = projection.messages.find(
+        (candidate) => candidate.id === messageId && !candidate.streaming,
+      );
+      context =
+        message === undefined
+          ? { message: "", attachments: [] }
+          : {
+              message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+              attachments: message.attachments,
+            };
+    } else if (confirmedPrompts !== undefined) {
+      context = formatThreadTitleContext(confirmedPrompts.map((text) => ({ role: "user", text })));
+    } else {
+      context = formatThreadTitleContext(
+        projection.messages.filter((message) => !message.streaming),
+      );
+    }
+    // A deleted source should not cost the fork its title.
+    const inherited =
+      confirmedPrompts === undefined
+        ? yield* forkSource(projection.thread).pipe(
+            Effect.catchTags({
+              OrchestratorProjectionError: (error) =>
+                isProjectionStoreThreadNotFoundError(error.cause)
+                  ? Effect.undefined
+                  : Effect.fail(error),
+            }),
+          )
+        : undefined;
+    if (
+      context.message.length === 0 &&
+      context.attachments.length === 0 &&
+      inherited === undefined
+    ) {
+      return {
+        status: "failed" as const,
+        message: "This thread has no messages to title yet.",
+      };
+    }
+    const settings = resolveProjectSettings(
+      yield* serverSettings.getSettings,
+      projection.thread.projectId,
+    ).settings;
+    // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
+    const worktreePath = projection.thread.worktreePath;
+    const worktreeExists =
+      worktreePath !== null &&
+      (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
+    const result = yield* textGeneration.generateThreadTitle({
+      cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
+      message: context.message,
+      projectTitle: project.value.title,
+      attachments: context.attachments,
+      ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
+      ...(inherited === undefined ? {} : { forkSource: inherited }),
+      instructions: settings.threadTitleInstructions,
+      modelSelection: settings.textGenerationModelSelection,
+      projectId: projection.thread.projectId,
+    });
+    const generatedTitle = result.title.trim();
+    return generatedTitle === "New thread" ||
+      (input.kind.type === "regenerate" && generatedTitle === projection.thread.title.trim())
+      ? { status: "unchanged" as const }
+      : { status: "renamed" as const, title: result.title };
+  });
+
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
     "ThreadTitleRegenerationService.execute",
   )(function* (input) {
-    const outcome: Outcome | { readonly status: "stale" } = yield* Effect.gen(function* () {
-      const projection = yield* threads.getThreadRecords(
-        input.threadId,
-        ["messages"],
-        input.kind.type === "initial"
-          ? { messageIds: [input.kind.messageId] }
-          : { messageRoles: ["user", "assistant"] },
-      );
-      if (projection.thread.titleRegeneration?.requestId !== input.requestId) {
-        return { status: "stale" as const };
-      }
-
-      const project = yield* projects.get(projection.thread.projectId);
-      if (Option.isNone(project)) {
-        return { status: "failed" as const, message: "This thread's project no longer exists." };
-      }
-
-      let context: {
-        readonly message: string;
-        readonly attachments: ReadonlyArray<ChatAttachment>;
-      };
-      if (input.kind.type === "initial") {
-        const messageId = input.kind.messageId;
-        const message = projection.messages.find(
-          (candidate) => candidate.id === messageId && !candidate.streaming,
-        );
-        context =
-          message === undefined
-            ? { message: "", attachments: [] }
-            : {
-                message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
-                attachments: message.attachments,
-              };
-      } else {
-        context = formatThreadTitleContext(
-          projection.messages.filter((message) => !message.streaming),
-        );
-      }
-      // A deleted source should not cost the fork its title.
-      const inherited = yield* forkSource(projection.thread).pipe(
-        Effect.catchTags({
-          OrchestratorProjectionError: (error) =>
-            isProjectionStoreThreadNotFoundError(error.cause)
-              ? Effect.undefined
-              : Effect.fail(error),
-        }),
-      );
-      if (
-        context.message.length === 0 &&
-        context.attachments.length === 0 &&
-        inherited === undefined
-      ) {
-        return {
-          status: "failed" as const,
-          message: "This thread has no messages to title yet.",
-        };
-      }
-      const settings = resolveProjectSettings(
-        yield* serverSettings.getSettings,
-        projection.thread.projectId,
-      ).settings;
-      // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
-      const worktreePath = projection.thread.worktreePath;
-      const worktreeExists =
-        worktreePath !== null &&
-        (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
-      const result = yield* textGeneration.generateThreadTitle({
-        cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
-        message: context.message,
-        projectTitle: project.value.title,
-        attachments: context.attachments,
-        ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
-        ...(inherited === undefined ? {} : { forkSource: inherited }),
-        instructions: settings.threadTitleInstructions,
-        modelSelection: settings.textGenerationModelSelection,
-        projectId: projection.thread.projectId,
-      });
-      const generatedTitle = result.title.trim();
-      return generatedTitle === "New thread" ||
-        (input.kind.type === "regenerate" && generatedTitle === projection.thread.title.trim())
-        ? { status: "unchanged" as const }
-        : { status: "renamed" as const, title: result.title };
-    }).pipe(
+    const outcome: Outcome | { readonly status: "stale" } = yield* propose(input).pipe(
       Effect.retry({
         times: input.kind.type === "initial" ? 2 : 0,
         schedule: Schedule.exponential("2 seconds"),
@@ -264,7 +291,25 @@ const make = Effect.gen(function* () {
     yield* complete({ ...input, outcome });
   });
 
-  return ThreadTitleRegenerationService.of({ execute });
+  const suggest: ThreadTitleRegenerationService["Service"]["suggest"] = (threadId) =>
+    propose({ threadId, kind: { type: "regenerate" } }).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("Thread title suggestion failed", { threadId, cause }).pipe(
+              Effect.as({ status: "failed" as const, message: failureMessage(cause) }),
+            ),
+      ),
+      Effect.flatMap((outcome) =>
+        outcome.status === "failed"
+          ? Effect.fail(new ThreadTitleSuggestionError({ message: outcome.message }))
+          : Effect.succeed({
+              title: outcome.status === "renamed" ? outcome.title.trim() : null,
+            }),
+      ),
+    );
+
+  return ThreadTitleRegenerationService.of({ execute, suggest });
 });
 
 export const layer = Layer.effect(ThreadTitleRegenerationService, make);

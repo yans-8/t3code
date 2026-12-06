@@ -1,6 +1,6 @@
 import type { Playbook } from "@t3tools/contracts";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
 
 import { toastManager } from "../components/ui/toast";
 import { useComposerDraftStore } from "../composerDraftStore";
@@ -14,9 +14,13 @@ import {
 } from "@t3tools/client-runtime/personal/playbooks";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readProjects } from "../state/entities";
+import { readProjects, useProjects, useServerConfigs } from "../state/entities";
 import { environmentServerConfigsAtom } from "../state/server";
-import { createNewThreadHandler, readNewThreadContext } from "./useHandleNewThread";
+import {
+  createNewThreadHandler,
+  readNewThreadContext,
+  useHandleNewThread,
+} from "./useHandleNewThread";
 
 /** Opens a new thread the way Cmd-N does, then applies the playbook's preset and message. */
 async function runPlaybook(router: AnyRouter, playbook: Playbook): Promise<void> {
@@ -31,7 +35,7 @@ async function runPlaybook(router: AnyRouter, playbook: Playbook): Promise<void>
   if (target.projectRef === null) {
     toastManager.add({
       type: "warning",
-      title: m(msg("Add a project to run {name}", { name: playbook.name })),
+      title: m(msg`Add a project to run ${{ name: playbook.name }}`),
     });
     return;
   }
@@ -53,7 +57,7 @@ async function runPlaybook(router: AnyRouter, playbook: Playbook): Promise<void>
     } else {
       toastManager.add({
         type: "warning",
-        title: m(msg("{name} is using the current model", { name: playbook.name })),
+        title: m(msg`${{ name: playbook.name }} is using the current model`),
         description: state.reason,
       });
     }
@@ -64,4 +68,33 @@ async function runPlaybook(router: AnyRouter, playbook: Playbook): Promise<void>
 export function useRunPlaybook() {
   const router = useRouter();
   return (playbook: Playbook) => runPlaybook(router, playbook);
+}
+
+export function usePlaybookDescription() {
+  const gt = useGT();
+  const projects = useProjects();
+  const configs = useServerConfigs();
+  const context = useHandleNewThread();
+  const currentProjectRef = resolveThreadActionProjectRef({
+    ...context,
+    activeThread: context.activeThread ?? undefined,
+  });
+  return (playbook: Playbook) => {
+    const target = resolvePlaybookTarget({
+      playbook,
+      projects,
+      currentProjectRef,
+      presetsFor: (id) => configs.get(id)?.settings.modelPresets ?? [],
+    });
+    const project = projects.find(
+      (candidate) =>
+        candidate.environmentId === target.projectRef?.environmentId &&
+        candidate.id === target.projectRef.projectId,
+    );
+    return [
+      project?.title ?? gt`No project`,
+      target.preset?.name ?? gt`Default model`,
+      playbookLaunchMode(playbook) === "send" ? gt`Runs immediately` : gt`Opens a draft`,
+    ].join(" · ");
+  };
 }

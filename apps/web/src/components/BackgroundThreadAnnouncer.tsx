@@ -1,4 +1,8 @@
-import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -21,7 +25,16 @@ const backgroundThreadLiveRegion = createLiveRegion();
 const attachBackgroundThreadRegion = backgroundThreadLiveRegion.attach;
 
 export function readOpenThreadKey(router: AnyRouter): string | null {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+  const match = router.state.matches.at(-1);
+  const params = match?.params as
+    | { sessionEnvironmentId?: string; sessionThreadId?: string }
+    | undefined;
+  if (params?.sessionThreadId) {
+    const pane = (match?.search as { pane?: unknown } | undefined)?.pane;
+    const ref = typeof pane === "string" ? parseScopedThreadKey(pane) : null;
+    return ref ? scopedThreadKey(ref) : null;
+  }
+  const target = resolveThreadRouteTarget(match?.params ?? {});
   const draft =
     target?.kind === "draft"
       ? useComposerDraftStore.getState().getDraftSession(target.draftId)

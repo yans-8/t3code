@@ -66,7 +66,7 @@ function labelForEnvironment(environmentId: EnvironmentId): string | undefined {
 /** One read of the host's saved client settings, stored on this device. */
 async function copyHostClientSettings(
   environmentId: EnvironmentId,
-  replaceMenuAndDayStart = false,
+  replaceMenu = false,
 ): Promise<HostClientSettingsCopy> {
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -81,12 +81,7 @@ async function copyHostClientSettings(
   const saved = await runAtomCommand(
     appAtomRegistry,
     saveMobilePreferences,
-    hostClientSettingsCopyPatch(
-      result.value,
-      label,
-      new Date().toISOString(),
-      replaceMenuAndDayStart,
-    ),
+    hostClientSettingsCopyPatch(result.value, label, new Date().toISOString(), replaceMenu),
     { reportFailure: false },
   );
   return saved._tag === "Success" ? "copied" : "write-failed";

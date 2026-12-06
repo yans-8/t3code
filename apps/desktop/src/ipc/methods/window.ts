@@ -247,6 +247,24 @@ const windowsPathToWsl = Effect.fn("desktop.ipc.window.windowsPathToWsl")(functi
   );
 });
 
+// WSL-only mode runs the WSL backend as the primary instance, so a wsl:* target may not be pooled.
+const targetRunningDistro = Effect.fn("desktop.ipc.window.targetRunningDistro")(function* (
+  targetId: string,
+  settings: DesktopAppSettings.DesktopSettings,
+) {
+  const pool = yield* DesktopBackendPool.DesktopBackendPool;
+  const pooled = yield* pool.get(DesktopBackendManager.BackendInstanceId(targetId));
+  const instance = Option.isSome(pooled)
+    ? pooled
+    : settings.wslOnly && settings.wslBackendEnabled
+      ? Option.some(yield* pool.primary)
+      : Option.none();
+  if (Option.isNone(instance)) return undefined;
+  const config = yield* instance.value.currentConfig;
+  if (Option.isNone(config) || Option.isSome(config.value.preflightFailure)) return undefined;
+  return config.value.runningDistro;
+});
+
 export const pickFolder = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PICK_FOLDER_CHANNEL,
   payload: Schema.UndefinedOr(PickFolderOptionsSchema),
@@ -292,6 +310,13 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
     }
     if (!useWsl) {
       return selectedPath.value;
+    }
+    // Only the target backend's running distro can take a Linux path; any other UNC folder keeps its
+    // distro so the renderer routes it, or asks for that distro's backend.
+    const uncDistro = extractDistroFromUncPath(selectedPath.value);
+    if (uncDistro !== null) {
+      const runningDistro = yield* targetRunningDistro(targetId, settings);
+      if (runningDistro?.toLowerCase() !== uncDistro.toLowerCase()) return selectedPath.value;
     }
     const converted = yield* windowsPathToWsl(wslDistro, selectedPath.value);
     return Option.getOrElse(converted, () => selectedPath.value);
@@ -372,6 +397,30 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
     });
     return Option.getOrNull(selectedItemId);
   }),
+});
+
+import { refreshDiaApiGrant as readDiaApiGrant } from "../../app/DiaApiGrant.ts";
+
+export const refreshDiaApiGrant = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REFRESH_DIA_API_GRANT_CHANNEL,
+  payload: Schema.Struct({
+    account: Schema.Literals(["yan", "sonam"]),
+    connect: Schema.Boolean,
+    automatic: Schema.optionalKey(Schema.Boolean),
+  }),
+  result: Schema.Union([
+    Schema.Struct({
+      status: Schema.Literal("ok"),
+      remainingUsd: Schema.Number,
+      checkedAt: Schema.String,
+      expiresOn: Schema.optionalKey(Schema.String),
+      startsOn: Schema.optionalKey(Schema.String),
+      totalUsd: Schema.optionalKey(Schema.Number),
+    }),
+    Schema.Struct({ status: Schema.Literals(["sign-in", "unavailable"]) }),
+  ]),
+  handler: ({ account, connect, automatic }) =>
+    Effect.promise(() => readDiaApiGrant(account, connect, automatic)),
 });
 
 export const openExternal = DesktopIpc.makeIpcMethod({

@@ -65,10 +65,10 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
             ? (href) =>
                 parseAssistantCitationHref(href)
                   ? {
-                      title: gt("Assistant quote"),
+                      title: gt`Assistant quote`,
                       actions: [
-                        { id: "open-quote", title: gt("Open quote") },
-                        { id: "copy-quote", title: gt("Copy quote") },
+                        { id: "open-quote", title: gt`Open quote` },
+                        { id: "copy-quote", title: gt`Copy quote` },
                       ],
                     }
                   : props.fileContextMenu?.(href)
@@ -189,7 +189,7 @@ function ChatTable({
   const { textStyle } = textProps;
   const { themeAppearance } = useAppearancePreferences();
   const labels = table.headers.map((header, index) => ({
-    text: header || gt("Column {n}", { n: index + 1 }),
+    text: header || gt`Column ${{ n: index + 1 }}`,
     ...chatTableLabelColors(themeAppearance, index),
   }));
   return (
@@ -214,7 +214,7 @@ function ChatTable({
         }}
       >
         <Text style={{ color: textStyle.linkColor, fontSize: textStyle.fontSize }}>
-          {grid ? gt("View stacked rows") : gt("View grid")}
+          {grid ? gt`View stacked rows` : gt`View grid`}
         </Text>
       </Pressable>
       {grid ? (

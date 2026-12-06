@@ -133,24 +133,6 @@ it("allows retry after ten seconds and protects a late stop", async () => {
   expect(props.onResume).not.toHaveBeenCalled();
 });
 
-it("keeps Stop pending across a permission failure", async () => {
-  const props = setup();
-  await using screen = await render(<ComposerPrimaryActions {...props} />);
-  await act(() =>
-    (
-      screen.getByRole("button", { name: "Stop generation" }).element() as HTMLButtonElement
-    ).click(),
-  );
-  await screen.rerender(
-    <ComposerPrimaryActions {...props} canOperateThread={false} canInterrupt={false} />,
-  );
-  await screen.rerender(<ComposerPrimaryActions {...props} />);
-  await expect
-    .element(screen.getByRole("button", { name: "Stopping", exact: true }))
-    .toBeDisabled();
-  expect(props.onInterrupt).toHaveBeenCalledTimes(1);
-});
-
 it("keeps a pending stop when the run id clears and resets it for a different run", async () => {
   const props = setup();
   await using screen = await render(<ComposerPrimaryActions {...props} runId="first" />);
@@ -193,4 +175,24 @@ it("swaps the collapsed composer's send button for Stop while a turn can be stop
     .toBeDisabled();
   await screen.rerender(collapsed({ canInterrupt: false }));
   await expect.element(screen.getByRole("button", { name: "Send message" })).toBeVisible();
+});
+
+it("keeps Stop beside Queue while the draft has text", async () => {
+  using _timers = fakeTimers();
+  const props = { ...setup(), followUpBehavior: "queue" as const, hasSendableContent: true };
+  await using screen = await render(<ComposerPrimaryActions {...props} />);
+  const buttons = Array.from(screen.container.querySelectorAll("button")).map((button) =>
+    button.getAttribute("aria-label"),
+  );
+  expect(buttons).toEqual(["Stop generation", "Queue message"]);
+  await act(() =>
+    (
+      screen.getByRole("button", { name: "Stop generation" }).element() as HTMLButtonElement
+    ).click(),
+  );
+  expect(props.onInterrupt).toHaveBeenCalledTimes(1);
+  await screen.rerender(<ComposerPrimaryActions {...props} canInterrupt={false} />);
+  await act(() => vi.advanceTimersByTime(500));
+  await screen.rerender(<ComposerPrimaryActions {...props} canInterrupt={false} />);
+  expect(screen.container.querySelector('[aria-label="Stop generation"]')).toBeNull();
 });

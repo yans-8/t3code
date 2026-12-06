@@ -53,7 +53,7 @@ import {
   upcomingGlobalReset,
 } from "@t3tools/shared/usageResetDeadlines";
 import { AsyncResult } from "effect/reactivity";
-import { msg, T, useGT, useMessages, Var } from "gt-react-native";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react-native";
 import { type ReactNode, useId, useState } from "react";
 import { ThreadAccountSwapSheet } from "./ThreadAccountSwapSheet";
 import { Callout, UsageResetWarnings } from "./UsageResetWarnings";
@@ -345,7 +345,7 @@ function LimitWindowRow({
         {label ? <Text className="text-xs font-t3-medium text-foreground">{label}</Text> : null}
         {remaining !== null ? (
           <Text className="text-xs font-t3-semibold tabular-nums text-foreground">
-            {gt("{remaining}% left", { remaining })}
+            {gt`${{ remaining }}% left`}
           </Text>
         ) : null}
         {pace ? <PaceIcon pace={pace} /> : null}
@@ -409,19 +409,18 @@ function useSegmentTimings(account: LimitAccount, window: LimitPoolMember["windo
     expiryLabel:
       expiry === null
         ? null
-        : gt("Reset expires in {duration}", { duration: formatDuration(expiry - now, m) }),
+        : gt`Reset expires in ${{ duration: formatDuration(expiry - now, m) }}`,
     globalLabel:
       globalReset === null
         ? null
-        : gt("Global reset {when} · {duration} left", {
+        : gt`Global reset ${{
             when: new Date(globalReset).toLocaleString(undefined, {
               month: "short",
               day: "numeric",
               hour: "numeric",
               minute: "2-digit",
             }),
-            duration: formatDuration(globalReset - now, m),
-          }),
+          }} · ${{ duration: formatDuration(globalReset - now, m) }} left`,
   };
 }
 
@@ -465,8 +464,8 @@ function StackedSegment(props: SegmentProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("{name}: {remaining}% left", { name, remaining })}
-      accessibilityHint={gt("Show account details")}
+      accessibilityLabel={gt`${{ name }}: ${{ remaining }}% left`}
+      accessibilityHint={gt`Show account details`}
       onPress={props.onPress}
       className="gap-0.5 active:opacity-70"
     >
@@ -500,7 +499,7 @@ function StackedSegment(props: SegmentProps) {
             </Text>
             {timings.firstExpiry !== null && timings.expiryLabel === null ? (
               <Text className="text-[11px] text-foreground-muted">
-                {gt("first expires {date}", { date: limitDay(timings.firstExpiry) })}
+                {gt`first expires ${{ date: limitDay(timings.firstExpiry) }}`}
               </Text>
             ) : null}
           </View>
@@ -618,7 +617,7 @@ function PoolBar({
             key={member.account.key}
             className="h-6 items-center justify-center rounded-md border border-dashed border-border"
           >
-            <Text className="text-[10px] text-foreground-muted">{gt("$0 cap")}</Text>
+            <Text className="text-[10px] text-foreground-muted">{gt`$0 cap`}</Text>
           </View>
         ))}
       </View>
@@ -654,7 +653,7 @@ function PoolBar({
                 </Pressable>
               ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
                 <View className="h-6 items-center justify-center rounded-md border border-dashed border-border">
-                  <Text className="text-[10px] text-foreground-muted">{gt("$0 cap")}</Text>
+                  <Text className="text-[10px] text-foreground-muted">{gt`$0 cap`}</Text>
                 </View>
               ) : null}
             </View>
@@ -808,8 +807,8 @@ function CapacitySummary({
         {limit.label}{" "}
         <Text className="text-xs tabular-nums text-foreground-muted">
           {limit.spare !== null && limit.spare > 0
-            ? gt("{percent}% spare", { percent: limit.spare })
-            : gt("{remaining}% left", { remaining: limit.remaining })}
+            ? gt`${{ percent: limit.spare }}% spare`
+            : gt`${{ remaining: limit.remaining }}% left`}
           {limit.window.resetsAt ? ` ${formatResetsIn(limit.window, now, m, "in") ?? ""}` : ""}
         </Text>
       </Text>
@@ -825,11 +824,11 @@ function CapacitySummary({
   return (
     <View className="gap-1.5 rounded-lg border border-border-subtle px-3 py-2">
       {verdict.spare.length
-        ? row(gt("Spare to use"), "text-adaptive-emerald-700-300", describe(verdict.spare))
+        ? row(gt`Spare to use`, "text-adaptive-emerald-700-300", describe(verdict.spare))
         : null}
       {expiring.length
         ? row(
-            gt("Expiring soon"),
+            gt`Expiring soon`,
             "text-warning-foreground",
             expiring.map((item) => (
               <Text key={item} className="max-w-full text-xs text-foreground">
@@ -839,7 +838,7 @@ function CapacitySummary({
           )
         : null}
       {verdict.watch.length
-        ? row(gt("Watch"), "text-warning-foreground", describe(verdict.watch))
+        ? row(gt`Watch`, "text-warning-foreground", describe(verdict.watch))
         : null}
     </View>
   );
@@ -863,14 +862,14 @@ function GrantRow({
         <Text className="text-xs font-t3-medium text-foreground">{label}</Text>
         <Text className="text-xs font-t3-semibold tabular-nums text-foreground">
           {remainingUsd === null
-            ? gt("Balance unverified")
-            : gt("{amount} left", { amount: dollars.format(remainingUsd) })}
+            ? gt`Balance unverified`
+            : gt`${{ amount: dollars.format(remainingUsd) }} left`}
         </Text>
       </View>
       <View
         accessible
         accessibilityRole="progressbar"
-        accessibilityLabel={gt("{label} API credit remaining", { label })}
+        accessibilityLabel={gt`${{ label }} API credit remaining`}
         accessibilityValue={remaining === null ? undefined : { min: 0, max: 100, now: remaining }}
         className="gap-0.5"
       >
@@ -883,21 +882,19 @@ function GrantRow({
           dashed={remaining === null}
         />
         <BarMeta
-          when={endsAt === null ? null : gt("Ends {date}", { date: grantDate.format(endsAt) })}
+          when={endsAt === null ? null : gt`Ends ${{ date: grantDate.format(endsAt) }}`}
           countdown={
             daysLeft === null
               ? null
               : daysLeft > 0
-                ? gt("{days, plural, one {{days} day left} other {{days} days left}}", {
-                    days: daysLeft,
-                  })
-                : gt("Ended")
+                ? gt`${plural({ days: daysLeft }, { one: part`${{ days: daysLeft }} day left`, other: part`${{ days: daysLeft }} days left` })}`
+                : gt`Ended`
           }
         >
           <View className="gap-0.5">
             {totalUsd !== null ? (
               <Text className="text-[11px] text-foreground-muted">
-                {gt("of {amount}", { amount: dollars.format(totalUsd) })}
+                {gt`of ${{ amount: dollars.format(totalUsd) }}`}
               </Text>
             ) : null}
             {checkedAt !== null ? (
@@ -907,7 +904,7 @@ function GrantRow({
                   stale ? "font-t3-medium text-warning-foreground" : "text-foreground-muted",
                 )}
               >
-                {gt("As of {when}", { when: limitWhen(new Date(checkedAt).toISOString(), now) })}
+                {gt`As of ${{ when: limitWhen(new Date(checkedAt).toISOString(), now) }}`}
               </Text>
             ) : null}
           </View>
@@ -915,14 +912,7 @@ function GrantRow({
       </View>
       {projection ? (
         <Text className="text-xs font-t3-medium text-warning-foreground">
-          {gt(
-            "Behind pace: about {unused} will go unused at {rate} a day. Using it all takes {needed} a day.",
-            {
-              unused: dollars.format(projection.unusedUsd),
-              rate: dollars.format(projection.perDayUsd),
-              needed: dollars.format(projection.neededPerDayUsd),
-            },
-          )}
+          {gt`Behind pace: about ${{ unused: dollars.format(projection.unusedUsd) }} will go unused at ${{ rate: dollars.format(projection.perDayUsd) }} a day. Using it all takes ${{ needed: dollars.format(projection.neededPerDayUsd) }} a day.`}
         </Text>
       ) : null}
     </View>
@@ -939,7 +929,7 @@ function UsageApiGrants({
   const gt = useGT();
   const largestUsd = Math.max(0, ...grants.map((grant) => grant.totalUsd ?? 0));
   return (
-    <View accessibilityLabel={gt("ChatGPT Pro API credits")}>
+    <View accessibilityLabel={gt`ChatGPT Pro API credits`}>
       <View className="flex-row flex-wrap items-center justify-between gap-2 pb-1.5">
         <Text className="text-sm font-t3-medium text-foreground">
           <T>ChatGPT Pro API credits</T>
@@ -1036,7 +1026,7 @@ function RecommendedByCapacity({
           </>
         ) : null}
         {weekly?.resetsAt && Date.parse(weekly.resetsAt) > now
-          ? ` · ${gt("{name} refills {when}", { name, when: limitWhen(weekly.resetsAt, now) })}`
+          ? ` · ${gt`${{ name }} refills ${{ when: limitWhen(weekly.resetsAt, now) }}`}`
           : null}
       </Text>
       <View className="flex-row flex-wrap gap-2">
@@ -1055,9 +1045,7 @@ function RecommendedByCapacity({
               {entry.provider.displayName ?? entry.provider.instanceId} · {entry.model.name}
             </Text>
             <Text className="text-xs text-foreground-muted">
-              {entry.spendable > 0
-                ? gt("{percent}% spare", { percent: entry.spendable })
-                : gt("On pace")}
+              {entry.spendable > 0 ? gt`${{ percent: entry.spendable }}% spare` : gt`On pace`}
             </Text>
           </Pressable>
         ))}
@@ -1080,7 +1068,7 @@ function NewThreadDefault({
   readonly onChange: (selection: ModelSelection | null) => void;
 }) {
   const gt = useGT();
-  const automatic = gt("Automatic", { $context: "automatic default model selection" });
+  const automatic = gt({ context: "automatic default model selection" })`Automatic`;
   const presets = config.settings.modelPresets ?? [];
   const current = config.settings.defaultModelSelection ?? null;
   const selected =
@@ -1094,10 +1082,7 @@ function NewThreadDefault({
       (candidate) => candidate.instanceId === selection.instanceId,
     );
     const model = provider?.models.find((candidate) => candidate.slug === selection.model);
-    return gt("{account} · {model}", {
-      account: provider?.displayName ?? selection.instanceId,
-      model: model?.name ?? selection.model,
-    });
+    return gt`${{ account: provider?.displayName ?? selection.instanceId }} · ${{ model: model?.name ?? selection.model }}`;
   };
   const automaticSelection =
     current === null
@@ -1118,7 +1103,7 @@ function NewThreadDefault({
       <View className="overflow-hidden rounded-[14px] border-continuous bg-grouped-card px-3.5">
         <Menu
           accessibilityRole="button"
-          accessibilityLabel={gt("New-thread default, {value}", { value })}
+          accessibilityLabel={gt`New-thread default, ${{ value }}`}
           actions={[
             { id: "automatic", title: automatic, state: current === null ? "on" : "off" },
             ...presets.map((preset) => {
@@ -1199,7 +1184,7 @@ function VisibleLimitsSheet({
       ...rows(item.children ?? [], depth + 1, ancestorVisible && !hidden.has(item.key)),
     ]);
   return (
-    <Sheet title={gt("Visible limits")} onClose={onClose}>
+    <Sheet title={gt`Visible limits`} onClose={onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"
@@ -1207,7 +1192,7 @@ function VisibleLimitsSheet({
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
       >
         <Button
-          label={gt("Show all limits")}
+          label={gt`Show all limits`}
           tone="secondary"
           disabled={hidden.size === 0}
           onPress={() => onChange([])}
@@ -1385,7 +1370,7 @@ export function UsageLimitsSection({
         label: current?.label ?? "Antigravity",
         children: [
           ...(current?.children ?? []),
-          source.label === "Antigravity" ? { ...quotaOption, label: gt("Models") } : quotaOption,
+          source.label === "Antigravity" ? { ...quotaOption, label: gt`Models` } : quotaOption,
         ],
       });
     } else {
@@ -1491,27 +1476,19 @@ export function UsageLimitsSection({
     // Credit on course to lapse is listed however far off its end is.
     if (projection) {
       return [
-        gt("{label} API credit: about {amount} will go unused on {date}", {
-          label,
-          amount: `$${projection.unusedUsd.toFixed(0)}`,
-          date,
-        }),
+        gt`${{ label }} API credit: about ${{ amount: `$${projection.unusedUsd.toFixed(0)}` }} will go unused on ${{ date }}`,
       ];
     }
     if (endsAt - now > 7 * DAY) return [];
     return [
-      gt("{label} API credit {amount}, ends {date}", {
-        label,
-        amount: `$${remainingUsd.toFixed(2)}`,
-        date,
-      }),
+      gt`${{ label }} API credit ${{ amount: `$${remainingUsd.toFixed(2)}` }}, ends ${{ date }}`,
     ];
   });
   const expiringResets = visibleAccounts.flatMap((account) => {
     const at = upcomingBankedResetExpiry(account.limits.resetCredits, now);
     const name =
       account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver;
-    return at === null ? [] : [gt("{name} banked reset, {date}", { name, date: limitDay(at) })];
+    return at === null ? [] : [gt`${{ name }} banked reset, ${{ date: limitDay(at) }}`];
   });
 
   const defaultSelection = defaultConfig?.settings.defaultModelSelection ?? null;
@@ -1545,9 +1522,9 @@ export function UsageLimitsSection({
   const pickRecommendation = (entry: (typeof recommendations)[number]) => {
     const next = pickModelSelection(defaultSelection, entry.provider.instanceId, entry.model.slug);
     const label = `${entry.provider.displayName ?? entry.provider.instanceId} · ${entry.model.name}`;
-    Dialog.alert(gt("Save as the new-thread default?"), label, [
-      { text: gt("Cancel"), style: "cancel" },
-      { text: gt("Save default"), onPress: () => saveDefault(next) },
+    Dialog.alert(gt`Save as the new-thread default?`, label, [
+      { text: gt`Cancel`, style: "cancel" },
+      { text: gt`Save default`, onPress: () => saveDefault(next) },
     ]);
   };
 
@@ -1574,10 +1551,7 @@ export function UsageLimitsSection({
         <Callout
           key={login.key}
           tone="warning"
-          title={gt(
-            "{names} are signed into the same account on {environment}, so their limits show as one row.",
-            { names: login.names.join(", "), environment: login.environmentLabel },
-          )}
+          title={gt`${{ names: login.names.join(", ") }} are signed into the same account on ${{ environment: login.environmentLabel }}, so their limits show as one row.`}
         />
       ))}
       <CapacitySummary
@@ -1591,10 +1565,10 @@ export function UsageLimitsSection({
       quotaSources.length === 0 ? (
         <Text className="text-sm text-foreground-muted">
           {presentations.size === 0
-            ? gt("Select an environment to see limits.")
+            ? gt`Select an environment to see limits.`
             : hidden.size > 0 && options.size > 0
-              ? gt("No limits are visible. Use Visible limits to show them.")
-              : gt("No provider on the selected environments reports subscription limits.")}
+              ? gt`No limits are visible. Use Visible limits to show them.`
+              : gt`No provider on the selected environments reports subscription limits.`}
         </Text>
       ) : null}
       {quotaSources.map((source) => (
@@ -1652,9 +1626,7 @@ export function UsageLimitsSection({
             ...notices,
             ...(failedLabels.length > 0
               ? [
-                  gt("{environments} could not refresh limits. Showing the last known values.", {
-                    environments: failedLabels.join(", "),
-                  }),
+                  gt`${{ environments: failedLabels.join(", ") }} could not refresh limits. Showing the last known values.`,
                 ]
               : []),
           ].join("\n")}
@@ -1672,7 +1644,7 @@ export function UsageLimitsSection({
               size={14}
               tintColorClassName="accent-icon-muted"
             />
-            <Text className="text-sm text-foreground">{gt("Visible limits")}</Text>
+            <Text className="text-sm text-foreground">{gt`Visible limits`}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -1698,10 +1670,8 @@ export function UsageLimitsSection({
               />
               <Text className="text-sm text-foreground">
                 {swapEnvironments.length > 1
-                  ? gt("Swap thread accounts · {environment}", {
-                      environment: environment.label,
-                    })
-                  : gt("Swap thread accounts")}
+                  ? gt`Swap thread accounts · ${{ environment: environment.label }}`
+                  : gt`Swap thread accounts`}
               </Text>
             </Pressable>
           ))}

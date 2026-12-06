@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 
 export {
+  duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
   matchesKeybindingShortcut,
@@ -66,6 +67,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+]", command: "navigation.forward", when: "!terminalFocus" },
   { key: "mod+j", command: "terminal.toggle" },
   { key: "mod+alt+b", command: "rightPanel.toggle" },
+  { key: "mod+alt+e", command: "rightPanel.toggleMaximized" },
   { key: "mod+shift+b", command: "threadPanel.toggle", when: "!terminalFocus" },
   { key: "mod+t", command: "rightPanel.new", when: "rightPanelOpen && !terminalFocus" },
   { key: "mod+d", command: "terminal.split", when: "terminalFocus" },
@@ -112,6 +114,11 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
     command: "composer.sendAndNewThread",
     when: "composerFocus && !draftThreadRoute",
   },
+  {
+    key: "mod+enter",
+    command: "composer.sendAndNextThread",
+    when: "composerFocus && !draftThreadRoute && !turnRunning",
+  },
   { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
   { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
   { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
@@ -126,7 +133,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
   { key: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },
   { key: "mod+shift+e", command: "composer.effort", when: "!terminalFocus" },
-  { key: "mod+alt+m", command: "composer.mode", when: "!terminalFocus" },
+  { key: "mod+shift+a", command: "composer.mode", when: "!terminalFocus" },
   { key: "mod+shift+x", command: "composer.workspace", when: "!terminalFocus" },
   { key: "mod+shift+g", command: "composer.branch", when: "!terminalFocus" },
   { key: "mod+shift+l", command: "composer.previousWorktree", when: "!terminalFocus" },
@@ -146,7 +153,14 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+p", command: "thread.pin", when: "!terminalFocus" },
   // mod+shift+a is composer.mode; Ctrl+Cmd+A is the archive shortcut in macOS Mail.
   { key: "cmd+ctrl+a", command: "thread.archive", when: "!terminalFocus && isMac" },
-  { key: "mod+shift+a", command: "thread.archive", when: "!terminalFocus" },
+  // The last usable free Cmd+Shift letters: W snooze ("wait"), U unread, I move into a folder.
+  // Z is redo in text fields and Y is the macOS Stickies service. Ctrl+Cmd matches Archive.
+  { key: "mod+shift+w", command: "thread.snooze", when: "!terminalFocus" },
+  { key: "mod+shift+u", command: "thread.markUnread", when: "!terminalFocus" },
+  { key: "mod+shift+i", command: "thread.moveToFolder", when: "!terminalFocus" },
+  { key: "cmd+ctrl+z", command: "thread.snooze", when: "!terminalFocus && isMac" },
+  { key: "cmd+ctrl+u", command: "thread.markUnread", when: "!terminalFocus && isMac" },
+  { key: "cmd+ctrl+m", command: "thread.moveToFolder", when: "!terminalFocus && isMac" },
   { key: "mod+z", command: "thread.undo", when: "!terminalFocus && !editableFocus" },
   { key: "mod+alt+r", command: "chat.replyToSelection", when: "!terminalFocus" },
   { key: "mod+alt+s", command: "speech.readLastReply", when: "!terminalFocus" },
@@ -225,7 +239,7 @@ export function parseKeybindingShortcut(value: string): KeybindingShortcut | nul
         modKey = true;
         break;
       default: {
-        if (key !== null) return null;
+        if (key !== null || /\s/.test(token)) return null;
         key = normalizeKeyToken(token);
       }
     }

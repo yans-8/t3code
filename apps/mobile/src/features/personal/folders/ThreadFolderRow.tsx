@@ -3,7 +3,7 @@ import type { MenuAction } from "@react-native-menu/menu";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "../../../lib/appHaptics";
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { memo, useEffect, useMemo } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
@@ -85,15 +85,15 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
   const actions = useMemo<MenuAction[]>(
     () => [
       ...(reorderEnabled && previousFolderId
-        ? [{ id: "up", title: gt("Move up"), image: "arrow.up" }]
+        ? [{ id: "up", title: gt`Move up`, image: "arrow.up" }]
         : []),
       ...(reorderEnabled && nextFolderId
-        ? [{ id: "down", title: gt("Move down"), image: "arrow.down" }]
+        ? [{ id: "down", title: gt`Move down`, image: "arrow.down" }]
         : []),
-      { id: "rename", title: gt("Rename folder"), image: "square.and.pencil" },
+      { id: "rename", title: gt`Rename folder`, image: "square.and.pencil" },
       {
         id: "delete",
-        title: gt("Delete folder"),
+        title: gt`Delete folder`,
         image: "trash",
         attributes: { destructive: true },
       },
@@ -122,11 +122,8 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
   const collapseButton = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("{name}, {count, plural, one {# thread} other {# threads}}", {
-        name: folder.name,
-        count: props.count,
-      })}
-      accessibilityHint={expanded ? gt("Closes the folder") : gt("Opens the folder")}
+      accessibilityLabel={gt`${{ name: folder.name }}, ${plural({ count: props.count }, { one: part`${{ count: props.count }} thread`, other: part`${{ count: props.count }} threads` })}`}
+      accessibilityHint={expanded ? gt`Closes the folder` : gt`Opens the folder`}
       accessibilityState={{ expanded }}
       accessibilityActions={
         reorderEnabled
@@ -190,7 +187,7 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
       <Menu actions={actions} onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("More actions")}
+          accessibilityLabel={gt`More actions`}
           className={cn("size-11 items-center justify-center", sidebarPane ? "mr-1" : "mr-3")}
         >
           <SymbolView name="ellipsis" size={16} tintColorClassName="accent-icon" />

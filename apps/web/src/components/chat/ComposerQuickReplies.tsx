@@ -1,11 +1,10 @@
 import { useGT } from "gt-react";
-import { ReplyIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { ComposerBanner } from "./ComposerBanner";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { AUTO_CONTINUE_DELAY_SECONDS, QUICK_REPLY_LONG_PRESS_MS } from "./quickReplies.logic";
 
 interface QuickReplyHandlers {
@@ -19,6 +18,7 @@ function QuickReplyButton({
   onSend,
   onEdit,
 }: QuickReplyHandlers & { readonly text: string; readonly predicted: boolean }) {
+  const gt = useGT();
   const pressTimerRef = useRef<number | null>(null);
   const longPressedRef = useRef(false);
   const clearPressTimer = () => {
@@ -33,11 +33,12 @@ function QuickReplyButton({
     },
     [],
   );
-  const button = (
+  return (
     <Button
       type="button"
-      size="xs"
-      variant="outline"
+      size={predicted ? "sm-multiline" : "xs"}
+      variant={predicted ? "ghost-muted-inset" : "ghost-muted"}
+      aria-label={predicted ? gt`Insert suggested reply: ${{ reply: text }}` : undefined}
       className={predicted ? "min-w-0 max-w-full shrink" : undefined}
       // Keeps focus in the composer; keyboard users still reach the buttons with Tab.
       onPointerDown={(event) => {
@@ -62,60 +63,91 @@ function QuickReplyButton({
           longPressedRef.current = false;
           return;
         }
-        if (event.shiftKey) onEdit(text);
+        if (predicted || event.shiftKey) onEdit(text);
         else onSend(text);
       }}
     >
-      <span className="min-w-0 truncate">{text}</span>
-    </Button>
-  );
-  if (!predicted) return button;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={button} />
-      <TooltipPopup side="top" className="max-w-[min(30rem,calc(100vw-2rem))] whitespace-normal">
+      <span
+        className={
+          predicted ? "min-w-0 text-start whitespace-pre-wrap wrap-anywhere" : "min-w-0 truncate"
+        }
+      >
         {text}
-      </TooltipPopup>
-    </Tooltip>
+      </span>
+    </Button>
   );
 }
 
-/**
- * Tap to send, Shift-click or press and hold to edit first. Shown above the empty composer after
- * a completed run, on touch screens too.
- */
 export function ComposerQuickReplies({
   replies,
   predicted,
+  canTabInsert,
   onSend,
   onEdit,
+  onDismiss,
 }: QuickReplyHandlers & {
   readonly replies: ReadonlyArray<string>;
   readonly predicted: string | null;
+  readonly canTabInsert?: boolean;
+  readonly onSend: (text: string) => void;
+  readonly onEdit: (text: string) => void;
+  readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
   if (replies.length === 0) return null;
+  const showTabHint = canTabInsert ?? predicted !== null;
+  const showDismiss = predicted !== null && onDismiss !== undefined;
   return (
-    <ComposerBanner.Attachment data-composer-banner-stack="true">
-      <ComposerBanner.Root density="comfortable" data-chat-composer-quick-replies="true">
-        <ComposerBanner.Row role="group" aria-label={gt("Quick replies")}>
-          <ComposerBanner.Icon className="h-(--composer-banner-icon-column) self-start">
-            <ReplyIcon />
-          </ComposerBanner.Icon>
-          <ComposerBanner.Content className="flex-wrap py-0.5">
-            {replies.map((reply, index) => (
-              <QuickReplyButton
-                key={reply}
-                text={reply}
-                predicted={index === 0 && reply === predicted}
-                onSend={onSend}
-                onEdit={onEdit}
-              />
-            ))}
-          </ComposerBanner.Content>
-        </ComposerBanner.Row>
-      </ComposerBanner.Root>
-    </ComposerBanner.Attachment>
+    <div
+      role="group"
+      aria-label={gt`Quick replies`}
+      data-chat-composer-quick-replies="true"
+      className="group/quick-replies mx-2 mb-0.5 flex min-w-0 items-start gap-1 px-1"
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        {replies.map((reply) => (
+          <QuickReplyButton
+            key={reply}
+            text={reply}
+            predicted={reply === predicted}
+            onSend={onSend}
+            onEdit={onEdit}
+          />
+        ))}
+      </div>
+      {showTabHint || showDismiss ? (
+        <div className="flex shrink-0 items-center gap-1 opacity-0 group-hover/quick-replies:opacity-100 group-focus-within/quick-replies:opacity-100 pointer-coarse:opacity-100">
+          {showTabHint ? (
+            <div className="pointer-coarse:hidden">
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Suggested reply shortcuts`}
+                  />
+                }
+                label={gt`Tab to insert · Esc to dismiss`}
+              >
+                <kbd className="font-sans text-3xs text-muted-foreground">
+                  {gt({ context: "keyboard key" })`Tab`}
+                </kbd>
+              </SharedTooltipTrigger>
+            </div>
+          ) : null}
+          {showDismiss ? (
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={gt`Dismiss suggested reply`}
+              onClick={onDismiss}
+            >
+              <XIcon aria-hidden />
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -151,5 +183,5 @@ export function AutoContinueCountdown({
       if (ticked) abandoned();
     };
   }, [elapsed, abandoned]);
-  return <span>{gt("Continuing in {seconds} s", { seconds: remaining })}</span>;
+  return <span>{gt`Continuing in ${{ seconds: remaining }} s`}</span>;
 }

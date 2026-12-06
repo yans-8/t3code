@@ -153,7 +153,7 @@ export function FileMarkdownPreview(props: {
         : setMarkdownTaskChecked(props.markdown, markerOffset, checked);
     if (next === props.markdown) {
       setTaskRevision((value) => value + 1);
-      Alert.alert(gt("Could not save file. Try again."));
+      Alert.alert(gt`Could not save file. Try again.`);
       return;
     }
     taskLock.current = true;
@@ -183,7 +183,7 @@ export function FileMarkdownPreview(props: {
     setTaskPending(false);
     if (!saved) {
       setTaskRevision((value) => value + 1);
-      Alert.alert(gt("Could not save file. Try again."));
+      Alert.alert(gt`Could not save file. Try again.`);
     }
   };
   const [expandedFile, setExpandedFile] = useState<FilePreviewSource | null>(null);
@@ -219,11 +219,11 @@ export function FileMarkdownPreview(props: {
       (!props.captured && fileLink.kind === "file" && fileLink.line !== undefined)
     ) {
       const name =
-        preview?.source.name ?? (fileLink.kind === "file" ? fileLink.label : gt("Open file"));
+        preview?.source.name ?? (fileLink.kind === "file" ? fileLink.label : gt`Open file`);
       return (
         <Text
           accessibilityRole="link"
-          accessibilityLabel={gt("Open {name}", { name })}
+          accessibilityLabel={gt`Open ${{ name }}`}
           onPress={() => openMedia(image.href, true)}
           style={{ color: styles.nativeTextStyle.linkColor }}
         >
@@ -368,7 +368,10 @@ export function FileMarkdownPreview(props: {
     </>
   );
   const { chunks, definitions } = useMemo(
-    () => splitMarkdown(maskMarkdownFrontmatter(props.markdown), undefined, Boolean(props.outline)),
+    () =>
+      splitMarkdown(maskMarkdownFrontmatter(props.markdown), undefined, {
+        splitAtHeadings: Boolean(props.outline),
+      }),
     [props.markdown, props.outline],
   );
   const headings = useMemo(
@@ -420,7 +423,7 @@ export function FileMarkdownPreview(props: {
             className="min-h-11 justify-center"
           >
             <Text className="text-sm font-t3-medium text-foreground">
-              {gt("Outline")} {outlineOpen ? "▴" : "▾"}
+              {gt`Outline`} {outlineOpen ? "▴" : "▾"}
             </Text>
           </Pressable>
           {outlineOpen ? (
@@ -455,7 +458,7 @@ export function FileMarkdownPreview(props: {
       ) : null}
       {taskPending ? (
         <Text accessibilityLiveRegion="polite" className="px-4 py-1 text-sm text-foreground-muted">
-          {gt("Saving…")}
+          {gt`Saving…`}
         </Text>
       ) : null}
       <ChatTableStickyContext value={sticky}>

@@ -223,7 +223,7 @@ export function CompactChatGrid({
         onScroll={onScroll}
         scrollEventThrottle={16}
         showsHorizontalScrollIndicator
-        accessibilityLabel={gt("Table grid. Tap a cell to read its full text.")}
+        accessibilityLabel={gt`Table grid. Tap a cell to read its full text.`}
       >
         <View className="bg-card">
           {[labels.map((label) => label.text), ...table.visibleRows].map((row, index) => {
@@ -240,7 +240,7 @@ export function CompactChatGrid({
                   const header = index === 0;
                   const label = labels[position]!;
                   const markdown = header ? undefined : table.rows[index - 1]?.[position];
-                  const value = row[position] || (markdown ? gt("Open") : "");
+                  const value = row[position] || (markdown ? gt`Open` : "");
                   const cell = (
                     <GridCellText
                       accessibilityRole={header ? "header" : undefined}
@@ -277,11 +277,8 @@ export function CompactChatGrid({
                       {markdown ? (
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={gt("{column}: {value}", {
-                            column: label.text,
-                            value,
-                          })}
-                          accessibilityHint={gt("Opens the full cell")}
+                          accessibilityLabel={gt`${{ column: label.text }}: ${{ value }}`}
+                          accessibilityHint={gt`Opens the full cell`}
                           style={styles.value}
                           onPress={() => setDetail({ row: index - 1, column: position })}
                         >

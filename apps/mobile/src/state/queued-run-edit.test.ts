@@ -1,18 +1,15 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { Atom } from "effect/reactivity";
 import {
-  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-  restoreAttachmentOnlyBootstrapPrompt,
-} from "@t3tools/shared/composerContextReferences";
-import {
   ChatAttachmentId,
   ComposerContextId,
-  MessageId,
   EnvironmentId,
-  ThreadId,
+  MessageId,
   ProviderInstanceId,
   RunId,
+  ThreadId,
   type ChatAttachment,
+  type ComposerContextRecord,
   type OrchestrationMessageContext,
 } from "@t3tools/contracts";
 
@@ -21,12 +18,12 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
 import {
   activeComposerDraftKey,
-  startQueuedRunEditSave,
   beginQueuedRunEdit,
   getQueuedRunEdit,
   queuedEditDraftKey,
   removeQueuedRunEditAttachment,
   resolveQueuedEditPayload,
+  startQueuedRunEditSave,
   type QueuedRunEdit,
 } from "./queued-run-edit";
 import { threadComposerErrorsAtom } from "./thread-composer-error";
@@ -99,20 +96,21 @@ function edit(attachments: ReadonlyArray<ChatAttachment>): QueuedRunEdit {
   };
 }
 
-function context(attachmentIds: ReadonlyArray<string>): OrchestrationMessageContext {
-  return {
+function record(attachment: ChatAttachment, index: number): ComposerContextRecord {
+  const binding = {
     version: 1,
-    records: attachmentIds.map((attachmentId, index) => ({
-      version: 1,
-      kind: "image",
-      contextId: ComposerContextId.make(`ctx-${index}`),
-      label: `${attachmentId}.png`,
-      attachmentId,
-      name: `${attachmentId}.png`,
-      mimeType: "image/png",
-      sizeBytes: 10,
-    })),
-  };
+    contextId: ComposerContextId.make(`ctx-${index}`),
+    label: attachment.name,
+    attachmentId: attachment.id,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+  } as const;
+  return attachment.type === "image" ? { ...binding, kind: "image" } : { ...binding, kind: "file" };
+}
+
+function context(attachmentIds: ReadonlyArray<string>): OrchestrationMessageContext {
+  return { version: 1, records: attachmentIds.map((id, index) => record(image(id), index)) };
 }
 
 describe("resolveQueuedEditPayload", () => {
@@ -175,30 +173,6 @@ describe("resolveQueuedEditPayload", () => {
 });
 
 describe("beginQueuedRunEdit", () => {
-  it.each(["", "Ultrathink:\n"])(
-    "opens attachment-only edits without the placeholder and treats them as untouched (%j)",
-    (prefix) => {
-      const threadKey = `env-exit:attachment-only-${prefix.length}`;
-      const original = {
-        ...edit([image("kept")]),
-        originalText: prefix + ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-      };
-      const runs = Atom.make<ReadonlyArray<{ readonly id: RunId; readonly status: string }> | null>(
-        [{ id: original.runId, status: "queued" }],
-      );
-      beginQueuedRunEdit(threadKey, original, runs);
-      const draft = getComposerDraftSnapshot(queuedEditDraftKey(threadKey, original.runId));
-      expect(draft.text).toBe(prefix.trimEnd());
-      expect(
-        restoreAttachmentOnlyBootstrapPrompt(draft.text, original.existingAttachments.length > 0),
-      ).toBe(original.originalText);
-      expect(getQueuedRunEdit(threadKey)).toEqual({ ...original, originalText: prefix.trimEnd() });
-      appAtomRegistry.set(runs, [{ id: original.runId, status: "running" }]);
-      expect(getQueuedRunEdit(threadKey)).toBeNull();
-      expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBeUndefined();
-    },
-  );
-
   it("silently drops an untouched edit when its run starts", () => {
     const threadKey = "env-exit:thread-untouched";
     const runId = RunId.make("run-1");
@@ -213,27 +187,6 @@ describe("beginQueuedRunEdit", () => {
     expect(getComposerDraftSnapshot(threadKey).text).toBe("");
     expect(getComposerDraftSnapshot(queuedEditDraftKey(threadKey, runId)).text).toBe("");
     expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBeUndefined();
-  });
-
-  it("recovers text after a server attachment was removed", async () => {
-    await waitForComposerDraftsLoaded();
-    const threadKey = "env-exit:thread-removed-recover";
-    const runId = RunId.make("run-1");
-    const runs = Atom.make<ReadonlyArray<{ readonly id: RunId; readonly status: string }> | null>([
-      { id: runId, status: "queued" },
-    ]);
-    beginQueuedRunEdit(threadKey, edit([image("removed")]), runs);
-    removeQueuedRunEditAttachment(threadKey, "removed");
-
-    appAtomRegistry.set(runs, [{ id: runId, status: "running" }]);
-    await flushComposerDrafts();
-
-    expect(getQueuedRunEdit(threadKey)).toBeNull();
-    expect(getComposerDraftSnapshot(threadKey).text).toBe("original");
-    expect(getComposerDraftSnapshot(queuedEditDraftKey(threadKey, runId)).text).toBe("");
-    expect(appAtomRegistry.get(threadComposerErrorsAtom)[threadKey]?.message).toBe(
-      "That message already started. Your edit is back in the composer.",
-    );
   });
 
   it("recovers changed text into an empty thread draft", async () => {

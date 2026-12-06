@@ -32,4 +32,32 @@ describe("preserveReadingPosition", () => {
 
     await vi.waitFor(() => expect(Math.abs(markerTop() - before)).toBeLessThan(2));
   });
+
+  it("keeps the reader's line as a panel narrows the content without resizing the viewport", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.cssText =
+      "width: 600px; height: 300px; box-sizing: border-box; overflow-y: auto; overflow-anchor: none; font: 16px/20px serif;";
+    scroller.innerHTML = Array.from({ length: 30 }, (_, index) =>
+      index === 15
+        ? "<p>Marker line.</p>"
+        : `<p>${"Filler words that wrap across several lines. ".repeat(8)}</p>`,
+    ).join("");
+    document.body.append(scroller);
+    onTestFinished(() => scroller.remove());
+    const marker = scroller.querySelectorAll("p")[15]!;
+    const markerTop = () =>
+      marker.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+
+    const stop = preserveReadingPosition(scroller);
+    onTestFinished(stop);
+    scroller.scrollTop += markerTop() - 24;
+    scroller.dispatchEvent(new Event("scroll"));
+    const before = markerTop();
+    const viewportWidth = scroller.clientWidth;
+    for (const inset of [200, 320, 100, 0]) {
+      scroller.style.paddingInlineEnd = `${inset}px`;
+      expect(scroller.clientWidth).toBe(viewportWidth);
+      await vi.waitFor(() => expect(Math.abs(markerTop() - before)).toBeLessThan(2));
+    }
+  });
 });

@@ -25,14 +25,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { Tabs, type TabSelectedEvent, type TabSelectionRejectedEvent } from "react-native-screens";
 
-import {
-  WorkspaceTabsContext,
-  useHostWorkspaceTabs,
-  useWorkspaceTabs,
-} from "./WorkspaceTabsContext";
+import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
 import type { NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
+  pinnedWorkspaceTabsAtom,
   workspaceTabForNativeSlot,
   workspaceUsesColumns,
 } from "./workspace-tabs-state";
@@ -78,13 +75,14 @@ function AnimatedWindowTabDock(props: { readonly visible: boolean }) {
   );
 }
 
-function slotWorkspaceUnchanged(previous: SlotWorkspace, next: SlotWorkspace, tab: NavigationTab) {
+// Slot panes read tab state through `stateAtom` selectors, so a slot only re-renders its tree when
+// its controls, its tab assignment or a revision changes, never on another tab's state.
+function slotWorkspaceUnchanged(previous: SlotWorkspace, next: SlotWorkspace) {
   return (
     previous.settingsOpen === next.settingsOpen &&
     previous.bottomClearance === next.bottomClearance &&
+    previous.stateAtom === next.stateAtom &&
     previous.state.selectedTab === next.state.selectedTab &&
-    previous.state.tabs[tab] === next.state.tabs[tab] &&
-    previous.state.tabs.settings === next.state.tabs.settings &&
     previous.reselectRevision === next.reselectRevision &&
     previous.searchSubmitRevision === next.searchSubmitRevision
   );
@@ -106,7 +104,7 @@ function RetainedWorkspaceTab(props: {
   readonly setPrewarmRequests: Dispatch<SetStateAction<ReadonlyMap<string, number>>>;
   readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
 }) {
-  const workspace = useHostWorkspaceTabs()!;
+  const workspace = useWorkspaceTabs()!;
   // Whether this slot is the visible one, read by cleanups after the switch has committed.
   const activeRef = useRef(props.active);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed active flag to a ref that header cleanups read after the tab switch commits
@@ -115,11 +113,24 @@ function RetainedWorkspaceTab(props: {
   }, [props.active]);
   const isActive = useMemo(() => () => activeRef.current, []);
   const [deferredActive, setDeferredActive] = useState(props.active);
+  // Bound to this slot's tab, so a hidden slot keeps the page it showed while its search state
+  // stays live.
+  const slotAtom = useMemo(
+    () => pinnedWorkspaceTabsAtom(workspace.stateAtom, props.tab),
+    [workspace.stateAtom, props.tab],
+  );
+  const slotWorkspace: SlotWorkspace = {
+    ...workspace,
+    // The settings slot also shows an overflow tab, which it does without Settings open.
+    settingsOpen: props.active ? workspace.settingsOpen : props.slot === "settings",
+    state: { ...workspace.state, selectedTab: props.tab },
+    stateAtom: slotAtom,
+  };
   const [content, setContent] = useState(
     props.active
       ? {
           source: workspace,
-          workspace,
+          workspace: slotWorkspace,
           children: props.children,
           headerOnly: false,
           hasDetail: props.hasDetail,
@@ -135,7 +146,7 @@ function RetainedWorkspaceTab(props: {
     content.routeState !== props.routeState ||
     content.descriptors !== props.descriptors ||
     content.usesSplitView !== props.usesSplitView ||
-    !slotWorkspaceUnchanged(content.workspace, workspace, props.tab);
+    !slotWorkspaceUnchanged(content.workspace, slotWorkspace);
   const stale = content === null || content.headerOnly || slotDataChanged;
   const mounted = content !== null && !content.headerOnly;
   const deferReturnSwitch =
@@ -145,7 +156,7 @@ function RetainedWorkspaceTab(props: {
     if (content?.headerOnly !== false || stale)
       setContent({
         source: workspace,
-        workspace,
+        workspace: slotWorkspace,
         children: props.children,
         headerOnly: false,
         hasDetail: props.hasDetail,
@@ -167,11 +178,7 @@ function RetainedWorkspaceTab(props: {
   )
     setContent({
       source: workspace,
-      workspace: {
-        ...workspace,
-        settingsOpen: props.slot === "settings",
-        state: { ...workspace.state, selectedTab: props.tab },
-      },
+      workspace: slotWorkspace,
       children: props.children,
       headerOnly: true,
       hasDetail: props.hasDetail,
@@ -188,7 +195,8 @@ function RetainedWorkspaceTab(props: {
         if (props.active && stale) {
           setContent({
             source: workspace,
-            workspace,
+            // oxlint-disable-next-line react/exhaustive-effect-dependencies -- slotWorkspace is rebuilt from workspace, slotAtom and the slot props each render
+            workspace: slotWorkspace,
             children: props.children,
             headerOnly: false,
             hasDetail: props.hasDetail,
@@ -210,6 +218,7 @@ function RetainedWorkspaceTab(props: {
     props.usesSplitView,
     stale,
     workspace,
+    slotAtom,
   ]);
   const activity = useMemo(
     () => ({
@@ -417,7 +426,7 @@ export function WorkspaceNativeTabs(props: {
                 screenKey={slot}
                 title=""
                 tabBarItemAccessibilityLabel={
-                  settings ? gt("Settings") : m(WORKSPACE_TAB_LABELS[tab])
+                  settings ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])
                 }
                 ios={{
                   prewarmRequest: prewarmRequests.get(slot) ?? 0,

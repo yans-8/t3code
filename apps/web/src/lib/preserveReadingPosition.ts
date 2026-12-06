@@ -1,5 +1,43 @@
 import { observeResize } from "./observeResize";
 
+function readingGeometry(scroller: HTMLElement) {
+  const { paddingLeft, paddingRight } = getComputedStyle(scroller);
+  const left = Number.parseFloat(paddingLeft);
+  return {
+    width: scroller.clientWidth - left - Number.parseFloat(paddingRight),
+    left: scroller.clientLeft + left,
+  };
+}
+
+function nodeEdgeRect(node: Node, scroller: HTMLElement, atEnd: boolean): DOMRect | null {
+  if (node instanceof Element) return node !== scroller ? node.getBoundingClientRect() : null;
+  if (!(node instanceof Text) || node.data.length === 0) return null;
+  const edge = document.createRange();
+  edge.setStart(node, atEnd ? node.data.length : 0);
+  edge.collapse(true);
+  return edge.getBoundingClientRect();
+}
+
+/** Chromium returns an all-zero rect for collapsed carets on element nodes (blank lines, next to chips). */
+function collapsedRangeRect(range: Range, scroller: HTMLElement): DOMRect | null {
+  const rect = range.getBoundingClientRect();
+  if (rect.height > 0) return rect;
+  const { startContainer: el, startOffset: i } = range;
+  if (!(el instanceof Element)) return null;
+  for (const [start, step] of [
+    [i, 1],
+    [i - 1, -1],
+  ] as const) {
+    for (let idx = start; idx >= 0 && idx < el.childNodes.length; idx += step) {
+      const node = el.childNodes[idx];
+      const box = node ? nodeEdgeRect(node, scroller, step < 0) : null;
+      if (box && box.height > 0) return box;
+    }
+  }
+  const box = el !== scroller ? el.getBoundingClientRect() : null;
+  return box && box.height > 0 ? box : null;
+}
+
 /** Native anchoring keeps a paragraph's start fixed, losing the visible line in a long paragraph. */
 export function preserveReadingPosition(
   scroller: HTMLElement,
@@ -8,12 +46,14 @@ export function preserveReadingPosition(
   // Seeded by the observer's first report or an earlier scroll, never read here: that would force
   // a layout mid-commit. A resize before either is not corrected.
   let width: number | null = null;
-  let anchor: { range: Range; top: number } | null = null;
+  let anchor: { range: Range; top: number; container: Node; restoredScrollTop?: number } | null =
+    null;
   let frame: number | null = null;
 
   const capture = () => {
-    width ??= scroller.clientWidth;
-    if (frame !== null || scroller.clientWidth !== width) return;
+    const geometry = readingGeometry(scroller);
+    width ??= geometry.width;
+    if (frame !== null || geometry.width !== width) return;
     anchor = null;
     if (!enabled() || scroller.scrollTop === 0) return;
     const box = scroller.getBoundingClientRect();
@@ -23,60 +63,61 @@ export function preserveReadingPosition(
         : null;
     if (selection?.isCollapsed && selection.rangeCount > 0) {
       const range = selection.getRangeAt(0).cloneRange();
-      const rect = range.getBoundingClientRect();
+      const rect = collapsedRangeRect(range, scroller);
       if (
+        rect &&
         scroller.contains(range.startContainer) &&
         rect.top >= box.top &&
         rect.bottom <= box.bottom
       ) {
-        anchor = { range, top: rect.top - box.top };
+        anchor = { range, top: rect.top - box.top, container: range.startContainer };
         return;
       }
     }
     // A point near the top captures text rather than the paragraph's bounding box.
-    const x = box.left + box.width / 2;
+    const x = box.left + geometry.left + geometry.width / 2;
     // The first point can land in paragraph spacing. Look only within the first few lines.
     for (let inset = Math.min(24, box.height / 2); inset < Math.min(64, box.height); inset += 8) {
       const y = box.top + inset;
       const position = document.caretPositionFromPoint?.(x, y);
+      const fallback = position ? null : document.caretRangeFromPoint?.(x, y);
+      // Inside an <input> or <textarea> the caret node is the element and the offset indexes its value.
+      const node = position?.offsetNode ?? fallback?.startContainer;
+      if (!node || node.nodeType !== Node.TEXT_NODE || !scroller.contains(node)) continue;
       const range = document.createRange();
-      if (position) {
-        range.setStart(position.offsetNode, position.offset);
-      } else {
-        const fallback = document.caretRangeFromPoint?.(x, y);
-        if (!fallback) continue;
-        range.setStart(fallback.startContainer, fallback.startOffset);
-      }
+      range.setStart(node, position?.offset ?? fallback?.startOffset ?? 0);
       range.collapse(true);
-      if (
-        !scroller.contains(range.startContainer) ||
-        range.startContainer.nodeType !== Node.TEXT_NODE
-      )
-        continue;
       const top = range.getBoundingClientRect().top - box.top;
       if (top >= 0 && top < scroller.clientHeight) {
-        anchor = { range, top };
+        anchor = { range, top, container: node };
         break;
       }
     }
   };
+  const captureOnScroll = () => {
+    if (scroller.scrollTop !== anchor?.restoredScrollTop) capture();
+  };
   const restore = () => {
+    // Replacing an anchored node relocates a live Range onto its parent element.
     if (
       !enabled() ||
       !anchor ||
-      anchor.range.startContainer.nodeType !== Node.TEXT_NODE ||
-      !scroller.contains(anchor.range.startContainer)
+      anchor.range.startContainer !== anchor.container ||
+      !scroller.contains(anchor.container)
     )
       return;
-    const delta =
-      anchor.range.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
+    const rect = collapsedRangeRect(anchor.range, scroller);
+    if (!rect) return;
+    const delta = rect.top - scroller.getBoundingClientRect().top - anchor.top;
     if (Math.abs(delta) > 0.5) scroller.scrollTop += delta;
+    anchor.restoredScrollTop = scroller.scrollTop;
   };
   const stop = observeResize(scroller, () => {
-    const nextWidth = scroller.clientWidth;
+    // Canvas insets can reflow the text while leaving the scroll container's clientWidth fixed.
+    const nextWidth = readingGeometry(scroller).width;
     if (width === null) width = nextWidth;
     if (nextWidth === width) {
-      capture();
+      captureOnScroll();
       return;
     }
     width = nextWidth;
@@ -86,10 +127,10 @@ export function preserveReadingPosition(
     frame = requestAnimationFrame(() => {
       restore();
       frame = null;
-      capture();
+      captureOnScroll();
     });
   });
-  scroller.addEventListener("scroll", capture, { passive: true });
+  scroller.addEventListener("scroll", captureOnScroll, { passive: true });
   scroller.addEventListener("input", capture);
   const captureSelection = () => {
     if (document.activeElement === scroller) capture();
@@ -101,7 +142,7 @@ export function preserveReadingPosition(
     // Scrolling wins over a pending resize correction; the next frame captures the reader's new place.
     frame = requestAnimationFrame(() => {
       frame = null;
-      width = scroller.clientWidth;
+      width = readingGeometry(scroller).width;
       capture();
     });
   };
@@ -110,7 +151,7 @@ export function preserveReadingPosition(
   return () => {
     stop();
     if (frame !== null) cancelAnimationFrame(frame);
-    scroller.removeEventListener("scroll", capture);
+    scroller.removeEventListener("scroll", captureOnScroll);
     scroller.removeEventListener("input", capture);
     document.removeEventListener("selectionchange", captureSelection);
     scroller.removeEventListener("wheel", interrupt);

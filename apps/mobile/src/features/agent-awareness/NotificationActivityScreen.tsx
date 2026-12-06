@@ -34,9 +34,7 @@ export function NotificationActivityScreen({ route }: StaticScreenProps<Params>)
     <View className="flex-1 bg-sheet">
       <View className="border-b border-border px-4 py-2">
         <Button
-          label={
-            origin ? gt("Return to {thread}", { thread: origin.title }) : gt("Return to workspace")
-          }
+          label={origin ? gt`Return to ${{ thread: origin.title }}` : gt`Return to workspace`}
           onPress={() =>
             navigation.canGoBack() ? navigation.goBack() : navigation.navigate("Home")
           }
@@ -118,7 +116,7 @@ function NotificationDetail({
           <Button
             key={approval.draft.taskId}
             label={
-              gt("Review email to {recipient}", { recipient: approval.draft.to.join(", ") }) +
+              gt`Review email to ${{ recipient: approval.draft.to.join(", ") }}` +
               " · " +
               approval.draft.subject
             }
@@ -131,15 +129,13 @@ function NotificationDetail({
         <AppText textRole="body">
           {status === "live" || status === "deleted"
             ? legacy
-              ? gt(
-                  "This notification identifies the conversation only. Open it to inspect the source.",
-                )
-              : gt("The item in this notification is no longer available.")
-            : gt("Waiting for the source environment…")}
+              ? gt`This notification identifies the conversation only. Open it to inspect the source.`
+              : gt`The item in this notification is no longer available.`
+            : gt`Waiting for the source environment…`}
         </AppText>
       )}
       <Button
-        label={gt("Open source conversation")}
+        label={gt`Open source conversation`}
         onPress={() =>
           navigation.navigate("ThreadInspectorFullscreen", {
             environmentId: String(source.environmentId),

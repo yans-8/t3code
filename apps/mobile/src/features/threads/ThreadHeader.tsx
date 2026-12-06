@@ -2,7 +2,6 @@ import { useNavigation } from "@react-navigation/native";
 import { resolveNextNeedsYou } from "@t3tools/client-runtime/personal/needs-you";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts";
 import { useState } from "react";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useThreadHeaderMenu } from "./useThreadHeaderMenu";
@@ -19,6 +18,19 @@ import { resolveThreadTitleText } from "@t3tools/shared/threadTitleIcon";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import { Pressable, View } from "react-native";
+import {
+  AuthOrchestrationOperateScope,
+  EnvironmentId,
+  type ExecutionEnvironmentCapabilities,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
+
+import * as Dialog from "../../components/ui/Dialog";
+import { serverEnvironment } from "../../state/server";
+import { shellEnvironment } from "../../state/shell";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -63,6 +75,7 @@ export function ThreadHeader(props: {
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
   readonly hasThreadCwd: boolean;
+  readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
   /** The thread's scoped key, for Next; a draft has none. */
@@ -99,12 +112,16 @@ export function ThreadHeader(props: {
       (routeEnvironment.connectionState !== "connected" ||
         routeEnvironment.connectionError !== null)) ||
     syncStatusShown;
+  const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] =
     props.hasThreadCwd && !hidesEntryPoint("files")
       ? [
           {
-            accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
+            accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
             icon: "folder",
             selected: filesVisible,
             disabled: !props.gitControls.canOpenFiles,
@@ -113,6 +130,26 @@ export function ThreadHeader(props: {
           },
         ]
       : [];
+  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
+    actions.push({
+      accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
+      icon: "desktopcomputer",
+      subtitle: serverConfig.environment.label,
+      overflowOnly: true,
+      disabled: !canOperate,
+      onPress: async () => {
+        if (!props.cwd || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+          return;
+        const result = await openInEditor({
+          environmentId,
+          input: { cwd: props.cwd, editor: "devin" },
+        });
+        if (AsyncResult.isFailure(result)) {
+          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
+        }
+      },
+    });
+  }
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
   const threadActions = useThreadListActions();
   const threadMenu = useThreadHeaderMenu({
@@ -136,9 +173,9 @@ export function ThreadHeader(props: {
       <Toolbar.Custom>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Next thread that needs you ({count})", { count: nextCount })}
+          accessibilityLabel={gt`Next thread that needs you (${{ count: nextCount }})`}
           hitSlop={6}
-          accessibilityHint={gt("Hold to review without leaving this conversation.")}
+          accessibilityHint={gt`Hold to review without leaving this conversation.`}
           onLongPress={() => {
             if (!next || !props.thread) return;
             const target = { environmentId: next.ref.environmentId, threadId: next.ref.threadId };
@@ -182,14 +219,14 @@ export function ThreadHeader(props: {
               >
                 {title}
               </Text>
-              <AppActivityIndicator size="small" accessibilityLabel={gt("Regenerating title")} />
+              <AppActivityIndicator size="small" accessibilityLabel={gt`Regenerating title`} />
             </View>
           ) : undefined
         }
         // The iOS title is the system's own text, so the spinner there is the subtitle's words.
         subtitle={
           props.titleRegenerating && !hasActiveConnectionOrSyncStatus
-            ? gt("Regenerating title…")
+            ? gt`Regenerating title…`
             : props.subtitle
         }
         onBackToList={goBack}
@@ -197,7 +234,7 @@ export function ThreadHeader(props: {
         backInSplitView={
           props.onReturnToThread
             ? {
-                accessibilityLabel: gt("Return to chat"),
+                accessibilityLabel: gt`Return to chat`,
                 icon: "chevron.left",
                 onPress: props.onReturnToThread,
               }

@@ -43,11 +43,12 @@ const fetchPreview = <R>(
     readonly command: string;
     readonly runner: Layer.Layer<ProcessRunner.ProcessRunner, never, R>;
     readonly home?: string;
+    readonly localDesktop?: boolean;
   },
 ) =>
   Effect.gen(function* () {
     const service = yield* LinkPreview.LinkPreview;
-    return yield* service.fetch({ url });
+    return yield* service.fetch({ url }, layers.localDesktop);
   }).pipe(
     Effect.provide(
       LinkPreview.layer.pipe(
@@ -65,11 +66,12 @@ const fetchPreview = <R>(
   );
 
 describe("LinkPreview", () => {
-  it.effect("runs the configured program with the link as its only argument", () =>
+  it.effect.each([false, true])("passes the URL and trusted desktop context (%s)", (localDesktop) =>
     Effect.gen(function* () {
       const calls: Array<ProcessRunner.ProcessRunInput> = [];
       const result = yield* fetchPreview(SLACK_URL, {
         command: "~/bin/link-preview",
+        localDesktop,
         runner: runnerReturning({ stdout: '{"title":"#ops","source":"Slack"}' }, calls),
       });
       assert.deepEqual(result, {
@@ -85,6 +87,7 @@ describe("LinkPreview", () => {
       assert.strictEqual(calls[0]?.command, `${HOME}/bin/link-preview`);
       assert.deepEqual(calls[0]?.args, [SLACK_URL]);
       assert.strictEqual(calls[0]?.cwd, HOME);
+      assert.deepEqual(calls[0]?.env, { T3_LINK_PREVIEW_LOCAL_DESKTOP: localDesktop ? "1" : "0" });
     }),
   );
 
@@ -93,6 +96,7 @@ describe("LinkPreview", () => {
       const stdout = JSON.stringify({
         url: "https://elsewhere.example/ignored",
         source: "superhuman",
+        displayOnly: true,
         title: "  Re:   Packaging   quote ",
         people: ["Ana", 7, "", "Ben"],
         when: "2026-11-27T15:00:00Z",
@@ -110,6 +114,7 @@ describe("LinkPreview", () => {
       });
       assert.strictEqual(result.url, "https://mail.superhuman.com/thread/abc");
       assert.strictEqual(result.title, "Re: Packaging quote");
+      assert.strictEqual(result.displayOnly, true);
       assert.deepEqual(result.people, ["Ana", "Ben"]);
       assert.strictEqual(result.messages.length, 20);
       assert.deepEqual(result.messages.at(-1), {
@@ -120,6 +125,31 @@ describe("LinkPreview", () => {
       assert.deepEqual(result.messages[0], { from: "Ana", at: null, text: "message 6" });
       assert.strictEqual(result.summary, "Quote for 5k units.");
     }),
+  );
+
+  it.effect(
+    "returns a display-only domain card for a web link without calling the private adapter",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<ProcessRunner.ProcessRunInput> = [];
+        const url = "http://127.0.0.1/";
+        const result = yield* fetchPreview(url, {
+          command: "/usr/local/bin/link-preview",
+          runner: runnerReturning({ stdout: "{}" }, calls),
+        });
+        assert.deepEqual(result, {
+          url,
+          source: "web",
+          title: "127.0.0.1",
+          siteName: "127.0.0.1",
+          displayOnly: true,
+          people: [],
+          when: null,
+          messages: [],
+          summary: null,
+        });
+        assert.strictEqual(calls.length, 0);
+      }),
   );
 
   it.effect("refuses to run when no command is set or the path is relative", () =>

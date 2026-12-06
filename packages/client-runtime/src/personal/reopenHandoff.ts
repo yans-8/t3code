@@ -6,7 +6,7 @@ const NEXT_HEADING =
 const NEXT_WORDS =
   /^(?:next(?: steps?| up)?|what'?s next|remaining(?: work)?|to ?do|follow[- ]ups?|open questions?)\b/i;
 // A bold lead-in such as "**What's next, for the cards:** build them": the label is the whole bold span.
-const BOLD_LEAD = /^(?:#{1,6}\s*)?(\*\*|__)(.+?)\1\s*[:\-–—]?\s*(.*)$/;
+const BOLD_LEAD = /^(?:[-*+]\s+)?(?:#{1,6}\s*)?(\*\*|__)(.+?)\1\s*[:\-–—]?\s*(.*)$/;
 
 function stripCodeBlocks(text: string): string {
   return text.replace(/```[\s\S]*?(?:```|$)/g, "\n");
@@ -19,6 +19,7 @@ function plainLine(line: string): string {
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/(\*\*|__|`)/g, "")
     .replace(/(^|\s)[*_](\S[^*_]*\S|\S)[*_](?=\s|$|[.,;:!?])/g, "$1$2")
+    .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -41,7 +42,7 @@ function contentLines(text: string): ReadonlyArray<string> {
 export function leadOfMessage(text: string): string | null {
   for (const line of contentLines(text)) {
     const plain = plainLine(line);
-    if (!/[\p{L}\p{N}]/u.test(plain)) continue;
+    if (!/[\p{L}\p{N}]/u.test(plain) || /^(?:yes|no|okay|sure|right)[.!]?$/i.test(plain)) continue;
     const sentence = /^(.+?[.!?])(?:\s|$)/u.exec(plain)?.[1] ?? plain;
     return cap(sentence.replace(/:$/, ""));
   }
@@ -58,13 +59,27 @@ export function nextStepOfMessage(text: string): string | null {
     const line = lines[index]!;
     const bold = BOLD_LEAD.exec(line);
     const match =
-      bold && NEXT_WORDS.test(plainLine(bold[2]!)) ? [line, bold[3]] : NEXT_HEADING.exec(line);
+      bold && NEXT_WORDS.test(plainLine(bold[2]!))
+        ? [line, bold[3]]
+        : NEXT_HEADING.exec(plainLine(line));
     if (!match) continue;
     // "Next, deploy it" reads as "deploy it".
     const inline = plainLine(match[1] ?? "").replace(/^[,;]\s*/, "");
     if (/[\p{L}\p{N}]/u.test(inline)) return cap(inline);
     const following = lines.slice(index + 1).find((line) => /[\p{L}\p{N}]/u.test(plainLine(line)));
     if (following !== undefined) return cap(plainLine(following));
+  }
+  // Surface explicit instructions to the user even when the reply has no "Next" heading.
+  for (const line of lines) {
+    const plain = plainLine(line);
+    const instruction =
+      /(?:^|[.!?]\s+)((?:please\s+)?(?:quit|restart|reopen)\b[^.!?]*[.!?]?)/i.exec(plain)?.[1];
+    if (instruction) return cap(instruction);
+    const required =
+      /(?:^|[.!?]\s+)([^.!?]*(?:requires|need to|must)\s+(?:you to\s+)?(?:quit|restart|reopen)\b[^.!?]*[.!?]?)/i.exec(
+        plain,
+      )?.[1];
+    if (required) return cap(required);
   }
   const paragraphs = stripCodeBlocks(text)
     .split(/\n\s*\n/)

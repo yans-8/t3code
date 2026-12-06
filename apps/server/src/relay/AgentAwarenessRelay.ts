@@ -50,6 +50,7 @@ import {
 } from "../cloud/config.ts";
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as NtfyAlerts from "../ntfy/NtfyAlerts.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -118,6 +119,7 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.pin-reordered":
     case "thread.active-reordered":
     case "thread.tags-updated":
+    case "thread.tool-overrides-updated":
     case "thread.visited":
     case "thread.visit-recorded":
     case "thread.marked-unread":
@@ -448,6 +450,8 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
   const signingKey = yield* EnvironmentSigningKey;
+  // Phone alerts ride on the same states the relay publishes, with or without a relay link.
+  const phoneAlerts = Option.getOrUndefined(yield* Effect.serviceOption(NtfyAlerts.NtfyAlerts));
   const scope = yield* Effect.scope;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
@@ -521,25 +525,26 @@ export const make = Effect.gen(function* () {
   });
 
   const publishThreadUnsafe = Effect.fn("publishThreadUnsafe")(function* (threadId: ThreadId) {
+    const alertsOnly = phoneAlerts === undefined ? false : yield* phoneAlerts.enabled;
     const publishAgentActivity = yield* readPublishAgentActivityEnabled;
-    if (!publishAgentActivity) {
-      yield* cancelPublishRetries;
-      yield* resetPublishedConnection;
-      yield* Effect.logDebug("agent activity publish skipped; publication disabled", {
-        threadId,
-      });
-      return;
-    }
-    const relayConfig = yield* readRelayConfig;
+    const relayConfig = publishAgentActivity ? yield* readRelayConfig : null;
     if (!relayConfig) {
-      yield* cancelPublishRetries;
-      yield* resetPublishedConnection;
-      yield* Effect.logDebug("agent activity publish skipped; relay link credentials unavailable", {
-        threadId,
-      });
-      return;
-    }
-    if (
+      // Without phone alerts nothing is published. With them, published states are kept so
+      // repeats stay skipped; only leaving a relay connection resets them.
+      if (!alertsOnly || publishedRelayConfig !== undefined) {
+        yield* cancelPublishRetries;
+        yield* resetPublishedConnection;
+      }
+      if (!alertsOnly) {
+        yield* Effect.logDebug(
+          publishAgentActivity
+            ? "agent activity publish skipped; relay link credentials unavailable"
+            : "agent activity publish skipped; publication disabled",
+          { threadId },
+        );
+        return;
+      }
+    } else if (
       publishedRelayConfig?.url !== relayConfig.url ||
       publishedRelayConfig.issuer !== relayConfig.issuer ||
       publishedRelayConfig.environmentCredential !== relayConfig.environmentCredential
@@ -554,6 +559,8 @@ export const make = Effect.gen(function* () {
       readonly state: RelayAgentActivityState | null;
       readonly reason: string;
     }) {
+      if (phoneAlerts !== undefined) yield* phoneAlerts.notify(input.state);
+      if (relayConfig === null) return;
       if (cachedRelayClient === undefined) {
         cachedRelayClient = yield* makeRelayClient(relayConfig);
       }

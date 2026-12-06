@@ -86,13 +86,13 @@ export function FocusedApprovalContent({ target }: { readonly target: FocusedApp
             size={13}
             tintColorClassName="accent-foreground-muted"
           />
-          <AppText textRole="body">{gt("Source message")}</AppText>
+          <AppText textRole="body">{gt`Source message`}</AppText>
         </Pressable>
         {showSource ? <LaneMarkdown markdown={reviewed.sourceText} /> : null}
         {status === "deleted" || (status === "live" && current === null) ? (
-          <AppText textRole="footnote">{gt("This approval is no longer available.")}</AppText>
+          <AppText textRole="footnote">{gt`This approval is no longer available.`}</AppText>
         ) : status !== "live" ? (
-          <AppText textRole="footnote">{gt("Waiting for the latest draft…")}</AppText>
+          <AppText textRole="footnote">{gt`Waiting for the latest draft…`}</AppText>
         ) : null}
         {body}
       </ScrollView>
@@ -133,7 +133,7 @@ export function FocusedApprovalContent({ target }: { readonly target: FocusedApp
             scroll.current?.scrollTo({ y: 0, animated: false });
           }}
         >
-          <AppText textRole="body">{gt("Review revised email")}</AppText>
+          <AppText textRole="body">{gt`Review revised email`}</AppText>
         </Pressable>
       ) : null}
     </>

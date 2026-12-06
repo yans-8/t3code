@@ -25,7 +25,7 @@ export function PinToSideButton({
     const pin = selectPinnedSurface(state.byThreadKey, threadRef);
     return pin !== null && pin.threadId === threadRef.threadId && pin.itemId === itemId;
   });
-  const label = pinned ? gt("Unpin from side") : gt("Pin to side");
+  const label = pinned ? gt`Unpin from side` : gt`Pin to side`;
   const toggle = () => {
     const panels = useRightPanelStore.getState();
     if (pinned) {

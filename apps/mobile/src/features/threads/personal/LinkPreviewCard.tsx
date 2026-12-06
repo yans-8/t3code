@@ -22,7 +22,7 @@ export function LinkPreviewCard(props: {
   const site = preview?.siteName;
   const title =
     preview?.title ??
-    (draft?.status === "loading" ? gt("Reading link…") : gt("No preview for this link"));
+    (draft?.status === "loading" ? gt`Reading link…` : gt`No preview for this link`);
   const detail = preview
     ? draftPreview && draftPreview.source !== "web"
       ? [draftPreview.source, draftPreview.when, draftPreview.people.join(", ")]
@@ -71,7 +71,7 @@ export function LinkPreviewCard(props: {
       {props.onRemove ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Remove link preview")}
+          accessibilityLabel={gt`Remove link preview`}
           className="size-11 items-center justify-center self-start"
           onPress={props.onRemove}
         >

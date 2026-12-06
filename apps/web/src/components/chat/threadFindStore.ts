@@ -27,6 +27,7 @@ export interface ThreadFindLocalSelection {
 export interface ThreadFindState {
   readonly threadKey: string | null;
   readonly query: string;
+  readonly highlightQuery: string | undefined;
   readonly offset: number;
   readonly start: ThreadFindStart | undefined;
   readonly focusRequestId: number;
@@ -38,6 +39,7 @@ export interface ThreadFindState {
 export const CLOSED_THREAD_FIND: ThreadFindState = {
   threadKey: null,
   query: "",
+  highlightQuery: undefined,
   offset: 0,
   start: undefined,
   focusRequestId: 0,
@@ -109,6 +111,7 @@ export function openThreadFind(threadKey: string): void {
 
 export interface PendingThreadFind {
   readonly query: string;
+  readonly highlightQuery?: string;
   /** Where find starts, such as the message a palette result came from. */
   readonly start?: ThreadFindStart;
 }
@@ -124,6 +127,7 @@ export function openThreadFindOnQuery(threadKey: string, find: PendingThreadFind
     ...(previous.threadKey === threadKey ? previous : CLOSED_THREAD_FIND),
     threadKey,
     query: find.query,
+    highlightQuery: find.highlightQuery,
     offset: 0,
     start: find.start,
     localSelection: null,
@@ -137,6 +141,7 @@ export function setThreadFindQuery(threadKey: string, query: string): void {
   const start = readThreadFindPosition(threadKey, query.trim());
   useThreadFindStore.setState((previous) => ({
     query,
+    highlightQuery: undefined,
     offset: 0,
     start,
     localSelection: null,
@@ -209,6 +214,8 @@ export function findForMessageMatch(
   const ranges = findSearchTokenRanges(match.snippet, word);
   // A whole word first, as search ranked it: "Café", not "Cafe" in "Cafeteria".
   const shown =
-    ranges.find((range) => !/[\p{L}\p{N}]/u.test(match.snippet[range.end] ?? "")) ?? ranges[0];
+    ranges.find((range) => !/[\p{L}\p{N}]/u.test(match.snippet[range.end] ?? "")) ??
+    ranges[0] ??
+    findSearchTokenRanges(match.snippet, query)[0];
   return { query: shown ? match.snippet.slice(shown.start, shown.end) : word, ...start };
 }

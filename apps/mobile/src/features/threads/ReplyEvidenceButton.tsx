@@ -27,16 +27,16 @@ export function ReplyEvidenceButton(props: EvidenceProps) {
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Inspect this reply’s evidence")}
+        accessibilityLabel={gt`Inspect this reply’s evidence`}
         className="min-h-[44px] justify-center px-1"
         onPress={() => setOpen(true)}
       >
         <AppText className="font-t3-medium text-xs text-foreground-secondary">
-          {gt("Evidence")}
+          {gt`Evidence`}
         </AppText>
       </Pressable>
       {open ? (
-        <Sheet title={gt("Reply evidence")} onClose={() => setOpen(false)}>
+        <Sheet title={gt`Reply evidence`} onClose={() => setOpen(false)}>
           <EvidenceBody {...props} />
         </Sheet>
       ) : null}
@@ -85,7 +85,7 @@ function EvidenceBody({ environmentId, threadId, reply }: EvidenceProps) {
         <>
           <Button
             tone="text"
-            label={gt("Back to this reply’s evidence")}
+            label={gt`Back to this reply’s evidence`}
             onPress={() => setSelected(null)}
           />
           <EvidenceDetail environmentId={environmentId} row={selected} />
@@ -111,13 +111,13 @@ function EvidenceBody({ environmentId, threadId, reply }: EvidenceProps) {
               >
                 <AppText className="text-xs text-foreground-muted">
                   {item.type === "command_execution"
-                    ? gt("Command output")
+                    ? gt`Command output`
                     : item.type === "file_change"
-                      ? gt("Recorded change")
-                      : gt("Recorded file matches")}
+                      ? gt`Recorded change`
+                      : gt`Recorded file matches`}
                 </AppText>
                 <AppText className="font-t3-medium text-sm text-foreground" numberOfLines={3}>
-                  {title || item.title || gt("View details")}
+                  {title || item.title || gt`View details`}
                 </AppText>
               </Pressable>
             );
@@ -126,12 +126,12 @@ function EvidenceBody({ environmentId, threadId, reply }: EvidenceProps) {
             <Button
               tone="secondary"
               disabled={loading}
-              label={failed ? gt("Retry loading earlier evidence") : gt("Load earlier evidence")}
+              label={failed ? gt`Retry loading earlier evidence` : gt`Load earlier evidence`}
               onPress={() => void readEarlier()}
             />
           ) : null}
           {!rows.length && !anchors.length ? (
-            <AppText>{gt("No recorded commands or file evidence for this reply.")}</AppText>
+            <AppText>{gt`No recorded commands or file evidence for this reply.`}</AppText>
           ) : null}
         </>
       )}
@@ -158,27 +158,26 @@ function EvidenceDetail({
     body =
       item.output ??
       (withheld
-        ? (detail.error ??
-          (detail.data ? gt("Original output unavailable.") : gt("Loading output…")))
-        : gt("No recorded output."));
+        ? (detail.error ?? (detail.data ? gt`Original output unavailable.` : gt`Loading output…`))
+        : gt`No recorded output.`);
   } else if (item.type === "file_change") {
     title = item.fileName;
     body =
       item.diffStr ||
-      [item.oldStr && gt("Before"), item.oldStr, item.newStr && gt("After"), item.newStr]
+      [item.oldStr && gt`Before`, item.oldStr, item.newStr && gt`After`, item.newStr]
         .filter(Boolean)
         .join("\n") ||
       (item.changes ?? []).map((change) => `${change.operation} · ${change.path}`).join("\n") ||
-      gt("No patch was captured for this file.");
+      gt`No patch was captured for this file.`;
   } else if (item.type === "file_search") {
-    title = item.pattern ?? gt("Recorded file matches");
+    title = item.pattern ?? gt`Recorded file matches`;
     body =
       (item.results ?? [])
         .map(
           (match) =>
             `${match.fileName}${match.line ? ":" + match.line : ""}\n${match.preview ?? ""}`,
         )
-        .join("\n\n") || gt("No recorded matches.");
+        .join("\n\n") || gt`No recorded matches.`;
   } else return null;
 
   const excerpt = body.length > 8192 && !all;
@@ -189,14 +188,14 @@ function EvidenceDetail({
       </AppText>
       {item.type === "command_execution" && item.exitCode !== undefined ? (
         <AppText className="text-xs text-foreground-muted">
-          {gt("Exit code {code}", { code: item.exitCode })}
+          {gt`Exit code ${{ code: item.exitCode }}`}
         </AppText>
       ) : null}
       <AppText selectable className="font-mono text-sm text-foreground">
         {excerpt ? body.slice(0, 8192) : body}
       </AppText>
       {excerpt ? (
-        <Button tone="text" label={gt("Show full recorded text")} onPress={() => setAll(true)} />
+        <Button tone="text" label={gt`Show full recorded text`} onPress={() => setAll(true)} />
       ) : null}
     </View>
   );

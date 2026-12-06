@@ -1,9 +1,3 @@
-/** The message scrubber on the conversation's right edge: a tick per message the user sent. */
-/** Threads with fewer of the user's messages scroll fine by hand; the rail stays hidden. */
-export const SCRUBBER_MIN_MESSAGES = 4;
-/** Finger travel that turns a tap on the rail into a drag. */
-export const SCRUBBER_DRAG_THRESHOLD_PX = 4;
-
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** Ticks sit evenly along the rail, the first at its top and the last at its bottom. */

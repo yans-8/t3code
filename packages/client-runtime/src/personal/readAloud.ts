@@ -108,7 +108,7 @@ function voiceBaseName(voice: VoiceLike): string {
 }
 
 /** Higher is better: Premium, then Enhanced, then known natural voices, then the rest; novelty last. */
-export function voiceRank(voice: VoiceLike, language: string): number {
+function voiceRank(voice: VoiceLike, language: string): number {
   const base = voiceBaseName(voice);
   if (NOVELTY_VOICES.has(base)) return -1;
   const sameLanguage = voice.lang.toLowerCase().startsWith(language.toLowerCase().slice(0, 2));

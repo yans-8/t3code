@@ -2,6 +2,8 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type LinkPreview,
+  type PublicLinkCard,
+  PUBLIC_LINK_CARDS_PER_MESSAGE,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -18,13 +20,22 @@ import { readEnvironment } from "../state/environments";
 import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
 import {
-  linkPreviewEntriesAfterPaste,
+  compactPublicLinkThumbnail,
   previewableLinksInText,
-  sendableLinkPreviews,
-  type LinkPreviewEntry,
+  previewableLinkSource,
 } from "./linkPreview";
 
-export { linkPreviewsInPrompt, type LinkPreviewEntry } from "./linkPreview";
+export type LinkPreviewEntry = {
+  readonly url: string;
+  readonly dismissed: boolean;
+  /** Identifies one fetch, so a late answer cannot land on an entry pasted again since. */
+  readonly token: object;
+} & (
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly preview: LinkPreview }
+  /** `reason` is the server's message, when it sent one. */
+  | { readonly status: "unavailable"; readonly reason: string | null }
+);
 
 interface LinkPreviewStore {
   /** Keyed by `composerTargetKey`. Memory only: a reload drops previews, never the link. */
@@ -55,6 +66,20 @@ function settledEntry(
   return { ...entry, status: "unavailable", reason };
 }
 
+/** Links whose text is still in the draft; the rest were deleted or sent. */
+export function linkPreviewsInPrompt(
+  entries: ReadonlyArray<LinkPreviewEntry> | undefined,
+  prompt: string,
+): ReadonlyArray<LinkPreviewEntry> {
+  let publicCount = 0;
+  return (entries ?? EMPTY).filter((entry) => {
+    if (entry.dismissed || !prompt.includes(entry.url)) return false;
+    return (
+      previewableLinkSource(entry.url) !== "web" || ++publicCount <= PUBLIC_LINK_CARDS_PER_MESSAGE
+    );
+  });
+}
+
 /** The host has a preview command and this client may run it. */
 function canPreviewLinks(environmentId: EnvironmentId): boolean {
   const config = readEnvironment(environmentId)?.serverConfig;
@@ -76,31 +101,33 @@ export function requestLinkPreviews(input: {
   readonly pastedText: string;
   readonly prompt: string;
 }): void {
-  if (
-    previewableLinksInText(input.pastedText).length === 0 ||
-    !canPreviewLinks(input.environmentId)
-  ) {
-    return;
-  }
-  const { entries, fresh } = linkPreviewEntriesAfterPaste({
-    entries: useLinkPreviewStore.getState().byDraft[input.draftKey],
-    pastedText: input.pastedText,
-    prompt: input.prompt,
-  });
-  updateDraft(input.draftKey, () => entries);
+  const links = previewableLinksInText(input.pastedText);
+  if (links.length === 0 || !canPreviewLinks(input.environmentId)) return;
+  const kept = (useLinkPreviewStore.getState().byDraft[input.draftKey] ?? EMPTY).filter((entry) =>
+    input.prompt.includes(entry.url),
+  );
+  const fresh: LinkPreviewEntry[] = links
+    .filter((url) => !kept.some((entry) => entry.url === url))
+    .map((url) => ({ url, dismissed: false, token: {}, status: "loading" }));
+  updateDraft(input.draftKey, () => [...kept, ...fresh]);
   for (const entry of fresh) {
     void runAtomCommand(
       appAtomRegistry,
       serverEnvironment.fetchLinkPreview,
       { environmentId: input.environmentId, input: { url: entry.url } },
       { reportFailure: false },
-    ).then((result) =>
+    ).then(async (result) => {
+      const settled = settledEntry(entry, result);
+      const next =
+        settled.status === "ready" && settled.preview.source === "web"
+          ? { ...settled, preview: await compactPublicLinkThumbnail(settled.preview) }
+          : settled;
       updateDraft(input.draftKey, (entries) =>
         entries.map((current) =>
-          current.token === entry.token ? settledEntry(current, result) : current,
+          current.token === entry.token ? { ...next, dismissed: current.dismissed } : current,
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
@@ -110,7 +137,21 @@ export function dismissLinkPreview(draftKey: string, url: string): void {
   );
 }
 
-/** Ready previews the agent receives with the message; loading, failed or removed ones add nothing. */
+export function seedPublicLinkCards(draftKey: string, cards: ReadonlyArray<PublicLinkCard>): void {
+  updateDraft(draftKey, () =>
+    cards.map((card) => ({
+      url: card.url,
+      status: "ready",
+      dismissed: false,
+      token: {},
+      preview: { ...card, source: "web", displayOnly: true, people: [], when: null, messages: [] },
+    })),
+  );
+}
+
+/** Ready previews still present in the draft when sending. */
 export function readSendableLinkPreviews(draftKey: string, prompt: string): LinkPreview[] {
-  return sendableLinkPreviews(useLinkPreviewStore.getState().byDraft[draftKey], prompt);
+  return linkPreviewsInPrompt(useLinkPreviewStore.getState().byDraft[draftKey], prompt).flatMap(
+    (entry) => (entry.status === "ready" ? [entry.preview] : []),
+  );
 }

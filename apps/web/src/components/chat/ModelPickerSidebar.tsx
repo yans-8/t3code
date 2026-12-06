@@ -21,7 +21,7 @@ function describeUnavailableInstance(
   const label = entry.displayName;
   // An unavailable instance (a driver this build lacks or the policy leaves out) says why instead.
   if ((!entry.enabled && entry.isAvailable) || entry.status === "disabled") {
-    return resolve(msg("{label}: Disabled in settings.", { label }));
+    return resolve(msg`${{ label }}: Disabled in settings.`);
   }
   if (entry.status === "ready" && entry.isAvailable) {
     return label;
@@ -30,27 +30,33 @@ function describeUnavailableInstance(
   if (message) {
     return resolve(
       entry.status === "error"
-        ? msg("{label}: Unavailable. {message}", { label, message })
+        ? msg`${{ label }}: Unavailable. ${{ message }}`
         : entry.status === "warning"
-          ? msg("{label}: Limited. {message}", { label, message })
-          : msg("{label}: Not ready. {message}", { label, message }),
+          ? msg`${{ label }}: Limited. ${{ message }}`
+          : msg`${{ label }}: Not ready. ${{ message }}`,
     );
   }
   return resolve(
     entry.status === "error"
-      ? msg("{label}: Unavailable.", { label })
+      ? msg`${{ label }}: Unavailable.`
       : entry.status === "warning"
-        ? msg("{label}: Limited.", { label })
-        : msg("{label}: Not ready.", { label }),
+        ? msg`${{ label }}: Limited.`
+        : msg`${{ label }}: Not ready.`,
   );
 }
 
 const PICKER_TOOLTIP_SIDE = "left" as const;
 const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 
+const SIDEBAR_BUTTON =
+  "relative isolate flex aspect-square w-full cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none";
+const NAMED_SIDEBAR_BUTTON =
+  "sm:min-h-9 sm:aspect-auto sm:justify-start sm:gap-1.5 sm:py-1 sm:ps-1.5 sm:pe-2";
+
 const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   entry: ProviderInstanceEntry;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  named: boolean;
   selected: boolean;
   hovered: boolean;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
@@ -75,7 +81,8 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   const button = (
     <Toolbar.Button
       className={cn(
-        "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none",
+        SIDEBAR_BUTTON,
+        props.named && NAMED_SIDEBAR_BUTTON,
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
       )}
       data-provider-accent-color={props.entry.accentColor}
@@ -117,6 +124,14 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         }
         {...(props.entry.accentColor ? { badgeClassName: "h-3 min-w-3 px-0.5 text-5xs" } : {})}
       />
+      {props.named ? (
+        <span
+          aria-hidden="true"
+          className="hidden min-w-0 wrap-anywhere text-start text-xs sm:block"
+        >
+          {props.entry.displayName}
+        </span>
+      ) : null}
     </Toolbar.Button>
   );
 
@@ -144,6 +159,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   showFavorites?: boolean;
+  named: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
@@ -176,7 +192,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
 
   return (
     <Toolbar.Root
-      className="w-11 shrink-0 overflow-hidden bg-muted/30"
+      className={cn("w-11 shrink-0 overflow-hidden bg-muted/30", props.named && "sm:w-29")}
       data-model-picker-sidebar="true"
       aria-label={m(msg("Providers"))}
       orientation="vertical"
@@ -205,15 +221,23 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   <TooltipTrigger
                     render={
                       <Toolbar.Button
-                        className={cn(
-                          "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none",
-                        )}
+                        className={cn(SIDEBAR_BUTTON, props.named && NAMED_SIDEBAR_BUTTON)}
                         onClick={() => props.onSelectInstance("favorites")}
                         type="button"
                         aria-label={m(msg("Favorites"))}
                         aria-pressed={props.selectedInstanceId === "favorites"}
                       >
-                        <StarIcon className="size-5 fill-current shrink-0" aria-hidden />
+                        <span className="flex size-6 shrink-0 items-center justify-center">
+                          <StarIcon className="size-5 fill-current" aria-hidden />
+                        </span>
+                        {props.named ? (
+                          <span
+                            aria-hidden="true"
+                            className="hidden min-w-0 wrap-anywhere text-xs sm:block"
+                          >
+                            <T>Favorites</T>
+                          </span>
+                        ) : null}
                       </Toolbar.Button>
                     }
                   />
@@ -234,6 +258,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             <ModelPickerSidebarItem
               key={entry.instanceId}
               entry={entry}
+              named={props.named}
               instanceEntries={props.instanceEntries}
               selected={props.selectedInstanceId === entry.instanceId}
               hovered={hoveredInstanceId === entry.instanceId}

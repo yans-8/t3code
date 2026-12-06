@@ -54,6 +54,7 @@ export interface ThreadForkServiceV2Shape {
     readonly title?: string;
     readonly sideChat?: boolean;
     readonly freshSession?: boolean;
+    readonly continuation?: boolean;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -101,10 +102,11 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         });
       }
       // The remote parent delegated the source thread, not its forks.
-      // Nor is a fork a step of the run its source was one of.
+      // Nor is a fork a step of the run its source was one of, or part of its move.
       const {
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
+        handoff: _handoff,
         ...inherited
       } = input.sourceProjection.thread;
       const targetThread: OrchestrationV2AppThread = {
@@ -118,16 +120,20 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         id: input.targetThreadId,
         title:
           input.title ??
-          `${input.sourceProjection.thread.title} ${input.freshSession ? "(continued)" : "fork"}`,
+          (input.continuation
+            ? input.sourceProjection.thread.title
+            : `${input.sourceProjection.thread.title} ${input.freshSession ? "(continued)" : "fork"}`),
         // The source's title job and rename stay with the source thread.
         titleRegeneration: null,
         titleRenamed: false,
+        titleDrift: false,
         activeProviderThreadId: null,
         lineage: {
           parentThreadId: input.sourceProjection.thread.id,
           relationshipToParent: "fork",
           rootThreadId: input.sourceProjection.thread.lineage.rootThreadId,
           ...(input.sideChat ? { sideChat: true } : {}),
+          ...(input.continuation ? { continuation: true } : {}),
         },
         forkedFrom:
           sourceRun === null

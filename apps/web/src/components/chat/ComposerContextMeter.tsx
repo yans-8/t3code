@@ -1,4 +1,5 @@
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { MessageSquarePlusIcon } from "lucide-react";
 import { memo } from "react";
 
@@ -7,6 +8,7 @@ import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ComposerControl } from "./ComposerControl";
@@ -33,7 +35,7 @@ function ContextRing({
     <svg
       aria-hidden="true"
       viewBox="0 0 14 14"
-      className="size-3.5 -rotate-90"
+      className="size-4 -rotate-90"
       data-composer-control-icon
     >
       <circle
@@ -42,7 +44,7 @@ function ContextRing({
         r={RING_RADIUS}
         fill="none"
         strokeWidth="2"
-        className="stroke-current opacity-25"
+        className="stroke-current opacity-40"
       />
       {percent > 0 ? (
         <circle
@@ -81,38 +83,33 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const locale = useLocale();
+  const formattingLocale = useFormattingLocale();
   const composerFloatingLayerProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState();
   const used = contextUsedPercent(props) ?? 0;
   const tone = contextMeterTone(used);
-  const label = gt("Context: {used}% used", { used });
+  const label = gt`Context: ${{ used }}% used`;
   const content = (
     <>
       <ContextRing percent={used} tone={tone} />
-      <span
-        data-composer-control-label
-        className={cn(
-          "tabular-nums max-sm:sr-only",
-          tone === "error"
-            ? "text-error-foreground"
-            : tone === "warning"
-              ? "text-warning-foreground"
-              : undefined,
-        )}
-      >
-        {gt("{used}%", { used, $context: "context window percent used, compact" })}
-      </span>
+      {tone !== null ? (
+        <span
+          data-composer-control-label
+          className={cn(
+            "tabular-nums",
+            tone === "error" ? "text-error-foreground" : "text-warning-foreground",
+          )}
+        >
+          {gt({ context: "context window percent used, compact" })`${{ used }}%`}
+        </span>
+      ) : null}
     </>
   );
   const tooltip = (
     <div className="flex flex-col gap-0.5">
       <span className="text-foreground">{label}</span>
       <span className="text-muted-foreground">
-        {gt("{used} of {max} tokens", {
-          used: props.usedTokens.toLocaleString(locale),
-          max: props.maxTokens.toLocaleString(locale),
-        })}
+        {gt`${{ used: props.usedTokens.toLocaleString(formattingLocale) }} of ${{ max: props.maxTokens.toLocaleString(formattingLocale) }} tokens`}
       </span>
       {props.autoCompactThreshold !== null && props.autoCompactThreshold > 0 ? (
         <span className="text-muted-foreground">
@@ -123,27 +120,41 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
   );
   if (props.onContinueInNewThread === null) {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <ComposerControl
-              size="xs"
-              aria-label={label}
-              data-chat-composer-context-meter="true"
-              className="cursor-default"
-            />
-          }
+      <Popover open={open} onOpenChange={setOpen}>
+        <Tooltip disabled={open}>
+          <TooltipTrigger
+            render={
+              <PopoverTrigger
+                render={
+                  <ComposerControl
+                    size="xs"
+                    aria-label={label}
+                    data-chat-composer-context-meter="true"
+                  />
+                }
+              />
+            }
+          >
+            {content}
+          </TooltipTrigger>
+          <TooltipPopup side="top">{tooltip}</TooltipPopup>
+        </Tooltip>
+        <PopoverPopup
+          aria-label={label}
+          align="end"
+          side="top"
+          padding="compact"
+          {...composerFloatingLayerProps}
         >
-          {content}
-        </TooltipTrigger>
-        <TooltipPopup side="top">{tooltip}</TooltipPopup>
-      </Tooltip>
+          {tooltip}
+        </PopoverPopup>
+      </Popover>
     );
   }
   const onContinue = props.onContinueInNewThread;
   return (
     <Menu open={open} onOpenChange={setOpen}>
-      <Tooltip>
+      <Tooltip disabled={open}>
         <TooltipTrigger
           render={
             <MenuTrigger
@@ -163,14 +174,12 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
       </Tooltip>
       <MenuPopup align="end" side="top" {...composerFloatingLayerProps}>
         <div className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
-          {gt("{used} of {max} tokens", {
-            used: formatContextWindowTokens(props.usedTokens),
-            max: formatContextWindowTokens(props.maxTokens),
-          })}
+          <div className="text-foreground">{label}</div>
+          {gt`${{ used: formatContextWindowTokens(props.usedTokens, formattingLocale) }} of ${{ max: formatContextWindowTokens(props.maxTokens, formattingLocale) }} tokens`}
         </div>
         <MenuItem disabled={props.continueDisabledReason !== null} onClick={onContinue}>
           <MessageSquarePlusIcon />
-          {gt("Continue in new thread")}
+          {gt`Continue in new thread`}
         </MenuItem>
         {props.continueDisabledReason !== null ? (
           <div className="max-w-64 px-2 pb-1 text-muted-foreground text-xs">
@@ -196,14 +205,8 @@ export function contextContinueBannerItem(
     id: "context-continue",
     variant: "info",
     icon: <MessageSquarePlusIcon />,
-    title: resolve(
-      msg("Context is {percent}% full. Continue in a new thread?", {
-        percent: input.usedPercent,
-      }),
-    ),
-    description: resolve(
-      msg("The new thread starts from a summary of this one, and this one is settled."),
-    ),
+    title: resolve(msg`Context is ${{ percent: input.usedPercent }}% full`),
+    wrapTitle: true,
     actions: (
       <Button size="xs" variant="ghost" disabled={input.continuing} onClick={input.onContinue}>
         {input.continuing ? resolve(msg("Continuing…")) : resolve(msg("Continue in new thread"))}

@@ -43,10 +43,10 @@ function MissingThread(props: { readonly state: "starting" | "loading" | "gone" 
     <View className="flex-1 items-center justify-center p-6">
       <Text textRole="footnote" className="text-center text-foreground-muted">
         {props.state === "starting"
-          ? gt("Starting the session. The coordinator's first message is on its way.")
+          ? gt`Starting the session. The coordinator's first message is on its way.`
           : props.state === "loading"
-            ? gt("Loading the thread…")
-            : gt("This thread is no longer there.")}
+            ? gt`Loading the thread…`
+            : gt`This thread is no longer there.`}
       </Text>
     </View>
   );
@@ -114,14 +114,14 @@ function CoordinatorContent(props: {
         <View accessibilityRole="tablist" className="flex-row border-b border-border px-2">
           {[
             {
-              title: gt("Plate"),
+              title: gt`Plate`,
               open: !collapsed,
               timestamp: latestConversationReply
                 ? null
                 : (artifact.completedAt ?? artifact.updatedAt),
             },
             {
-              title: gt("Conversation"),
+              title: gt`Conversation`,
               open: collapsed,
               timestamp: latestConversationReply?.completedAt ?? latestConversationReply?.updatedAt,
             },
@@ -166,7 +166,7 @@ function CoordinatorContent(props: {
             />
           ) : null}
           <Text textRole="footnote" className="font-t3-bold text-foreground">
-            {gt("Plate")}
+            {gt`Plate`}
           </Text>
           {artifact === null ? null : (
             <Text textRole="caption" className="text-foreground-muted">
@@ -185,8 +185,8 @@ function CoordinatorContent(props: {
         pinCollapsed={collapsed}
         pinMaxHeight="55%"
         prioritizePin={props.compact}
-        emptyPin={gt("The plate shows here when the coordinator posts a table.")}
-        composerPlaceholder={gt("Ask the coordinator")}
+        emptyPin={gt`The plate shows here when the coordinator posts a table.`}
+        composerPlaceholder={gt`Ask the coordinator`}
         compactApproval={props.compactApproval}
         showApprovalEntry={props.showApprovalEntry}
       />
@@ -263,7 +263,7 @@ function LaneContent(props: {
   const toggleConversation = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={collapsed ? gt("Show the pinned card") : gt("Conversation")}
+      accessibilityLabel={collapsed ? gt`Show the pinned card` : gt`Conversation`}
       onPress={() => setConversationOpen(!conversationOpen)}
       className="min-h-11 flex-row items-center gap-1.5 px-4 active:opacity-70"
     >
@@ -273,7 +273,7 @@ function LaneContent(props: {
         tintColorClassName="accent-icon-subtle"
       />
       <Text numberOfLines={1} textRole="caption" className="min-w-0 flex-1 text-foreground-muted">
-        {collapsed ? gt("Show pinned card") : gt("Conversation")}
+        {collapsed ? gt`Show pinned card` : gt`Conversation`}
       </Text>
     </Pressable>
   );
@@ -289,9 +289,7 @@ function LaneContent(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ expanded: !collapsed }}
-              accessibilityLabel={
-                collapsed ? gt("Show the pinned card") : gt("Fold the pinned card")
-              }
+              accessibilityLabel={collapsed ? gt`Show the pinned card` : gt`Fold the pinned card`}
               onPress={() => setConversationOpen(!conversationOpen)}
               className="min-h-12 min-w-0 flex-1 flex-row items-center gap-1.5 ps-3"
             >
@@ -307,13 +305,13 @@ function LaneContent(props: {
           )}
           <IconButton
             icon="arrow.up.right"
-            accessibilityLabel={gt("Open thread")}
+            accessibilityLabel={gt`Open thread`}
             onPress={() => openLaneThread(props.threadRef)}
           />
           <Button
             tone="text"
             icon="checkmark"
-            label={gt("Done")}
+            label={gt`Done`}
             disabled={props.closing === true}
             onPress={props.onDone}
           />
@@ -329,7 +327,7 @@ function LaneContent(props: {
         prioritizePin={props.compact}
         pinnedFooter={props.hideHeader && collapsible ? toggleConversation : null}
         emptyPin={null}
-        composerPlaceholder={gt("Reply in this lane")}
+        composerPlaceholder={gt`Reply in this lane`}
         compactApproval={props.compactApproval}
         showApprovalEntry={props.showApprovalEntry}
       />

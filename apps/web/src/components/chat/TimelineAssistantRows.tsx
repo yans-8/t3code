@@ -11,7 +11,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, MailIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -24,7 +24,7 @@ import { PinToSideButton } from "./PinToSideButton";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { useClientSettings } from "../../hooks/useSettings";
 import { readingKeyForReply, useIsReading } from "../../speech/readAloud";
-import { canSpeakReplies } from "../../speech/voiceConversation";
+import { canSpeakReplies } from "../../speech/replySpeech";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";
@@ -35,6 +35,7 @@ import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./time
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { MessageFavoriteButton } from "./MessageFavoriteButton";
+import { formatEmailReceiptTime, SuperhumanReceipts } from "./EmailSendOutcome";
 import { messageFavoritesKey, useIsMessageFavorite } from "./messageFavorites";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -47,7 +48,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const text = liveText ?? row.message.text;
   const messageText =
-    text || (row.message.streaming || row.suppressEmptyResponse ? "" : gt("(empty response)"));
+    !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
+      ? gt`(empty response)`
+      : text;
 
   return (
     <>
@@ -64,6 +67,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <ChatMarkdown
               text={messageText}
               renderInsights
+              previewMarkdownFences
               cwd={ctx.markdownCwd}
               agentDirectories={() =>
                 ctx.threadRef && row.projectedItem
@@ -123,6 +127,7 @@ export function SentMessageTimelineRow({
       >
         <ChatMarkdown
           text={row.text}
+          previewMarkdownFences
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
           lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
@@ -174,7 +179,7 @@ function AssistantForkButton({
               () => setBusy(false),
             );
           }}
-          aria-label={gt("Fork from this response")}
+          aria-label={gt`Fork from this response`}
         />
       }
       label={
@@ -183,7 +188,7 @@ function AssistantForkButton({
         </>
       }
     >
-      <GitForkIcon className={cn("size-3", busy && "animate-pulse")} />
+      <GitForkIcon className={cn("size-3", busy && "motion-safe:animate-pulse")} />
     </SharedTooltipTrigger>
   );
 }
@@ -248,7 +253,7 @@ function AssistantMessageMeta({
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible || starred || reading
           ? "opacity-100"
-          : "opacity-0 pointer-coarse:opacity-100 in-data-[touch]:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
+          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
         className,
       )}
     >
@@ -299,7 +304,7 @@ function AssistantMessageMeta({
 }
 
 /** Attaches a reply to the composer as a response reference, as its Reply button does. */
-export function replyToAssistantMessage(input: {
+function replyToAssistantMessage(input: {
   readonly threadRef: ScopedThreadRef;
   readonly onReplyToResponse: (response: ResponseContextRecord) => boolean;
   readonly message: ChatMessage;
@@ -344,7 +349,7 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
           size="xs"
           variant="ghost-muted"
           onClick={reply}
-          aria-label={gt("Reply to this response")}
+          aria-label={gt`Reply to this response`}
         />
       }
       label={
@@ -404,6 +409,13 @@ export function ProposedPlanTimelineRow({
         cwd={ctx.markdownCwd}
         workspaceRoot={ctx.workspaceRoot}
         findActive={ctx.findActive}
+        citationSource={{
+          messageId: MessageId.make(row.id),
+          ...(ctx.threadRef ? { threadRef: ctx.threadRef } : {}),
+          itemKey: row.id,
+          request: ctx.citationRequest,
+          listRef: ctx.listRef,
+        }}
       />
     </div>
   );
@@ -429,6 +441,7 @@ export function HtmlRenderTimelineRow({
         htmlRender={row.htmlRender}
         threadRef={ctx.threadRef ?? undefined}
         onFullscreenChange={onFullscreenChange}
+        collapsible
         {...(ctx.threadRef && ctx.onReplyToResponse
           ? { pin: { threadRef: ctx.threadRef, itemId: row.id } }
           : {})}
@@ -440,21 +453,46 @@ export function HtmlRenderTimelineRow({
 export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "mcp-app" }> }) {
   const ctx = use(TimelineRowCtx);
   const { awaitingUser } = use(TimelineRowActivityCtx);
+  const gt = useGT();
+  const receipts = use(SuperhumanReceipts);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const key = receipts.appDrafts.get(row.itemId);
+  const receipt = key ? receipts.outcomes.get(key) : undefined;
 
   return (
     <div className="min-w-0 px-1">
-      <McpAppFrame
-        key={row.mcpApp.attachmentId}
-        environmentId={ctx.activeThreadEnvironmentId}
-        threadId={row.sourceThreadId}
-        conversationThreadId={ctx.threadRef?.threadId ?? row.sourceThreadId}
-        itemId={row.itemId}
-        revision={row.revision}
-        app={row.mcpApp}
-        onSendMessage={ctx.onSendAppMessage}
-        awaitingUser={awaitingUser}
-        onFullscreenChange={(fullscreen) => ctx.onAppFullscreenChange(row.id, fullscreen)}
-      />
+      {receipt ? (
+        <div className="my-1.5 flex flex-wrap items-center gap-2 rounded-lg bg-muted/40 px-3 py-1.5 text-xs">
+          <MailIcon aria-hidden className="size-3.5 text-muted-foreground" />
+          <span className="flex-1">
+            {receipt.state === "sent"
+              ? gt`Email sent`
+              : gt`Email scheduled for ${{ time: formatEmailReceiptTime(receipt.date) }} ET`}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-expanded={detailsExpanded}
+            onClick={() => setDetailsExpanded((value) => !value)}
+          >
+            <T>Details</T>
+          </Button>
+        </div>
+      ) : null}
+      <div hidden={receipt !== undefined && !detailsExpanded}>
+        <McpAppFrame
+          key={row.mcpApp.attachmentId}
+          environmentId={ctx.activeThreadEnvironmentId}
+          threadId={row.sourceThreadId}
+          conversationThreadId={ctx.threadRef?.threadId ?? row.sourceThreadId}
+          itemId={row.itemId}
+          revision={row.revision}
+          app={row.mcpApp}
+          onSendMessage={ctx.onSendAppMessage}
+          awaitingUser={awaitingUser}
+          onFullscreenChange={(fullscreen) => ctx.onAppFullscreenChange(row.id, fullscreen)}
+        />
+      </div>
     </div>
   );
 }
