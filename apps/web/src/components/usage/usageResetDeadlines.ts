@@ -17,6 +17,7 @@ export interface UsageResetDeadline {
   readonly kind: "expiry" | "global" | "refill";
   readonly at: number;
   readonly label: string;
+  readonly strategy?: "prepare" | "redeem";
   /**
    * Pop-up times, soonest first. A banked reset is lost if it lapses, so it gets two. A weekly
    * refill gets one. Other refills only show in the Limits countdown.
@@ -87,6 +88,7 @@ export function collectUsageResetDeadlines(
     timestamp: string | undefined,
     label: string,
     weeklyOwner?: string,
+    strategy?: UsageResetDeadline["strategy"],
   ) => {
     const at = timestamp === undefined ? NaN : Date.parse(timestamp);
     if (!Number.isFinite(at)) return;
@@ -98,7 +100,14 @@ export function collectUsageResetDeadlines(
       if (!weeklyRefills.has(refill)) reminderMinutes = [30];
       weeklyRefills.add(refill);
     }
-    deadlines.set(key, { key, kind, at, label, reminderMinutes });
+    deadlines.set(key, {
+      key,
+      kind,
+      at,
+      label,
+      reminderMinutes,
+      ...(strategy ? { strategy } : {}),
+    });
   };
   for (const account of accounts) {
     const provider = providerClients.get(account.driver)?.label ?? account.driver;
@@ -106,6 +115,13 @@ export function collectUsageResetDeadlines(
       account.displayName && account.displayName !== provider
         ? `${provider} · ${account.displayName}`
         : provider;
+    const expiries = bankedResetExpirations(account.limits.resetCredits).map(({ at }) =>
+      Date.parse(at ?? ""),
+    );
+    const weekly = account.limits.windows.find(
+      (window) => window.kind === "weekly" && !window.modelIds && !window.providerIds,
+    );
+    const refill = Date.parse(weekly?.resetsAt ?? "");
     for (const window of account.limits.windows) {
       if (showWindow(account, window)) {
         add(
@@ -114,6 +130,11 @@ export function collectUsageResetDeadlines(
           window.resetsAt,
           `${label} · ${window.label}`,
           window.kind === "weekly" ? account.key : undefined,
+          account.driver === "codex" &&
+            window === weekly &&
+            expiries.some((at) => at > refill && at - refill <= 7 * 24 * 60 * RESET_MINUTE)
+            ? "prepare"
+            : undefined,
         );
       }
     }
@@ -126,6 +147,10 @@ export function collectUsageResetDeadlines(
         "expiry",
         at,
         option ? `${label} · ${option.label}` : label,
+        undefined,
+        account.driver === "codex" && Number.isFinite(refill) && Date.parse(at ?? "") !== refill
+          ? "redeem"
+          : undefined,
       );
     }
   }
@@ -156,4 +181,20 @@ export function usageResetMessage(
   }
   if (deadline.kind === "global") return resolve(msg("Global reset in {minutes} min", { minutes }));
   return resolve(msg("Quota refills in {minutes} min", { minutes }));
+}
+
+export function usageResetAction(deadline: UsageResetDeadline, resolve: MessageResolver) {
+  if (deadline.strategy === "prepare")
+    return resolve(
+      msg(
+        "Preserve this refill. Refresh the balance, then prioritize useful work before the banked reset expires.",
+      ),
+    );
+  if (deadline.strategy === "redeem")
+    return resolve(
+      msg(
+        "Refresh usage. If eligible, redeem before expiry after using as much quota as possible.",
+      ),
+    );
+  return null;
 }

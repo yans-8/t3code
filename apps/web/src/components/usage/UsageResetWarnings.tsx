@@ -7,6 +7,7 @@ import {
   RESET_MINUTE,
   RESET_WARNING_WINDOW,
   usageResetMessage,
+  usageResetAction,
   type UsageResetDeadline,
 } from "./usageResetDeadlines";
 
@@ -56,7 +57,10 @@ export function UsageResetWarnings({ deadlines }: { deadlines: readonly UsageRes
         >
           <AlertTriangleIcon className="size-4" aria-hidden="true" />
           <AlertTitle>{usageResetMessage(deadline, now, m)}</AlertTitle>
-          <AlertDescription>{deadline.label}</AlertDescription>
+          <AlertDescription>
+            {deadline.label}
+            {usageResetAction(deadline, m) ? ` · ${usageResetAction(deadline, m)}` : null}
+          </AlertDescription>
         </Alert>
       ))}
     </div>

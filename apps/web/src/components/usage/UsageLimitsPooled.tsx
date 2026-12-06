@@ -92,6 +92,7 @@ import {
   upcomingGlobalReset,
 } from "./usageResetDeadlines";
 import { BAR_ROW, BarMeta, LIMIT_ROW, limitDay, limitWhen } from "./UsageBarMeta";
+import { UsageCapacityPlan } from "./UsageCapacityPlan";
 import { UsageResetWarnings } from "./UsageResetWarnings";
 
 function accountInitials(email: string): string {
@@ -1202,6 +1203,7 @@ export function UsageLimitsPooled({
           </AlertTitle>
         </Alert>
       ))}
+      <UsageCapacityPlan accounts={visibleAccounts} now={now} />
       <CapacitySummary
         verdict={showSpare ? verdict : { ...verdict, spare: [] }}
         expiring={[...expiringCredits, ...expiringResets]}

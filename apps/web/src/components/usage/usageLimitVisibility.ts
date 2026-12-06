@@ -11,6 +11,8 @@ import {
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 
+import { usageCapacityPlan } from "./capacityTimeline";
+
 type Driver = ServerProvider["driver"];
 type QuotaSource = ReturnType<typeof collectHttpQuotaSources>[number];
 
@@ -121,7 +123,8 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
       pacingWindow.resetsAt === limits.announcedWeeklyResetAt &&
       Date.parse(pacingWindow.resetsAt ?? "") > now;
     const resetsAt = Date.parse(pacingWindow.resetsAt ?? "");
-    if (!isSonam && remaining <= 15 && !beforeAnnouncement) {
+    const plan = provider.driver === "codex" ? usageCapacityPlan(limits, now) : null;
+    if (!isSonam && remaining <= 15 && !beforeAnnouncement && !plan) {
       return [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
     }
     const pace = windowPace(pacingWindow, now);
@@ -131,7 +134,13 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
     }
     const spare = remaining - pace;
     const buffer = isSonam ? Math.ceil(Math.max(pace * 0.3, 5)) : 0;
-    return [{ spare, spendable: spare - buffer, resetsAt }];
+    return [
+      {
+        spare,
+        spendable: plan && !isSonam ? (remaining > 0 ? remaining : -Infinity) : spare - buffer,
+        resetsAt,
+      },
+    ];
   });
   const binding = measured.reduce<(typeof measured)[number] | undefined>(
     (tightest, item) => (tightest && tightest.spendable <= item.spendable ? tightest : item),
@@ -203,16 +212,18 @@ export function modelAccountRecommendationCapacity(
   const resetPriority =
     provider.driver === "codex" &&
     fresh &&
-    announcement > now &&
-    announcement - now <= 7 * 24 * 60 * 60_000 &&
-    (capacity?.spendable ?? 0) > 0 &&
-    provider.usageLimits?.windows.some(
-      (window) =>
-        window.kind === "weekly" &&
-        !window.modelIds &&
-        !window.providerIds &&
-        (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
-    ) === true;
+    ((provider.usageLimits && usageCapacityPlan(provider.usageLimits, now)?.active) === true ||
+      (announcement > now &&
+        announcement - now <= 7 * 24 * 60 * 60_000 &&
+        (capacity?.spendable ?? 0) > 0 &&
+        provider.usageLimits?.windows.some(
+          (window) =>
+            window.kind === "weekly" &&
+            !window.modelIds &&
+            !window.providerIds &&
+            (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
+        ) === true)) &&
+    (capacity?.spendable ?? 0) > 0;
   if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
     const { spare, spendable, hoursLeft } = capacity ?? {
       spare: null,

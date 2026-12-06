@@ -12,6 +12,7 @@ import {
   collectUsageResetDeadlines,
   RESET_MINUTE,
   usageResetMessage,
+  usageResetAction,
   type UsageResetDeadline,
 } from "./usageResetDeadlines";
 
@@ -27,10 +28,11 @@ export function startUsageResetNotifications(
 
   const present = (deadline: UsageResetDeadline, now: number) => {
     const title = usageResetMessage(deadline, now, m);
+    const description = [deadline.label, usageResetAction(deadline, m)].filter(Boolean).join(" · ");
     const toastId = toastManager.add({
       type: deadline.kind === "refill" ? "info" : "warning",
       title,
-      description: deadline.label,
+      description,
       timeout: 12_000,
       data: { hideCopyButton: true },
       actionProps: {
@@ -51,7 +53,7 @@ export function startUsageResetNotifications(
 
     try {
       const notification = new Notification(title, {
-        body: deadline.label,
+        body: description,
         tag: `usage-reset:${deadline.key}`,
       });
       notification.addEventListener("click", () => {

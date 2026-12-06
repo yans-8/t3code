@@ -49,7 +49,8 @@ import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { limitWhen } from "./UsageBarMeta";
-import { modelAccountRecommendationCapacity } from "./usageLimitVisibility";
+import { usageCapacityPlan } from "./capacityTimeline";
+import { modelAccountRecommendationCapacity, SONAM_CODEX_ACCOUNT } from "./usageLimitVisibility";
 
 interface UsageDefaultModelProps {
   readonly children?: ReactNode;
@@ -225,6 +226,12 @@ function DefaultModelControls({
                 spendable: capacity.spendable,
                 pointsPerHour: capacity.pointsPerHour ?? 0,
                 resetPriority: capacity.resetPriority,
+                capacityPlan:
+                  entry.driverKind === "codex" &&
+                  entry.instanceId !== SONAM_CODEX_ACCOUNT &&
+                  entry.snapshot.usageLimits
+                    ? usageCapacityPlan(entry.snapshot.usageLimits, now)
+                    : null,
               },
             ];
           })
@@ -262,7 +269,7 @@ function DefaultModelControls({
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {recommendations.map(({ entry, model, spendable }, index) => (
+            {recommendations.map(({ entry, model, spendable, capacityPlan }, index) => (
               <Button
                 key={entry.instanceId}
                 variant={index === 0 ? "secondary" : "outline"}
@@ -274,7 +281,11 @@ function DefaultModelControls({
               >
                 {entry.displayName} · {model.name}
                 <span className="text-xs text-muted-foreground">
-                  {spendable > 0 ? gt("{percent}% spare", { percent: spendable }) : gt("On pace")}
+                  {capacityPlan
+                    ? gt("{percent}% to use", { percent: spendable })
+                    : spendable > 0
+                      ? gt("{percent}% spare", { percent: spendable })
+                      : gt("On pace")}
                 </span>
               </Button>
             ))}
