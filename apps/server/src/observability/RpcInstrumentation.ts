@@ -99,6 +99,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverSearchConversations]: "server",
   [WS_METHODS.linkPreviewFetch]: "linkPreview",
   [WS_METHODS.voiceReadingSynthesize]: "voiceReading",
+  [WS_METHODS.voiceLiveStart]: "voiceLive",
   [WS_METHODS.ntfySendTest]: "ntfy",
   [WS_METHODS.serverGetHostClientSettings]: "server",
   [WS_METHODS.serverSuggestThreadTitle]: "server",

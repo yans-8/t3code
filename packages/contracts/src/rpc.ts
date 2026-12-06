@@ -193,6 +193,7 @@ import {
   VoiceReadingSynthesizeInput,
 } from "./voiceReading.ts";
 import { HostClientSettings } from "./hostClientSettings.ts";
+import { VoiceLiveError, VoiceLiveSession, VoiceLiveStartInput } from "./voiceLive.ts";
 import { NtfySendTestResult } from "./ntfy.ts";
 import {
   ConversationSearchError,
@@ -645,6 +646,7 @@ export const WS_METHODS = {
   serverSearchConversations: "server.searchConversations",
   linkPreviewFetch: "linkPreview.fetch",
   voiceReadingSynthesize: "voiceReading.synthesize",
+  voiceLiveStart: "voiceLive.start",
   ntfySendTest: "ntfy.sendTest",
   serverGetHostClientSettings: "server.getHostClientSettings",
   serverSuggestThreadTitle: "server.suggestThreadTitle",
@@ -1121,6 +1123,12 @@ const WsServerSearchConversationsRpc = Rpc.make(WS_METHODS.serverSearchConversat
   payload: ConversationSearchInput,
   success: ConversationSearchResults,
   error: Schema.Union([ConversationSearchError, EnvironmentAuthorizationError]),
+});
+
+const WsVoiceLiveStartRpc = Rpc.make(WS_METHODS.voiceLiveStart, {
+  payload: VoiceLiveStartInput,
+  success: VoiceLiveSession,
+  error: Schema.Union([VoiceLiveError, EnvironmentAuthorizationError]),
 });
 
 const WsVoiceReadingSynthesizeRpc = Rpc.make(WS_METHODS.voiceReadingSynthesize, {
@@ -2657,6 +2665,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSearchConversationsRpc,
   WsLinkPreviewFetchRpc,
   WsVoiceReadingSynthesizeRpc,
+  WsVoiceLiveStartRpc,
   WsNtfySendTestRpc,
   WsServerGetHostClientSettingsRpc,
   WsServerSuggestThreadTitleRpc,

@@ -94,6 +94,7 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
+import * as VoiceLive from "./voiceLive/VoiceLive.ts";
 import * as NtfyAlerts from "./ntfy/NtfyAlerts.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
@@ -807,6 +808,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ConversationSearch.layer,
       LinkPreview.layer,
       VoiceReading.layer,
+      VoiceLive.layer,
       NtfyAlerts.layer,
       HostClientSettings.layer,
     ),
