@@ -12,7 +12,7 @@ export {
 } from "./readingPlaybackStore";
 
 import type { ReadingPlayback } from "./readingVoice";
-import { speakText } from "./voiceConversation";
+import { speakText } from "./replySpeech";
 
 export function readingKeyForReply(threadRef: ScopedThreadRef, itemId: string): string {
   return `${scopedThreadKey(threadRef)}:${itemId}`;

@@ -186,6 +186,7 @@ import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts"
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
 import * as VoiceLive from "./voiceLive/VoiceLive.ts";
+import * as VoiceTranscripts from "./voiceLive/VoiceTranscripts.ts";
 import * as NtfyAlerts from "./ntfy/NtfyAlerts.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as ThreadTitleRegeneration from "./orchestration-v2/ThreadTitleRegenerationService.ts";
@@ -1478,6 +1479,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(LinkPreview.LinkPreview)({}),
   Layer.mock(VoiceReading.VoiceReading)({}),
   Layer.mock(VoiceLive.VoiceLive)({}),
+  Layer.mock(VoiceTranscripts.VoiceTranscripts)({}),
   Layer.mock(NtfyAlerts.NtfyAlerts)({}),
   Layer.mock(HostClientSettings.HostClientSettings)({}),
   Layer.mock(ThreadTitleRegeneration.ThreadTitleRegenerationService)({}),

@@ -1338,6 +1338,67 @@ describe("HTML renders in the timeline", () => {
     expect(rows.some((row) => row.id === "tool")).toBe(false);
   });
 
+  it("shows a saved voice transcript as its own collapsed row, in every tool view", () => {
+    const transcript = {
+      startedAt: "2026-12-06T15:00:00.000Z",
+      durationMs: 30_000,
+      lines: [
+        { speaker: "user" as const, text: "Is the build green?", atMs: 1_000 },
+        { speaker: "voice" as const, text: "Yes.", atMs: 4_000 },
+      ],
+    };
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      optimisticMessages: [],
+      visibleTurnItems: (
+        [
+          {
+            ...base("prompt", 0),
+            type: "user_message",
+            messageId: MessageId.make("prompt"),
+            inputIntent: "turn_start",
+            text: "Voice: is the build green",
+            createdBy: "user",
+            creationSource: "web",
+            attachments: [],
+          },
+          {
+            ...base("voice-note", 1),
+            type: "system_notice",
+            title: "Voice transcript",
+            level: "info",
+            message: "Voice transcript, started 2026-12-06T15:00:00.000Z",
+            voiceTranscript: transcript,
+          },
+        ] satisfies OrchestrationV2TurnItem[]
+      ).map(visible),
+    });
+    expect(entries.find((entry) => entry.id === "voice-note")).toMatchObject({
+      kind: "voice-transcript",
+      runId,
+      transcript,
+    });
+    for (const toolCallVisibility of ["zen", "showAll"] as const) {
+      const rows = deriveMessagesTimelineRows({
+        timelineEntries: entries,
+        toolCallVisibility,
+        latestRun: {
+          runId,
+          status: "completed",
+          startedAt: DateTime.formatIso(at(0)),
+          completedAt: DateTime.formatIso(at(1)),
+        },
+        isWorking: false,
+        activeTurnStartedAt: null,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      });
+      expect(rows.find((row) => row.id === "voice-note")).toMatchObject({
+        kind: "voice-transcript",
+        transcript,
+      });
+    }
+  });
+
   it("hosts a captured MCP app after its tool row, from any provider's tool", () => {
     const mcpApp = {
       attachmentId: "render-thread-app-html",

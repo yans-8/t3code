@@ -2284,6 +2284,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:voice-live:start",
       tag: WS_METHODS.voiceLiveStart,
     }),
+    saveVoiceLiveTranscript: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:voice-live:save-transcript",
+      tag: WS_METHODS.voiceLiveSaveTranscript,
+    }),
     sendNtfyTest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:ntfy:send-test",
       tag: WS_METHODS.ntfySendTest,

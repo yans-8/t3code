@@ -1,4 +1,5 @@
-import type { VoiceLiveSession, VoiceLiveStartInput } from "@t3tools/contracts";
+import type { VoiceLiveSession, VoiceLiveStartInput, VoiceTranscript } from "@t3tools/contracts";
+import { savedVoiceTranscript } from "@t3tools/client-runtime/personal/live-voice-transcript";
 
 import {
   LIVE_VOICE_OFF,
@@ -11,6 +12,7 @@ import {
   replyCommentaryEvent,
   takeRequestText,
 } from "./liveVoice";
+import type { ReadingPlayback } from "./readingVoice";
 
 /** GPT-Live sends a delegation as the person finishes; their last words can trail it slightly. */
 const REQUEST_SETTLE_MS = 400;
@@ -26,7 +28,16 @@ export interface LiveVoiceDeps {
   readonly sendToAgent: (text: string) => boolean;
   readonly readLatestReply: () => { readonly id: string; readonly text: string } | null;
   readonly openMicrophone: () => Promise<MediaStream>;
+  /** Saves a finished session's transcript into the thread as a note; never a message. */
+  readonly saveTranscript: (sessionId: string, transcript: VoiceTranscript) => void;
+  /**
+   * Reads a reply aloud on the device (Kokoro, or the system voice) at the read-aloud speed, for a
+   * reply that arrives in standby: commentary sent then waits for the next resume.
+   */
+  readonly readReplyAloud: (markdown: string, onEnd: () => void) => ReadingPlayback;
   readonly now?: () => number;
+  /** The wall clock, for the transcript's start time. */
+  readonly wallClock?: () => number;
 }
 
 export interface LiveVoiceSnapshot {
@@ -70,9 +81,16 @@ export class LiveVoiceController {
   private lastToldReplyId: string | null = null;
   private generation = 0;
   private sessionInfo: Omit<VoiceLiveSession, "answerSdp"> | null = null;
+  /** When the session went live by the wall clock; cleared once its transcript is saved. */
+  private liveSinceWallMs: number | null = null;
+  /** The standby reply being read aloud on the device; stopped the moment Yan speaks. */
+  private reading: ReadingPlayback | null = null;
+
+  private readonly wallClock: () => number;
 
   constructor(private readonly deps: LiveVoiceDeps) {
     this.now = deps.now ?? (() => performance.now());
+    this.wallClock = deps.wallClock ?? (() => Date.now());
   }
 
   getSnapshot = (): LiveVoiceSnapshot => this.snapshot;
@@ -117,6 +135,7 @@ export class LiveVoiceController {
     const stale = () => generation !== this.generation;
     this.dispatch({ type: "start", nowMs: this.now() });
     this.sessionInfo = null;
+    this.liveSinceWallMs = null;
     this.replyIdAtStart = this.deps.readLatestReply()?.id ?? null;
     this.lastToldReplyId = null;
     try {
@@ -145,6 +164,7 @@ export class LiveVoiceController {
       // Opens only after the answer is applied, so the session is known by then.
       channel.onopen = () => {
         if (stale() || this.sessionInfo === null) return;
+        this.liveSinceWallMs = this.wallClock();
         this.dispatch({ type: "connected", nowMs: this.now(), session: this.sessionInfo });
       };
       channel.onmessage = (message) => {
@@ -175,8 +195,10 @@ export class LiveVoiceController {
     } catch {
       return;
     }
-    this.dispatch({ type: "server", nowMs: this.now(), event });
     const type = (event as { type?: unknown }).type;
+    // Yan speaking wakes the session and takes over from a reply being read aloud.
+    if (type === "session.resumed" || type === "session.input_transcript.delta") this.stopReading();
+    this.dispatch({ type: "server", nowMs: this.now(), event });
     if (type === "session.delegation.created") {
       const id = this.state.awaitingRequest;
       if (id !== null) this.forwardRequest(id, this.now());
@@ -229,14 +251,47 @@ export class LiveVoiceController {
     if (reply === null || reply.id === this.replyIdAtStart || reply.id === this.lastToldReplyId)
       return;
     this.lastToldReplyId = reply.id;
+    // In standby the commentary would wait for Yan to speak, so the reply is read aloud here and
+    // the voice is told, for when it resumes, that he has heard it.
+    const readAloud = this.state.standby;
     this.send(
       replyCommentaryEvent({
         eventId: this.nextEventId("reply"),
         delegationId: this.state.answering,
         replyMarkdown: reply.text,
+        readAloud,
       }),
     );
     this.dispatch({ type: "reply-told", nowMs: this.now() });
+    if (readAloud) this.startReading(reply.text);
+  }
+
+  private startReading(markdown: string): void {
+    this.stopReading();
+    const generation = this.generation;
+    let ended = false;
+    this.dispatch({ type: "reading-aloud", nowMs: this.now(), reading: true });
+    const playback = this.deps.readReplyAloud(markdown, () => {
+      ended = true;
+      if (generation !== this.generation || !this.state.readingAloud) return;
+      this.reading = null;
+      this.dispatch({ type: "reading-aloud", nowMs: this.now(), reading: false });
+    });
+    // A playback that could not start has already ended.
+    if (!ended) this.reading = playback;
+  }
+
+  private stopReading(): void {
+    const playback = this.reading;
+    if (playback === null) return;
+    this.reading = null;
+    playback();
+    this.dispatch({ type: "reading-aloud", nowMs: this.now(), reading: false });
+  }
+
+  /** The read-aloud speed changed while a standby reply is being read. */
+  setReadingSpeed(speed: number): void {
+    this.reading?.setSpeed?.(speed);
   }
 
   setMuted(muted: boolean): void {
@@ -267,6 +322,7 @@ export class LiveVoiceController {
   stop(): void {
     if (!this.isActive()) return;
     const wasLive = this.state.phase === "live" && this.channel?.readyState === "open";
+    this.stopReading();
     this.dispatch({ type: "stop" });
     if (!wasLive) {
       this.teardown();
@@ -283,7 +339,22 @@ export class LiveVoiceController {
     this.teardown();
   }
 
+  /** Hands the finished session's back-and-forth to the thread, once. */
+  private saveTranscript(): void {
+    const startedAtMs = this.liveSinceWallMs;
+    this.liveSinceWallMs = null;
+    if (startedAtMs === null || this.sessionInfo === null) return;
+    const transcript = savedVoiceTranscript({
+      lines: this.state.transcript,
+      startedAtMs,
+      durationMs: this.wallClock() - startedAtMs,
+    });
+    if (transcript !== null) this.deps.saveTranscript(this.sessionInfo.sessionId, transcript);
+  }
+
   private teardown(): void {
+    this.saveTranscript();
+    this.stopReading();
     this.generation += 1;
     if (this.ticker !== null) clearInterval(this.ticker);
     if (this.closeTimer !== null) clearTimeout(this.closeTimer);

@@ -1,4 +1,8 @@
 import type { VoiceLiveSession } from "@t3tools/contracts";
+import {
+  appendTranscriptFragment,
+  type LiveTranscriptLine,
+} from "@t3tools/client-runtime/personal/live-voice-transcript";
 
 import { markdownPlainText } from "../components/chat/timelineMinimapItems";
 
@@ -23,6 +27,7 @@ export type LiveVoiceStatus =
   | "off"
   | "connecting"
   | "listening"
+  | "standby"
   | "speaking"
   | "agent-working"
   | "ending"
@@ -44,6 +49,10 @@ export interface LiveVoiceState {
   readonly phase: LiveVoicePhase;
   readonly session: Omit<VoiceLiveSession, "answerSdp"> | null;
   readonly muted: boolean;
+  /** GPT-Live paused inference after a quiet spell; the next speech resumes it. */
+  readonly standby: boolean;
+  /** A reply that arrived in standby is being read aloud on the device. */
+  readonly readingAloud: boolean;
   /** When the WebRTC session went live, by the local clock. */
   readonly liveSinceMs: number | null;
   /** Last speech either way, or the agent starting or finishing. Drives the idle stop. */
@@ -53,6 +62,8 @@ export interface LiveVoiceState {
   /** What the person has said, by session time, and how far of it went to the agent. */
   readonly heard: ReadonlyArray<TranscriptFragment>;
   readonly sentUntilMs: number;
+  /** Both sides of the conversation, as lines: the captions and the saved transcript. */
+  readonly transcript: ReadonlyArray<LiveTranscriptLine>;
   /** A delegation the voice opened whose words have not gone to the agent yet. */
   readonly awaitingRequest: string | null;
   /** The delegation the agent is answering; its reply is told with this id. */
@@ -66,12 +77,15 @@ export const LIVE_VOICE_OFF: LiveVoiceState = {
   phase: "off",
   session: null,
   muted: false,
+  standby: false,
+  readingAloud: false,
   liveSinceMs: null,
   lastActivityMs: 0,
   voiceSpeakingUntilMs: 0,
   personTalkingUntilMs: 0,
   heard: [],
   sentUntilMs: 0,
+  transcript: [],
   awaitingRequest: null,
   answering: null,
   agentBusy: false,
@@ -96,6 +110,7 @@ export type LiveVoiceEvent =
     }
   | { readonly type: "request-failed"; readonly delegationId: string }
   | { readonly type: "reply-told"; readonly nowMs: number }
+  | { readonly type: "reading-aloud"; readonly nowMs: number; readonly reading: boolean }
   | { readonly type: "muted"; readonly muted: boolean }
   | { readonly type: "stop" }
   | { readonly type: "closed" }
@@ -123,18 +138,32 @@ function applyServerEvent(state: LiveVoiceState, nowMs: number, event: unknown):
     case "session.input_transcript.delta": {
       if (typeof event.delta !== "string") return state;
       const startMs = numberOr(event.start_ms, 0);
+      const fragment = { text: event.delta, startMs, endMs: numberOr(event.end_ms, startMs) };
       return {
         ...state,
-        heard: [
-          ...state.heard,
-          { text: event.delta, startMs, endMs: numberOr(event.end_ms, startMs) },
-        ],
+        heard: [...state.heard, fragment],
+        transcript: appendTranscriptFragment(state.transcript, "user", fragment),
+        standby: false,
         lastActivityMs: nowMs,
         personTalkingUntilMs: nowMs + TALKING_TAIL_MS,
       };
     }
-    case "session.output_transcript.delta":
-      return { ...state, lastActivityMs: nowMs, voiceSpeakingUntilMs: nowMs + SPEAKING_TAIL_MS };
+    case "session.output_transcript.delta": {
+      const startMs = numberOr(event.start_ms, 0);
+      return {
+        ...state,
+        transcript:
+          typeof event.delta === "string"
+            ? appendTranscriptFragment(state.transcript, "voice", {
+                text: event.delta,
+                startMs,
+                endMs: numberOr(event.end_ms, startMs),
+              })
+            : state.transcript,
+        lastActivityMs: nowMs,
+        voiceSpeakingUntilMs: nowMs + SPEAKING_TAIL_MS,
+      };
+    }
     case "session.delegation.created": {
       const delegation = event.delegation;
       if (!isRecord(delegation) || typeof delegation.id !== "string") return state;
@@ -147,6 +176,10 @@ function applyServerEvent(state: LiveVoiceState, nowMs: number, event: unknown):
         ? { ...state, usage, phase: state.phase === "failed" ? "failed" : "off" }
         : { ...state, usage };
     }
+    case "session.paused":
+      return state.standby ? state : { ...state, standby: true };
+    case "session.resumed":
+      return state.standby ? { ...state, standby: false, lastActivityMs: nowMs } : state;
     case "session.input_audio.muted":
       return { ...state, muted: true };
     case "session.input_audio.unmuted":
@@ -201,6 +234,8 @@ export function reduceLiveVoice(state: LiveVoiceState, event: LiveVoiceEvent): L
       };
     case "reply-told":
       return { ...state, answering: null, lastActivityMs: event.nowMs };
+    case "reading-aloud":
+      return { ...state, readingAloud: event.reading, lastActivityMs: event.nowMs };
     case "muted":
       return { ...state, muted: event.muted };
     case "stop":
@@ -214,7 +249,7 @@ export function reduceLiveVoice(state: LiveVoiceState, event: LiveVoiceEvent): L
   }
 }
 
-/** What the pill shows. Speech beats agent work, which beats listening. */
+/** What the pill shows. Speech beats agent work, which beats standby, which beats listening. */
 export function liveVoiceStatus(state: LiveVoiceState, nowMs: number): LiveVoiceStatus {
   switch (state.phase) {
     case "off":
@@ -223,15 +258,23 @@ export function liveVoiceStatus(state: LiveVoiceState, nowMs: number): LiveVoice
     case "failed":
       return state.phase;
     case "live":
-      if (state.voiceSpeakingUntilMs > nowMs) return "speaking";
+      if (state.voiceSpeakingUntilMs > nowMs || state.readingAloud) return "speaking";
       if (liveVoiceHasPendingWork(state)) return "agent-working";
-      return "listening";
+      return state.standby ? "standby" : "listening";
   }
 }
 
-/** Whether the agent owes the voice anything: a request still being sent, or a reply. */
+/**
+ * Whether anything is still owed: a request being sent, the agent's reply, or that reply being read
+ * aloud. The session never hangs up for silence while this holds; it waits in standby.
+ */
 function liveVoiceHasPendingWork(state: LiveVoiceState): boolean {
-  return state.agentBusy || state.answering !== null || state.awaitingRequest !== null;
+  return (
+    state.agentBusy ||
+    state.answering !== null ||
+    state.awaitingRequest !== null ||
+    state.readingAloud
+  );
 }
 
 /** Why the session should end itself now, or null. */
@@ -278,6 +321,8 @@ export function agentRequestMessage(spoken: string): string {
   return `Voice: ${spoken}`;
 }
 
+const REPLY_INTRO = "The agent replied. Tell Yan the gist briefly:";
+
 /**
  * What the voice is told when the agent replies: the reply's prose without code, tables or markup,
  * cut at a sentence. GPT-Live paraphrases commentary, so no extra model call rewrites it for speech.
@@ -293,7 +338,7 @@ export function agentReplyCommentary(markdown: string): string {
     .replace(/(?:https?:\/\/|~?\/)[^\s,;)]*\/[^\s,;)]*/gu, "(path in the thread)")
     .replace(/\s+/gu, " ")
     .trim();
-  const intro = "The agent replied. Tell Yan the gist briefly:";
+  const intro = REPLY_INTRO;
   if (prose.length <= MAX_COMMENTARY_CHARACTERS) return `${intro} ${prose}`;
   const head = prose.slice(0, MAX_COMMENTARY_CHARACTERS);
   const sentenceEnd = Math.max(
@@ -317,17 +362,28 @@ export type LiveVoiceClientEvent =
       readonly event_id: string;
     };
 
-/** Tells the voice the agent's reply, under the delegation it answers when there is one. */
+/**
+ * Tells the voice the agent's reply, under the delegation it answers when there is one. A reply that
+ * arrived in standby was already read aloud on the device; commentary sent in standby only lands at
+ * the next resume, so then the voice is told not to say it again.
+ */
 export function replyCommentaryEvent(input: {
   readonly eventId: string;
   readonly delegationId: string | null;
   readonly replyMarkdown: string;
+  readonly readAloud?: boolean;
 }): LiveVoiceClientEvent {
+  const commentary = agentReplyCommentary(input.replyMarkdown);
   return {
     type: "session.commentary.append",
     event_id: input.eventId,
     delegation_id: input.delegationId,
-    content: agentReplyCommentary(input.replyMarkdown),
+    content: input.readAloud
+      ? commentary.replace(
+          REPLY_INTRO,
+          "The agent replied while you were paused, and Yan has already heard it read aloud. Do not repeat it unless he asks:",
+        )
+      : commentary,
   };
 }
 
@@ -345,6 +401,14 @@ export function estimateLiveVoiceCostUsd(input: {
   const paused = usage.pausedSeconds ?? 0;
   const active = usage.activeSeconds ?? usage.seconds - paused;
   return (active * pricing.activeUsdPerMinute + paused * pricing.standbyUsdPerMinute) / 60;
+}
+
+/** The read-aloud speeds the pill's speed button steps through while a standby reply is read. */
+const READING_SPEED_STEPS = [1, 1.25, 1.5, 1.75, 2, 2.5] as const;
+
+/** The next step up from `speed`, wrapping from the fastest back to 1x. */
+export function nextReadingSpeed(speed: number): number {
+  return READING_SPEED_STEPS.find((step) => step > speed + 0.01) ?? READING_SPEED_STEPS[0];
 }
 
 export function formatLiveVoiceCost(usd: number): string {

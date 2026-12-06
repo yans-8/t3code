@@ -16,6 +16,7 @@ import {
   type ToolActivitySource,
   type ThreadId,
   type TurnItemId,
+  type VoiceTranscript,
 } from "@t3tools/contracts";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
@@ -133,6 +134,13 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly text: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "voice-transcript";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly transcript: VoiceTranscript;
     }
   | {
       readonly id: string;
@@ -741,6 +749,18 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         historyOrdinal: item.ordinal,
         runId: item.runId,
         htmlRender,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    if (item.type === "system_notice" && item.voiceTranscript !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "voice-transcript",
+        createdAt,
+        runId: item.runId,
+        transcript: item.voiceTranscript,
         ...attemptMetadata,
       });
       continue;

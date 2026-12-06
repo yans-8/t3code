@@ -1,41 +1,21 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 
+/**
+ * Speaking replies aloud: their prose, the system voice or the reading voice command, and how text
+ * is chunked for each. Read aloud and live voice use it.
+ */
+
 import { markdownPlainText } from "../components/chat/timelineMinimapItems";
 import { getClientSettings } from "../hooks/useSettings";
 import { readPrimaryEnvironmentId } from "../state/environments";
 import { type ReadingPlayback, canReadWithCommand, speakWithReadingCommand } from "./readingVoice";
 
-/** Microphone levels from the capture worklet (0-1): above this the person is talking. */
-export const VOICE_SPEECH_LEVEL = 0.12;
-/** Below this the room is quiet again. Levels between the two keep the turn open. */
-export const VOICE_SILENCE_LEVEL = 0.05;
-/** Quiet this long after speech ends the person's turn. */
-export const VOICE_END_OF_SPEECH_MS = 1_400;
-
-const MAX_SPOKEN_CHARACTERS = 1_200;
 const MAX_UTTERANCE_CHARACTERS = 220;
 const MAX_READING_CHUNK_CHARACTERS = 300;
 
 /** A Markdown reply's prose, without code blocks or markup. */
 export function replyProse(markdown: string): string {
   return markdownPlainText(markdown.replace(/(```|~~~)[\s\S]*?(\1|$)/g, " "));
-}
-
-/**
- * What voice mode reads aloud from a Markdown reply: its prose, cut at a sentence boundary when
- * long so the rest stays on screen.
- */
-export function spokenReplyText(markdown: string, truncatedNotice: string): string {
-  const prose = replyProse(markdown);
-  if (prose.length <= MAX_SPOKEN_CHARACTERS) return prose;
-  const head = prose.slice(0, MAX_SPOKEN_CHARACTERS);
-  const sentenceEnd = Math.max(
-    head.lastIndexOf(". "),
-    head.lastIndexOf("? "),
-    head.lastIndexOf("! "),
-  );
-  const cut = sentenceEnd > MAX_SPOKEN_CHARACTERS / 2 ? head.slice(0, sentenceEnd + 1) : head;
-  return `${cut.trim()} ${truncatedNotice}`;
 }
 
 /** Splits at the last space before `limit` so a long run without punctuation keeps its words. */
@@ -215,9 +195,10 @@ function speakWithSystemVoice(
   text: string,
   onEnd: () => void,
   voiceName: string,
-  speed: number,
+  startSpeed: number,
   onStart?: () => void,
 ): ReadingPlayback {
+  let speed = startSpeed;
   if (!canSpeakReplies()) {
     onEnd();
     return () => {};
@@ -269,6 +250,10 @@ function speakWithSystemVoice(
           if (paused) synth.pause();
           else synth.resume();
         }
+      },
+      // The system voice takes its rate per utterance: the change applies from the next chunk.
+      setSpeed: (value: number) => {
+        speed = value;
       },
     },
   );

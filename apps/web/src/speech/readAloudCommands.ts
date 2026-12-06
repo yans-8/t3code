@@ -10,7 +10,7 @@ import { readLatestAssistantReply } from "../state/entities";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { isLiveVoiceActive, stopActiveLiveVoice } from "./liveVoiceSession";
 import { currentReadingKey, stopReading, toggleReadingReply } from "./readAloud";
-import { replyProse } from "./voiceConversation";
+import { replyProse } from "./replySpeech";
 
 /** Reads the thread's latest reply aloud, or stops it when it is the one being read. */
 export function toggleReadingLastReply(threadRef: ScopedThreadRef): void {

@@ -207,6 +207,7 @@ import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts"
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
 import * as VoiceLive from "./voiceLive/VoiceLive.ts";
+import * as VoiceTranscripts from "./voiceLive/VoiceTranscripts.ts";
 import { readSuperwhisperVocabulary } from "./voiceVocabulary.ts";
 import * as NtfyAlerts from "./ntfy/NtfyAlerts.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
@@ -1779,6 +1780,7 @@ export const layerWsRpc = (
       const linkPreview = yield* LinkPreview.LinkPreview;
       const voiceReading = yield* VoiceReading.VoiceReading;
       const voiceLive = yield* VoiceLive.VoiceLive;
+      const voiceTranscripts = yield* VoiceTranscripts.VoiceTranscripts;
       const ntfyAlerts = yield* NtfyAlerts.NtfyAlerts;
       const hostClientSettings = yield* HostClientSettings.HostClientSettings;
       const threadTitles = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
@@ -3198,6 +3200,7 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.voiceReadingSynthesize]: (input) => voiceReading.synthesize(input),
         [WS_METHODS.voiceLiveStart]: (input) => voiceLive.start(input),
+        [WS_METHODS.voiceLiveSaveTranscript]: (input) => voiceTranscripts.save(input),
         [WS_METHODS.ntfySendTest]: (_input) => ntfyAlerts.sendTest,
         [WS_METHODS.serverGetHostClientSettings]: (_input) => hostClientSettings.read,
         [WS_METHODS.serverSuggestThreadTitle]: (input) => threadTitles.suggest(input.threadId),

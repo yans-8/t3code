@@ -2,14 +2,17 @@ import {
   AuthOrchestrationOperateScope,
   type ScopedThreadRef,
   type VoiceLiveStartInput,
+  type VoiceTranscript,
 } from "@t3tools/contracts";
+import { liveCaptions } from "@t3tools/client-runtime/personal/live-voice-transcript";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { toastManager } from "../components/ui/toast";
+import { getClientSettings, updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readLatestAssistantReply } from "../state/entities";
@@ -20,11 +23,12 @@ import {
   estimateLiveVoiceCostUsd,
   liveVoiceStatus,
   LIVE_VOICE_OFF,
+  nextReadingSpeed,
   type LiveVoiceStatus,
 } from "./liveVoice";
 import { LiveVoiceController, type LiveVoiceSnapshot } from "./liveVoiceSession";
 import { requestMicrophone } from "./requestMicrophone";
-import { replyProse } from "./voiceConversation";
+import { replyProse, speakText } from "./replySpeech";
 
 const CONTEXT_REPLY_CHARACTERS = 800;
 const OFF_SNAPSHOT: LiveVoiceSnapshot = { state: LIVE_VOICE_OFF, nowMs: 0 };
@@ -74,7 +78,10 @@ export function useLiveVoice(input: {
     const result = await runAtomCommand(
       appAtomRegistry,
       serverEnvironment.startVoiceLive,
-      { environmentId: threadRef.environmentId, input: startInput },
+      {
+        environmentId: threadRef.environmentId,
+        input: { ...startInput, pace: getClientSettings().liveVoicePace },
+      },
       { reportFailure: false },
     );
     if (result._tag === "Success") return result.value;
@@ -83,6 +90,36 @@ export function useLiveVoice(input: {
         m(msg("Live voice could not start.")),
     );
   });
+  // The thread a session started in: the composer may already show another when it ends.
+  const sessionThreadRef = useRef<ScopedThreadRef | null>(null);
+  const saveTranscript = useStableCallback((sessionId: string, transcript: VoiceTranscript) => {
+    const threadRef = sessionThreadRef.current;
+    if (threadRef === null) return;
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.saveVoiceLiveTranscript,
+      {
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId, sessionId, transcript },
+      },
+      { reportFailure: false },
+    ).then((result) => {
+      if (result._tag === "Success") return;
+      toastManager.add({
+        type: "error",
+        title: m(msg("Voice transcript not saved")),
+        description: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? undefined,
+      });
+    });
+  });
+  const readReplyAloud = useStableCallback((markdown: string, onEnd: () => void) =>
+    speakText(
+      replyProse(markdown),
+      onEnd,
+      undefined,
+      sessionThreadRef.current?.environmentId ?? input.threadRef?.environmentId ?? null,
+    ),
+  );
   const [controller] = useState(
     () =>
       new LiveVoiceController({
@@ -90,6 +127,8 @@ export function useLiveVoice(input: {
         sendToAgent,
         readLatestReply,
         openMicrophone: () => requestMicrophone(""),
+        saveTranscript,
+        readReplyAloud,
       }),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the WebRTC session when the composer moves to another thread or unmounts
@@ -130,12 +169,22 @@ export function useLiveVoice(input: {
           liveSeconds,
         });
 
+  const captions = liveCaptions(state.transcript);
+
   const start = useStableCallback(() => {
     if (input.threadRef === null) return;
+    sessionThreadRef.current = input.threadRef;
     void controller.start(input.ownerKey, threadContext(input.threadTitle, input.threadRef));
   });
   const stop = useStableCallback(() => controller.stop());
   const toggleMute = useStableCallback(() => controller.setMuted(!state.muted));
+  // The read-aloud speed, which a standby reply plays at; the pill can step it while one plays.
+  const readingSpeed = useClientSettings((settings) => settings.voiceReadingSpeed);
+  const cycleReadingSpeed = useStableCallback(() => {
+    const speed = nextReadingSpeed(readingSpeed);
+    controller.setReadingSpeed(speed);
+    void updateClientSettings({ voiceReadingSpeed: speed });
+  });
 
   return {
     supported: canUseLiveVoice(input.threadRef),
@@ -145,6 +194,11 @@ export function useLiveVoice(input: {
     costUsd,
     liveSeconds,
     billedTo: state.session?.billedTo.displayName ?? null,
+    captions,
+    standby: state.standby,
+    readingAloud: state.readingAloud,
+    readingSpeed,
+    cycleReadingSpeed,
     start,
     stop,
     toggleMute,

@@ -243,6 +243,10 @@
       "types": "./src/providerSubProviders.ts",
       "default": "./src/providerSubProviders.ts"
     },
+    "./personal/live-voice-transcript": {
+      "types": "./src/personal/liveVoiceTranscript.ts",
+      "default": "./src/personal/liveVoiceTranscript.ts"
+    },
     "./voice-input": {
       "types": "./src/voice-input/index.ts",
       "default": "./src/voice-input/index.ts"

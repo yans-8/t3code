@@ -67,7 +67,11 @@ export const make = Effect.gen(function* () {
         HttpClientRequest.post(LIVE_SESSIONS_URL).pipe(
           HttpClientRequest.bearerToken(apiKey),
           HttpClientRequest.bodyText(
-            liveSessionRequestJson({ offerSdp: input.offerSdp, context: input.context }),
+            liveSessionRequestJson({
+              offerSdp: input.offerSdp,
+              context: input.context,
+              pace: input.pace,
+            }),
             "application/json",
           ),
         ),

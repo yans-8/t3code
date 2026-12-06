@@ -24,7 +24,7 @@ import { PinToSideButton } from "./PinToSideButton";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { useClientSettings } from "../../hooks/useSettings";
 import { readingKeyForReply, useIsReading } from "../../speech/readAloud";
-import { canSpeakReplies } from "../../speech/voiceConversation";
+import { canSpeakReplies } from "../../speech/replySpeech";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
 import { cn } from "~/lib/utils";

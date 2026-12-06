@@ -33,6 +33,7 @@ import {
   type SpeechModelUnloadTimeout,
   MAX_VOICE_READING_SPEED,
   MIN_VOICE_READING_SPEED,
+  type VoiceLivePace,
   type VoiceShortcutMode,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
@@ -153,7 +154,7 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { readAloud } from "../../speech/readAloud";
-import { canSpeakReplies, pickReplyVoice, voiceRank } from "../../speech/voiceConversation";
+import { canSpeakReplies, pickReplyVoice, voiceRank } from "../../speech/replySpeech";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import {
@@ -185,6 +186,17 @@ function CloudSpeechLogo({ provider }: { provider: CloudSpeechProvider }) {
   );
 }
 const formatSize = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
+const LIVE_VOICE_PACES: Record<VoiceLivePace, { label: string | Msg; hint: string | Msg }> = {
+  brisk: {
+    label: msg({ context: "live voice speaking pace" })`Brisk`,
+    hint: msg("Short sentences, no filler, minimal pauses"),
+  },
+  normal: {
+    label: msg({ context: "live voice speaking pace" })`Normal`,
+    hint: msg("A natural conversational pace"),
+  },
+};
+
 const SHORTCUT_MODES: Record<VoiceShortcutMode, { label: string | Msg; hint: string }> = {
   auto: {
     label: msg({ context: "dictation shortcut mode" })`Auto`,
@@ -1432,7 +1444,7 @@ function useSystemVoices(): readonly SpeechSynthesisVoice[] {
   return voices;
 }
 
-/** Which voice reads replies aloud in voice mode, with a preview. */
+/** Which system voice reads replies aloud, with a preview. */
 function ReplyVoiceSetting() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -1454,7 +1466,7 @@ function ReplyVoiceSetting() {
       description={
         commandSet
           ? gt`System voice used when the reading voice command is off or fails. Preview reads through the command.`
-          : gt`Reads replies aloud in voice mode. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.`
+          : gt`Reads replies aloud. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.`
       }
       control={
         <div className="flex items-center gap-2">
@@ -1493,7 +1505,7 @@ function ReplyVoiceSetting() {
             onClick={() => {
               readAloud(
                 "voice-settings-preview",
-                gt`This is how replies will sound in voice mode.`,
+                gt`This is how replies will sound when read aloud.`,
                 scope?.environment?.environmentId,
                 chosen,
               );
@@ -1607,6 +1619,58 @@ function ReadingSpeedSetting() {
             value={speed}
           />
         </div>
+      }
+    />
+  );
+}
+
+/**
+ * How fast the live voice talks. GPT-Live has no speaking-rate setting, so the pace is a direction
+ * in the voice's instructions; it applies from the next live voice session.
+ */
+function LiveVoicePaceSetting() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const messages = useMessages();
+  const pace = useClientSettings((settings) => settings.liveVoicePace);
+  return (
+    <SettingsRow
+      {...setting("live-voice-pace")}
+      title={gt`Live voice pace`}
+      description={gt`How fast the live voice talks. Applies when a session starts.`}
+      resetAction={
+        pace !== DEFAULT_CLIENT_SETTINGS.liveVoicePace ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset live voice pace to default`}
+            onClick={() =>
+              void updateClientSettings({ liveVoicePace: DEFAULT_CLIENT_SETTINGS.liveVoicePace })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={pace}
+          onValueChange={(value) => {
+            if (value) void updateClientSettings({ liveVoicePace: value as VoiceLivePace });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt`Live voice pace`}>
+            <SelectValue>{messages(LIVE_VOICE_PACES[pace].label)}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {(Object.keys(LIVE_VOICE_PACES) as VoiceLivePace[]).map((option) => (
+              <SelectItem key={option} value={option}>
+                <span className="flex flex-col">
+                  {messages(LIVE_VOICE_PACES[option].label)}
+                  <span className="text-xs text-muted-foreground">
+                    {messages(LIVE_VOICE_PACES[option].hint)}
+                  </span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
       }
     />
   );
@@ -1804,6 +1868,7 @@ export function VoiceSettingsPanel() {
         <ReplyVoiceSetting />
         {settingsScope !== null ? <ReadingCommandRow /> : null}
         <ReadingSpeedSetting />
+        <LiveVoicePaceSetting />
         <SettingsRow
           {...setting("read-aloud-button")}
           title={gt`Read aloud button`}

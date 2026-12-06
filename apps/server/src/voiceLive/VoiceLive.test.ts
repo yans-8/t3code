@@ -13,7 +13,13 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as VoiceLive from "./VoiceLive.ts";
-import { maskKeys, pickApiKeySource } from "./VoiceLive.logic.ts";
+import {
+  liveSessionRequestBody,
+  maskKeys,
+  pickApiKeySource,
+  voiceLiveInstructions,
+  voiceTranscriptText,
+} from "./VoiceLive.logic.ts";
 
 const KEY = "sk-proj-test0123456789abcdefghij";
 const OFFER = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
@@ -125,7 +131,7 @@ describe("VoiceLive.start", () => {
               displayName: "Sonam OpenCode API",
             },
             pricing: { activeUsdPerMinute: 0.05, standbyUsdPerMinute: 0.02 },
-            limits: { maxSessionSeconds: 900, idleStopSeconds: 120 },
+            limits: { maxSessionSeconds: 900, idleStopSeconds: 60 },
           });
           assert.notInclude(JSON.stringify(session), KEY);
         }),
@@ -224,5 +230,46 @@ describe("pickApiKeySource", () => {
 
   it("masks key-shaped text", () => {
     assert.equal(maskKeys(`bad key ${KEY} and ek_x`), "bad key sk-… and ek_x");
+  });
+});
+
+describe("live voice pace", () => {
+  it("defaults to the brisk pace and keeps replies terse", () => {
+    const body = liveSessionRequestBody({ offerSdp: OFFER });
+    assert.equal(body.session.instructions, voiceLiveInstructions("brisk"));
+    assert.include(body.session.instructions, "speak briskly, in short sentences");
+    assert.include(body.session.instructions, "Be terse.");
+  });
+
+  it("uses the requested pace", () => {
+    const body = liveSessionRequestBody({ offerSdp: OFFER, pace: "normal" });
+    assert.include(body.session.instructions, "natural conversational pace");
+    assert.notInclude(body.session.instructions, "briskly");
+    // GPT-Live has no speaking-rate parameter; the session sends only the voice.
+    assert.deepEqual(body.session.audio, { output: { voice: "marin" } });
+  });
+});
+
+describe("live voice standby", () => {
+  it("pauses after a quiet spell and wakes on speech", () => {
+    const body = liveSessionRequestBody({ offerSdp: OFFER });
+    assert.deepEqual(body.session.wake_policy, { type: "speech" });
+    assert.equal(body.session.idle_timeout_s, 10);
+  });
+});
+
+describe("voiceTranscriptText", () => {
+  it("writes one line per turn with its time into the session", () => {
+    assert.equal(
+      voiceTranscriptText({
+        startedAt: "2026-12-06T15:00:00.000Z",
+        durationMs: 75_000,
+        lines: [
+          { speaker: "user", text: "Ship it?", atMs: 900 },
+          { speaker: "voice", text: "Sent.", atMs: 64_000 },
+        ],
+      }),
+      "Voice transcript, started 2026-12-06T15:00:00.000Z\n0:00 Yan: Ship it?\n1:04 Voice: Sent.",
+    );
   });
 });

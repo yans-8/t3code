@@ -279,7 +279,7 @@ export function useAssistantMessageText(
 
 /**
  * The reply that answered the thread's latest message, read once rather than subscribed so
- * voice mode does not re-render with every streamed token. Commentary and mid-turn notes are
+ * live voice and read aloud do not re-render with every streamed token. Commentary and mid-turn notes are
  * skipped; null when the latest message has no reply yet.
  */
 export function readLatestAssistantReply(
