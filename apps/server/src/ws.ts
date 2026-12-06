@@ -195,6 +195,7 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
+import * as VoiceLive from "./voiceLive/VoiceLive.ts";
 import { readSuperwhisperVocabulary } from "./voiceVocabulary.ts";
 import * as WebPush from "./webPush/WebPush.ts";
 import * as NtfyAlerts from "./ntfy/NtfyAlerts.ts";
@@ -1646,6 +1647,7 @@ export const layerWsRpc = (
       const conversationSearch = yield* ConversationSearch.ConversationSearch;
       const linkPreview = yield* LinkPreview.LinkPreview;
       const voiceReading = yield* VoiceReading.VoiceReading;
+      const voiceLive = yield* VoiceLive.VoiceLive;
       const webPush = yield* WebPush.WebPush;
       const ntfyAlerts = yield* NtfyAlerts.NtfyAlerts;
       const hostClientSettings = yield* HostClientSettings.HostClientSettings;
@@ -2956,6 +2958,7 @@ export const layerWsRpc = (
               currentSession.method === "bearer-access-token",
           ),
         [WS_METHODS.voiceReadingSynthesize]: (input) => voiceReading.synthesize(input),
+        [WS_METHODS.voiceLiveStart]: (input) => voiceLive.start(input),
         [WS_METHODS.webPushGetPublicKey]: (_input) => webPush.getPublicKey(),
         [WS_METHODS.webPushSubscribe]: (input) => webPush.subscribe(input),
         [WS_METHODS.webPushUnsubscribe]: (input) => webPush.unsubscribe(input),

@@ -94,6 +94,7 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
+import * as VoiceLive from "./voiceLive/VoiceLive.ts";
 import * as WebPush from "./webPush/WebPush.ts";
 import * as NtfyAlerts from "./ntfy/NtfyAlerts.ts";
 import * as WebPushStore from "./webPush/WebPushStore.ts";
@@ -815,6 +816,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ConversationSearch.layer,
       LinkPreview.layer,
       VoiceReading.layer,
+      VoiceLive.layer,
       WebPush.layer.pipe(Layer.provide(WebPushStore.layer)),
       NtfyAlerts.layer,
       HostClientSettings.layer,

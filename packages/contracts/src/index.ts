@@ -52,6 +52,7 @@ export * from "./threadSearch.ts";
 export * from "./conversationSearch.ts";
 export * from "./linkPreview.ts";
 export * from "./voiceReading.ts";
+export * from "./voiceLive.ts";
 export * from "./webPush.ts";
 export * from "./ntfy.ts";
 export * from "./threadTags.ts";

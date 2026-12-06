@@ -2091,6 +2091,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:voice-reading:synthesize",
       tag: WS_METHODS.voiceReadingSynthesize,
     }),
+    startVoiceLive: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:voice-live:start",
+      tag: WS_METHODS.voiceLiveStart,
+    }),
     getWebPushPublicKey: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:web-push:get-public-key",
       tag: WS_METHODS.webPushGetPublicKey,
