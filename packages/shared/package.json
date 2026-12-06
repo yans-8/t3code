@@ -738,6 +738,10 @@
     "./superhumanReceipt": {
       "types": "./src/superhumanReceipt.ts",
       "import": "./src/superhumanReceipt.ts"
+    },
+    "./hostRequest": {
+      "types": "./src/hostRequest.ts",
+      "import": "./src/hostRequest.ts"
     }
   },
   "scripts": {

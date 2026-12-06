@@ -162,7 +162,9 @@ Trace ID: ${{ traceId }}`
       refreshControl={
         <RefreshControl
           refreshing={environmentsState.isPending && environmentsState.data !== null}
-          onRefresh={environmentsState.refresh}
+          onRefresh={() => {
+            environmentsState.refresh();
+          }}
         />
       }
     >
