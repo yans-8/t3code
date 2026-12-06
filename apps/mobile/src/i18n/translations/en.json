@@ -3810,8 +3810,6 @@
     ],
     ". Tunnel details update automatically."
   ],
-  "4511b9ef8154582f": "Label",
-  "85ef3a0deeaf2ece": "My MacBook",
   "cecfa113874fcc15": "Available · Relay online",
   "f2435b5aff67d882": "Relay is offline.",
   "8c90379238e33099": "Available · Checking relay status...",
@@ -13419,7 +13417,6 @@
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
-  "91944040850cf263": "Environment label cannot be empty.",
   "b621c5f18bf15dbe": [
     "Update T3 Code on ",
     [
@@ -13463,7 +13460,6 @@
     ", which is already saved. Add it as a route from that environment's settings instead."
   ],
   "dbd54874f8c4c135": "The route order must list every saved route once.",
-  "29c315e16c5b92cc": "T3 Connect environments cannot be renamed here.",
   "35ae3cbd471897be": [
     "Connection profile ",
     [
@@ -23263,34 +23259,6 @@
   "9c628cb3fde9da73": "Videos over 50 MB cannot be shared directly. Save it to your device instead, or share a temporary link (recipients must be able to reach this server).",
   "c8e72948aaef7156": "Saved",
   "d7607321ec3bd1a8": "Save",
-  "9ceb218aeb520e34": "Personal vocabulary on {environment}",
-  "27b61dad35969d3a": "Paired iPhones share this list. Apple Dictation uses up to 100 terms, starting with the ones you add here.",
-  "529e66e2c790baa9": "Use personal vocabulary",
-  "7c789c41dafd944d": "Try phrase hints with on-device dictation.",
-  "6698836995523483": "Add term",
-  "e4131fbc396c6a40": "Add vocabulary term",
-  "9eef985d18ac7723": "Use a term under 161 characters",
-  "09cd5aa46c28387b": "Hide terms",
-  "8e538ccbf4e5f06a": "Show terms",
-  "81f076e8433c8337": "Remove {term}?",
-  "f40aea90f2cdd8f1": "Refresh from Superwhisper",
-  "c7f3bead1fa91e8d": "Review vocabulary changes",
-  "69e0338d8862b180": "Add: {terms}",
-  "5f1ace5471a69609": "Remove: {terms}",
-  "a18cd5c5345bf7a0": "Your active terms stay the same.",
-  "d481a9db748094bd": "Vocabulary changed on another device. Refresh to review the latest list.",
-  "250996f5fe526676": "Apply changes",
-  "f1ef4bf0a91babf5": "Couldn’t update vocabulary. Check the connection to the Mac and refresh again.",
-  "7ce9296c3d2e081f": "Your Superwhisper vocabulary is up to date.",
-  "f6d22a807f966fad": [
-    "Banked reset expiry pace: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% left by now"
-  ],
   "f86e7e678621647e": "Could not add machine",
   "8b883c038d6b98a6": "Could not reject machine",
   "c8b8bfa02ce2575d": "Machines waiting to join",
@@ -23353,6 +23321,93 @@
   "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
   "ed5a32eddd489a9d": "Waiting for the machine to connect",
   "60886391b6fa0380": "This request's key does not match. Reject it.",
+  "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
+  "ccc1e5c173b087a2": "Boring sidebar (group by project)",
+  "d8869422c5aa73ba": "boring sidebar",
+  "389e6062b31e2e28": "group by project",
+  "d9de4536f5f3e2f0": "project folders",
+  "84efc629c189806a": [
+    [
+      "project"
+    ],
+    ", needs you"
+  ],
+  "0b27c2ea7684e0ce": [
+    [
+      "project"
+    ],
+    ", failed"
+  ],
+  "14f5d6a341385b4b": [
+    [
+      "project"
+    ],
+    ", done"
+  ],
+  "330909a8f9f827e3": [
+    [
+      "project"
+    ],
+    ", working"
+  ],
+  "ef49c6f22f633457": "Pinned",
+  "aeb972e11dbabcdc": "Other environments",
+  "58781dc210c29b9b": "Pin",
+  "7e5ae6b7615b70f6": "Pinned environments come first in environment pickers.",
+  "5ad6230195833b32": [
+    "Unpin ",
+    [
+      "environment"
+    ]
+  ],
+  "d386d27d93fd803a": [
+    "Pin ",
+    [
+      "environment"
+    ]
+  ],
+  "3f48a92617b7e6ce": "Pinned",
+  "f505b62311ba6476": "Other environments",
+  "3b4b7b3a42fdd919": [
+    "Unpin ",
+    [
+      "title"
+    ]
+  ],
+  "d026e4c5624bd14c": [
+    "Pin ",
+    [
+      "title"
+    ]
+  ],
+  "9ceb218aeb520e34": "Personal vocabulary on {environment}",
+  "27b61dad35969d3a": "Paired iPhones share this list. Apple Dictation uses up to 100 terms, starting with the ones you add here.",
+  "529e66e2c790baa9": "Use personal vocabulary",
+  "7c789c41dafd944d": "Try phrase hints with on-device dictation.",
+  "6698836995523483": "Add term",
+  "e4131fbc396c6a40": "Add vocabulary term",
+  "9eef985d18ac7723": "Use a term under 161 characters",
+  "09cd5aa46c28387b": "Hide terms",
+  "8e538ccbf4e5f06a": "Show terms",
+  "81f076e8433c8337": "Remove {term}?",
+  "f40aea90f2cdd8f1": "Refresh from Superwhisper",
+  "c7f3bead1fa91e8d": "Review vocabulary changes",
+  "69e0338d8862b180": "Add: {terms}",
+  "5f1ace5471a69609": "Remove: {terms}",
+  "a18cd5c5345bf7a0": "Your active terms stay the same.",
+  "d481a9db748094bd": "Vocabulary changed on another device. Refresh to review the latest list.",
+  "250996f5fe526676": "Apply changes",
+  "f1ef4bf0a91babf5": "Couldn’t update vocabulary. Check the connection to the Mac and refresh again.",
+  "7ce9296c3d2e081f": "Your Superwhisper vocabulary is up to date.",
+  "f6d22a807f966fad": [
+    "Banked reset expiry pace: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% left by now"
+  ],
   "3f2e1ed2dc723c7f": "Approve a command",
   "028e5fde86d13114": "Approve file changes",
   "ac50a230fabbe8a1": "Approve a file read",

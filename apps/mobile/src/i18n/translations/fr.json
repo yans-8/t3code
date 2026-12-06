@@ -3812,8 +3812,6 @@
     ],
     ". Les détails du tunnel se mettent à jour automatiquement."
   ],
-  "4511b9ef8154582f": "Libellé",
-  "85ef3a0deeaf2ece": "Mon MacBook",
   "cecfa113874fcc15": "Disponible · Relais en ligne",
   "f2435b5aff67d882": "Le relais est hors ligne.",
   "8c90379238e33099": "Disponible · Vérification du statut du relais...",
@@ -13339,7 +13337,6 @@
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
-  "91944040850cf263": "Le libellé de l’environnement ne peut pas être vide.",
   "b621c5f18bf15dbe": [
     "Mettez à jour T3 Code sur ",
     [
@@ -13383,7 +13380,6 @@
     ", déjà enregistré. Ajoutez-la plutôt comme route depuis les paramètres de cet environnement."
   ],
   "dbd54874f8c4c135": "L’ordre des routes doit lister chaque route enregistrée une seule fois.",
-  "29c315e16c5b92cc": "Les environnements T3 Connect ne peuvent pas être renommés ici.",
   "35ae3cbd471897be": [
     "Le profil de connexion ",
     [
@@ -23165,34 +23161,6 @@
   "9c628cb3fde9da73": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la sur votre appareil ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
   "c8e72948aaef7156": "Enregistré",
   "d7607321ec3bd1a8": "Enregistrer",
-  "9ceb218aeb520e34": "Personal vocabulary on {environment}",
-  "27b61dad35969d3a": "Paired iPhones share this list. Apple Dictation uses up to 100 terms, starting with the ones you add here.",
-  "529e66e2c790baa9": "Use personal vocabulary",
-  "7c789c41dafd944d": "Try phrase hints with on-device dictation.",
-  "6698836995523483": "Add term",
-  "e4131fbc396c6a40": "Add vocabulary term",
-  "9eef985d18ac7723": "Use a term under 161 characters",
-  "09cd5aa46c28387b": "Hide terms",
-  "8e538ccbf4e5f06a": "Show terms",
-  "81f076e8433c8337": "Remove {term}?",
-  "f40aea90f2cdd8f1": "Refresh from Superwhisper",
-  "c7f3bead1fa91e8d": "Review vocabulary changes",
-  "69e0338d8862b180": "Add: {terms}",
-  "5f1ace5471a69609": "Remove: {terms}",
-  "a18cd5c5345bf7a0": "Your active terms stay the same.",
-  "d481a9db748094bd": "Vocabulary changed on another device. Refresh to review the latest list.",
-  "250996f5fe526676": "Apply changes",
-  "f1ef4bf0a91babf5": "Couldn’t update vocabulary. Check the connection to the Mac and refresh again.",
-  "7ce9296c3d2e081f": "Your Superwhisper vocabulary is up to date.",
-  "f6d22a807f966fad": [
-    "Banked reset expiry pace: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% left by now"
-  ],
   "f86e7e678621647e": "Impossible d'ajouter la machine",
   "8b883c038d6b98a6": "Impossible de refuser la machine",
   "c8b8bfa02ce2575d": "Machines en attente d'ajout",
@@ -23255,6 +23223,93 @@
   "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
   "ed5a32eddd489a9d": "En attente de la connexion de la machine",
   "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
+  "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
+  "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
+  "d8869422c5aa73ba": "barre latérale classique",
+  "389e6062b31e2e28": "regrouper par projet",
+  "d9de4536f5f3e2f0": "dossiers de projet",
+  "84efc629c189806a": [
+    [
+      "project"
+    ],
+    ", a besoin de vous"
+  ],
+  "0b27c2ea7684e0ce": [
+    [
+      "project"
+    ],
+    ", en échec"
+  ],
+  "14f5d6a341385b4b": [
+    [
+      "project"
+    ],
+    ", terminé"
+  ],
+  "330909a8f9f827e3": [
+    [
+      "project"
+    ],
+    ", en cours"
+  ],
+  "ef49c6f22f633457": "Épinglés",
+  "aeb972e11dbabcdc": "Autres environnements",
+  "58781dc210c29b9b": "Épingler",
+  "7e5ae6b7615b70f6": "Les environnements épinglés apparaissent en premier dans les sélecteurs d’environnement.",
+  "5ad6230195833b32": [
+    "Désépingler ",
+    [
+      "environment"
+    ]
+  ],
+  "d386d27d93fd803a": [
+    "Épingler ",
+    [
+      "environment"
+    ]
+  ],
+  "3f48a92617b7e6ce": "Épinglés",
+  "f505b62311ba6476": "Autres environnements",
+  "3b4b7b3a42fdd919": [
+    "Désépingler ",
+    [
+      "title"
+    ]
+  ],
+  "d026e4c5624bd14c": [
+    "Épingler ",
+    [
+      "title"
+    ]
+  ],
+  "9ceb218aeb520e34": "Personal vocabulary on {environment}",
+  "27b61dad35969d3a": "Paired iPhones share this list. Apple Dictation uses up to 100 terms, starting with the ones you add here.",
+  "529e66e2c790baa9": "Use personal vocabulary",
+  "7c789c41dafd944d": "Try phrase hints with on-device dictation.",
+  "6698836995523483": "Add term",
+  "e4131fbc396c6a40": "Add vocabulary term",
+  "9eef985d18ac7723": "Use a term under 161 characters",
+  "09cd5aa46c28387b": "Hide terms",
+  "8e538ccbf4e5f06a": "Show terms",
+  "81f076e8433c8337": "Remove {term}?",
+  "f40aea90f2cdd8f1": "Refresh from Superwhisper",
+  "c7f3bead1fa91e8d": "Review vocabulary changes",
+  "69e0338d8862b180": "Add: {terms}",
+  "5f1ace5471a69609": "Remove: {terms}",
+  "a18cd5c5345bf7a0": "Your active terms stay the same.",
+  "d481a9db748094bd": "Vocabulary changed on another device. Refresh to review the latest list.",
+  "250996f5fe526676": "Apply changes",
+  "f1ef4bf0a91babf5": "Couldn’t update vocabulary. Check the connection to the Mac and refresh again.",
+  "7ce9296c3d2e081f": "Your Superwhisper vocabulary is up to date.",
+  "f6d22a807f966fad": [
+    "Banked reset expiry pace: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "% left by now"
+  ],
   "3f2e1ed2dc723c7f": "Approve a command",
   "028e5fde86d13114": "Approve file changes",
   "ac50a230fabbe8a1": "Approve a file read",
