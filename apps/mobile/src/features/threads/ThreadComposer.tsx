@@ -146,6 +146,8 @@ import {
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import type { VoiceSendOutcome } from "../voice-input/voiceConversation";
 import { VoiceConversationPill } from "../voice-input/VoiceConversationPill";
+import { LiveVoicePill } from "../voice-input/LiveVoicePill";
+import { useLiveVoice } from "../voice-input/useLiveVoice";
 import {
   useVoiceConversation,
   type VoiceConversationReply,
@@ -847,6 +849,32 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         gt("Dictation isn't available in this thread right now."),
       ),
   });
+  const liveVoice = useLiveVoice({
+    threadKey:
+      PERSONAL_SHELL && !props.isDraft
+        ? scopedThreadKey(props.environmentId, props.selectedThread.id)
+        : null,
+    environmentId: props.environmentId,
+    threadTitle: props.selectedThread.title,
+    busy: props.activeThreadBusy,
+    // Only into an empty composer, so a spoken request never carries an unsent draft with it.
+    sendToAgent: async (text) => {
+      const draft = getComposerDraftSnapshot(composerDraftKey);
+      if (queuedEdit !== null || draft.text.trim() !== "" || draft.attachments.length > 0)
+        return false;
+      return sendVoiceDraft(composerDraftKey, {
+        text,
+        previousText: draft.text,
+        restore: () => {},
+      });
+    },
+    readLatestReply: () => {
+      const reply = props.voiceReply;
+      return reply?.latestId && reply.latestText !== null
+        ? { id: reply.latestId, text: reply.latestText }
+        : null;
+    },
+  });
   const handledSendRequest = useRef<typeof sendRequest>(null);
   const sendCapturedDraft = useEffectEvent((request: NonNullable<typeof sendRequest>) => {
     if (handledSendRequest.current === request) return;
@@ -1133,6 +1161,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           status={voiceConversation.status}
           openingMic={voiceConversation.openingMic}
           onStop={voiceConversation.stop}
+        />
+        <LiveVoicePill
+          status={liveVoice.status}
+          muted={liveVoice.muted}
+          liveSeconds={liveVoice.liveSeconds}
+          costUsd={liveVoice.costUsd}
+          onToggleMute={liveVoice.toggleMute}
+          onStop={liveVoice.stop}
         />
         {!voiceInput.isBusy && (
           <RecoveredDictation

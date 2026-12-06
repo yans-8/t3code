@@ -36,6 +36,8 @@ import {
   setVoiceConversationThread,
   useVoiceConversationThread,
 } from "../voice-input/useVoiceConversation";
+import { setLiveVoiceThread, useLiveVoiceThread } from "../voice-input/useLiveVoice";
+import { hasLiveVoiceSupport } from "../voice-input/liveVoiceConnection";
 import { requestThreadMessageJump } from "./threadMessageJump";
 
 export function useThreadHeaderMenu(props: {
@@ -64,9 +66,11 @@ export function useThreadHeaderMenu(props: {
   const nextSnoozeChange = wakesAt ? Date.parse(wakesAt) : graceEnd === null ? null : graceEnd + 1;
   const nowMs = useNowAfter(nextSnoozeChange);
   const voiceConversationThread = useVoiceConversationThread();
+  const liveVoiceThread = useLiveVoiceThread();
   if (!PERSONAL_SHELL || thread === undefined) return null;
   const threadKey = scopedThreadKey(thread.environmentId, thread.id);
   const voiceConversationOn = voiceConversationThread === threadKey;
+  const liveVoiceOn = liveVoiceThread === threadKey;
   const entries: MenuAction[] = [
     { id: "open-session-mode", title: gt("Open in Session"), image: "rectangle.split.2x1" },
     { id: "copy-thread", title: gt("Copy thread"), image: "text.bubble" },
@@ -232,8 +236,24 @@ export function useThreadHeaderMenu(props: {
               title: voiceConversationOn ? gt("End voice conversation") : gt("Voice conversation"),
               icon: "waveform",
               selected: voiceConversationOn,
-              onPress: () => setVoiceConversationThread(voiceConversationOn ? null : threadKey),
+              onPress: () => {
+                // One microphone: a voice conversation ends live voice.
+                if (!voiceConversationOn) setLiveVoiceThread(null);
+                setVoiceConversationThread(voiceConversationOn ? null : threadKey);
+              },
             },
+            // Full-duplex GPT-Live voice; the host pays with a provider's OpenAI API key.
+            ...(hasLiveVoiceSupport && capabilities?.voiceLive === true
+              ? [
+                  {
+                    id: "live-voice",
+                    title: liveVoiceOn ? gt("End live voice") : gt("Live voice"),
+                    icon: "waveform.circle",
+                    selected: liveVoiceOn,
+                    onPress: () => setLiveVoiceThread(liveVoiceOn ? null : threadKey),
+                  },
+                ]
+              : []),
           ]
         : []),
       ...(starredItem ? [starredItem] : []),

@@ -41,6 +41,8 @@ export function useVoiceConversationThread(): string | null {
 export type VoiceConversationReply = {
   /** The newest finished assistant message, or null. */
   readonly latestId: string | null;
+  /** Its Markdown, for live voice to tell. */
+  readonly latestText: string | null;
   /** Reads the newest reply aloud; `onEnd` runs once when it finishes or stops. */
   readonly speak: (onEnd: () => void) => void;
   readonly stopSpeaking: () => void;

@@ -148,6 +148,7 @@ export function usePersonalThread(input: {
   // Hands-free voice conversation: the composer's loop reads the newest finished reply aloud.
   const voiceReply: VoiceConversationReply = {
     latestId: latestAssistant?.id ?? null,
+    latestText: latestAssistant?.text ?? null,
     speak: (onEnd) => {
       if (!latestAssistant) {
         onEnd();
