@@ -103,6 +103,19 @@ describe("API credit reads", () => {
     expect(await refreshDiaApiGrant("yan", true)).toMatchObject({ status: "ok" });
     expect(opened[0]?.show).toBe(true);
   });
+  it("keeps the sign-in window open while a signed-out page sits on the profile URL", async () => {
+    vi.useFakeTimers();
+    try {
+      // Signed out: Cloudflare or the app shows no profile email at the same URL.
+      replies.push(null, null, "verified", grant);
+      const result = refreshDiaApiGrant("yan", true);
+      await vi.advanceTimersByTimeAsync(4_500);
+      expect(await result).toMatchObject({ status: "ok", remainingUsd: 53.3 });
+      expect(opened[0]?.show).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("shares a completed automatic read between the desktop and paired-device trigger", async () => {
     replies.push("verified", grant);
     const first = await refreshDiaApiGrant("yan");

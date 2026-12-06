@@ -46,27 +46,63 @@ function allowedNavigation(url: string, connect: boolean): boolean {
   }
 }
 
-function waitForSignIn(window: BrowserWindow): Promise<boolean> {
+/** Signed-out pages keep the protected URL while Cloudflare or the app redirects to login,
+ * so the URL alone is not proof of sign-in. The window stays open until the profile page
+ * shows the configured account's email, the user closes it, or four minutes pass. */
+function waitForSignIn(window: BrowserWindow, entry: GrantAccount): Promise<boolean> {
   return new Promise((resolve) => {
     const contents = window.webContents;
+    let done = false;
+    let checking = false;
+    let leftPlatform = false;
     const finish = (success: boolean) => {
+      if (done) return;
+      done = true;
+      clearInterval(tick);
       clearTimeout(timer);
       if (!contents.isDestroyed()) {
+        contents.removeListener("did-navigate", noteNavigation);
         contents.removeListener("did-stop-loading", check);
         contents.removeListener("did-navigate-in-page", check);
       }
       window.removeListener("closed", closed);
       resolve(success);
     };
-    const check = () => {
-      if (!contents.isDestroyed() && platformPage(contents.getURL())) finish(true);
+    const noteNavigation = (_event: unknown, url: string) => {
+      if (!platformPage(url)) leftPlatform = true;
+    };
+    const check = async () => {
+      if (done || checking || contents.isDestroyed()) return;
+      checking = true;
+      try {
+        const url = contents.getURL();
+        if (!platformPage(url)) return;
+        if (new URL(url).pathname !== profilePath) {
+          // Back from login on another platform page: return to the profile to verify.
+          if (leftPlatform) {
+            leftPlatform = false;
+            await window.loadURL(origin + profilePath).catch(() => undefined);
+          }
+          return;
+        }
+        const result = await contents.executeJavaScript(
+          `(${readGrantPage.toString()})(${JSON.stringify(profilePath)}, ${JSON.stringify(entry)}, 3000)`,
+        );
+        if (result === "verified") finish(true);
+      } catch {
+        // Navigation replaced the page mid-check; the next event or tick retries.
+      } finally {
+        checking = false;
+      }
     };
     const closed = () => finish(false);
     const timer = setTimeout(closed, 4 * 60_000);
+    const tick = setInterval(() => void check(), 2_000);
+    contents.on("did-navigate", noteNavigation);
     contents.on("did-stop-loading", check);
     contents.on("did-navigate-in-page", check);
     window.once("closed", closed);
-    check();
+    void check();
   });
 }
 
@@ -123,17 +159,19 @@ async function readGrant(account: Account, connect: boolean): Promise<Result> {
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
     const work = async (): Promise<Result> => {
-      await window.loadURL(origin + profilePath);
-      if (!platformPage(contents.getURL())) {
-        if (!connect || !(await waitForSignIn(window))) return { status: "sign-in" };
-        await window.loadURL(origin + profilePath);
-      }
       const read = (path: string) =>
         contents.executeJavaScript(
           `(${readGrantPage.toString()})(${JSON.stringify(path)}, ${JSON.stringify(entry)}, 15000)`,
         );
-      const verified = await read(profilePath);
-      if (verified !== "verified") return { status: "sign-in" };
+      if (connect) {
+        // A redirect during the first load aborts it; the sign-in wait handles where it lands.
+        await window.loadURL(origin + profilePath).catch(() => undefined);
+        if (!(await waitForSignIn(window, entry))) return { status: "sign-in" };
+      } else {
+        await window.loadURL(origin + profilePath);
+        if (!platformPage(contents.getURL())) return { status: "sign-in" };
+        if ((await read(profilePath)) !== "verified") return { status: "sign-in" };
+      }
       await window.loadURL(origin + billingPath);
       const grant = (await read(billingPath)) as GrantReading | null;
       if (!grant || typeof grant !== "object") return { status: "unavailable" };
