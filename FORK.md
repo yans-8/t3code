@@ -1,6 +1,6 @@
 # Yan's fork: catch-up rules
 
-`yan/custom` (Mac and web) and `yan/native-ios` (iPhone) track upstream `pingdotgg/t3code` `main`.
+One branch serves Mac, web and iPhone. `yan/custom` and `yan/native-ios` point at the same commit (since 2026-12-06) and track upstream `pingdotgg/t3code` `main`. Each catch-up merges upstream once, builds the Mac app and the iPhone app from that commit, and pushes it to both names.
 
 ## Catch-up rule
 
