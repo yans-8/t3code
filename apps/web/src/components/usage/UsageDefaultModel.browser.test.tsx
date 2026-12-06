@@ -97,7 +97,8 @@ function provider(id: string, name: string, model: string): ServerProvider {
 const work = provider("codex_work", "Work Codex", "Sol");
 const personal = provider("codex_personal", "Personal Codex", "Terra");
 const now = Date.parse("2026-11-29T17:00:00Z");
-for (const [account, sessionUsed] of [
+// Recommendations pace on the weekly window only; the session window is ignored.
+for (const [account, weeklyUsed] of [
   [work, 90],
   [personal, 10],
 ] as const) {
@@ -109,14 +110,14 @@ for (const [account, sessionUsed] of [
           id: "weekly",
           label: "Weekly",
           kind: "weekly",
-          usedPercent: 10,
+          usedPercent: weeklyUsed,
           resetsAt: "2026-11-30T17:00:00Z",
         },
         {
           id: "session",
           label: "5-hour",
           kind: "session",
-          usedPercent: sessionUsed,
+          usedPercent: 100 - weeklyUsed,
           resetsAt: "2026-11-29T18:00:00Z",
         },
       ],
@@ -219,7 +220,7 @@ it("saves the selected account's preset and its options on the requested environ
   await expect
     .element(screen.getByRole("button", { name: /Work Codex · Sol/ }))
     .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: /Personal Codex · Terra.*70% spare/ }).click();
+  await screen.getByRole("button", { name: /Personal Codex · Terra.*76% spare/ }).click();
   await expect.element(picker).toHaveAccessibleName("New-thread default, Terra");
   expect(writeSettings).not.toHaveBeenCalled();
   await picker.click();

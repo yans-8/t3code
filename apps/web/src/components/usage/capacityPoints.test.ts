@@ -46,3 +46,68 @@ it("compares spare quota by account size and model cost", () => {
   expect(modelQuotaCost("gpt-6.2-astra")).toBe(3.7);
   expect(modelQuotaCost("claude-haiku-5-5")).toBe(0.5);
 });
+
+it("ranks by weekly spare per hour left and ignores the session window", () => {
+  // Live readings, 2026-12-06 00:33 ET.
+  const at = Date.parse("2026-12-06T05:33:00Z");
+  const hours = (h: number) => new Date(at + h * 3_600_000).toISOString();
+  const provider = (
+    instanceId: string,
+    driver: "codex" | "claudeAgent",
+    windows: ReadonlyArray<Record<string, unknown>>,
+  ) =>
+    ({
+      instanceId: ProviderInstanceId.make(instanceId),
+      driver: ProviderDriverKind.make(driver),
+      usageLimits: { checkedAt: new Date(at).toISOString(), windows },
+    }) as unknown as ServerProvider;
+  // Claude: session 60% left with 2.6 h of 5 h to go (8 spare); weekly 48% left, refills in 12.4 h.
+  const claude = provider("claudeAgent", "claudeAgent", [
+    {
+      id: "session",
+      label: "Session",
+      kind: "session",
+      usedPercent: 40,
+      windowDurationMins: 300,
+      resetsAt: hours(2.6),
+    },
+    {
+      id: "weekly",
+      label: "Weekly",
+      kind: "weekly",
+      usedPercent: 52,
+      windowDurationMins: 10_080,
+      resetsAt: hours(12.43),
+    },
+  ]);
+  // Yan's Codex: 11 spare, refills in 148 h.
+  const yan = provider("codex", "codex", [
+    {
+      id: "weekly",
+      label: "Weekly",
+      kind: "weekly",
+      usedPercent: 1,
+      windowDurationMins: 10_080,
+      resetsAt: hours(148),
+    },
+  ]);
+  const c = modelAccountRecommendationCapacity(claude, "claude-opus-5-5", at);
+  const y = modelAccountRecommendationCapacity(yan, "gpt-6.2-sol", at);
+  expect(c?.spendable).toBe(41);
+  expect(Math.round(c?.pointsPerHour ?? 0)).toBe(396);
+  expect(y?.spendable).toBe(11);
+  expect(Math.round(y?.pointsPerHour ?? 0)).toBe(15);
+  // A sliver about to refill counts as three hours, not one.
+  const sliver = provider("codex", "codex", [
+    {
+      id: "weekly",
+      label: "Weekly",
+      kind: "weekly",
+      usedPercent: 79,
+      windowDurationMins: 10_080,
+      resetsAt: hours(1),
+    },
+  ]);
+  const s = modelAccountRecommendationCapacity(sliver, "gpt-6.2-sol", at);
+  expect(s?.pointsPerHour).toBe((s?.points ?? 0) / 3);
+});
