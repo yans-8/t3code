@@ -43,7 +43,7 @@ function provider(
     skills: [],
     usageLimits: {
       checkedAt: "2026-12-01T22:20:00.000Z",
-      windows: [{ ...weekly, usedPercent: instanceId === yan ? 65 : 20 }],
+      windows: [{ ...weekly, usedPercent: instanceId === yan ? 55 : 20 }],
       ...(instanceId === sonam ? { announcedWeeklyResetAt } : {}),
     },
   };
@@ -73,10 +73,23 @@ describe("recommended model presets", () => {
       provider(sonam),
       provider(claude, ProviderDriverKind.make("claudeAgent")),
     ]);
-    const work = (now: number) =>
-      resolveRecommendedModelPresets(snapshot, null, null, now).find(({ mode }) => mode === "work");
-    expect(work(before)?.selection.instanceId).toBe(sonam);
-    expect(work(after)?.selection.instanceId).toBe(yan);
+    const work = (data: ServerConfig, now: number) =>
+      resolveRecommendedModelPresets(data, null, null, now).find(({ mode }) => mode === "work");
+    expect(work(snapshot, before)?.selection.instanceId).toBe(sonam);
+    expect(work(snapshot, after)).toBeUndefined();
+    const yanRefreshed = provider(yan);
+    expect(
+      work(
+        config([
+          {
+            ...yanRefreshed,
+            usageLimits: { ...yanRefreshed.usageLimits!, checkedAt: new Date(after).toISOString() },
+          },
+          provider(sonam),
+        ]),
+        after,
+      )?.selection.instanceId,
+    ).toBe(yan);
   });
 
   it("uses the exact saved Work selection and keeps compatible Quick on the same account", () => {

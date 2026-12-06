@@ -2,10 +2,12 @@ import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3
 import { expect, it } from "vite-plus/test";
 
 import {
+  compareModelAccountCapacity,
+  modelAccountCapacity,
   modelAccountRecommendationCapacity,
   modelQuotaCost,
   SONAM_CODEX_ACCOUNT,
-} from "./usageLimitVisibility";
+} from "@t3tools/shared/usageLimits";
 
 const now = Date.parse("2026-12-01T15:00:00Z");
 const weekly = (instanceId: string, driver: "codex" | "claudeAgent", usedPercent: number) =>
@@ -45,6 +47,53 @@ it("compares spare quota by account size and model cost", () => {
   expect(modelAccountRecommendationCapacity(claude, "claude-fable-5-2", now)?.points).toBe(450);
   expect(modelQuotaCost("gpt-6.2-astra")).toBe(3.7);
   expect(modelQuotaCost("claude-haiku-5-5")).toBe(0.5);
+});
+
+it("distinguishes protected, exhausted, stale and missing quota and ranks a fresh successor", () => {
+  const yan = weekly("codex", "codex", 4);
+  const sonam = weekly(SONAM_CODEX_ACCOUNT, "codex", 36);
+  const claude = weekly("claudeAgent", "claudeAgent", 45);
+  const capacity = (provider: ServerProvider, at = now) =>
+    modelAccountCapacity(provider, "sol", at);
+  expect(capacity(sonam)).toMatchObject({ status: "protected", protected: 64, spendable: 0 });
+  expect(capacity(yan, now + 31 * 60_000).status).toBe("stale");
+  const { usageLimits: _unused, ...missing } = yan;
+  expect(capacity(missing).status).toBe("unknown");
+  expect(
+    capacity({
+      ...yan,
+      usageLimits: {
+        checkedAt: new Date(now).toISOString(),
+        windows: [],
+        unavailable: { reason: "unsupported" },
+      },
+    }).status,
+  ).toBe("unavailable");
+  expect(compareModelAccountCapacity(capacity(yan), capacity(claude))).toBeLessThan(0);
+  const exhausted = capacity(weekly("codex", "codex", 100));
+  expect(exhausted).toMatchObject({ status: "exhausted", remaining: 0, spendable: 0 });
+  expect(compareModelAccountCapacity(exhausted, capacity(claude))).toBeGreaterThan(0);
+  expect(compareModelAccountCapacity(capacity(yan), capacity(yan))).toBe(0);
+  expect(
+    capacity(
+      {
+        ...yan,
+        usageLimits: {
+          checkedAt: new Date(now + 84 * 3_600_000).toISOString(),
+          windows: [
+            {
+              kind: "weekly",
+              id: "weekly",
+              label: "Weekly",
+              usedPercent: 0,
+              resetsAt: new Date(now + 252 * 3_600_000).toISOString(),
+            },
+          ],
+        },
+      },
+      now + 84 * 3_600_000,
+    ),
+  ).toMatchObject({ status: "onPace", remaining: 100 });
 });
 
 it("ranks by weekly spare per hour left and ignores the session window", () => {

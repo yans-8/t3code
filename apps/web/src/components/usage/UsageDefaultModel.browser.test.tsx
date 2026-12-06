@@ -220,7 +220,7 @@ it("saves the selected account's preset and its options on the requested environ
   await expect
     .element(screen.getByRole("button", { name: /Work Codex · Sol/ }))
     .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: /Personal Codex · Terra.*76% spare/ }).click();
+  await screen.getByRole("button", { name: /Personal Codex · Terra.*76% usable/ }).click();
   await expect.element(picker).toHaveAccessibleName("New-thread default, Terra");
   expect(writeSettings).not.toHaveBeenCalled();
   await picker.click();
@@ -282,45 +282,36 @@ it("saves the selected account's preset and its options on the requested environ
   );
 });
 
-it.each([
-  [74, false],
-  [73, true],
-])(
-  "honors the relative shared Codex buffer with %i percent session use",
-  async (usedPercent, recommended) => {
-    const sharedWithLimits = {
-      ...shared,
-      usageLimits: {
-        checkedAt: new Date(now).toISOString(),
-        windows: [
-          {
-            id: "session",
-            label: "5-hour",
-            kind: "session" as const,
-            usedPercent,
-            resetsAt: "2026-11-29T18:00:00Z",
-          },
-        ],
-      },
-    };
-    await using screen = await render(
-      <UsageDefaultModel
-        environmentId={remoteId}
-        providers={[...providers, sharedWithLimits]}
-        now={now}
-      />,
-    );
-    const recommendation = screen.getByRole("button", { name: /Sonam · Terra/ });
-    if (recommended) {
-      await expect.element(recommendation).toBeVisible();
-    } else {
-      await expect.element(recommendation).not.toBeInTheDocument();
-    }
-    await expect
-      .element(screen.getByRole("button", { name: /Personal Codex · Terra/ }))
-      .toBeVisible();
-  },
-);
+it("reports unknown capacity for a session-only account", async () => {
+  const sharedWithLimits = {
+    ...shared,
+    usageLimits: {
+      checkedAt: new Date(now).toISOString(),
+      windows: [
+        {
+          id: "session",
+          label: "5-hour",
+          kind: "session" as const,
+          usedPercent: 73,
+          resetsAt: "2026-11-29T18:00:00Z",
+        },
+      ],
+    },
+  };
+  await using screen = await render(
+    <UsageDefaultModel
+      environmentId={remoteId}
+      providers={[...providers, sharedWithLimits]}
+      now={now}
+    />,
+  );
+  const recommendation = screen.getByRole("button", { name: /Sonam · Terra/ });
+  await expect.element(recommendation).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: /Personal Codex · Terra/ }))
+    .toBeVisible();
+});
 
 it.each([
   [13, 308, 0, true],
@@ -359,7 +350,7 @@ it.each([
     );
     const recommendation = screen.getByRole("button", { name: /Sonam · Terra/ });
     if (recommended) {
-      await expect.element(recommendation.getByText("5% spare", { exact: true })).toBeVisible();
+      await expect.element(recommendation).toHaveAccessibleName(/5% usable/);
     } else {
       await expect.element(recommendation).not.toBeInTheDocument();
     }
@@ -393,7 +384,7 @@ it("shows measured Claude weekly spare with an untouched session window", async 
     <UsageDefaultModel environmentId={remoteId} providers={[...providers, claude]} now={now} />,
   );
   await expect
-    .element(screen.getByRole("button", { name: /Claude · Opus 16% spare/ }))
+    .element(screen.getByRole("button", { name: /Claude · Opus.*16% usable/ }))
     .toBeVisible();
 });
 
@@ -444,10 +435,13 @@ it("places both accounts with an announced reset above Claude in spendable order
       now={Date.parse(observedAt)}
     />,
   );
-  const recommendations = screen.getByRole("button", { name: /% spare/ });
-  await expect.element(recommendations.nth(0)).toHaveTextContent("Sonam · Terra92% spare");
-  await expect.element(recommendations.nth(1)).toHaveTextContent("Personal Codex · Terra9% spare");
-  await expect.element(recommendations.nth(2)).toHaveTextContent("Claude · Opus32% spare");
+  const recommendations = screen.getByRole("button", { name: /% usable/ });
+  await expect.element(recommendations.nth(0)).toHaveAccessibleName(/Sonam · Terra.*92% usable/);
+  await expect
+    .element(recommendations.nth(1))
+    .toHaveAccessibleName(/Personal Codex · Terra.*9% usable/);
+  await expect.element(recommendations.nth(2)).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Unknown", { exact: true })).toBeVisible();
 });
 
 it("displays the quota-ranked automatic default when no explicit default is saved", async () => {
@@ -586,4 +580,95 @@ it("displays the quota-ranked automatic default when no explicit default is save
     .element(screen.getByRole("button", { name: /^New-thread default/ }))
     .toHaveTextContent("Automatic");
   await expect.element(screen.getByText(/Yan’s Claude · Opus 5.5 · Medium/)).toBeVisible();
+  const calendar = screen.getByText("Capacity calendar", { exact: true });
+  await expect
+    .element(screen.getByText("Preserve natural refill", { exact: false }).first())
+    .not.toBeInTheDocument();
+  await calendar.click();
+  await expect.element(screen.getByText(/Preserve natural refill/).first()).toBeVisible();
+});
+
+it("keeps the December 6 reset sequence beside the queue and selects a model only when clicked", async () => {
+  const observedAt = Date.parse("2026-12-06T07:11:45Z");
+  const snapshot = (
+    base: ServerProvider,
+    usedPercent: number,
+    resetsAt: string,
+    expiresAt: string[],
+  ) => ({
+    ...base,
+    usageLimits: {
+      checkedAt: new Date(observedAt).toISOString(),
+      windows: [{ id: "week", kind: "weekly" as const, label: "Weekly", usedPercent, resetsAt }],
+      resetCredits: { availableCount: expiresAt.length, expiresAt },
+    },
+  });
+  const yan = snapshot(provider("codex", "Yan", "Terra"), 3, "2026-12-12T09:22:44Z", [
+    "2026-12-12T22:49:00Z",
+    "2026-12-26T06:21:43Z",
+  ]);
+  const sonam = snapshot(shared, 36, "2026-12-10T11:15:44Z", [
+    "2026-12-12T22:52:08Z",
+    "2026-12-26T06:23:24Z",
+  ]);
+  const api = {
+    ...provider("opencode_opencode_yan", "OpenCode - Yan", "Sol"),
+    driver: ProviderDriverKind.make("opencode"),
+  };
+  const grant = {
+    id: "yan" as const,
+    label: "Yan" as const,
+    remainingUsd: 43,
+    totalUsd: 200,
+    startsAt: null,
+    endsAt: Date.parse("2026-12-08"),
+    checkedAt: observedAt,
+    stale: false,
+    projection: { unusedUsd: 34, perDayUsd: 4, neededPerDayUsd: 15 },
+  };
+  const snapshots = [yan, sonam, api];
+  const previous = providerMap.get(remoteId)!;
+  const previousEnvironments = environments;
+  providerMap.set(remoteId, snapshots);
+  environments = environments.map((entry) =>
+    entry.environmentId === remoteId
+      ? {
+          ...entry,
+          serverConfig: {
+            settings: {
+              ...entry.serverConfig.settings,
+              providerInstances: Object.fromEntries(
+                snapshots.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
+              ),
+            } as ServerSettings,
+          },
+        }
+      : entry,
+  );
+  using restore = new DisposableStack();
+  restore.defer(() => providerMap.set(remoteId, previous));
+  restore.defer(() => {
+    environments = previousEnvironments;
+  });
+  writeSettings.mockClear();
+  await using screen = await render(
+    <UsageDefaultModel
+      environmentId={remoteId}
+      providers={snapshots}
+      now={observedAt}
+      apiGrants={[grant]}
+    />,
+  );
+  const queue = screen.getByRole("region", { name: "Account capacity queue" });
+  await expect.element(queue.getByText("97% usable", { exact: true })).toBeVisible();
+  await expect.element(queue.getByText("64% protected", { exact: true })).toBeVisible();
+  await expect.element(queue.getByText(/about \$34 projected unused/)).toBeVisible();
+  const early = queue.getByText(/Early target · redeem near empty/).first();
+  await expect.element(early).toBeVisible();
+  await expect.element(queue.getByText(/Dec 11.*3:48 AM/)).toBeVisible();
+  await expect.element(queue.getByText(/Dec 12.*5:49 PM/)).toBeVisible();
+  await expect.element(queue.getByText(/Dec 26.*1:23 AM/)).toBeVisible();
+  await queue.getByRole("button", { name: /Yan · Terra.*97%/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Save default" })).toBeEnabled();
+  expect(writeSettings).not.toHaveBeenCalled();
 });

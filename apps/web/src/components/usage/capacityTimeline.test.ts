@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { usageCapacityPlan } from "./capacityTimeline";
+import { usageCapacityPlan } from "@t3tools/shared/usageLimits";
 
 const now = Date.parse("2026-12-06T07:11:45Z");
 const limits = (usedPercent: number, refill: string, expiries: string[]) => ({
@@ -41,4 +41,21 @@ it("does not count a natural refill displaced by redemption before it", () => {
   expect(plan.active).toBe(true);
   expect(plan.steps[0]?.naturalRefills).toEqual([]);
   expect(plan.total).toBe(110);
+});
+
+it("gives two credits with the same expiry separate usage windows", () => {
+  const expiry = "2026-12-12T22:49:00Z";
+  const plan = usageCapacityPlan(limits(3, "2026-12-12T09:22:44Z", [expiry, expiry]), now)!;
+  expect(plan.steps.map(({ expiry: at }) => at)).toEqual([Date.parse(expiry), Date.parse(expiry)]);
+  expect(plan.steps[0]!.redeemAt).toBeLessThan(plan.steps[1]!.redeemAt);
+  expect(plan.steps[1]!.start).toBe(plan.steps[0]!.redeemAt);
+  expect(plan.steps[1]!.hours).toBeGreaterThan(0);
+});
+
+it("does not count banked capacity when credit expiry exactly matches the preserved refill", () => {
+  const refill = "2026-12-12T09:22:44Z";
+  const plan = usageCapacityPlan(limits(3, refill, [refill]), now)!;
+  expect(plan.steps[0]?.hours).toBe(0);
+  expect(plan.steps[0]?.naturalRefills).toEqual([Date.parse(refill)]);
+  expect(plan.total).toBe(197);
 });

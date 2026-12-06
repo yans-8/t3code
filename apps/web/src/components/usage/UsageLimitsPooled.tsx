@@ -92,7 +92,6 @@ import {
   upcomingGlobalReset,
 } from "./usageResetDeadlines";
 import { BAR_ROW, BarMeta, LIMIT_ROW, limitDay, limitWhen } from "./UsageBarMeta";
-import { UsageCapacityPlan } from "./UsageCapacityPlan";
 import { UsageResetWarnings } from "./UsageResetWarnings";
 
 function accountInitials(email: string): string {
@@ -1002,11 +1001,8 @@ export function UsageLimitsPooled({
   now,
   hiddenLimits,
   onHiddenLimitsChange,
-  expiringCredits = [],
   showSpare = true,
 }: {
-  /** Balances outside the subscription limits that lapse soon, already worded. */
-  readonly expiringCredits?: readonly string[] | undefined;
   /** Off when the page already recommends an account by capacity. */
   readonly showSpare?: boolean | undefined;
   readonly hiddenLimits?: readonly string[] | undefined;
@@ -1195,12 +1191,7 @@ export function UsageLimitsPooled({
           </AlertTitle>
         </Alert>
       ))}
-      <UsageCapacityPlan accounts={visibleAccounts} now={now} />
-      <CapacitySummary
-        verdict={showSpare ? verdict : { ...verdict, spare: [] }}
-        expiring={[...expiringCredits, ...expiringResets]}
-        now={now}
-      />
+      {showSpare ? <CapacitySummary verdict={verdict} expiring={expiringResets} now={now} /> : null}
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&

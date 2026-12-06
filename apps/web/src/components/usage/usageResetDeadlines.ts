@@ -2,11 +2,11 @@ import type { ServerProviderResetCredits } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import {
   collectHttpQuotaSources,
+  usageCapacityPlan,
   type LimitAccount,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 
-import { usageCapacityPlan } from "./capacityTimeline";
 import type { MessageResolver } from "../../i18n/messages";
 import { providerClients } from "../settings/providerDriverMeta";
 

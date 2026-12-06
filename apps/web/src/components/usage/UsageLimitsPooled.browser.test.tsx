@@ -598,15 +598,6 @@ it("shows each dated reset and the natural refill opportunity from Yan's Decembe
     ],
   ]);
   await using screen = await render(<UsageLimitsPooled presentations={presentations} now={now} />);
-  await expect.element(screen.getByText("Maximize weekly capacity")).toBeVisible();
-  await expect
-    .element(screen.getByText("Up to 568% capacity through final redemption"))
-    .toBeVisible();
-  await expect.element(screen.getByText(/Target redemption Dec 11/)).toBeVisible();
-  await expect
-    .element(screen.getByText("Up to 498% capacity through final redemption"))
-    .toBeVisible();
-  await expect.element(screen.getByText(/Use up to 100%.*in 13.4 hours/)).toBeVisible();
-  await expect.element(screen.getByText(/Reset 1 expires Dec 12/).first()).toBeVisible();
-  await expect.element(screen.getByText(/Reset 2 expires Dec 26/).first()).toBeVisible();
+  await expect.element(screen.getByText(/Yan banked reset.*Dec 12/)).toBeVisible();
+  await expect.element(screen.getByText(/Sonam banked reset.*Dec 12/)).toBeVisible();
 });

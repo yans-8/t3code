@@ -10,9 +10,9 @@ import {
 } from "@t3tools/contracts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -37,7 +37,8 @@ import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PopoverTitle } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { recommendModelPreset } from "../usage/recommendModelPreset";
+import { capacityDeadlineLabel, capacityReason } from "../usage/capacityCopy";
+import { isCapacityCandidate, rankModelPresetAccounts } from "../usage/recommendModelPreset";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { modelJumpLabelsByKey, WindowKeyDownListener } from "./ModelPickerContent";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -77,6 +78,8 @@ export function QuickPresetPicker(props: {
   readonly onAdvanced: () => void;
 }) {
   const gt = useGT();
+  const locale = useLocale();
+  const capacityDisclosureGroup = useId();
   const hoverTimer = useRef<number | undefined>(undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels a pending hover-intent timer when the menu closes
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
@@ -193,6 +196,19 @@ export function QuickPresetPicker(props: {
     const mode = modelPresetMode(slot.name);
     const isMode = mode !== null;
     if (recommended && isMode) {
+      const ranked = rankModelPresetAccounts(
+        {
+          ...slot,
+          variants: new Map(
+            [...slot.variants].map(([driver, preset]) => [driver, selectionForPicker(preset)]),
+          ),
+        },
+        props.entries,
+        now,
+        props.getModelDisabledReason,
+        messages,
+      );
+      const choices = ranked.filter((row) => isCapacityCandidate(row));
       if (defaultSelection && defaultEntry) {
         const variant = slot.variants.get(defaultEntry.driverKind);
         const preset =
@@ -212,26 +228,23 @@ export function QuickPresetPicker(props: {
                 ),
               };
         const state = preset ? resolve(preset) : null;
-        if (preset && state?.kind === "ready") {
-          return { slot, preset, state, recommended: true, usePresetSpeed: true as const };
+        if (
+          preset &&
+          state?.kind === "ready" &&
+          !ranked.some(
+            ({ duplicate, entry }) =>
+              duplicate && entry.instanceId === preset.modelSelection.instanceId,
+          )
+        ) {
+          return { slot, preset, state, choices, recommended: true, usePresetSpeed: true as const };
         }
       }
-      const recommendation = recommendModelPreset(
-        {
-          ...slot,
-          variants: new Map(
-            [...slot.variants].map(([driver, preset]) => [driver, selectionForPicker(preset)]),
-          ),
-        },
-        props.entries,
-        now,
-        props.getModelDisabledReason,
-        messages,
-      );
+      const recommendation = choices[0]?.route;
       return {
         slot,
         preset: recommendation?.preset,
         state: recommendation?.state ?? null,
+        choices,
         recommended: true,
       };
     }
@@ -320,7 +333,7 @@ export function QuickPresetPicker(props: {
           event.currentTarget.querySelectorAll<HTMLElement>(
             "[data-quick-preset]:not(:disabled), [data-quick-menu-item]",
           ),
-        );
+        ).filter((button) => button.getClientRects().length > 0);
         if (!buttons.length) return;
         const index = buttons.indexOf(event.target as HTMLElement);
         const next =
@@ -448,7 +461,7 @@ export function QuickPresetPicker(props: {
                 : state.summary
               : (state?.reason ??
                 (row.recommended
-                  ? gt`No eligible account`
+                  ? gt`No verified weekly spare`
                   : gt`No preset saved for ${{ provider: providerLabel }}`));
           const recommendedEntry = row.recommended && state?.kind === "ready" ? state.entry : null;
           const jumpLabel = labels.get(slot.id);
@@ -514,20 +527,80 @@ export function QuickPresetPicker(props: {
               </div>
             </div>
           ) : (
-            <button
-              key={slot.id}
-              type="button"
-              aria-pressed={selected}
-              disabled={state?.kind !== "ready"}
-              data-quick-preset
-              onClick={() => apply(row)}
-              className={cn(
-                "flex min-h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-popover-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
-                selected && "bg-accent",
-              )}
-            >
-              {contents}
-            </button>
+            <div key={slot.id}>
+              <button
+                type="button"
+                aria-pressed={selected}
+                disabled={state?.kind !== "ready"}
+                data-quick-preset
+                onClick={() => apply(row)}
+                className={cn(
+                  "flex min-h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-popover-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60",
+                  selected && "bg-accent",
+                )}
+              >
+                {contents}
+              </button>
+              {row.recommended && preset && state?.kind === "ready" ? (
+                <details name={capacityDisclosureGroup} className="mx-1 border-b border-border/50">
+                  <summary
+                    data-quick-menu-item
+                    aria-label={gt`Capacity for ${{ preset: slot.name }}`}
+                    className="min-h-6 cursor-pointer rounded-sm px-2 py-0.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    {row.usePresetSpeed
+                      ? gt`${{ account: state.entry.displayName }} · saved default`
+                      : gt`${{ account: state.entry.displayName }} · ${{ percent: row.choices?.[0]?.capacity.spendable ?? 0 }}% usable`}
+                  </summary>
+                  <div className="space-y-1 pb-1.5 text-xs">
+                    {row.usePresetSpeed ? (
+                      <p className="px-2 text-muted-foreground">{gt`Your saved default takes precedence. Capacity alternatives follow the weekly queue.`}</p>
+                    ) : null}
+                    {row.choices?.map(({ entry, route, capacity }) => {
+                      const current = modelSelectionsEqual(
+                        preset.modelSelection,
+                        route.preset.modelSelection,
+                      );
+                      const budget = capacity.deadline
+                        ? gt`${{ percent: capacity.spendable }}% usable · ${{ deadline: capacityDeadlineLabel(capacity.deadline, locale, messages) }} ET`
+                        : gt`${{ percent: capacity.spendable }}% usable`;
+                      return (
+                        <div
+                          key={entry.instanceId}
+                          className="space-y-0.5 rounded-md bg-muted/60 px-2 py-1"
+                        >
+                          {current ? (
+                            <p className="font-medium">{route.state.summary}</p>
+                          ) : (
+                            <button
+                              type="button"
+                              data-quick-menu-item
+                              className="min-h-6 w-full cursor-pointer rounded-sm text-start font-medium text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              onClick={() => {
+                                props.onApply(route.preset);
+                                announce(
+                                  gt`Preset: ${{ name: route.preset.name }}`,
+                                  "model-picker",
+                                );
+                              }}
+                            >
+                              {route.state.summary}
+                            </button>
+                          )}
+                          <p className="text-success-foreground">{budget}</p>
+                          <p className="text-muted-foreground">
+                            {capacityReason(capacity, messages)}
+                          </p>
+                        </div>
+                      );
+                    })}
+                    {row.choices?.length === 0 ? (
+                      <p className="px-2 text-muted-foreground">{gt`No verified weekly spare`}</p>
+                    ) : null}
+                  </div>
+                </details>
+              ) : null}
+            </div>
           );
         })}
       </div>

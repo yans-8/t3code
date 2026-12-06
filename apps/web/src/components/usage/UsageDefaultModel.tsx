@@ -14,6 +14,7 @@ import {
   pickModelSelection,
 } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import type { ApiGrantRow } from "@t3tools/shared/apiGrants";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -21,11 +22,10 @@ import { randomUUID } from "~/lib/utils";
 
 import {
   useEnvironmentModelPresets,
-  usePrimarySettings,
   useUpdateEnvironmentModelPresets,
 } from "../../hooks/useSettings";
 import { resolveNewChatDefault } from "../../lib/newChatDefault";
-import { resolveModelPresetState } from "../../modelPresets";
+import { modelPresetMode, modelPresetSlots, resolveModelPresetState } from "../../modelPresets";
 import {
   getCustomModelOptionsByInstance,
   resolveEffectiveDefaultModelSelection,
@@ -48,9 +48,13 @@ import { useScopedSettings, useUpdateScopedSettings } from "../settings/useScope
 import { Input } from "../ui/input";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { limitWhen } from "./UsageBarMeta";
-import { usageCapacityPlan } from "./capacityTimeline";
-import { modelAccountRecommendationCapacity, SONAM_CODEX_ACCOUNT } from "./usageLimitVisibility";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import {
+  isCapacityCandidate,
+  rankCapacityAccounts,
+  rankModelPresetAccounts,
+} from "./recommendModelPreset";
+import { UsageCapacityQueue } from "./UsageCapacityQueue";
 
 interface UsageDefaultModelProps {
   readonly children?: ReactNode;
@@ -59,28 +63,7 @@ interface UsageDefaultModelProps {
   readonly now?: number;
   readonly recommendationAccounts?: ReadonlySet<ProviderInstanceId>;
   readonly environmentLabel?: string | undefined;
-}
-
-function RefillWhen({
-  entry,
-  now,
-}: {
-  readonly entry: { readonly displayName: string; readonly snapshot: ServerProvider };
-  readonly now: number;
-}) {
-  const gt = useGT();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const weekly = entry.snapshot.usageLimits?.windows.find(
-    (window) => window.kind === "weekly" && !window.modelIds,
-  );
-  if (!weekly?.resetsAt || Date.parse(weekly.resetsAt) <= now) return null;
-  return (
-    <>
-      {" "}
-      ·{" "}
-      {gt`${{ name: entry.displayName }} refills ${{ when: limitWhen(weekly.resetsAt, now, timestampFormat) }}`}
-    </>
-  );
+  readonly apiGrants?: readonly ApiGrantRow[] | undefined;
 }
 
 export function UsageDefaultModel(props: UsageDefaultModelProps) {
@@ -96,8 +79,9 @@ function DefaultModelControls({
   providers,
   environmentLabel,
   children,
-  now,
+  now: limitsNow,
   recommendationAccounts,
+  apiGrants,
 }: UsageDefaultModelProps) {
   const gt = useGT();
   const m = useMessages();
@@ -105,6 +89,14 @@ function DefaultModelControls({
   const updateSettings = useUpdateScopedSettings();
   const writable = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const entries = providerInstanceEntriesFor(providers, settings, null);
+  const now =
+    limitsNow === undefined
+      ? undefined
+      : providers.reduce(
+          (latest, provider) =>
+            Math.max(latest, Date.parse(provider.usageLimits?.checkedAt ?? "") || 0),
+          limitsNow,
+        );
   const presets = useEnvironmentModelPresets(environmentId);
   const { selection: fallbackSelection, providerNote } = resolveDefaultModelSettingsPresentation(
     { entries, providers, settings, projectId: null },
@@ -127,6 +119,7 @@ function DefaultModelControls({
   const [presetName, setPresetName] = useState<string | null>(null);
   const [draft, setDraft] = useState<ModelSelection | null>();
   const [savingPreset, setSavingPreset] = useState(false);
+  const [capacityPresetId, setCapacityPresetId] = useState<string | null>(null);
   const editingPreset = presets.find((preset) => preset.id === presetId);
   const automatic =
     draft === null || (draft === undefined && settings.defaultModelSelection === null);
@@ -200,41 +193,53 @@ function DefaultModelControls({
     if (result?._tag === "Success") loadPreset(savedId, current);
   };
 
-  const recommendations =
+  const slots = modelPresetSlots(presets, entries).filter(
+    ({ name }) => modelPresetMode(name) !== null,
+  );
+  const capacityPreset =
+    slots.find(({ id }) => id === capacityPresetId) ??
+    slots.find(({ name }) => modelPresetMode(name) === "build") ??
+    slots[0];
+  const ranked =
     now === undefined
       ? []
-      : pickable
-          .flatMap((entry) => {
-            if (recommendationAccounts && !recommendationAccounts.has(entry.instanceId)) return [];
-            // Keep the current default's model when this account can run it. Otherwise use a catalog model.
+      : capacityPreset
+        ? rankModelPresetAccounts(capacityPreset, entries, now, disabledReason, m)
+        : rankCapacityAccounts(entries, now, (entry) => {
             const models = entry.models.filter(
               (model) => !disabledReason(entry.instanceId, model.slug),
             );
             const model =
               models.find(({ slug }) => slug === selection?.model) ??
               models.find(({ isLegacy, isCustom }) => !isLegacy && !isCustom);
-            if (!model) return [];
-            const capacity = modelAccountRecommendationCapacity(entry.snapshot, model.slug, now);
-            if (!capacity || capacity.spendable === null || capacity.spendable < 0) return [];
-            return [
-              {
-                entry,
-                model,
-                spendable: capacity.spendable,
-                pointsPerHour: capacity.pointsPerHour ?? 0,
-                resetPriority: capacity.resetPriority,
-                capacityPlan:
-                  entry.driverKind === "codex" &&
-                  entry.instanceId !== SONAM_CODEX_ACCOUNT &&
-                  entry.snapshot.usageLimits
-                    ? usageCapacityPlan(entry.snapshot.usageLimits, now)
-                    : null,
-              },
-            ];
+            return model ? { model: model.slug, preset: null } : null;
+          });
+  const capacityAccounts = ranked.filter(
+    ({ entry }) => !recommendationAccounts || recommendationAccounts.has(entry.instanceId),
+  );
+  const credits =
+    now === undefined
+      ? []
+      : (apiGrants ?? [])
+          .flatMap((credit) => {
+            const instanceId = credit.id === "yan" ? "opencode_opencode_yan" : "opencode_sonam";
+            if (
+              !pickable.some(
+                (entry) => entry.instanceId === instanceId && entry.driverKind === "opencode",
+              )
+            )
+              return [];
+            const { endsAt, remainingUsd } = credit;
+            return !credit.stale &&
+              endsAt !== null &&
+              endsAt > now &&
+              remainingUsd !== null &&
+              remainingUsd > 0 &&
+              (credit.projection || endsAt - now <= 7 * 86_400_000)
+              ? [{ ...credit, endsAt, remainingUsd }]
+              : [];
           })
-          // Most urgent spare first: points per hour left before each weekly refill.
-          .toSorted((a, b) => b.pointsPerHour - a.pointsPerHour)
-          .slice(0, 3);
+          .sort((a, b) => a.endsAt - b.endsAt);
 
   const save = (value: ModelSelection | null) => {
     const reason = value ? disabledReason(value.instanceId, value.model) : null;
@@ -251,43 +256,54 @@ function DefaultModelControls({
 
   return (
     <div className="flex flex-col gap-4">
-      {recommendations.length > 0 ? (
-        <div className="space-y-1">
-          <div className="text-xs text-muted-foreground">
-            <T>Recommended by capacity</T>
-            {recommendations[0]?.resetPriority ? (
-              <>
-                {" "}
-                · <T>Upcoming reset</T>
-              </>
-            ) : null}
-            {now !== undefined && recommendations[0] ? (
-              <RefillWhen entry={recommendations[0].entry} now={now} />
-            ) : null}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {recommendations.map(({ entry, model, spendable, capacityPlan }, index) => (
-              <Button
-                key={entry.instanceId}
-                variant={index === 0 ? "secondary" : "outline"}
-                size="sm"
-                disabled={!writable || savingPreset}
-                onClick={() => {
-                  loadPreset(null, pickModelSelection(selection, entry.instanceId, model.slug));
-                }}
-              >
-                {entry.displayName} · {model.name}
-                <span className="text-xs text-muted-foreground">
-                  {capacityPlan
-                    ? gt`${{ percent: spendable }}% to use`
-                    : spendable > 0
-                      ? gt`${{ percent: spendable }}% spare`
-                      : gt`On pace`}
-                </span>
-              </Button>
-            ))}
-          </div>
-        </div>
+      {now !== undefined ? (
+        <UsageCapacityQueue
+          accounts={capacityAccounts.map(({ entry, capacity, route, duplicate, ready }) => ({
+            id: entry.instanceId,
+            label: entry.displayName,
+            model: route
+              ? (entry.models.find(({ slug }) => slug === route.model)?.name ?? route.model)
+              : null,
+            capacity,
+            duplicate,
+            ready,
+            bankedCount: entry.snapshot.usageLimits?.resetCredits?.availableCount ?? 0,
+          }))}
+          credits={credits}
+          now={now}
+          environmentLabel={environmentLabel}
+          presetPicker={
+            capacityPreset && slots.length > 1 ? (
+              <Select value={capacityPreset.id} onValueChange={setCapacityPresetId}>
+                <SelectTrigger size="compact" aria-label={gt`Capacity preset`}>
+                  <SelectValue>{capacityPreset.name}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  {slots.map(({ id, name }) => (
+                    <SelectItem key={id} value={id}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            ) : (
+              capacityPreset?.name
+            )
+          }
+          onPick={
+            writable && !savingPreset
+              ? (id) => {
+                  const row = capacityAccounts.find((account) => account.entry.instanceId === id);
+                  if (!row || !isCapacityCandidate(row)) return;
+                  loadPreset(
+                    null,
+                    row.route.preset?.modelSelection ??
+                      pickModelSelection(selection, row.entry.instanceId, row.route.model),
+                  );
+                }
+              : undefined
+          }
+        />
       ) : null}
       {children}
       <section className="space-y-3 border-t border-border/60 pt-3">

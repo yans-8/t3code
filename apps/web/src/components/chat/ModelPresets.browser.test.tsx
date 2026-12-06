@@ -582,7 +582,7 @@ it.each([
   [90, 10, 10, "Yan’s Claude", "Yan’s Claude"],
   [30, 55, 20, "Yan", "Yan"],
   [70, 60, 10, "Sonam", "Sonam"],
-  [90, 90, 51, "Yan", "Yan’s Claude"],
+  [90, 90, 51, "No verified weekly spare", "No verified weekly spare"],
   [90, 90, 50, "Sonam", "Sonam"],
 ] as const)(
   "shows the account the mode shortcut applies (Yan use: %i, Claude use: %i, shared use: %i)",
@@ -688,6 +688,28 @@ it.each([
         .toBeVisible();
     }
     const deepRow = page.getByRole("button", { name: new RegExp(`^Deep ${deepAccount}`) });
+    if (buildAccount === "No verified weekly spare") {
+      await expect.element(deepRow).toBeDisabled();
+      await userEvent.keyboard("{Alt>}2{/Alt}");
+      expect(apply).not.toHaveBeenCalled();
+      return;
+    }
+    if (yanUsed === 30) {
+      const summary = page.getByLabelText("Capacity for Work", { exact: true });
+      await summary.click();
+      expect(summary.element().closest("details")?.open).toBe(true);
+      expect(summary.element().closest("details")?.textContent).toContain(
+        "Spare weekly allowance above pace",
+      );
+      const alternative = page.getByRole("button", { name: /^Sonam · Sol/ });
+      await alternative.click();
+      expect(apply).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          modelSelection: { instanceId: sonam, model: "sol" },
+        }),
+      );
+      await trigger.click();
+    }
     const accountIcon = deepRow.element().querySelector("[data-recommended-account-icon]");
     expect(accountIcon?.querySelector("svg, img")).toBeTruthy();
     await deepRow.click();

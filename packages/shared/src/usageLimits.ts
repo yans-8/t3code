@@ -243,6 +243,16 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
   usageLimits: provider.usageLimits,
 });
 
+export function sharedCodexLogin(providers: readonly ServerProvider[]) {
+  const yan = providers.find((provider) => provider.instanceId === "codex");
+  const sonam = providers.find((provider) => provider.instanceId === SONAM_CODEX_ACCOUNT);
+  if (!yan || !sonam) return false;
+  const reports = [nativeReport(yan), nativeReport(sonam)];
+  const resolveKey = accountKeyResolver(reports);
+  const [first, second] = reports.map(resolveKey);
+  return first != null && first === second;
+}
+
 // Include every enabled login, even unreadable workspaces.
 function accountKeyResolver(reports: Iterable<AccountReport>) {
   const workspaces = new Map<string, Set<string>>();
@@ -891,7 +901,6 @@ export function usagePaceWindow(
   window: ServerProviderUsageWindow,
   now: number,
 ): ServerProviderUsageWindow {
-  const credits = limits.resetCredits;
   if (
     driver !== "codex" ||
     window.kind !== "weekly" ||
@@ -904,11 +913,10 @@ export function usagePaceWindow(
   const refill = resetMillis(window);
   if (refill !== null && refill <= now) return window;
   const cutoff = Math.min(refill ?? Infinity, now + WEEK_MINUTES * MINUTE);
-  const creditExpiries = credits?.availableCount
-    ? (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
-    : [];
-  const deadline = [...creditExpiries, limits.announcedWeeklyResetAt]
-    .map((at) => (at ? Date.parse(at) : NaN))
+  const deadline = [
+    ...bankedResetTimes(limits, now),
+    Date.parse(limits.announcedWeeklyResetAt ?? ""),
+  ]
     .filter((at) => at > now && at <= cutoff && at !== refill)
     .reduce((earliest, at) => Math.min(earliest, at), Infinity);
   return Number.isFinite(deadline)
@@ -948,9 +956,29 @@ export function windowPace(window: ServerProviderUsageWindow, now: number): numb
 const PLAN_HOUR = 3_600_000;
 const PLAN_WEEK = 168 * PLAN_HOUR;
 
+function bankedResetTimes(limits: ServerProviderUsageLimits, now: number) {
+  const credits = limits.resetCredits;
+  if (!credits?.availableCount) return [];
+  const dates = credits.options?.length
+    ? credits.options.flatMap((option) =>
+        Array.from(
+          { length: Math.min(option.availableCount, credits.availableCount) },
+          () => option.expiresAt,
+        ),
+      )
+    : credits.expiresAt?.length
+      ? credits.expiresAt
+      : [credits.nextExpiresAt];
+  return dates
+    .map((date) => Date.parse(date ?? ""))
+    .filter((at) => at > now)
+    .sort((a, b) => a - b)
+    .slice(0, credits.availableCount);
+}
+
 /** Preserve natural refills, then balance the usable work windows while retaining the maximum
  * projected number of natural refills through the last credit. Dates after redemption are estimates. */
-function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
+export function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
   const window = limits.windows.find((w) => w.kind === "weekly" && !w.modelIds && !w.providerIds);
   const refill = Date.parse(window?.resetsAt ?? "");
   const credits = limits.resetCredits;
@@ -962,10 +990,7 @@ function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
     !credits?.availableCount
   )
     return null;
-  const expiries = (credits.expiresAt ?? (credits.nextExpiresAt ? [credits.nextExpiresAt] : []))
-    .map(Date.parse)
-    .filter((at) => at > now)
-    .sort((a, b) => a - b);
+  const expiries = bankedResetTimes(limits, now);
   if (!expiries.length) return null;
   const global = Date.parse(limits.announcedWeeklyResetAt ?? "");
   const remaining = remainingPercent(window);
@@ -973,15 +998,17 @@ function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
     let nextRefill = refill;
     let pendingGlobal = global > now ? global : Infinity;
     let start = now;
+    let lastRefill = -Infinity;
     let allowance = remaining;
     let total = allowance;
     const steps = [];
     for (const [index, expiry] of expiries.entries()) {
       const naturalRefills: number[] = [];
-      while (Math.min(nextRefill, pendingGlobal) < expiry) {
+      while (Math.min(nextRefill, pendingGlobal) <= expiry) {
         const at = Math.min(nextRefill, pendingGlobal);
         if (at === pendingGlobal) pendingGlobal = Infinity;
         naturalRefills.push(at);
+        lastRefill = at;
         start = at;
         allowance = 100;
         total += 100;
@@ -989,7 +1016,9 @@ function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
       }
       // The last credit can wait until expiry. Earlier credits must leave enough room for
       // downstream natural refills and consumption; scale the first interval by remaining quota.
-      const earliest = start + (workTime * allowance) / 100;
+      // A credit expiring at the exact refill leaves no separate allowance to use.
+      const coincidesWithRefill = lastRefill === expiry;
+      const earliest = coincidesWithRefill ? expiry : start + (workTime * allowance) / 100;
       if (earliest > expiry) return null;
       const redeemAt = index === expiries.length - 1 ? expiry : earliest;
       steps.push({
@@ -1001,6 +1030,7 @@ function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
         allowance,
         hours: (redeemAt - start) / PLAN_HOUR,
       });
+      if (coincidesWithRefill) continue;
       start = redeemAt;
       allowance = 100;
       total += 100;
@@ -1039,83 +1069,14 @@ function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
 }
 
 export const SONAM_CODEX_ACCOUNT = "codex_codex_sonam";
-function modelAccountCapacity(provider: ServerProvider, model: string, now: number) {
-  const limits = provider.usageLimits;
-  if (!limits || limits.unavailable) return null;
-  const isSonam = provider.instanceId === SONAM_CODEX_ACCOUNT;
-  // Every account paces on its weekly window (Yan, 2026-12-06). Session windows only
-  // count when an older snapshot reports no weekly window.
-  const weeklyOnly =
-    limits.announcedWeeklyResetAt !== undefined ||
-    limits.windows.some((window) => window.kind === "weekly");
-  const windows = limits.windows.filter(
-    (window) =>
-      (!weeklyOnly || window.kind === "weekly") &&
-      (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
-      (!window.modelIds || window.modelIds.includes(model)) &&
-      (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
-  );
-  if (windows.length === 0) return null;
-  const measured = windows.flatMap((window) => {
-    const remaining = remainingPercent(window);
-    const pacingWindow = usagePaceWindow(provider.driver, limits, window, now);
-    const beforeAnnouncement =
-      Boolean(limits.announcedWeeklyResetAt) &&
-      pacingWindow.resetsAt === limits.announcedWeeklyResetAt &&
-      Date.parse(pacingWindow.resetsAt ?? "") > now;
-    const plan =
-      provider.driver === "codex" && !window.modelIds && !window.providerIds
-        ? usageCapacityPlan(limits, now)
-        : null;
-    const resetsAt = plan && !isSonam ? plan.deadline : Date.parse(pacingWindow.resetsAt ?? "");
-    if (!isSonam && remaining <= 15 && !beforeAnnouncement && !plan) {
-      return [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
-    }
-    const pace = windowPace(pacingWindow, now);
-    if (pace === null) {
-      // An untouched window without a clock has no measurable pace.
-      return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
-    }
-    const spare = remaining - pace;
-    const buffer = isSonam ? Math.ceil(Math.max(pace * 0.3, 5)) : 0;
-    return [
-      {
-        spare,
-        spendable: plan && !isSonam ? (remaining > 0 ? remaining : -Infinity) : spare - buffer,
-        resetsAt,
-      },
-    ];
-  });
-  const binding = measured.reduce<(typeof measured)[number] | undefined>(
-    (tightest, item) => (tightest && tightest.spendable <= item.spendable ? tightest : item),
-    undefined,
-  );
-  return {
-    spare: measured.length ? Math.min(...measured.map(({ spare }) => spare)) : 0,
-    spendable: binding?.spendable ?? 0,
-    // Hours until the weekly window refills; spare left then is lost. A session-only reading
-    // is not expiring weekly capacity, so it gets no deadline.
-    hoursLeft:
-      weeklyOnly && binding && Number.isFinite(binding.resetsAt)
-        ? (binding.resetsAt - now) / 3_600_000
-        : null,
-  };
-}
-
-// Spare under this many hours counts as this many, so a sliver about to refill does not
-// outrank real capacity.
-const MIN_HOURS_LEFT = 3;
-// Points that must be spent per hour to use the spare before it refills. Without a refill
-// time the spare is spread over a full week.
-function pointsPerHour(points: number | null, hoursLeft: number | null | undefined) {
-  return points === null ? null : points / Math.max(hoursLeft ?? 168, MIN_HOURS_LEFT);
-}
+const YAN_CODEX_ACCOUNT = "codex";
+const CAPACITY_FRESHNESS = 30 * MINUTE;
 
 // Weekly capacity relative to Sonam's Codex Pro 100 = 100, from published quota studies
 // (FinOps LLM, Sep-Oct 2026 logs; Electricity Bench W40 2026): Codex Pro 200 holds about 2x
 // Pro 100 under the Oct 30 limits, and Claude Max 5x about 1.15-1.27x Pro 100 on flagship models.
 const ACCOUNT_CAPACITY: Readonly<Record<string, number>> = {
-  codex: 200,
+  [YAN_CODEX_ACCOUNT]: 200,
   [SONAM_CODEX_ACCOUNT]: 100,
 };
 const accountCapacity = (provider: ServerProvider) =>
@@ -1134,65 +1095,126 @@ const MODEL_COST: ReadonlyArray<readonly [string, number]> = [
 export const modelQuotaCost = (model: string) =>
   MODEL_COST.find(([family]) => model.toLowerCase().includes(family))?.[1] ?? 1;
 
-// Spare quota in comparable units: percent spare x account size / quota per task.
-function capacityPoints(provider: ServerProvider, model: string, spendable: number | null) {
-  return spendable === null
-    ? null
-    : (spendable * accountCapacity(provider)) / modelQuotaCost(model);
+type CapacityStatus =
+  | "available"
+  | "protected"
+  | "onPace"
+  | "low"
+  | "exhausted"
+  | "unknown"
+  | "stale"
+  | "unavailable";
+type CapacityDeadline = { at: number; kind: "refill" | "global" | "expiry" | "target" };
+
+export function modelAccountCapacity(provider: ServerProvider, model: string | null, now: number) {
+  const limits = provider.usageLimits;
+  const announcement =
+    provider.driver === "codex" ? Date.parse(limits?.announcedWeeklyResetAt ?? "") : NaN;
+  const checkedAt = Date.parse(limits?.checkedAt ?? "");
+  const isSonam = provider.instanceId === SONAM_CODEX_ACCOUNT;
+  const windows = (limits?.windows ?? []).filter(
+    (window) =>
+      window.kind === "weekly" &&
+      (!window.modelIds || (model !== null && window.modelIds.includes(model))) &&
+      (!window.providerIds ||
+        (model !== null && window.providerIds.includes(model.split("/")[0] ?? ""))),
+  );
+  const stale =
+    now - checkedAt > CAPACITY_FRESHNESS ||
+    (announcement <= now && !(checkedAt >= announcement)) ||
+    windows.some((window) => Date.parse(window.resetsAt ?? "") <= now);
+  const plan =
+    limits && provider.driver === "codex" && !stale ? usageCapacityPlan(limits, now) : null;
+  const measured = windows.map((window) => {
+    const remaining = remainingPercent(window);
+    const refill = resetMillis(window);
+    const accountWindow = !window.modelIds && !window.providerIds;
+    const pacingWindow = limits ? usagePaceWindow(provider.driver, limits, window, now) : window;
+    const paceAt = resetMillis(pacingWindow);
+    const paceDeadline: CapacityDeadline | null =
+      paceAt === null || paceAt <= now
+        ? null
+        : {
+            at: paceAt,
+            kind: paceAt === refill ? "refill" : paceAt === announcement ? "global" : "expiry",
+          };
+    const fullAllowance = provider.instanceId === YAN_CODEX_ACCOUNT && accountWindow ? plan : null;
+    const deadline: CapacityDeadline | null = fullAllowance
+      ? {
+          at: fullAllowance.deadline,
+          kind:
+            fullAllowance.deadline === refill
+              ? "refill"
+              : fullAllowance.deadline === announcement
+                ? "global"
+                : fullAllowance.deadline === fullAllowance.expiresAt
+                  ? "expiry"
+                  : "target",
+        }
+      : paceDeadline;
+    const pace = windowPace({ ...pacingWindow, windowDurationMins: WEEK_MINUTES }, now);
+    const reserve = pace === null || !isSonam ? 0 : pace + Math.ceil(Math.max(pace * 0.3, 5));
+    const spendable = fullAllowance
+      ? remaining
+      : Math.max(0, remaining - (isSonam ? reserve : (pace ?? 100)));
+    const low = !isSonam && remaining <= 15 && paceDeadline?.kind !== "global" && !fullAllowance;
+    return { remaining, refill, deadline, pace, reserve, spendable: low ? 0 : spendable, low };
+  });
+  // A model-specific weekly limit can bind ahead of its account-wide weekly limit.
+  const binding = measured.reduce<(typeof measured)[number] | undefined>((tightest, item) => {
+    if (!tightest || item.remaining === 0) return item;
+    if (tightest.remaining === 0) return tightest;
+    if (!item.deadline || item.spendable < tightest.spendable) return item;
+    return tightest;
+  }, undefined);
+  let status: CapacityStatus;
+  if (limits?.unavailable?.reason === "unsupported") status = "unavailable";
+  else if (stale) status = "stale";
+  else if (!binding || !Number.isFinite(checkedAt) || limits?.unavailable) status = "unknown";
+  else if (binding.remaining === 0) status = "exhausted";
+  else if (!binding.deadline || binding.pace === null) status = "unknown";
+  else if (binding.spendable > 0) status = "available";
+  else if (isSonam) status = "protected";
+  else status = binding.low ? "low" : "onPace";
+  const spendable = status === "available" ? (binding?.spendable ?? 0) : 0;
+  const points = (spendable * accountCapacity(provider)) / modelQuotaCost(model ?? "");
+  const deadline = binding?.deadline ?? null;
+  return {
+    status,
+    remaining: binding?.remaining ?? null,
+    protected:
+      isSonam && (status === "protected" || status === "available")
+        ? Math.min(binding?.remaining ?? 0, binding?.reserve ?? 0)
+        : 0,
+    isSonam,
+    plan,
+    refill: binding?.refill ?? null,
+    deadline,
+    globalReset: announcement > now ? announcement : null,
+    spendable,
+    points,
+    // A sliver about to reset should not outrank substantial capacity.
+    pointsPerHour: deadline ? points / Math.max(3, (deadline.at - now) / PLAN_HOUR) : 0,
+  };
 }
+
+export type ModelAccountCapacity = ReturnType<typeof modelAccountCapacity>;
 
 export function modelAccountRecommendationCapacity(
   provider: ServerProvider,
   model: string,
   now: number,
 ) {
-  const announcement = Date.parse(provider.usageLimits?.announcedWeeklyResetAt ?? "");
-  const checkedAt = Date.parse(provider.usageLimits?.checkedAt ?? "");
-  if (provider.driver === "codex" && announcement <= now && !(checkedAt >= announcement)) {
-    return null;
-  }
   const capacity = modelAccountCapacity(provider, model, now);
-  const fresh = Number.isFinite(checkedAt) && now - checkedAt <= 30 * 60_000;
-  const resetPriority =
-    provider.driver === "codex" &&
-    fresh &&
-    ((provider.usageLimits && usageCapacityPlan(provider.usageLimits, now)?.active) === true ||
-      (announcement > now &&
-        announcement - now <= 7 * 24 * 60 * 60_000 &&
-        (capacity?.spendable ?? 0) > 0 &&
-        provider.usageLimits?.windows.some(
-          (window) =>
-            window.kind === "weekly" &&
-            !window.modelIds &&
-            !window.providerIds &&
-            (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
-        ) === true)) &&
-    (capacity?.spendable ?? 0) > 0;
-  if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
-    const { spare, spendable, hoursLeft } = capacity ?? {
-      spare: null,
-      spendable: null,
-      hoursLeft: null,
-    };
-    const points = capacityPoints(provider, model, spendable);
-    return {
-      spare,
-      spendable,
-      points,
-      hoursLeft,
-      pointsPerHour: pointsPerHour(points, hoursLeft),
-      resetPriority,
-    };
-  }
+  return capacity.status === "available" ? capacity : null;
+}
 
-  if (!fresh || !capacity || capacity.spendable <= 0) return null;
-  const points = capacityPoints(provider, model, capacity.spendable);
-  return {
-    ...capacity,
-    points,
-    pointsPerHour: pointsPerHour(points, capacity.hoursLeft),
-    resetPriority,
-  };
+export function compareModelAccountCapacity(a: ModelAccountCapacity, b: ModelAccountCapacity) {
+  return (
+    b.pointsPerHour - a.pointsPerHour ||
+    (a.deadline?.at ?? Infinity) - (b.deadline?.at ?? Infinity) ||
+    0
+  );
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.

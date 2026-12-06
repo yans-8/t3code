@@ -17,6 +17,7 @@ import {
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
+  SONAM_CODEX_ACCOUNT,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -41,12 +42,11 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { UsageApiGrants } from "./UsageApiGrants";
-import { limitDay } from "./UsageBarMeta";
 import { useApiGrants } from "./useApiGrants";
 import { openThreadAccountSwap } from "../ThreadAccountSwapDialog";
 import { UsageDefaultModel } from "./UsageDefaultModel";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { filterLimitPresentations, SONAM_CODEX_ACCOUNT } from "./usageLimitVisibility";
+import { filterLimitPresentations } from "./usageLimitVisibility";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -397,25 +397,7 @@ export function UsageLimitsSection({
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const gt = useGT();
   const grants = useApiGrants(now);
-  const expiringCredits = hiddenProviders.has("codex")
-    ? []
-    : grants.flatMap(({ label, remainingUsd, endsAt, projection }) => {
-        if (!remainingUsd || endsAt === null || endsAt <= now) return [];
-        // Grant ends are calendar days; noon keeps the day in any timezone.
-        const date = limitDay(endsAt + 12 * 3_600_000);
-        // Credit on course to lapse is listed however far off its end is.
-        if (projection) {
-          return [
-            gt`${{ label }} API credit: about ${{ amount: `$${projection.unusedUsd.toFixed(0)}` }} will go unused on ${{ date }}`,
-          ];
-        }
-        if (endsAt - now > 7 * 86_400_000) return [];
-        return [
-          gt`${{ label }} API credit ${{ amount: `$${remainingUsd.toFixed(2)}` }}, ends ${{ date }}`,
-        ];
-      });
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
@@ -444,7 +426,6 @@ export function UsageLimitsSection({
         now={now}
         hiddenLimits={hiddenLimits}
         onHiddenLimitsChange={onHiddenLimitsChange}
-        expiringCredits={expiringCredits}
         showSpare={!defaultEnvironment?.serverConfig}
       />
       {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
@@ -471,6 +452,11 @@ export function UsageLimitsSection({
       environmentId={defaultEnvironmentId}
       providers={defaultEnvironment.serverConfig.providers}
       now={now}
+      apiGrants={
+        !hiddenProviders.has("codex") && defaultEnvironmentId === primaryEnvironmentId
+          ? grants
+          : undefined
+      }
       recommendationAccounts={
         new Set(
           (scoped.get(defaultEnvironmentId)?.serverConfig?.providers ?? []).map(

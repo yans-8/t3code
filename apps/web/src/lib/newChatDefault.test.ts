@@ -9,7 +9,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { expect, it } from "vite-plus/test";
 
 import { resolveNewChatDefault } from "./newChatDefault";
-import { modelAccountRecommendationCapacity } from "../components/usage/usageLimitVisibility";
+import { modelAccountRecommendationCapacity } from "@t3tools/shared/usageLimits";
 
 it("defaults to the Work account with capacity and honors current and legacy project overrides", () => {
   const now = Date.parse("2026-12-01T15:00:00Z");
@@ -46,9 +46,9 @@ it("defaults to the Work account with capacity and honors current and legacy pro
       checkedAt: new Date(now).toISOString(),
       windows: [
         {
-          id: "session",
-          label: "5-hour",
-          kind: "session",
+          id: "weekly",
+          label: "Weekly",
+          kind: "weekly",
           usedPercent,
           resetsAt: new Date(now + 60 * 60_000).toISOString(),
         },
@@ -154,8 +154,8 @@ it("defaults to the Work account with capacity and honors current and legacy pro
       { ...yanSnapshot, usageLimits: { ...yanSnapshot.usageLimits, checkedAt: globalReset } },
       pinned.model,
       Date.parse(globalReset),
-    )?.resetPriority,
-  ).toBe(false);
+    )?.deadline?.kind,
+  ).toBeUndefined();
   expect(
     resolveNewChatDefault(resolveProjectSettings(settings, projectId), providers, projectId, now),
   ).toEqual(pinned);

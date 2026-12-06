@@ -12,7 +12,11 @@ import {
   getProviderOptionStatedValue,
   normalizeRetiredSpeedChoice,
 } from "@t3tools/shared/model";
-import { modelAccountRecommendationCapacity } from "@t3tools/shared/usageLimits";
+import {
+  compareModelAccountCapacity,
+  modelAccountRecommendationCapacity,
+  sharedCodexLogin,
+} from "@t3tools/shared/usageLimits";
 
 import {
   isModelSelectionUnavailable,
@@ -145,6 +149,7 @@ export function resolveRecommendedModelPresets(
     if (!variants.has(driver)) variants.set(driver, preset);
     slots.set(mode, variants);
   }
+  const duplicate = sharedCodexLogin(providers);
   const eligible =
     lockedProviderInstanceId === undefined
       ? providers
@@ -174,6 +179,7 @@ export function resolveRecommendedModelPresets(
 
     const candidates = eligible.flatMap((provider) => {
       if (provider.driver !== "codex" && provider.driver !== "claudeAgent") return [];
+      if (duplicate && provider.instanceId === "codex") return [];
       const variant = variants.get(provider.driver);
       if (!variant) return [];
       const selection = withoutSpeed({
@@ -187,10 +193,9 @@ export function resolveRecommendedModelPresets(
     const preferred = mode === "deep" ? "claudeAgent" : "codex";
     const best = candidates.sort(
       (a, b) =>
-        Number(b.resetPriority) - Number(a.resetPriority) ||
-        (b.points ?? -Infinity) - (a.points ?? -Infinity) ||
-        Number(b.points === null) - Number(a.points === null) ||
-        Number(b.provider.instanceId === preferred) - Number(a.provider.instanceId === preferred),
+        compareModelAccountCapacity(a, b) ||
+        Number(b.provider.instanceId === preferred) - Number(a.provider.instanceId === preferred) ||
+        a.provider.instanceId.localeCompare(b.provider.instanceId),
     )[0];
     return best ? [best] : [];
   });

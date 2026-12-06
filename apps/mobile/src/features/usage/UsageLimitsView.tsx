@@ -25,6 +25,8 @@ import {
   displayLimitWindows,
   geminiWeeklyCapacity,
   modelAccountRecommendationCapacity,
+  compareModelAccountCapacity,
+  sharedCodexLogin,
   paceRemainingPercent,
   providersWithLimits,
   remainingPercent,
@@ -972,9 +974,11 @@ function capacityRecommendations(
   const hidden = (provider: ServerProvider, slug: string) =>
     config.settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels.includes(slug) ===
     true;
+  const duplicate = sharedCodexLogin(config.providers);
   return pickableProviders(config)
     .flatMap((provider) => {
-      if (!visible.has(provider.instanceId)) return [];
+      if (!visible.has(provider.instanceId) || (duplicate && provider.instanceId === "codex"))
+        return [];
       // Keep the current default's model when this account can run it. Otherwise use a catalog model.
       const models = provider.models.filter((model) => !hidden(provider, model.slug));
       const model =
@@ -982,18 +986,16 @@ function capacityRecommendations(
         models.find(({ isCustom }) => !isCustom);
       if (!model) return [];
       const capacity = modelAccountRecommendationCapacity(provider, model.slug, now);
-      if (!capacity || capacity.spendable === null || capacity.spendable < 0) return [];
+      if (!capacity) return [];
       return [
         {
           provider,
           model,
-          spendable: capacity.spendable,
-          points: capacity.points ?? 0,
-          resetPriority: capacity.resetPriority,
+          ...capacity,
         },
       ];
     })
-    .sort((a, b) => Number(b.resetPriority) - Number(a.resetPriority) || b.points - a.points)
+    .sort(compareModelAccountCapacity)
     .slice(0, 3);
 }
 
@@ -1019,7 +1021,7 @@ function RecommendedByCapacity({
     <View className="gap-1.5">
       <Text className="text-xs text-foreground-muted">
         <T>Recommended by capacity</T>
-        {top.resetPriority ? (
+        {top.deadline && top.deadline.kind !== "refill" ? (
           <>
             {" · "}
             <T>Upcoming reset</T>

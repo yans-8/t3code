@@ -717,7 +717,19 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   entries={props.instanceEntries}
                   keybindings={props.keybindings}
                   terminalOpen={props.terminalOpen ?? false}
-                  getModelDisabledReason={props.getModelDisabledReason}
+                  getModelDisabledReason={(id, model) =>
+                    props.getModelDisabledReason?.(id, model) ??
+                    (props.lockedProvider !== null &&
+                    !props.instanceEntries.some(
+                      (entry) =>
+                        entry.instanceId === id &&
+                        entry.driverKind === props.lockedProvider &&
+                        (props.lockedContinuationGroupKey == null ||
+                          entry.continuationGroupKey === props.lockedContinuationGroupKey),
+                    )
+                      ? gt`Unavailable`
+                      : null)
+                  }
                   onApply={applyPreset}
                   preservePresetSpeed={props.modelPresets.preservePresetSpeed}
                   catalogOpen={catalogMode === "columns"}
