@@ -34,12 +34,23 @@ export function recommendModelPreset(
     );
     return capacity ? [{ preset, state, ...capacity }] : [];
   });
+  console.log(
+    "DBG",
+    slot.name,
+    JSON.stringify(
+      candidates.map((c) => [
+        c.state.entry.instanceId,
+        c.preset.modelSelection.model,
+        c.points,
+        c.pointsPerHour,
+      ]),
+    ),
+  );
   const preferred = modelPresetMode(slot.name) === "deep build" ? "claudeAgent" : "codex";
   return candidates.toSorted(
     (a, b) =>
-      Number(b.resetPriority) - Number(a.resetPriority) ||
-      (b.points ?? -Infinity) - (a.points ?? -Infinity) ||
-      Number(b.points === null) - Number(a.points === null) ||
+      (b.pointsPerHour ?? -Infinity) - (a.pointsPerHour ?? -Infinity) ||
+      Number(b.pointsPerHour === null) - Number(a.pointsPerHour === null) ||
       Number(b.state.entry.instanceId === preferred) -
         Number(a.state.entry.instanceId === preferred),
   )[0];

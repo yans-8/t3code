@@ -220,14 +220,13 @@ function DefaultModelControls({
                 entry,
                 model,
                 spendable: capacity.spendable,
-                points: capacity.points ?? 0,
+                pointsPerHour: capacity.pointsPerHour ?? 0,
                 resetPriority: capacity.resetPriority,
               },
             ];
           })
-          .toSorted(
-            (a, b) => Number(b.resetPriority) - Number(a.resetPriority) || b.points - a.points,
-          )
+          // Most urgent spare first: points per hour left before each weekly refill.
+          .toSorted((a, b) => b.pointsPerHour - a.pointsPerHour)
           .slice(0, 3);
 
   const save = (value: ModelSelection | null) => {

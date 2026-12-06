@@ -100,15 +100,14 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
   const limits = provider.usageLimits;
   if (!limits || limits.unavailable) return null;
   const isSonam = provider.instanceId === SONAM_CODEX_ACCOUNT;
-  // Yan and Sonam use weekly pacing. Older snapshots can report only a short window.
-  const codexWeekly =
-    provider.driver === "codex" &&
-    (limits.announcedWeeklyResetAt !== undefined ||
-      ((provider.instanceId === "codex" || isSonam) &&
-        limits.windows.some((window) => window.kind === "weekly")));
+  // Every account paces on its weekly window (Yan, 2026-12-06). Session windows only
+  // count when an older snapshot reports no weekly window.
+  const weeklyOnly =
+    limits.announcedWeeklyResetAt !== undefined ||
+    limits.windows.some((window) => window.kind === "weekly");
   const windows = limits.windows.filter(
     (window) =>
-      (!codexWeekly || window.kind === "weekly") &&
+      (!weeklyOnly || window.kind === "weekly") &&
       (!window.resetsAt || Date.parse(window.resetsAt) > now) &&
       (!window.modelIds || window.modelIds.includes(model)) &&
       (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
@@ -121,22 +120,42 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
       Boolean(limits.announcedWeeklyResetAt) &&
       pacingWindow.resetsAt === limits.announcedWeeklyResetAt &&
       Date.parse(pacingWindow.resetsAt ?? "") > now;
+    const resetsAt = Date.parse(pacingWindow.resetsAt ?? "");
     if (!isSonam && remaining <= 15 && !beforeAnnouncement) {
-      return [{ spare: -Infinity, spendable: -Infinity }];
+      return [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
     }
     const pace = windowPace(pacingWindow, now);
     if (pace === null) {
       // An untouched window without a clock has no measurable pace.
-      return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity }];
+      return remaining === 100 ? [] : [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
     }
     const spare = remaining - pace;
     const buffer = isSonam ? Math.ceil(Math.max(pace * 0.3, 5)) : 0;
-    return [{ spare, spendable: spare - buffer }];
+    return [{ spare, spendable: spare - buffer, resetsAt }];
   });
+  const binding = measured.reduce<(typeof measured)[number] | undefined>(
+    (tightest, item) => (tightest && tightest.spendable <= item.spendable ? tightest : item),
+    undefined,
+  );
   return {
     spare: measured.length ? Math.min(...measured.map(({ spare }) => spare)) : 0,
-    spendable: measured.length ? Math.min(...measured.map(({ spendable }) => spendable)) : 0,
+    spendable: binding?.spendable ?? 0,
+    // Hours until the weekly window refills; spare left then is lost. A session-only reading
+    // is not expiring weekly capacity, so it gets no deadline.
+    hoursLeft:
+      weeklyOnly && binding && Number.isFinite(binding.resetsAt)
+        ? (binding.resetsAt - now) / 3_600_000
+        : null,
   };
+}
+
+// Spare under this many hours counts as this many, so a sliver about to refill does not
+// outrank real capacity.
+const MIN_HOURS_LEFT = 3;
+// Points that must be spent per hour to use the spare before it refills. Without a refill
+// time the spare is spread over a full week.
+function pointsPerHour(points: number | null, hoursLeft: number | null | undefined) {
+  return points === null ? null : points / Math.max(hoursLeft ?? 168, MIN_HOURS_LEFT);
 }
 
 // Weekly capacity relative to Sonam's Codex Pro 100 = 100, from published quota studies
@@ -195,13 +214,30 @@ export function modelAccountRecommendationCapacity(
         (!window.resetsAt || announcement <= Date.parse(window.resetsAt)),
     ) === true;
   if (provider.instanceId !== SONAM_CODEX_ACCOUNT) {
-    const { spare, spendable } = capacity ?? { spare: null, spendable: null };
-    return { spare, spendable, points: capacityPoints(provider, model, spendable), resetPriority };
+    const { spare, spendable, hoursLeft } = capacity ?? {
+      spare: null,
+      spendable: null,
+      hoursLeft: null,
+    };
+    const points = capacityPoints(provider, model, spendable);
+    return {
+      spare,
+      spendable,
+      points,
+      hoursLeft,
+      pointsPerHour: pointsPerHour(points, hoursLeft),
+      resetPriority,
+    };
   }
 
-  return fresh && capacity && capacity.spendable > 0
-    ? { ...capacity, points: capacityPoints(provider, model, capacity.spendable), resetPriority }
-    : null;
+  if (!fresh || !capacity || capacity.spendable <= 0) return null;
+  const points = capacityPoints(provider, model, capacity.spendable);
+  return {
+    ...capacity,
+    points,
+    pointsPerHour: pointsPerHour(points, capacity.hoursLeft),
+    resetPriority,
+  };
 }
 
 // Untouched windows are fallback capacity. Measurable spare budget ranks above them.

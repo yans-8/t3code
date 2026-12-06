@@ -167,6 +167,8 @@ import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { useVoiceConversation } from "../../speech/useVoiceConversation";
+import { useLiveVoice } from "../../speech/useLiveVoice";
+import { ComposerLiveVoiceButton } from "./ComposerLiveVoiceButton";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import { ComposerVoiceModeButton } from "./ComposerVoiceModeButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -2665,6 +2667,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     speech: speechInput,
     submit: () => submitComposerRef.current(),
   });
+  const liveVoice = useLiveVoice({
+    ownerKey: composerDraftTargetKey,
+    threadRef: routeThreadRef,
+    threadTitle: activeThread?.title ?? null,
+    busy: isSendBusy || phase === "running" || phase === "connecting",
+    // The composer's own send, so a running thread queues or steers as a typed message would.
+    sendToAgent: (text) => sendQuickReply(text),
+  });
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     const running = phase === "running" || phase === "connecting";
@@ -4805,6 +4815,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           />
                         ) : null}
                       </>
+                    ) : null}
+                    {liveVoice.supported && !dictationTakesFooter && !hiddenThread ? (
+                      <ComposerLiveVoiceButton
+                        status={liveVoice.status}
+                        muted={liveVoice.muted}
+                        costUsd={liveVoice.costUsd}
+                        liveSeconds={liveVoice.liveSeconds}
+                        billedTo={liveVoice.billedTo}
+                        disabled={voiceConversation.enabled}
+                        onStart={liveVoice.start}
+                        onStop={liveVoice.stop}
+                        onToggleMute={liveVoice.toggleMute}
+                      />
                     ) : null}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}

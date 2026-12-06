@@ -54,6 +54,7 @@ export * from "./conversationSearch.ts";
 export * from "./linkPreview.ts";
 export * from "./voiceReading.ts";
 export * from "./hostClientSettings.ts";
+export * from "./voiceLive.ts";
 export * from "./ntfy.ts";
 export * from "./threadTags.ts";
 export * from "./sessionLanes.ts";

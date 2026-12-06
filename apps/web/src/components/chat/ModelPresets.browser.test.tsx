@@ -627,7 +627,7 @@ it.each([
         instanceId: claude,
         displayName: "Yan’s Claude",
         driver: ProviderDriverKind.make("claudeAgent"),
-        usageLimits: usage(claudeUsed, "session"),
+        usageLimits: usage(claudeUsed, "weekly"),
       },
     ]);
     const presets: ModelPreset[] = [
