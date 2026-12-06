@@ -25,10 +25,10 @@ export function useFocusComposerOnThreadOpen(
             focusComposer();
             return;
           }
-          // Preserve focus placed by keyboard navigation or by an inline rename.
+          // Preserve focus placed by keyboard navigation, an inline rename, or the draft project picker trigger.
           if (
             document.activeElement?.matches(
-              '[data-sidebar-row] input, [data-sidebar-row][aria-current="page"]:focus-visible',
+              '[data-sidebar-row] input, [data-sidebar-row][aria-current="page"]:focus-visible, [data-draft-project-trigger]',
             )
           )
             return;

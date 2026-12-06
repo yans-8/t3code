@@ -1,40 +1,40 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings, NotificationSound } from "@t3tools/contracts/settings";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
-  off: msg("Off", { $context: "notification setting, no notifications or sound" }),
+  off: msg({ context: "notification setting, no notifications or sound" })`Off`,
   notifications: msg("Notifications only"),
   sound: msg("Sound only"),
   "notifications-and-sound": msg("Notifications with sound"),
-} satisfies Record<NotificationMode, string>;
+} satisfies Record<NotificationMode, string | Msg>;
 
 export const NOTIFICATION_SOUND_LABELS = {
-  classic: msg("Classic", { $context: "notification sound: the original recording" }),
-  rise: msg("Rise", { $context: "notification sound: three rising notes" }),
-  "rise-two": msg("Rise Two", { $context: "notification sound: two rising notes" }),
-  "rise-duo": msg("Rise Duo", { $context: "notification sound: two notes, a softer step up" }),
-  "rise-soft": msg("Rise Soft", { $context: "notification sound: lower, rounder rising notes" }),
-  "rise-slow": msg("Rise Slow", { $context: "notification sound: slow rising notes" }),
-  "rise-high": msg("Rise High", { $context: "notification sound: bright rising notes" }),
-  "rise-bloom": msg("Rise Bloom", {
-    $context: "notification sound: overlapping rising notes that swell",
-  }),
-  "rise-sparkle": msg("Rise Sparkle", {
-    $context: "notification sound: four rising notes ending an octave up",
-  }),
-  "rise-dream": msg("Rise Dream", {
-    $context: "notification sound: rising notes with a soft seventh",
-  }),
-  "rise-quick": msg("Rise Quick", { $context: "notification sound: four quick rising steps" }),
-  fall: msg("Fall", { $context: "notification sound: three falling notes" }),
-  doorbell: msg("Doorbell", { $context: "notification sound: two-tone doorbell" }),
-  none: msg("None", { $context: "notification sound: silent" }),
-} satisfies Record<NotificationSound, string>;
+  classic: msg({ context: "notification sound: the original recording" })`Classic`,
+  rise: msg({ context: "notification sound: three rising notes" })`Rise`,
+  "rise-two": msg({ context: "notification sound: two rising notes" })`Rise Two`,
+  "rise-duo": msg({ context: "notification sound: two notes, a softer step up" })`Rise Duo`,
+  "rise-soft": msg({ context: "notification sound: lower, rounder rising notes" })`Rise Soft`,
+  "rise-slow": msg({ context: "notification sound: slow rising notes" })`Rise Slow`,
+  "rise-high": msg({ context: "notification sound: bright rising notes" })`Rise High`,
+  "rise-bloom": msg({
+    context: "notification sound: overlapping rising notes that swell",
+  })`Rise Bloom`,
+  "rise-sparkle": msg({
+    context: "notification sound: four rising notes ending an octave up",
+  })`Rise Sparkle`,
+  "rise-dream": msg({
+    context: "notification sound: rising notes with a soft seventh",
+  })`Rise Dream`,
+  "rise-quick": msg({ context: "notification sound: four quick rising steps" })`Rise Quick`,
+  fall: msg({ context: "notification sound: three falling notes" })`Fall`,
+  doorbell: msg({ context: "notification sound: two-tone doorbell" })`Doorbell`,
+  none: msg({ context: "notification sound: silent" })`None`,
+} satisfies Record<NotificationSound, string | Msg>;
 
 export type NotificationSoundKind = "completion" | "input";
 

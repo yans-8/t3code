@@ -56,7 +56,7 @@ export function StuckForLabel(props: {
   const threshold = useClientSettings((settings) => settings.stuckThreadMinutes);
   const now = toServerClock(props.thread.environmentId, minuteTickMs(nowMinute));
   const minutes = stuckMinutes(props.stuck.lastEventAt, now, threshold);
-  return <>{gt("No progress for {minutes} min", { minutes })}</>;
+  return <>{gt`No progress for ${{ minutes }} min`}</>;
 }
 
 type SettleOutcome = "settled" | "replaced" | "timeout";
@@ -192,7 +192,7 @@ export function useStuckThreadBannerItem(
     title: <StuckForLabel thread={thread} stuck={stuck} />,
     description: (
       <>
-        {messages(msg("Last event at {time}", { time }))}
+        {messages(msg`Last event at ${{ time }}`)}
         {label ? <> · {label}</> : null}.{" "}
         {messages(msg("Restart stops the run and sends continue."))}
       </>
@@ -217,8 +217,8 @@ export function useStuckThreadBannerItem(
         onClick={() => void restart(thread, stuck.runId)}
       >
         {restarting
-          ? messages(msg("Restarting", { $context: "stuck thread restart in progress" }))
-          : messages(msg("Restart", { $context: "interrupt a stuck run and send continue" }))}
+          ? messages(msg({ context: "stuck thread restart in progress" })`Restarting`)
+          : messages(msg({ context: "interrupt a stuck run and send continue" })`Restart`)}
       </Button>
     ),
     dismissLabel: messages(msg("Dismiss for this run")),

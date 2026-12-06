@@ -102,7 +102,7 @@ function LinkPreviewCard({
     void ensureLocalApi()
       .shell.openExternal(entry.url)
       .catch(() => {
-        toastManager.add({ type: "error", title: gt("Could not open the source link") });
+        toastManager.add({ type: "error", title: gt`Could not open the source link` });
       });
   };
   return (
@@ -126,13 +126,13 @@ function LinkPreviewCard({
             ) : (
               <SharedTooltipTrigger
                 render={<span className="flex shrink-0 items-center" />}
-                label={entry.reason ?? gt("The preview could not be read.")}
+                label={entry.reason ?? gt`The preview could not be read.`}
               >
                 <CircleAlertIcon aria-hidden="true" className="size-3.5 text-secondary-label" />
               </SharedTooltipTrigger>
             )}
             <span className="shrink-0 text-secondary-label">
-              {entry.status === "loading" ? gt("Reading link…") : gt("Preview unavailable")}
+              {entry.status === "loading" ? gt`Reading link…` : gt`Preview unavailable`}
             </span>
             <span className="min-w-0 flex-1 truncate text-xs text-secondary-label">
               {entry.url}
@@ -153,13 +153,13 @@ function LinkPreviewCard({
         />
       ) : null}
       <SharedTooltipTrigger
-        label={gt("Open source link")}
+        label={gt`Open source link`}
         render={
           <Button
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label={gt("Open source link")}
+            aria-label={gt`Open source link`}
             onClick={openLink}
           >
             <ExternalLinkIcon />
@@ -172,7 +172,7 @@ function LinkPreviewCard({
           variant="ghost"
           size="icon-xs"
           onClick={onDismiss}
-          aria-label={gt("Remove link preview")}
+          aria-label={gt`Remove link preview`}
         >
           <XIcon />
         </Button>

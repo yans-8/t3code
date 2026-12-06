@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { XIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -19,33 +19,25 @@ export function ThreadReopenHandoff(props: {
   const waiting = [
     ...(handoff.approvals > 0
       ? [
-          gt("{count, plural, one {{count} approval} other {{count} approvals}}", {
-            count: handoff.approvals,
-          }),
+          gt`${plural({ count: handoff.approvals }, { one: part`${{ count: handoff.approvals }} approval`, other: part`${{ count: handoff.approvals }} approvals` })}`,
         ]
       : []),
     ...(handoff.questions > 0
       ? [
-          gt("{count, plural, one {{count} question} other {{count} questions}}", {
-            count: handoff.questions,
-          }),
+          gt`${plural({ count: handoff.questions }, { one: part`${{ count: handoff.questions }} question`, other: part`${{ count: handoff.questions }} questions` })}`,
         ]
       : []),
   ];
   const running = [
-    ...(handoff.running.run ? [gt("a run", { $context: "something still running" })] : []),
+    ...(handoff.running.run ? [gt({ context: "something still running" })`a run`] : []),
     ...(handoff.running.subagents > 0
       ? [
-          gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
-            count: handoff.running.subagents,
-          }),
+          gt`${plural({ count: handoff.running.subagents }, { one: part`${{ count: handoff.running.subagents }} subagent`, other: part`${{ count: handoff.running.subagents }} subagents` })}`,
         ]
       : []),
     ...(handoff.running.backgroundTasks > 0
       ? [
-          gt("{count, plural, one {{count} background task} other {{count} background tasks}}", {
-            count: handoff.running.backgroundTasks,
-          }),
+          gt`${plural({ count: handoff.running.backgroundTasks }, { one: part`${{ count: handoff.running.backgroundTasks }} background task`, other: part`${{ count: handoff.running.backgroundTasks }} background tasks` })}`,
         ]
       : []),
   ];
@@ -58,14 +50,14 @@ export function ThreadReopenHandoff(props: {
     <div className="chat-content-lane">
       <section
         data-chat-reopen-handoff="true"
-        aria-label={gt("Where this thread stands")}
+        aria-label={gt`Where this thread stands`}
         className="mx-auto flex w-full min-w-0 max-w-(--chat-content-max-width) items-start gap-2 px-1 pb-2"
       >
         <div className="min-w-0 flex-1 space-y-1 text-xs leading-relaxed">
           {previousResult && (
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="font-semibold">
-                {gt("Latest reply · {date}", { date: props.resultDate })}
+                {gt`Latest reply · ${{ date: props.resultDate }}`}
               </span>
               {props.replyAlreadyInView ? null : <span>{previousResult}</span>}
               {props.onOpenReply && (
@@ -74,7 +66,7 @@ export function ThreadReopenHandoff(props: {
                   variant="ghost-muted"
                   onClick={() => props.onOpenReply?.(previousResult)}
                 >
-                  {gt("View source")}
+                  {gt`View source`}
                 </Button>
               )}
             </div>
@@ -82,7 +74,7 @@ export function ThreadReopenHandoff(props: {
           {waiting.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
-                {gt("Waiting for you")}
+                {gt`Waiting for you`}
               </span>
               <span className="min-w-0 break-words">{waiting.join(" · ")}</span>
             </div>
@@ -90,12 +82,12 @@ export function ThreadReopenHandoff(props: {
           {handoff.next !== null && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
-                {gt("Next", { $context: "next step" })}
+                {gt({ context: "next step" })`Next`}
               </span>
               <span className="min-w-0 break-words">{handoff.next}</span>
               {props.onOpenReply ? (
                 <Button size="xs" variant="ghost-muted" onClick={() => props.onOpenReply?.()}>
-                  {gt("Open latest reply")}
+                  {gt`Open latest reply`}
                 </Button>
               ) : null}
             </div>
@@ -103,13 +95,13 @@ export function ThreadReopenHandoff(props: {
           {running.length > 0 && (
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <span className="rounded-full bg-info/15 px-2 py-0.5 text-xs font-semibold text-info-foreground">
-                {gt("Working", { $context: "work still in progress" })}
+                {gt({ context: "work still in progress" })`Working`}
               </span>
               <span className="min-w-0 break-words">{running.join(" · ")}</span>
             </div>
           )}
         </div>
-        <Button size="icon-xs" variant="ghost" aria-label={gt("Dismiss")} onClick={props.onDismiss}>
+        <Button size="icon-xs" variant="ghost" aria-label={gt`Dismiss`} onClick={props.onDismiss}>
           <XIcon />
         </Button>
       </section>

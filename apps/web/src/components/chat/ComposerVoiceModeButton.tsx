@@ -13,7 +13,7 @@ const keepFocus = (event: PointerEvent) => event.preventDefault();
 
 const STATUS_LABEL = {
   "opening-mic": msg("Opening microphone…"),
-  listening: msg("Listening", { $context: "voice conversation status" }),
+  listening: msg({ context: "voice conversation status" })`Listening`,
   transcribing: msg("Transcribing…"),
   working: msg("Waiting for reply"),
   speaking: msg("Reading reply"),
@@ -35,7 +35,7 @@ export function ComposerVoiceModeButton(props: {
     props.hidden || props.disabled || props.status !== "off",
   );
   if (props.status === "off") {
-    const optionsLabel = gt("More voice options");
+    const optionsLabel = gt`More voice options`;
     return (
       <Menu open={open} onOpenChange={setOpen}>
         <SharedTooltipTrigger
@@ -60,29 +60,29 @@ export function ComposerVoiceModeButton(props: {
         <MenuPopup side="top" align="end" {...composerMenuProps}>
           <MenuItem onClick={props.onToggle}>
             <AudioLinesIcon aria-hidden />
-            {gt("Start voice conversation")}
+            {gt`Start voice conversation`}
           </MenuItem>
         </MenuPopup>
       </Menu>
     );
   }
-  const label = gt("End voice conversation");
+  const label = gt`End voice conversation`;
   const status =
     props.status === "speaking" && !props.playbackStarted
-      ? gt("Preparing audio…")
+      ? gt`Preparing audio…`
       : m(STATUS_LABEL[props.status]);
 
   return (
     <>
       {props.status === "speaking" ? (
         <SharedTooltipTrigger
-          label={gt("Stop reading the reply")}
+          label={gt`Stop reading the reply`}
           render={
             <Button
               type="button"
               size="icon-sm"
               variant="ghost"
-              aria-label={gt("Stop reading the reply")}
+              aria-label={gt`Stop reading the reply`}
               onPointerDown={keepFocus}
               onClick={props.onSkipSpeaking}
               className="shrink-0"

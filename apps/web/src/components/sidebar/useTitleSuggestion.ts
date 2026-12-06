@@ -127,12 +127,12 @@ export function useTitleSuggestion(input: {
     suggestion === null
       ? null
       : suggestion.status === "ready"
-        ? gt("Rename to: {title}", { title: suggestion.title })
+        ? gt`Rename to: ${{ title: suggestion.title }}`
         : suggestion.status === "loading"
-          ? gt("Writing a new title…")
+          ? gt`Writing a new title…`
           : suggestion.status === "unchanged"
-            ? gt("The current title still fits")
-            : gt("Couldn't preview a title. Click to regenerate.");
+            ? gt`The current title still fits`
+            : gt`Couldn't preview a title. Click to regenerate.`;
 
   return { label, isApplying: applyingKey === key, preview, cancel, apply };
 }

@@ -32,7 +32,8 @@ import { useEnvironmentShellHasSnapshot } from "../../state/shell";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useNeedsYouQueue } from "../nextNeedsYou";
-import { resolveNeedsYouReason, resolveSidebarThreadStatus } from "../Sidebar.logic";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { resolveNeedsYouReason } from "../Sidebar.logic";
 import { NextNeedsYouButton } from "../chat/NextNeedsYouButton";
 import { ThreadCycle } from "../chat/useThreadCycle";
 import {
@@ -137,30 +138,30 @@ export function SessionModeView(props: {
     const shell = readThreadShell(lane.ref);
     const reason = shell === null ? null : resolveNeedsYouReason(shell);
     const attention = attentionByKey.get(lane.key);
-    const status = shell === null ? null : resolveSidebarThreadStatus(shell);
+    const status = shell === null ? null : resolveThreadListStatus(shell);
     return {
       key: lane.key,
-      title: shell?.title ?? gt("Lane"),
+      title: shell?.title ?? gt`Lane`,
       status:
         reason !== null
           ? messages(reason)
           : attention === "review"
-            ? gt("Ready to review")
+            ? gt`Ready to review`
             : attention === "quiet"
-              ? gt("No recent progress")
+              ? gt`No recent progress`
               : status === "working" || status === "preparing"
-                ? gt("Working")
+                ? gt`Working`
                 : status === "waiting"
-                  ? gt("Waiting")
+                  ? gt`Waiting`
                   : status === "failed"
-                    ? gt("Failed")
+                    ? gt`Failed`
                     : null,
       attention: attention !== undefined || reason !== null,
     };
   });
   const tabs = [
-    { key: coordinatorKey, title: gt("General"), status: null, attention: false },
-    { key: PLATE_TAB, title: gt("Plate"), status: null, attention: false },
+    { key: coordinatorKey, title: gt`General`, status: null, attention: false },
+    { key: PLATE_TAB, title: gt`Plate`, status: null, attention: false },
     ...laneTabs,
   ];
   const activeTabIndex = tabs.findIndex((tab) => tab.key === activePane);
@@ -228,7 +229,7 @@ export function SessionModeView(props: {
         type: "error",
         title,
         description:
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt("An error occurred."),
+          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`An error occurred.`,
       }),
     );
   };
@@ -238,7 +239,7 @@ export function SessionModeView(props: {
       input: { threadId: ref.threadId },
     });
     if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) reportFailure(gt("Could not close the lane"), result);
+      if (!isAtomCommandInterrupted(result)) reportFailure(gt`Could not close the lane`, result);
       return;
     }
     refreshArchivedThreadsForEnvironment(ref.environmentId);
@@ -248,13 +249,13 @@ export function SessionModeView(props: {
     const undo = closedLaneUndo(readThreadShell(lane.ref));
     toastManager.add({
       type: "info",
-      title: gt("Closed {title}", { title: lane.title }),
+      title: gt`Closed ${{ title: lane.title }}`,
       timeout: 5_000,
       ...(undo === null
         ? {}
         : {
             actionProps: {
-              children: gt("Undo"),
+              children: gt`Undo`,
               onClick: () => {
                 void (async () => {
                   const result =
@@ -262,7 +263,7 @@ export function SessionModeView(props: {
                       ? await unsettleThread(lane.ref)
                       : await unarchiveThread(lane.ref);
                   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                    reportFailure(gt("Could not reopen the lane"), result);
+                    reportFailure(gt`Could not reopen the lane`, result);
                   }
                 })();
               },
@@ -281,12 +282,10 @@ export function SessionModeView(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the user when a lane of this session closes, through the toast manager, which lives outside React
   useEffect(() => announceLanesThatLeft(trackedLanes), [trackedLanes]);
 
-  const laneCostLabel = gt(
-    "Items still on the plate cost nothing. Each open lane is one agent session: one opening turn that reads the item's prepared work, plus one turn per reply.",
-  );
+  const laneCostLabel = gt`Items still on the plate cost nothing. Each open lane is one agent session: one opening turn that reads the item's prepared work, plus one turn per reply.`;
   const sourceToggle = (
     <ToggleGroup
-      aria-label={gt("Lanes")}
+      aria-label={gt`Lanes`}
       className="shrink-0"
       value={[source]}
       onValueChange={(next) => {
@@ -312,7 +311,7 @@ export function SessionModeView(props: {
       className="ms-auto shrink-0"
       variant="ghost"
       size="xs"
-      aria-label={gt("Start fresh Atlas session")}
+      aria-label={gt`Start fresh Atlas session`}
       onClick={() => void startFreshAtlasSession(router, coordinatorRef)}
     >
       <RotateCcwIcon />
@@ -430,7 +429,7 @@ export function SessionModeView(props: {
         <div
           ref={tabListRef}
           role="tablist"
-          aria-label={gt("Session lanes")}
+          aria-label={gt`Session lanes`}
           aria-orientation={verticalTabs ? "vertical" : "horizontal"}
           className="flex min-w-0 shrink-0 gap-1 overflow-x-auto border-b px-2 py-1.5 md:w-48 md:flex-col md:overflow-hidden md:border-e md:border-b-0 lg:w-60"
         >
@@ -440,7 +439,7 @@ export function SessionModeView(props: {
           <div className="flex gap-1 md:min-h-0 md:flex-col md:overflow-y-auto">
             {source === "needs-you" && reviewQueue.incoming > 0 && (
               <Button size="xs" variant="ghost-muted" onClick={reviewQueue.reveal}>
-                {gt("Show {count} new", { count: reviewQueue.incoming })}
+                {gt`Show ${{ count: reviewQueue.incoming }} new`}
               </Button>
             )}
             {tabButtons.slice(2)}

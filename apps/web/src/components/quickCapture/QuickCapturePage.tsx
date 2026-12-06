@@ -130,7 +130,7 @@ export function QuickCapturePage() {
       <select
         className="min-w-0 max-w-[55%] truncate bg-background"
         disabled={locked}
-        aria-label={gt("Quick capture destination")}
+        aria-label={gt`Quick capture destination`}
         value={target ? quickCaptureTargetKey(target) : ""}
         onChange={(event) => {
           const option = [...options.projects, ...options.threads].find(
@@ -143,15 +143,15 @@ export function QuickCapturePage() {
         }}
       >
         <option value="" disabled>
-          {gt("Choose destination")}
+          {gt`Choose destination`}
         </option>
         {target &&
           ![...options.projects, ...options.threads].some(
             (option) => option.key === quickCaptureTargetKey(target),
-          ) && <option value={quickCaptureTargetKey(target)}>{gt("Saved destination")}</option>}
+          ) && <option value={quickCaptureTargetKey(target)}>{gt`Saved destination`}</option>}
         {options.projects.map((option) => (
           <option key={option.key} value={option.key}>
-            {gt("New thread in {name}", { name: option.title })}
+            {gt`New thread in ${{ name: option.title }}`}
           </option>
         ))}
         {options.threads.map((option) => (
@@ -164,7 +164,7 @@ export function QuickCapturePage() {
         <button
           type="button"
           disabled={locked}
-          aria-label={gt("Remove source link")}
+          aria-label={gt`Remove source link`}
           className="min-w-0 truncate rounded bg-muted px-2 py-0.5"
           onClick={() => {
             setSource("");
@@ -324,9 +324,7 @@ function QuickCaptureEditor({
         setStatus({
           kind: "error",
           message: m(
-            msg("No provider is ready to start a thread in {project}.", {
-              project: destinationProject.title,
-            }),
+            msg`No provider is ready to start a thread in ${{ project: destinationProject.title }}.`,
           ),
         });
         return;
@@ -386,19 +384,17 @@ function QuickCaptureEditor({
 
   const statusText =
     status.kind === "sending"
-      ? gt("Sending…")
+      ? gt`Sending…`
       : status.kind === "sent"
-        ? gt("Sent to {name}", { name: status.name })
+        ? gt`Sent to ${{ name: status.name }}`
         : status.kind === "error"
           ? status.message
           : unknownEnvironment || destination.kind === "missing"
             ? messages(MISSING_DESTINATION_MESSAGE)
             : offline
-              ? gt("{name} is offline. Your capture is kept as a draft.", {
-                  name: environment?.label ?? gt("The destination"),
-                })
+              ? gt`${{ name: environment?.label ?? gt`The destination` }} is offline. Your capture is kept as a draft.`
               : !loaded
-                ? gt("Connecting…")
+                ? gt`Connecting…`
                 : null;
 
   return (
@@ -420,7 +416,7 @@ function QuickCaptureEditor({
           locked={locked}
           canSend={canSend}
           destination={targetControl(locked)}
-          submitLabel={target.kind === "project" ? gt("Start in background") : gt("Send")}
+          submitLabel={target.kind === "project" ? gt`Start in background` : gt`Send`}
           onSubmit={() => speech.submitAfterDictation((latest) => void send(latest))}
           status={statusText}
           statusTone={
@@ -481,8 +477,8 @@ function QuickCaptureSurface({
         autoFocus
         value={text}
         readOnly={locked || speech?.freezesEditor === true}
-        placeholder={gt("Capture a thought…")}
-        aria-label={gt("Quick capture")}
+        placeholder={gt`Capture a thought…`}
+        aria-label={gt`Quick capture`}
         className="min-h-0 flex-1 resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
         onChange={(event) => onTextChange(event.target.value)}
         onKeyDown={(event) => {
@@ -512,7 +508,7 @@ function QuickCaptureSurface({
           disabled={locked || !canSend || (!dictating && text.trim() === "")}
           onClick={onSubmit}
         >
-          {submitLabel ?? gt("Send")}
+          {submitLabel ?? gt`Send`}
         </Button>
       </div>
     </div>

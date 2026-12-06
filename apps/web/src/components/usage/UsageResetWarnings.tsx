@@ -41,7 +41,7 @@ export function UsageResetWarnings({ deadlines }: { deadlines: readonly UsageRes
   const upcoming = deadlines.filter(({ at }) => at > now && at - now <= RESET_WARNING_WINDOW);
   if (upcoming.length === 0) return null;
   return (
-    <div className="space-y-2" role="group" aria-label={gt("Upcoming usage resets")}>
+    <div className="space-y-2" role="group" aria-label={gt`Upcoming usage resets`}>
       {upcoming.map((deadline) => (
         <Alert
           key={deadline.key}

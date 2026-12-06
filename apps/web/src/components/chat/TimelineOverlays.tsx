@@ -88,14 +88,14 @@ export function TimelineScrollControls(props: {
   readonly onScrollToEnd: () => void;
 }) {
   const gt = useGT();
-  const lockLabel = props.locked ? gt("Unlock scroll position") : gt("Lock scroll position");
+  const lockLabel = props.locked ? gt`Unlock scroll position` : gt`Lock scroll position`;
   const shortcut = props.lockShortcutLabel;
   const lockTooltip =
     shortcut === null
       ? lockLabel
       : props.locked
-        ? gt("Unlock scroll position ({shortcut})", { shortcut })
-        : gt("Lock scroll position ({shortcut})", { shortcut });
+        ? gt`Unlock scroll position (${{ shortcut }})`
+        : gt`Lock scroll position (${{ shortcut }})`;
   const showScrollToEnd = props.showScrollToEnd || props.locked || props.newReply;
   return (
     <div

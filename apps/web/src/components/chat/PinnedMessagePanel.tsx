@@ -48,9 +48,9 @@ export function PinnedMessagePanel(props: {
             <PinOffIcon />
           </EmptyMedia>
           <EmptyHeader>
-            <EmptyTitle>{gt("Pinned reply unavailable")}</EmptyTitle>
+            <EmptyTitle>{gt`Pinned reply unavailable`}</EmptyTitle>
             <EmptyDescription>
-              {gt("This reply is no longer in the thread. It may have been reverted or removed.")}
+              {gt`This reply is no longer in the thread. It may have been reverted or removed.`}
             </EmptyDescription>
           </EmptyHeader>
           <Button type="button" size="sm" variant="outline" onClick={unpin}>

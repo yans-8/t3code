@@ -13,7 +13,7 @@ export function NextNeedsYouButton({ threadKey }: { threadKey: string }) {
   const count = useNextNeedsYouCount(threadKey);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   if (count === 0) return null;
-  const label = gt("Next thread that needs you ({count})", { count });
+  const label = gt`Next thread that needs you (${{ count }})`;
   const shortcutLabel = shortcutLabelForCommand(keybindings, "thread.nextNeedsYou");
   return (
     <SharedTooltipTrigger
@@ -34,7 +34,7 @@ export function NextNeedsYouButton({ threadKey }: { threadKey: string }) {
       }
       side="bottom"
     >
-      {gt("Next · {count}", { count, $context: "button: open the next thread that needs you" })}
+      {gt({ context: "button: open the next thread that needs you" })`Next · ${{ count }}`}
     </SharedTooltipTrigger>
   );
 }

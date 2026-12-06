@@ -152,8 +152,8 @@ export function usageResetMessage(
 ) {
   const minutes = Math.ceil((deadline.at - now) / RESET_MINUTE);
   if (deadline.kind === "expiry") {
-    return resolve(msg("Banked reset expires in {minutes} min", { minutes }));
+    return resolve(msg`Banked reset expires in ${{ minutes }} min`);
   }
-  if (deadline.kind === "global") return resolve(msg("Global reset in {minutes} min", { minutes }));
-  return resolve(msg("Quota refills in {minutes} min", { minutes }));
+  if (deadline.kind === "global") return resolve(msg`Global reset in ${{ minutes }} min`);
+  return resolve(msg`Quota refills in ${{ minutes }} min`);
 }

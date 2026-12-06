@@ -168,14 +168,14 @@ export function useCommandPaletteConversationSearch(input: {
         continue;
       }
       const message = isAtomCommandInterrupted(response)
-        ? gt("The search was interrupted.")
+        ? gt`The search was interrupted.`
         : (thrownErrorMessage(squashAtomCommandFailure(response), m) ??
-          gt("The search could not be run."));
+          gt`The search could not be run.`);
       failures.push({
         environmentId: environment.environmentId,
         message:
           searchable.length > 1
-            ? gt("{environment}: {message}", { environment: environment.label, message })
+            ? gt`${{ environment: environment.label }}: ${{ message }}`
             : message,
       });
     }
@@ -189,7 +189,7 @@ export function useCommandPaletteConversationSearch(input: {
     if (url === null) {
       if (id === null) return;
       await writeTextToClipboard(id);
-      toastManager.add({ type: "success", title: gt("Copied the conversation's ID") });
+      toastManager.add({ type: "success", title: gt`Copied the conversation's ID` });
       return;
     }
     const threadLink = parseThreadLinkHref(url);
@@ -199,8 +199,8 @@ export function useCommandPaletteConversationSearch(input: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Thread unavailable"),
-            description: gt("That thread is on an environment this app is not connected to."),
+            title: gt`Thread unavailable`,
+            description: gt`That thread is on an environment this app is not connected to.`,
           }),
         );
         return;
@@ -239,8 +239,8 @@ export function useCommandPaletteConversationSearch(input: {
     await writeTextToClipboard(url);
     toastManager.add({
       type: "info",
-      title: gt("Copied the link"),
-      description: gt("T3 Code cannot open this kind of link, so it is on your clipboard."),
+      title: gt`Copied the link`,
+      description: gt`T3 Code cannot open this kind of link, so it is on your clipboard.`,
     });
   };
 
@@ -257,7 +257,7 @@ export function useCommandPaletteConversationSearch(input: {
   const entryItem: CommandPaletteSubmenuItem = {
     kind: "submenu",
     value: "action:search-conversations",
-    title: gt("Search all conversations"),
+    title: gt`Search all conversations`,
     searchTerms: [
       "search all conversations",
       "past conversations",
@@ -276,7 +276,7 @@ export function useCommandPaletteConversationSearch(input: {
       ? {
           kind: "action",
           value: "action:search-conversations-for-query",
-          title: gt("Search all conversations for “{query}”", { query: rootQuery }),
+          title: gt`Search all conversations for “${{ query: rootQuery }}”`,
           searchTerms: [],
           icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
           keepOpen: true,
@@ -301,10 +301,10 @@ export function useCommandPaletteConversationSearch(input: {
       kind: "action",
       value: "conversation-search:run",
       title: pending
-        ? gt("Searching all conversations for “{query}”…", { query })
+        ? gt`Searching all conversations for “${{ query }}”…`
         : retry
-          ? gt("Retry search for “{query}”", { query })
-          : gt("Search all conversations for “{query}”", { query }),
+          ? gt`Retry search for “${{ query }}”`
+          : gt`Search all conversations for “${{ query }}”`,
       searchTerms: [],
       icon: pending ? (
         <Spinner size="md" tone="muted" aria-hidden />
@@ -336,7 +336,7 @@ export function useCommandPaletteConversationSearch(input: {
   if (entries.length > 0 && run !== null) {
     groups.push({
       value: "conversation-search:results",
-      label: gt("Conversations"),
+      label: gt`Conversations`,
       items: entries.map((entry, index): CommandPaletteActionItem => {
         const { result } = entry;
         const isThread = result.url !== null && parseThreadLinkHref(result.url) !== null;
@@ -376,7 +376,7 @@ export function useCommandPaletteConversationSearch(input: {
 
   const emptyStateMessage =
     query.length < 2
-      ? gt("Type what to look for, then press Enter to search every conversation.")
+      ? gt`Type what to look for, then press Enter to search every conversation.`
       : null;
   const noResults =
     showsCurrentQuery && !run.pending && run.entries.length === 0 && run.failures.length === 0;
@@ -394,7 +394,7 @@ export function useCommandPaletteConversationSearch(input: {
               {
                 kind: "action",
                 value: "conversation-search:none",
-                title: gt("No conversations found"),
+                title: gt`No conversations found`,
                 searchTerms: [],
                 icon: <HistoryIcon className={ITEM_ICON_CLASS} />,
                 disabled: true,

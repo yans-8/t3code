@@ -62,16 +62,14 @@ function NtfyEnabledRow() {
       serverScoped
       settingKeys={["ntfyEnabled"]}
       {...setting("ntfy-alerts")}
-      description={gt(
-        "This machine posts an alert to an ntfy topic when a thread needs you or finishes. Install the free ntfy app on your phone and subscribe to the topic below. Alerts carry the thread title and the reason, never message content.",
-      )}
+      description={gt`This machine posts an alert to an ntfy topic when a thread needs you or finishes. Install the free ntfy app on your phone and subscribe to the topic below. Alerts carry the thread title and the reason, never message content.`}
       control={
         <Switch
           checked={enabled}
           onCheckedChange={(checked) => {
             updateSettings({ ntfyEnabled: Boolean(checked) });
           }}
-          aria-label={gt("Phone alerts through ntfy")}
+          aria-label={gt`Phone alerts through ntfy`}
         />
       }
     />
@@ -104,18 +102,14 @@ function NtfyTopicRow({ environmentId }: { readonly environmentId: EnvironmentId
     <SettingsRow
       serverScoped
       settingKeys={["ntfyTopic"]}
-      title={gt("ntfy topic")}
+      title={gt`ntfy topic`}
       description={
         problem ??
         (topic.length === 0
-          ? gt("Generate a topic, then subscribe to it in the ntfy app.")
+          ? gt`Generate a topic, then subscribe to it in the ntfy app.`
           : tooShort
-            ? gt("Use at least {count} characters so nobody can guess the topic.", {
-                count: MIN_NTFY_TOPIC_LENGTH,
-              })
-            : gt(
-                "Anyone who knows this topic can read the alerts, so keep it secret. Subscribe to it in the ntfy app.",
-              ))
+            ? gt`Use at least ${{ count: MIN_NTFY_TOPIC_LENGTH }} characters so nobody can guess the topic.`
+            : gt`Anyone who knows this topic can read the alerts, so keep it secret. Subscribe to it in the ntfy app.`)
       }
       control={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -124,10 +118,10 @@ function NtfyTopicRow({ environmentId }: { readonly environmentId: EnvironmentId
             className="w-full sm:w-72"
             value={topic}
             onCommit={(next) => updateSettings({ ntfyTopic: next.trim() })}
-            placeholder={gt("No topic")}
+            placeholder={gt`No topic`}
             spellCheck={false}
             autoComplete="off"
-            aria-label={gt("ntfy topic")}
+            aria-label={gt`ntfy topic`}
           />
           <Button
             size="xs"
@@ -137,7 +131,7 @@ function NtfyTopicRow({ environmentId }: { readonly environmentId: EnvironmentId
               updateSettings({ ntfyTopic: generateNtfyTopic() });
             }}
           >
-            {topic.length === 0 ? gt("Generate") : gt("New topic")}
+            {topic.length === 0 ? gt`Generate` : gt`New topic`}
           </Button>
           {environmentId !== null && topic.length >= MIN_NTFY_TOPIC_LENGTH ? (
             <Button
@@ -151,12 +145,12 @@ function NtfyTopicRow({ environmentId }: { readonly environmentId: EnvironmentId
                   setBusy(false);
                   setProblem(failure);
                   if (failure === null) {
-                    toastManager.add({ type: "success", title: gt("Test alert sent") });
+                    toastManager.add({ type: "success", title: gt`Test alert sent` });
                   }
                 });
               }}
             >
-              {gt("Send test")}
+              {gt`Send test`}
             </Button>
           ) : null}
         </div>
@@ -173,10 +167,8 @@ function NtfyServerRow() {
     <SettingsRow
       serverScoped
       settingKeys={["ntfyServerUrl"]}
-      title={gt("ntfy server")}
-      description={gt(
-        "ntfy.sh is a free public server run by a third party. A self-hosted ntfy server works too.",
-      )}
+      title={gt`ntfy server`}
+      description={gt`ntfy.sh is a free public server run by a third party. A self-hosted ntfy server works too.`}
       control={
         <DraftInput
           size="sm"
@@ -188,7 +180,7 @@ function NtfyServerRow() {
           placeholder={DEFAULT_NTFY_SERVER_URL}
           spellCheck={false}
           inputMode="url"
-          aria-label={gt("ntfy server URL")}
+          aria-label={gt`ntfy server URL`}
         />
       }
     />
@@ -201,16 +193,16 @@ function NtfyToggleRow({ settingKey }: { readonly settingKey: NtfyToggleKey }) {
   const updateSettings = useUpdateScopedSettings();
   const copy = {
     ntfyNeedsYou: {
-      title: gt("Alert when a thread needs you"),
-      description: gt("An approval or a question is waiting."),
+      title: gt`Alert when a thread needs you`,
+      description: gt`An approval or a question is waiting.`,
     },
     ntfyFinished: {
-      title: gt("Alert when a thread finishes"),
-      description: gt("A run completed. Snoozed threads stay quiet."),
+      title: gt`Alert when a thread finishes`,
+      description: gt`A run completed. Snoozed threads stay quiet.`,
     },
     ntfyGenericText: {
-      title: gt("Hide thread titles"),
-      description: gt('Send "A thread needs you" or "A thread finished" instead of the title.'),
+      title: gt`Hide thread titles`,
+      description: gt`Send "A thread needs you" or "A thread finished" instead of the title.`,
     },
   }[settingKey];
   return (

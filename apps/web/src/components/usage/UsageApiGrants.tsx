@@ -1,5 +1,5 @@
 import { apiGrantBar, type ApiGrantRow } from "@t3tools/shared/apiGrants";
-import { T, useGT } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { ensureLocalApi } from "../../localApi";
@@ -25,7 +25,7 @@ export function UsageApiGrants({ now }: { readonly now: number }) {
   const largestUsd = Math.max(0, ...grants.map((grant) => grant.totalUsd ?? 0));
 
   return (
-    <section aria-label={gt("ChatGPT Pro API credits")}>
+    <section aria-label={gt`ChatGPT Pro API credits`}>
       <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5">
         <h2 className="text-sm font-medium">
           <T>ChatGPT Pro API credits</T>
@@ -85,14 +85,14 @@ function GrantRow({
         <span className="font-medium">{label}</span>
         <span className="font-semibold tabular-nums">
           {remainingUsd === null
-            ? gt("Balance unverified")
-            : gt("{amount} left", { amount: dollars.format(remainingUsd) })}
+            ? gt`Balance unverified`
+            : gt`${{ amount: dollars.format(remainingUsd) }} left`}
         </span>
         {failure ? (
           <span role="status" className="basis-full text-warning-foreground">
             {failure === "sign-in"
-              ? gt("Sign in to OpenAI in {browser}", { browser: "T3" })
-              : gt("Could not verify the balance in {browser}", { browser: "T3" })}
+              ? gt`Sign in to OpenAI in ${{ browser: "T3" }}`
+              : gt`Could not verify the balance in ${{ browser: "T3" }}`}
             {window.desktopBridge?.refreshDiaApiGrant ? (
               <Button
                 variant="ghost-muted"
@@ -117,7 +117,7 @@ function GrantRow({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={remaining}
-              aria-label={gt("{label} API credit remaining", { label })}
+              aria-label={gt`${{ label }} API credit remaining`}
               className="relative h-6 min-w-0 rounded-md bg-muted"
               style={{ ...paceMark?.gappedTrack, width: trackWidth }}
             >
@@ -139,18 +139,18 @@ function GrantRow({
             </div>
           )}
           <BarMeta
-            when={endsAt === null ? null : gt("Ends {date}", { date: grantDate.format(endsAt) })}
+            when={endsAt === null ? null : gt`Ends ${{ date: grantDate.format(endsAt) }}`}
             countdown={
               days === null
                 ? null
                 : days > 0
-                  ? gt("{days, plural, one {{days} day left} other {{days} days left}}", { days })
-                  : gt("Ended")
+                  ? gt`${plural({ days: days }, { one: part`${{ days: days }} day left`, other: part`${{ days: days }} days left` })}`
+                  : gt`Ended`
             }
           >
             {totalUsd !== null ? (
               <span className="text-muted-foreground">
-                {gt("of {amount}", { amount: dollars.format(totalUsd) })}
+                {gt`of ${{ amount: dollars.format(totalUsd) }}`}
               </span>
             ) : null}
             {checkedAt !== null ? (
@@ -159,9 +159,7 @@ function GrantRow({
                   stale ? "font-medium text-warning-foreground" : "text-muted-foreground",
                 )}
               >
-                {gt("As of {when}", {
-                  when: limitWhen(new Date(checkedAt).toISOString(), now, timestampFormat),
-                })}
+                {gt`As of ${{ when: limitWhen(new Date(checkedAt).toISOString(), now, timestampFormat) }}`}
               </span>
             ) : null}
           </BarMeta>
@@ -169,14 +167,7 @@ function GrantRow({
       </div>
       {projection ? (
         <p className="text-xs font-medium text-warning-foreground sm:col-start-2">
-          {gt(
-            "Behind pace: about {unused} will go unused at {rate} a day. Using it all takes {needed} a day.",
-            {
-              unused: dollars.format(projection.unusedUsd),
-              rate: dollars.format(projection.perDayUsd),
-              needed: dollars.format(projection.neededPerDayUsd),
-            },
-          )}
+          {gt`Behind pace: about ${{ unused: dollars.format(projection.unusedUsd) }} will go unused at ${{ rate: dollars.format(projection.perDayUsd) }} a day. Using it all takes ${{ needed: dollars.format(projection.neededPerDayUsd) }} a day.`}
         </p>
       ) : null}
     </div>

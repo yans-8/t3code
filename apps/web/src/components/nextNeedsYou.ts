@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
@@ -21,13 +23,7 @@ import {
   sessionCoordinatorRefFromParams,
 } from "./sessionMode/sessionModeNavigation";
 import { readOpenThreadKey } from "./BackgroundThreadAnnouncer";
-import {
-  filterSidebarV2VisibleThreads,
-  firstValidTimestampMs,
-  hasUnseenCompletion,
-  resolveNeedsYouReason,
-  resolveThreadLastVisitedAt,
-} from "./Sidebar.logic";
+import { resolveNeedsYouReason, resolveThreadLastVisitedAt } from "./Sidebar.logic";
 import { toastManager } from "./ui/toast";
 
 export const NEEDS_YOU_KINDS = ["decision", "review", "quiet"] as const;
@@ -44,6 +40,15 @@ export interface NeedsYouEntry {
 
 type NeedsYouThread = Parameters<typeof resolveNeedsYouReason>[0] &
   Pick<EnvironmentThreadShell, "updatedAt">;
+
+function firstValidTimestampMs(...candidates: ReadonlyArray<string | null | undefined>): number {
+  for (const candidate of candidates) {
+    if (candidate == null) continue;
+    const parsed = Date.parse(candidate);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return 0;
+}
 
 /** Its open request's start, else its last activity: guest messages, plans and subagents carry no time. */
 export function needsYouSinceMs(thread: NeedsYouThread): number {
@@ -117,11 +122,10 @@ function listNeedsYouThreads(
 ): NeedsYouEntry[] {
   const entries: NeedsYouEntry[] = [];
   const localVisits = useUiStateStore.getState().threadLastVisitedAtById;
-  for (const thread of filterSidebarV2VisibleThreads(
-    threads,
+  for (const thread of filterVisibleThreadListThreads(threads, {
     scopedProjectKeys,
     delegatedUnderParent,
-  )) {
+  })) {
     if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     const key = scopedThreadKey(ref);

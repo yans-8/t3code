@@ -58,12 +58,12 @@ export function ThreadActivityIndicators({
   return (
     <span className="inline-flex shrink-0 items-center gap-1">
       {computer ? (
-        <span role="img" aria-label={gt("Computer Use active")}>
+        <span role="img" aria-label={gt`Computer Use active`}>
           <ActivityIcon activity="computer" />
         </span>
       ) : null}
       {audio ? (
-        <span role="img" aria-label={gt("Audio playing")}>
+        <span role="img" aria-label={gt`Audio playing`}>
           <ActivityIcon activity="audio" />
         </span>
       ) : null}
@@ -108,10 +108,10 @@ export function ThreadActivityShortcuts() {
       ({ ref }) => router.buildLocation(location(ref)).pathname === path,
     );
     const next = candidates[(currentIndex + 1) % candidates.length]!;
-    const label = activity === "computer" ? gt("Computer Use active") : gt("Audio playing");
+    const label = activity === "computer" ? gt`Computer Use active` : gt`Audio playing`;
     const destination = next.title
-      ? gt("{activity} · Open {thread}", { activity: label, thread: next.title })
-      : gt("{activity} · Open thread", { activity: label });
+      ? gt`${{ activity: label }} · Open ${{ thread: next.title }}`
+      : gt`${{ activity: label }} · Open thread`;
     return (
       <SidebarHeaderIconButton
         key={activity}

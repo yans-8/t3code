@@ -26,7 +26,7 @@ export function useCommandPaletteModelPresetItems(input: {
       kind: "action",
       value: `action:model-preset:${preset.id}`,
       searchTerms: ["preset", "model", "use", preset.name, state.summary],
-      title: gt("Use preset: {name}", { name: preset.name }),
+      title: gt`Use preset: ${{ name: preset.name }}`,
       description: state.kind === "ready" ? state.summary : state.reason,
       icon: <BookmarkIcon className={ITEM_ICON_CLASS} />,
       ...(state.kind === "ready" ? {} : { disabled: true }),

@@ -38,7 +38,7 @@ function QuickReplyButton({
       type="button"
       size={predicted ? "sm-multiline" : "xs"}
       variant={predicted ? "ghost-muted-inset" : "ghost-muted"}
-      aria-label={predicted ? gt("Insert suggested reply: {reply}", { reply: text }) : undefined}
+      aria-label={predicted ? gt`Insert suggested reply: ${{ reply: text }}` : undefined}
       className={predicted ? "min-w-0 max-w-full shrink" : undefined}
       // Keeps focus in the composer; keyboard users still reach the buttons with Tab.
       onPointerDown={(event) => {
@@ -100,7 +100,7 @@ export function ComposerQuickReplies({
   return (
     <div
       role="group"
-      aria-label={gt("Quick replies")}
+      aria-label={gt`Quick replies`}
       data-chat-composer-quick-replies="true"
       className="group/quick-replies mx-2 mb-0.5 flex min-w-0 items-start gap-1 px-1"
     >
@@ -124,13 +124,13 @@ export function ComposerQuickReplies({
                   <Button
                     size="xs"
                     variant="ghost-muted"
-                    aria-label={gt("Suggested reply shortcuts")}
+                    aria-label={gt`Suggested reply shortcuts`}
                   />
                 }
-                label={gt("Tab to insert · Esc to dismiss")}
+                label={gt`Tab to insert · Esc to dismiss`}
               >
-                <kbd className="font-sans text-[10px] text-muted-foreground">
-                  {gt("Tab", { $context: "keyboard key" })}
+                <kbd className="font-sans text-3xs text-muted-foreground">
+                  {gt({ context: "keyboard key" })`Tab`}
                 </kbd>
               </SharedTooltipTrigger>
             </div>
@@ -139,7 +139,7 @@ export function ComposerQuickReplies({
             <Button
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt("Dismiss suggested reply")}
+              aria-label={gt`Dismiss suggested reply`}
               onClick={onDismiss}
             >
               <XIcon aria-hidden />
@@ -183,5 +183,5 @@ export function AutoContinueCountdown({
       if (ticked) abandoned();
     };
   }, [elapsed, abandoned]);
-  return <span>{gt("Continuing in {seconds} s", { seconds: remaining })}</span>;
+  return <span>{gt`Continuing in ${{ seconds: remaining }} s`}</span>;
 }

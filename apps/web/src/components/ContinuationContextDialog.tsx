@@ -82,10 +82,8 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
                       )
                     }
                   >
-                    <SelectTrigger
-                      aria-label={gt("Project for update {number}", { number: index + 1 })}
-                    >
-                      <SelectValue>{selected?.title ?? gt("Choose a project")}</SelectValue>
+                    <SelectTrigger aria-label={gt`Project for update ${{ number: index + 1 }}`}>
+                      <SelectValue>{selected?.title ?? gt`Choose a project`}</SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
                       {review.destinations.map((destination) => (

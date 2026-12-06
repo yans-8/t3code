@@ -27,8 +27,8 @@ export function ReadAloudButton({
   const gt = useGT();
   const key = readingKeyForReply(threadRef, itemId);
   const paused = useReadingPause(key);
-  const pauseLabel = paused ? gt("Resume reading") : gt("Pause reading");
-  const label = reading ? gt("Stop reading") : gt("Read aloud");
+  const pauseLabel = paused ? gt`Resume reading` : gt`Pause reading`;
+  const label = reading ? gt`Stop reading` : gt`Read aloud`;
   const Icon = reading ? SquareIcon : Volume2Icon;
   return (
     <>

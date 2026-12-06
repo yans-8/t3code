@@ -1,18 +1,13 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
-import {
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  type KeyboardEventHandler,
-  type MouseEvent as ReactMouseEvent,
-} from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { useGT } from "gt-react";
 
 import { normalizeMarkdownFragmentId } from "~/components/chat/markdownFragments";
 import { Spinner } from "~/components/ui/spinner";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
+import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, previewPositionKey } from "./previewPosition";
 import {
   buildMarkdownFootnotesSection,
@@ -122,7 +117,6 @@ export function ChunkedMarkdown(props: {
   readonly relativePath: string;
   readonly threadRef: ScopedThreadRef;
   readonly workspaceMutationId: string | null;
-  readonly onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   readonly reader?: boolean;
   readonly outlineOpen?: boolean;
   readonly sourceLine?: number | undefined;
@@ -266,9 +260,12 @@ export function ChunkedMarkdown(props: {
       });
   };
 
-  const extraData = props.footnotes
-    ? `${props.definitions}\0${props.footnotes.stubs}\0${props.footnotes.definitions}\0${props.footnotes.chunkRefs.map((refs) => refs.join(",")).join("|")}`
-    : props.definitions;
+  // Rows re-render only when this changes; a new workspace revision re-mints their images.
+  const extraData = `${props.workspaceMutationId ?? ""}\0${
+    props.footnotes
+      ? `${props.definitions}\0${props.footnotes.stubs}\0${props.footnotes.definitions}\0${props.footnotes.chunkRefs.map((refs) => refs.join(",")).join("|")}`
+      : props.definitions
+  }`;
 
   return (
     <div
@@ -278,7 +275,7 @@ export function ChunkedMarkdown(props: {
       data-file-markdown-reader={props.reader ? "" : undefined}
       className="flex min-h-0 flex-1 flex-col outline-none"
       onClickCapture={handleFragmentClickCapture}
-      onKeyDown={props.onKeyDown}
+      onKeyDown={selectRenderedContentOnSelectAll}
       onCopy={(event) => {
         // Select All only reaches rendered pieces; copying all of it copies the whole file.
         const list = event.currentTarget.firstElementChild;
@@ -302,11 +299,11 @@ export function ChunkedMarkdown(props: {
     >
       {outline ? (
         <nav
-          aria-label={gt("Document outline")}
+          aria-label={gt`Document outline`}
           className="max-h-52 shrink-0 overflow-y-auto border-b px-3 py-2"
         >
           {outline.length === 0 ? (
-            <p className="px-2 text-sm text-muted-foreground">{gt("No headings")}</p>
+            <p className="px-2 text-sm text-muted-foreground">{gt`No headings`}</p>
           ) : (
             outline.map((heading) => (
               <button
@@ -316,7 +313,7 @@ export function ChunkedMarkdown(props: {
                 style={{ paddingInlineStart: 8 + (heading.level - 1) * 12 }}
                 onClick={() => jumpToHeading(heading)}
               >
-                {heading.title || gt("Untitled heading")}
+                {heading.title || gt`Untitled heading`}
               </button>
             ))
           )}

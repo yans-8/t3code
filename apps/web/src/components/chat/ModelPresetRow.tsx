@@ -117,7 +117,7 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
                   variant="ghost-muted"
                   // The row takes the trigger's own press, so the click opens the menu itself.
                   onClick={() => setActionsOpen(true)}
-                  aria-label={gt("Preset actions: {name}", { name: preset.name })}
+                  aria-label={gt`Preset actions: ${{ name: preset.name }}`}
                 />
               }
             >
@@ -148,7 +148,7 @@ export const ModelPresetRow = memo(function ModelPresetRow(props: {
         </span>
         {quota === null ? null : (
           <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground">
-            {gt("{remaining}% left", { remaining: quota })}
+            {gt`${{ remaining: quota }}% left`}
           </span>
         )}
         {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
@@ -205,7 +205,7 @@ export function ModelPresetFooter(props: {
     <ModelPresetNameForm
       key={props.naming.mode === "rename" ? props.naming.preset.id : "create"}
       initialName={props.naming.mode === "rename" ? props.naming.preset.name : ""}
-      submitLabel={props.naming.mode === "rename" ? gt("Rename") : gt("Save")}
+      submitLabel={props.naming.mode === "rename" ? gt`Rename` : gt`Save`}
       onSubmit={props.onSubmit}
       onCancel={props.onCancel}
     />
@@ -234,8 +234,8 @@ function ModelPresetNameForm(props: {
         autoFocus
         value={name}
         maxLength={MODEL_PRESET_NAME_MAX_LENGTH}
-        placeholder={gt("Preset name")}
-        aria-label={gt("Preset name")}
+        placeholder={gt`Preset name`}
+        aria-label={gt`Preset name`}
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
           // The picker's own keys (Escape closes it, arrows move its list) stay out of the field.

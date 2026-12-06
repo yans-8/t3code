@@ -5,7 +5,7 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 import { create } from "zustand";
 
@@ -224,8 +224,8 @@ function ThreadAccountSwapDialog({
                 if (to === value) setTo("");
               }}
             >
-              <option value="">{gt("Choose an account")}</option>
-              <option value={ALL_ACCOUNTS}>{gt("All")}</option>
+              <option value="">{gt`Choose an account`}</option>
+              <option value={ALL_ACCOUNTS}>{gt`All`}</option>
               {accounts.map((account) => (
                 <option key={account.instanceId} value={account.instanceId}>
                   {account.displayName}
@@ -240,7 +240,7 @@ function ThreadAccountSwapDialog({
                 setExcluded(new Set());
               }}
             >
-              <option value="">{gt("Choose an account")}</option>
+              <option value="">{gt`Choose an account`}</option>
               {accounts
                 .filter(
                   (account) =>
@@ -253,7 +253,7 @@ function ThreadAccountSwapDialog({
                 ))}
             </Filter>
             <Filter label={<T>Project</T>} value={project} onChange={setProject}>
-              <option value="">{gt("All projects")}</option>
+              <option value="">{gt`All projects`}</option>
               {[...projectLabels].map(([id, title]) => (
                 <option key={id} value={id}>
                   {title}
@@ -261,7 +261,7 @@ function ThreadAccountSwapDialog({
               ))}
             </Filter>
             <Filter label={<T>Folder</T>} value={folder} onChange={setFolder}>
-              <option value="">{gt("All folders")}</option>
+              <option value="">{gt`All folders`}</option>
               {folders.map(({ id, name }) => (
                 <option key={id} value={id}>
                   {name}
@@ -343,12 +343,8 @@ function ThreadAccountSwapDialog({
           {result && (
             <div role="status" className="mt-3 text-sm">
               {result.undo
-                ? gt("{count, plural, one {Restored # thread.} other {Restored # threads.}}", {
-                    count: result.count,
-                  })
-                : gt("{count, plural, one {Switched # thread.} other {Switched # threads.}}", {
-                    count: result.count,
-                  })}
+                ? gt`${plural({ count: result.count }, { one: part`Restored ${{ count: result.count }} thread.`, other: part`Restored ${{ count: result.count }} threads.` })}`
+                : gt`${plural({ count: result.count }, { one: part`Switched ${{ count: result.count }} thread.`, other: part`Switched ${{ count: result.count }} threads.` })}`}
               {result.failed.length > 0 && (
                 <div className="text-muted-foreground">
                   <T>Skipped threads that were busy, changed, or unavailable.</T>
@@ -383,10 +379,8 @@ function ThreadAccountSwapDialog({
             onClick={() => void run(selected, false)}
           >
             {busy
-              ? gt("Working…")
-              : gt("{count, plural, one {Swap # thread} other {Swap # threads}}", {
-                  count: selected.length,
-                })}
+              ? gt`Working…`
+              : gt`${plural({ count: selected.length }, { one: part`Swap ${{ count: selected.length }} thread`, other: part`Swap ${{ count: selected.length }} threads` })}`}
           </Button>
         </DialogFooter>
       </DialogPopup>

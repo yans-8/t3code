@@ -16,7 +16,7 @@ export function MessageFavoriteButton({
   starred: boolean;
 }) {
   const gt = useGT();
-  const label = starred ? gt("Unstar message") : gt("Star message");
+  const label = starred ? gt`Unstar message` : gt`Star message`;
   return (
     <SharedTooltipTrigger
       render={

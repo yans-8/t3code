@@ -272,7 +272,7 @@ export function QuickPresetPicker(props: {
     if (edit || !row?.preset || !showRow(row) || row.state?.kind !== "ready") return;
     if (row.usePresetSpeed) props.onApply(row.preset, true);
     else props.onApply(row.preset);
-    announce(gt("Preset: {name}", { name: row.preset.name }), "model-picker");
+    announce(gt`Preset: ${{ name: row.preset.name }}`, "model-picker");
   };
   const saveOrder = async () => {
     if (!edit?.moves.length) {
@@ -378,9 +378,9 @@ export function QuickPresetPicker(props: {
                 if (value) chooseAccount(value);
               }}
             >
-              <SelectTrigger size="compact" aria-label={gt("Preset account")}>
+              <SelectTrigger size="compact" aria-label={gt`Preset account`}>
                 <SelectValue>
-                  {recommended ? gt("Recommended") : account ? accountMenuLabel(account) : ""}
+                  {recommended ? gt`Recommended` : account ? accountMenuLabel(account) : ""}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
@@ -448,8 +448,8 @@ export function QuickPresetPicker(props: {
                 : state.summary
               : (state?.reason ??
                 (row.recommended
-                  ? gt("No eligible account")
-                  : gt("No preset saved for {provider}", { provider: providerLabel })));
+                  ? gt`No eligible account`
+                  : gt`No preset saved for ${{ provider: providerLabel }}`));
           const recommendedEntry = row.recommended && state?.kind === "ready" ? state.entry : null;
           const jumpLabel = labels.get(slot.id);
           const contents = (
@@ -496,7 +496,7 @@ export function QuickPresetPicker(props: {
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={gt("Move {name} up", { name: slot.name })}
+                  aria-label={gt`Move ${{ name: slot.name }} up`}
                   disabled={saving || index === 0}
                   onClick={() => move(slot.id, -1)}
                 >
@@ -505,7 +505,7 @@ export function QuickPresetPicker(props: {
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={gt("Move {name} down", { name: slot.name })}
+                  aria-label={gt`Move ${{ name: slot.name }} down`}
                   disabled={saving || index === rows.length - 1}
                   onClick={() => move(slot.id, 1)}
                 >

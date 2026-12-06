@@ -11,7 +11,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { MAX_THREAD_FOLDERS, type ThreadFolder } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { msg } from "gt-react";
+import { msg, part, plural } from "gt-react";
 
 import { requestThreadFolderName } from "../components/ThreadFolderNameDialog";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -97,16 +97,22 @@ export function useThreadFolders() {
       title:
         target === null
           ? m(
-              msg(
-                "{count, plural, one {Removed {count} thread from its folder} other {Removed {count} threads from their folders}}",
+              msg`${plural(
                 { count },
-              ),
+                {
+                  one: part`Removed ${{ count }} thread from its folder`,
+                  other: part`Removed ${{ count }} threads from their folders`,
+                },
+              )}`,
             )
           : m(
-              msg(
-                "{count, plural, one {Moved {count} thread to {name}} other {Moved {count} threads to {name}}}",
-                { count, name: target.name },
-              ),
+              msg`${plural(
+                { count },
+                {
+                  one: part`Moved ${{ count }} thread to ${{ name: target.name }}`,
+                  other: part`Moved ${{ count }} threads to ${{ name: target.name }}`,
+                },
+              )}`,
             ),
       actionProps: {
         children: m(msg("Undo")),
@@ -185,7 +191,7 @@ export function useThreadFolders() {
     writeFolders(before.filter((candidate) => candidate.id !== folderId));
     toastManager.add({
       type: "success",
-      title: m(msg("Deleted folder {name}", { name: folder.name })),
+      title: m(msg`Deleted folder ${{ name: folder.name }}`),
       description: m(msg("Its threads are back in their usual places.")),
       actionProps: {
         children: m(msg("Undo")),

@@ -1,4 +1,5 @@
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { MessageSquarePlusIcon } from "lucide-react";
 import { memo } from "react";
 
@@ -82,12 +83,12 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const locale = useLocale();
+  const formattingLocale = useFormattingLocale();
   const composerFloatingLayerProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState();
   const used = contextUsedPercent(props) ?? 0;
   const tone = contextMeterTone(used);
-  const label = gt("Context: {used}% used", { used });
+  const label = gt`Context: ${{ used }}% used`;
   const content = (
     <>
       <ContextRing percent={used} tone={tone} />
@@ -99,7 +100,7 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
             tone === "error" ? "text-error-foreground" : "text-warning-foreground",
           )}
         >
-          {gt("{used}%", { used, $context: "context window percent used, compact" })}
+          {gt({ context: "context window percent used, compact" })`${{ used }}%`}
         </span>
       ) : null}
     </>
@@ -108,10 +109,7 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
     <div className="flex flex-col gap-0.5">
       <span className="text-foreground">{label}</span>
       <span className="text-muted-foreground">
-        {gt("{used} of {max} tokens", {
-          used: props.usedTokens.toLocaleString(locale),
-          max: props.maxTokens.toLocaleString(locale),
-        })}
+        {gt`${{ used: props.usedTokens.toLocaleString(formattingLocale) }} of ${{ max: props.maxTokens.toLocaleString(formattingLocale) }} tokens`}
       </span>
       {props.autoCompactThreshold !== null && props.autoCompactThreshold > 0 ? (
         <span className="text-muted-foreground">
@@ -177,14 +175,11 @@ export const ComposerContextMeter = memo(function ComposerContextMeter(props: {
       <MenuPopup align="end" side="top" {...composerFloatingLayerProps}>
         <div className="px-2 pt-1 pb-1.5 text-muted-foreground text-xs">
           <div className="text-foreground">{label}</div>
-          {gt("{used} of {max} tokens", {
-            used: formatContextWindowTokens(props.usedTokens),
-            max: formatContextWindowTokens(props.maxTokens),
-          })}
+          {gt`${{ used: formatContextWindowTokens(props.usedTokens, formattingLocale) }} of ${{ max: formatContextWindowTokens(props.maxTokens, formattingLocale) }} tokens`}
         </div>
         <MenuItem disabled={props.continueDisabledReason !== null} onClick={onContinue}>
           <MessageSquarePlusIcon />
-          {gt("Continue in new thread")}
+          {gt`Continue in new thread`}
         </MenuItem>
         {props.continueDisabledReason !== null ? (
           <div className="max-w-64 px-2 pb-1 text-muted-foreground text-xs">
@@ -210,7 +205,7 @@ export function contextContinueBannerItem(
     id: "context-continue",
     variant: "info",
     icon: <MessageSquarePlusIcon />,
-    title: resolve(msg("Context is {percent}% full", { percent: input.usedPercent })),
+    title: resolve(msg`Context is ${{ percent: input.usedPercent }}% full`),
     wrapTitle: true,
     actions: (
       <Button size="xs" variant="ghost" disabled={input.continuing} onClick={input.onContinue}>

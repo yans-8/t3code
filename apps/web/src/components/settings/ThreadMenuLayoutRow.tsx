@@ -1,4 +1,4 @@
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   DndContext,
   PointerSensor,
@@ -56,7 +56,7 @@ const SLOT_LABELS = {
   "continue-in-new-thread": msg("Continue in new thread"),
   pin: msg("Pin thread"),
   settle: msg("Settle thread"),
-  snooze: msg("Snooze", { $context: "verb, snooze the thread" }),
+  snooze: msg({ context: "verb, snooze the thread" })`Snooze`,
   "move-to-folder": msg("Move to folder"),
   rename: msg("Rename thread"),
   "regenerate-title": msg("Regenerate title"),
@@ -65,11 +65,11 @@ const SLOT_LABELS = {
   "filter-by-project": msg("Filter by project"),
   "turn-into-project": msg("Turn into project"),
   "auto-settle": msg("Auto-settle behavior"),
-  copy: msg("Copy", { $context: "submenu of things to copy" }),
+  copy: msg({ context: "submenu of things to copy" })`Copy`,
   "project-settings": msg("Project settings"),
   archive: msg("Archive thread"),
-  delete: msg("Delete", { $context: "verb, delete the thread" }),
-} satisfies Record<ThreadMenuSlot, ReturnType<typeof msg>>;
+  delete: msg({ context: "verb, delete the thread" })`Delete`,
+} satisfies Record<ThreadMenuSlot, string | Msg>;
 
 const SLOT_ICONS = {
   find: SearchIcon,
@@ -106,10 +106,10 @@ export function ThreadMenuLayoutRow() {
   const save = (next: typeof layout) => {
     updateClientSettings({ threadMenuLayout: next });
     toastManager.add({
-      title: gt("Menu updated"),
+      title: gt`Menu updated`,
       timeout: 4000,
       actionProps: {
-        children: gt("Undo"),
+        children: gt`Undo`,
         onClick: () => updateClientSettings({ threadMenuLayout: layout }),
       },
     });
@@ -136,7 +136,7 @@ export function ThreadMenuLayoutRow() {
       resetAction={
         isDefault ? null : (
           <SettingResetButton
-            ariaLabel={gt("Reset thread menu order and visibility")}
+            ariaLabel={gt`Reset thread menu order and visibility`}
             onClick={() => save({ order: [], hidden: [] })}
           />
         )
@@ -150,7 +150,7 @@ export function ThreadMenuLayoutRow() {
       >
         <SortableContext items={visible} strategy={verticalListSortingStrategy}>
           <ol
-            aria-label={gt("Thread menu items, top first")}
+            aria-label={gt`Thread menu items, top first`}
             className="mt-3 max-w-md rounded-lg border border-border/60 bg-popover p-1 shadow-sm"
           >
             {visible.map((slot, index) => (
@@ -173,7 +173,7 @@ export function ThreadMenuLayoutRow() {
       {hidden.length > 0 && (
         <div className="mt-4 max-w-md">
           <p className="mb-1 text-xs font-medium text-muted-foreground">
-            {gt("Hidden items")} ({hidden.length})
+            {gt`Hidden items`} ({hidden.length})
           </p>
           <ul className="rounded-lg border border-border/60 p-1">
             {hidden.map((slot) => {
@@ -190,7 +190,7 @@ export function ThreadMenuLayoutRow() {
                     type="button"
                     size="icon-xs"
                     variant="ghost-muted"
-                    aria-label={gt("Show {name} in the menu", { name })}
+                    aria-label={gt`Show ${{ name }} in the menu`}
                     onClick={() => setShown(slot, true)}
                   >
                     <EyeIcon />
@@ -238,13 +238,13 @@ function MenuEditorRow(props: {
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">{props.name}</span>
       {essential ? (
-        <span className="px-2 text-xs text-muted-foreground">{gt("Required")}</span>
+        <span className="px-2 text-xs text-muted-foreground">{gt`Required`}</span>
       ) : (
         <Button
           type="button"
           size="icon-xs"
           variant="ghost-muted"
-          aria-label={gt("Hide {name} from the menu", { name: props.name })}
+          aria-label={gt`Hide ${{ name: props.name }} from the menu`}
           onClick={props.onHide}
         >
           <EyeOffIcon />
@@ -256,7 +256,7 @@ function MenuEditorRow(props: {
           size="icon-xs"
           variant="ghost-muted"
           disabled={props.index === 0}
-          aria-label={gt("Move {name} up", { name: props.name })}
+          aria-label={gt`Move ${{ name: props.name }} up`}
           onClick={() => props.onMove(-1)}
         >
           <ArrowUpIcon />
@@ -266,7 +266,7 @@ function MenuEditorRow(props: {
           size="icon-xs"
           variant="ghost-muted"
           disabled={props.index === props.count - 1}
-          aria-label={gt("Move {name} down", { name: props.name })}
+          aria-label={gt`Move ${{ name: props.name }} down`}
           onClick={() => props.onMove(1)}
         >
           <ArrowDownIcon />

@@ -77,10 +77,7 @@ function RefillWhen({
     <>
       {" "}
       ·{" "}
-      {gt("{name} refills {when}", {
-        name: entry.displayName,
-        when: limitWhen(weekly.resetsAt, now, timestampFormat),
-      })}
+      {gt`${{ name: entry.displayName }} refills ${{ when: limitWhen(weekly.resetsAt, now, timestampFormat) }}`}
     </>
   );
 }
@@ -151,7 +148,7 @@ function DefaultModelControls({
   const automaticSummary =
     automatic && settings.defaultModelSelection === null && selection
       ? resolveModelPresetState({
-          preset: { id: "automatic", name: gt("Automatic"), modelSelection: selection },
+          preset: { id: "automatic", name: gt`Automatic`, modelSelection: selection },
           entries,
           resolve: m,
         }).summary
@@ -238,7 +235,7 @@ function DefaultModelControls({
     if (reason) {
       toastManager.add({
         type: "error",
-        title: gt("Default model not saved"),
+        title: gt`Default model not saved`,
         description: reason,
       });
       return;
@@ -275,7 +272,7 @@ function DefaultModelControls({
               >
                 {entry.displayName} · {model.name}
                 <span className="text-xs text-muted-foreground">
-                  {spendable > 0 ? gt("{percent}% spare", { percent: spendable }) : gt("On pace")}
+                  {spendable > 0 ? gt`${{ percent: spendable }}% spare` : gt`On pace`}
                 </span>
               </Button>
             ))}
@@ -304,9 +301,9 @@ function DefaultModelControls({
             instanceEntries={entries}
             modelOptionsByInstance={options}
             triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-            triggerAriaLabel={gt("New-thread default")}
+            triggerAriaLabel={gt`New-thread default`}
             showTriggerChevron
-            {...(automatic ? { triggerLabel: gt("Automatic") } : {})}
+            {...(automatic ? { triggerLabel: gt`Automatic` } : {})}
             triggerSuffix={effort.suffix}
             triggerDetail={effort.detail}
             disabled={!writable || savingPreset}

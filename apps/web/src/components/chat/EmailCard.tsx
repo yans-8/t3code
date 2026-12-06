@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -216,27 +216,25 @@ export function EmailCard({
     state !== undefined ||
     execution !== undefined;
   const stateLabel = busy
-    ? gt("Submitting")
+    ? gt`Submitting`
     : outcome?.state === "scheduled"
-      ? gt("Scheduled for {time} ET", {
-          time: formatEmailReceiptTime(outcome.date),
-        })
+      ? gt`Scheduled for ${{ time: formatEmailReceiptTime(outcome.date) }} ET`
       : outcome?.state === "sent"
-        ? gt("Sent")
+        ? gt`Sent`
         : outcome?.state === "held"
-          ? gt("Send held")
+          ? gt`Send held`
           : outcome?.state === "uncertain"
-            ? gt("Check Superhuman")
+            ? gt`Check Superhuman`
             : superseded
-              ? gt("Superseded")
+              ? gt`Superseded`
               : ambiguousCode
-                ? gt("A new approval code is required")
+                ? gt`A new approval code is required`
                 : pendingSend || state === "approved" || state === "sent" || execution !== undefined
-                  ? gt("Awaiting send confirmation")
+                  ? gt`Awaiting send confirmation`
                   : state === "skipped"
-                    ? gt("Skipped", { $context: "email draft state" })
+                    ? gt({ context: "email draft state" })`Skipped`
                     : state === "edit-sent"
-                      ? gt("Edit sent", { $context: "email draft state" })
+                      ? gt({ context: "email draft state" })`Edit sent`
                       : null;
 
   const send = (prompt: string, next: EmailCardState, keys: ReadonlyArray<string>) => {
@@ -257,8 +255,8 @@ export function EmailCard({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not send to the agent"),
-            description: error instanceof Error ? error.message : gt("An error occurred."),
+            title: gt`Could not send to the agent`,
+            description: error instanceof Error ? error.message : gt`An error occurred.`,
           }),
         );
       },
@@ -281,7 +279,7 @@ export function EmailCard({
     );
   };
 
-  const copyLabel = isCopied ? gt("Copied") : gt("Copy email body");
+  const copyLabel = isCopied ? gt`Copied` : gt`Copy email body`;
 
   return (
     <>
@@ -291,7 +289,7 @@ export function EmailCard({
           "my-[0.65rem] overflow-hidden rounded-lg text-start leading-snug",
           detailsVisible ? "border border-border/70 bg-card/70" : "bg-muted/40",
         )}
-        aria-label={draft.title ?? (draft.subject || gt("Email draft"))}
+        aria-label={draft.title ?? (draft.subject || gt`Email draft`)}
         data-email-card={key}
       >
         <div
@@ -305,7 +303,7 @@ export function EmailCard({
             <MailIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="min-w-0">
               <span className="block truncate">
-                {confirmed ? draft.subject : (draft.title ?? gt("Email draft"))}
+                {confirmed ? draft.subject : (draft.title ?? gt`Email draft`)}
               </span>
               {confirmed && draft.to.length > 0 ? (
                 <span className="block truncate font-normal text-muted-foreground">
@@ -326,7 +324,7 @@ export function EmailCard({
                 onClick={() => onOpenLink(threadUrl)}
               >
                 <ExternalLinkIcon aria-hidden="true" />
-                {gt("Open thread")}
+                {gt`Open thread`}
               </Button>
             ) : null}
             {detailsVisible && sourceUrl ? (
@@ -336,7 +334,7 @@ export function EmailCard({
                 size="xs"
                 onClick={() => onOpenLink(sourceUrl)}
               >
-                {gt("Source", { $context: "link to the message an email answers" })}
+                {gt({ context: "link to the message an email answers" })`Source`}
               </Button>
             ) : null}
             {detailsVisible ? (
@@ -366,7 +364,7 @@ export function EmailCard({
                 aria-controls={detailsId}
                 onClick={() => setDetailsExpanded(!detailsExpanded)}
               >
-                {gt("View receipt")}
+                {gt`View receipt`}
                 <ChevronDownIcon aria-hidden="true" />
               </Button>
             ) : null}
@@ -375,31 +373,27 @@ export function EmailCard({
         <div id={detailsId} ref={detailsRevealRef} hidden={!detailsVisible}>
           {confirmed && receiptItem && (
             <p className="px-3 pt-2 text-xs text-muted-foreground">
-              {gt("Confirmed by {source} · {time}", {
-                source:
-                  receiptItem.type === "dynamic_tool" ? receiptItem.toolName : "send_approved.py",
-                time: formatEmailReceiptTime(DateTime.toDateUtc(receiptItem.updatedAt)),
-              })}
+              {gt`Confirmed by ${{ source: receiptItem.type === "dynamic_tool" ? receiptItem.toolName : "send_approved.py" }} · ${{ time: formatEmailReceiptTime(DateTime.toDateUtc(receiptItem.updatedAt)) }}`}
             </p>
           )}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 px-3 pt-2 text-xs">
             {draft.to.length > 0 ? (
-              <EmailField label={gt("To", { $context: "email recipients field" })}>
+              <EmailField label={gt({ context: "email recipients field" })`To`}>
                 {draft.to.join(", ")}
               </EmailField>
             ) : null}
             {draft.cc.length > 0 ? (
-              <EmailField label={gt("CC", { $context: "email carbon copy field" })}>
+              <EmailField label={gt({ context: "email carbon copy field" })`CC`}>
                 {draft.cc.join(", ")}
               </EmailField>
             ) : null}
             {draft.bcc.length > 0 ? (
-              <EmailField label={gt("BCC", { $context: "email blind carbon copy field" })}>
+              <EmailField label={gt({ context: "email blind carbon copy field" })`BCC`}>
                 {draft.bcc.join(", ")}
               </EmailField>
             ) : null}
             {editing === null || confirmed ? (
-              <EmailField label={gt("Subject", { $context: "email subject field" })}>
+              <EmailField label={gt({ context: "email subject field" })`Subject`}>
                 <span className="font-medium">
                   <RevisionText previous={previous?.subject} current={draft.subject} />
                 </span>
@@ -414,12 +408,12 @@ export function EmailCard({
             <div className="flex flex-col gap-2 px-3 pt-2 pb-2.5">
               <Input
                 size="sm"
-                aria-label={gt("Subject", { $context: "email subject field" })}
+                aria-label={gt({ context: "email subject field" })`Subject`}
                 value={editing.subject}
                 onChange={(event) => setEditing({ ...editing, subject: event.target.value })}
               />
               <Textarea
-                aria-label={gt("Email body")}
+                aria-label={gt`Email body`}
                 value={editing.body}
                 onChange={(event) => setEditing({ ...editing, body: event.target.value })}
               />
@@ -427,21 +421,21 @@ export function EmailCard({
           )}
           {previous && detailsVisible && !editing && !confirmed ? (
             <details className="mx-3 mb-2 text-xs text-muted-foreground">
-              <summary className="cursor-pointer">{gt("Compare with previous draft")}</summary>
+              <summary className="cursor-pointer">{gt`Compare with previous draft`}</summary>
               <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
-                <EmailField label={gt("To", { $context: "email recipients field" })}>
+                <EmailField label={gt({ context: "email recipients field" })`To`}>
                   {previous.to.join(", ")}
                 </EmailField>
-                <EmailField label={gt("CC", { $context: "email carbon copy field" })}>
+                <EmailField label={gt({ context: "email carbon copy field" })`CC`}>
                   {previous.cc.join(", ")}
                 </EmailField>
-                <EmailField label={gt("BCC", { $context: "email blind carbon copy field" })}>
+                <EmailField label={gt({ context: "email blind carbon copy field" })`BCC`}>
                   {previous.bcc.join(", ")}
                 </EmailField>
-                <EmailField label={gt("Subject", { $context: "email subject field" })}>
+                <EmailField label={gt({ context: "email subject field" })`Subject`}>
                   {previous.subject}
                 </EmailField>
-                <EmailField label={gt("Attachments")}>{previous.attachments.join(", ")}</EmailField>
+                <EmailField label={gt`Attachments`}>{previous.attachments.join(", ")}</EmailField>
               </dl>
               <p className="whitespace-pre-wrap">
                 <EmailBody current={previous.body} />
@@ -466,7 +460,7 @@ export function EmailCard({
           <div
             className="flex flex-wrap items-center gap-1.5 border-t border-border/60 px-3 py-2"
             role="toolbar"
-            aria-label={gt("Email actions")}
+            aria-label={gt`Email actions`}
             data-thread-find-ignore=""
             onPointerEnter={() => setNow(Date.now())}
             onFocus={() => setNow(Date.now())}
@@ -474,10 +468,10 @@ export function EmailCard({
             {editing !== null ? (
               <>
                 <Button size="xs" disabled={busy} onClick={saveEdit}>
-                  {gt("Save", { $context: "verb, sends an edited email draft" })}
+                  {gt({ context: "verb, sends an edited email draft" })`Save`}
                 </Button>
                 <Button size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>
-                  {gt("Cancel")}
+                  {gt`Cancel`}
                 </Button>
               </>
             ) : (
@@ -488,7 +482,7 @@ export function EmailCard({
                     disabled={disabled}
                     onClick={() => send(approvePrompt(atlas), "approved", [key])}
                   >
-                    {gt("Approve", { $context: "verb, approves an email draft" })}
+                    {gt({ context: "verb, approves an email draft" })`Approve`}
                   </Button>
                 ) : (
                   <Button
@@ -496,7 +490,7 @@ export function EmailCard({
                     disabled={disabled}
                     onClick={() => send(sendPrompt(draft), "sent", [key])}
                   >
-                    {quietHours ? gt("Schedule for 8:00 AM ET") : gt("Send in Superhuman")}
+                    {quietHours ? gt`Schedule for 8:00 AM ET` : gt`Send in Superhuman`}
                   </Button>
                 )}
                 <Button
@@ -505,7 +499,7 @@ export function EmailCard({
                   disabled={disabled}
                   onClick={() => setEditing({ subject: draft.subject, body: draft.body })}
                 >
-                  {gt("Edit", { $context: "verb, edits an email draft" })}
+                  {gt({ context: "verb, edits an email draft" })`Edit`}
                 </Button>
                 {atlas ? (
                   <Button
@@ -514,7 +508,7 @@ export function EmailCard({
                     disabled={disabled}
                     onClick={() => send(skipPrompt(atlas), "skipped", [key])}
                   >
-                    {gt("Skip", { $context: "verb, skips an email draft for now" })}
+                    {gt({ context: "verb, skips an email draft for now" })`Skip`}
                   </Button>
                 ) : null}
                 {outcome?.state === "held" && atlas ? (
@@ -524,12 +518,12 @@ export function EmailCard({
                     disabled={busy || superseded || ambiguousCode}
                     onClick={() => send(approvePrompt(atlas), "approved", [key])}
                   >
-                    {gt("Retry this email")}
+                    {gt`Retry this email`}
                   </Button>
                 ) : null}
                 {state === "skipped" || state === "edit-sent" ? (
                   <Button size="xs" variant="ghost-muted" className="ms-auto" onClick={reopen}>
-                    {gt("Reopen", { $context: "verb, re-enables an answered email draft" })}
+                    {gt({ context: "verb, re-enables an answered email draft" })`Reopen`}
                   </Button>
                 ) : null}
               </>
@@ -543,10 +537,13 @@ export function EmailCard({
           data-thread-find-ignore=""
         >
           <span>
-            {gt(
-              "{count, plural, one {{count} draft waiting for approval} other {{count} drafts waiting for approval}}",
+            {gt`${plural(
               { count: pendingAtlas.length },
-            )}
+              {
+                one: part`${{ count: pendingAtlas.length }} draft waiting for approval`,
+                other: part`${{ count: pendingAtlas.length }} drafts waiting for approval`,
+              },
+            )}`}
           </span>
           <Button
             size="xs"
@@ -555,7 +552,7 @@ export function EmailCard({
               send(approveAllPrompt(pendingAtlas), "approved", pendingAtlas.map(emailCardKey))
             }
           >
-            {gt("Approve all ({count})", { count: pendingAtlas.length })}
+            {gt`Approve all (${{ count: pendingAtlas.length }})`}
           </Button>
         </div>
       ) : null}

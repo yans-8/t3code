@@ -37,7 +37,7 @@ function Spinner({
       stroke="currentColor"
       strokeWidth={2.5}
       strokeLinecap="round"
-      aria-label={gt("Loading")}
+      aria-label={gt`Loading`}
       ref={observeVisibleAnimation}
       className={cn(spinnerVariants({ size, tone }), className)}
       role="status"

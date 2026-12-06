@@ -158,7 +158,7 @@ export function ComposerRecoveryNotice({
     setRetryState(result === "uncertain" ? "uncertain" : "idle");
     toastManager.add({
       type: "error",
-      title: result === "uncertain" ? gt("Message may not have been sent") : gt("Message not sent"),
+      title: result === "uncertain" ? gt`Message may not have been sent` : gt`Message not sent`,
     });
   };
   return (
@@ -176,7 +176,7 @@ export function ComposerRecoveryNotice({
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => onRestore(ref)}
         >
-          {failed ? gt("Restore failed message") : gt("Restore saved draft")}
+          {failed ? gt`Restore failed message` : gt`Restore saved draft`}
         </Button>
         {retry && retryState !== "uncertain" ? (
           <Button
@@ -187,7 +187,7 @@ export function ComposerRecoveryNotice({
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => void onRetry()}
           >
-            {retryState === "pending" ? gt("Retrying…") : gt("Retry failed message")}
+            {retryState === "pending" ? gt`Retrying…` : gt`Retry failed message`}
           </Button>
         ) : null}
       </div>

@@ -59,7 +59,7 @@ interface CompactToolOutput {
   status?: "rolled_back";
   htmlRender?: HtmlRenderReference;
   [MCP_APP_OUTPUT_KEY]?: McpAppReference;
-  thread?: { threadId: string };
+  thread?: { threadId: string; title?: string; link?: string };
   threads?: Array<{ threadId?: string; status?: "rolled_back" }>;
   linkedCount?: number;
   unlinkedCount?: number;
@@ -153,12 +153,20 @@ function readEntries<T>(
   return entries;
 }
 
+/**
+ * `tool` names the tool that produced the output: a thread read gets a larger budget, and a
+ * Superhuman send with its input also yields the mail receipt.
+ */
 export function compactDynamicToolOutput(
   value: unknown,
-  mailTool?: { readonly name: string | null; readonly input: unknown },
+  tool?: string | null | { readonly name: string | null; readonly input: unknown },
 ): CompactToolOutput | undefined {
+  const mailTool = typeof tool === "object" && tool !== null ? tool : undefined;
+  const toolName = typeof tool === "object" && tool !== null ? tool.name : tool;
+  const readsThread = resolveT3McpToolId(toolName) === "t3_thread_read";
   const budget: ResultReadBudget = {
-    remainingBytes: MAX_PARSED_BYTES,
+    // Thread-read pages can exceed the generic envelope budget before JSON escaping.
+    remainingBytes: readsThread ? 128 * 1024 : MAX_PARSED_BYTES,
     remainingNodes: MAX_ENVELOPE_NODES,
     exceeded: false,
   };
@@ -209,10 +217,18 @@ export function compactDynamicToolOutput(
     if (htmlRender !== undefined) output.htmlRender = htmlRender;
     const mcpApp = readMcpAppReference(data[MCP_APP_OUTPUT_KEY]);
     if (mcpApp !== undefined) output[MCP_APP_OUTPUT_KEY] = mcpApp;
-    const nestedThreadId = Predicate.isObject(data.thread)
-      ? boundedId(data.thread.threadId)
-      : undefined;
-    if (nestedThreadId !== undefined) output.thread = { threadId: nestedThreadId };
+    const thread = Predicate.isObject(data.thread) ? data.thread : undefined;
+    const nestedThreadId = boundedId(thread?.threadId);
+    if (nestedThreadId !== undefined) {
+      output.thread = { threadId: nestedThreadId };
+      if (readsThread && !result.failed && thread !== undefined) {
+        const title = typeof thread.title === "string" ? thread.title.trim() : "";
+        if (title.length > 0 && title.length <= 1024) output.thread.title = title;
+        if (typeof thread.link === "string" && thread.link.length <= 2048) {
+          output.thread.link = thread.link;
+        }
+      }
+    }
 
     if (Array.isArray(data.threads)) {
       let complete = data.threads.length <= MAX_THREADS;
@@ -257,6 +273,9 @@ export function compactDynamicToolOutput(
     output[MCP_APP_OUTPUT_KEY] = rest;
   }
   if (oversized()) delete output[MCP_APP_OUTPUT_KEY];
+  if (readsThread && output.thread && oversized()) {
+    output.thread = { threadId: output.thread.threadId };
+  }
   return Object.keys(output).length === 0 ? undefined : output;
 }
 
@@ -317,7 +336,7 @@ export function compactT3McpToolOutput(
 ): Record<string, unknown> | undefined {
   const resolved = resolveT3McpToolId(toolName);
   if (resolved === null) return undefined;
-  const compact = compactDynamicToolOutput(value);
+  const compact = compactDynamicToolOutput(value, resolved);
   if (resolved === "preview_recording_stop" && !compact?.isError) {
     const recordingId = previewRecordingIdFromToolItem({ toolName: resolved, output: value });
     if (recordingId !== undefined) {

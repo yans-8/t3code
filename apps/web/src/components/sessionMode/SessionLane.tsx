@@ -72,7 +72,7 @@ function SessionPinnedMessage(props: {
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   // Card buttons post a user message into this thread, as they do in its timeline.
   const sendToThread = async (text: string) => {
-    if (shell === null) throw new Error(gt("Messages from apps need a started thread."));
+    if (shell === null) throw new Error(gt`Messages from apps need a started thread.`);
     const result = await startTurn({
       environmentId: props.threadRef.environmentId,
       input: {
@@ -85,7 +85,7 @@ function SessionPinnedMessage(props: {
     });
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
-      throw error instanceof Error ? error : new Error(gt("Could not send the app's message."));
+      throw error instanceof Error ? error : new Error(gt`Could not send the app's message.`);
     }
   };
   return (
@@ -132,7 +132,7 @@ function EmbeddedSessionChat(props: {
   if (shell === null) {
     return (
       <p className="min-w-0 flex-1 p-3 text-xs text-muted-foreground" role="status">
-        {snapshotLoaded ? gt("This thread is no longer there.") : gt("Loading the thread…")}
+        {snapshotLoaded ? gt`This thread is no longer there.` : gt`Loading the thread…`}
       </p>
     );
   }
@@ -183,7 +183,7 @@ export function SessionCoordinator(props: {
       data-side-chat-pane={props.threadRef.threadId}
       data-session-pane={scopedThreadKey(props.threadRef)}
       tabIndex={-1}
-      aria-label={props.view === "plate" ? gt("Plate") : gt("Coordinator")}
+      aria-label={props.view === "plate" ? gt`Plate` : gt`Coordinator`}
       className={cn("flex min-h-0 flex-col", props.className)}
     >
       {props.view === "general" ? (
@@ -233,7 +233,7 @@ export function SessionCoordinator(props: {
         <>
           <SessionResizeHandle
             horizontal
-            label={gt("Resize plate and conversation")}
+            label={gt`Resize plate and conversation`}
             minBefore={80}
             minAfter={160}
             storageKey={props.resizeStorageKey}
@@ -261,13 +261,13 @@ export function SessionLane(props: {
   const shell = useQuietThreadShell(props.threadRef);
   const { artifact, timelineWindow } = useLaneArtifact(props.threadRef, "item");
   const needsYou = shell !== null && resolveNeedsYouReason(shell) !== null;
-  const title = shell?.title ?? gt("Loading the thread…");
+  const title = shell?.title ?? gt`Loading the thread…`;
   return (
     <section
       data-side-chat-pane={props.threadRef.threadId}
       data-session-pane={scopedThreadKey(props.threadRef)}
       tabIndex={-1}
-      aria-label={shell?.title ?? gt("Lane")}
+      aria-label={shell?.title ?? gt`Lane`}
       className={cn("flex min-h-0 min-w-0 flex-col", props.className)}
     >
       <div
@@ -285,23 +285,23 @@ export function SessionLane(props: {
             <Button
               variant="ghost"
               size="icon-xs"
-              aria-label={gt("Open thread")}
+              aria-label={gt`Open thread`}
               onClick={() => openThreadPage(props.threadRef)}
             >
               <ExternalLinkIcon />
             </Button>
           }
-          label={gt("Open thread")}
+          label={gt`Open thread`}
           side="bottom"
         />
         {props.onHide ? (
           <SharedTooltipTrigger
-            label={gt("Hide lane")}
+            label={gt`Hide lane`}
             render={
               <Button
                 variant="ghost"
                 size="icon-xs"
-                aria-label={gt("Hide lane")}
+                aria-label={gt`Hide lane`}
                 onClick={props.onHide}
               >
                 <PanelTopCloseIcon />
@@ -336,7 +336,7 @@ export function SessionLane(props: {
             <SessionResizeHandle
               key={wide ? "columns" : "stacked"}
               horizontal={!wide}
-              label={gt("Resize pinned item and conversation")}
+              label={gt`Resize pinned item and conversation`}
               minBefore={wide ? 320 : 80}
               minAfter={wide ? 320 : 160}
               storageKey={

@@ -184,13 +184,11 @@ function CustomSnoozeDialog() {
                   {formatTime(wake)}
                 </span>
                 <span className="shrink-0 text-muted-foreground text-sm tabular-nums">
-                  {valid
-                    ? gt("in {time}", { time: relativeLabel(wake.getTime() - now.getTime()) })
-                    : null}
+                  {valid ? gt`in ${{ time: relativeLabel(wake.getTime() - now.getTime()) }}` : null}
                 </span>
               </div>
 
-              <div role="radiogroup" aria-label={gt("Day")} className="grid grid-cols-8 gap-1">
+              <div role="radiogroup" aria-label={gt`Day`} className="grid grid-cols-8 gap-1">
                 {strip.map((candidate, index) => {
                   const selected = sameDay(candidate, day);
                   const disabled = index === 0 && todayFull;
@@ -210,7 +208,7 @@ function CustomSnoozeDialog() {
                     >
                       <span className={cn("leading-4", !selected && "text-muted-foreground")}>
                         {index === 0
-                          ? gt("Today")
+                          ? gt`Today`
                           : candidate.toLocaleDateString(locale, { weekday: "short" })}
                       </span>
                       <span className="font-semibold text-sm tabular-nums leading-5">
@@ -224,7 +222,7 @@ function CustomSnoozeDialog() {
                     render={
                       <button
                         type="button"
-                        aria-label={gt("Choose snooze date")}
+                        aria-label={gt`Choose snooze date`}
                         className={cn(
                           "flex h-12 flex-col items-center justify-center rounded-lg text-xs transition-colors hover:bg-accent",
                           offStrip && "bg-primary text-primary-foreground hover:bg-primary",
@@ -245,7 +243,7 @@ function CustomSnoozeDialog() {
                       <CalendarIcon className="size-4 text-muted-foreground" />
                     )}
                   </PopoverTrigger>
-                  <PopoverPopup align="end" aria-label={gt("Choose snooze date")}>
+                  <PopoverPopup align="end" aria-label={gt`Choose snooze date`}>
                     <Calendar
                       mode="single"
                       required
@@ -281,7 +279,7 @@ function CustomSnoozeDialog() {
                   <input
                     ref={sliderRef}
                     type="range"
-                    aria-label={gt("Time")}
+                    aria-label={gt`Time`}
                     aria-valuetext={formatTime(wake)}
                     min={0}
                     max={LAST_MINUTE}

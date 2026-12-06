@@ -131,18 +131,18 @@ export function SettingsRowActions({
   const named = typeof title === "string";
   const starLabel = starred
     ? named
-      ? gt("Unstar {title}", { title })
-      : gt("Unstar setting")
+      ? gt`Unstar ${{ title }}`
+      : gt`Unstar setting`
     : named
-      ? gt("Star {title}", { title })
-      : gt("Star setting");
+      ? gt`Star ${{ title }}`
+      : gt`Star setting`;
   const hideLabel = hidden
     ? named
-      ? gt("Unhide {title}", { title })
-      : gt("Unhide setting")
+      ? gt`Unhide ${{ title }}`
+      : gt`Unhide setting`
     : named
-      ? gt("Hide {title}", { title })
-      : gt("Hide setting");
+      ? gt`Hide ${{ title }}`
+      : gt`Hide setting`;
   // Unset actions wait for hover or focus; a star or a hidden row's way back always shows.
   const revealed =
     "opacity-0 group-hover/settings-row:opacity-100 group-focus-within/settings-row:opacity-100";
@@ -150,7 +150,7 @@ export function SettingsRowActions({
     <span className="inline-flex shrink-0 items-center gap-0.5">
       <span className={cn("inline-flex", !starred && revealed)}>
         <SharedTooltipTrigger
-          label={starred ? gt("Unstar") : gt("Star: mark it as one you use")}
+          label={starred ? gt`Unstar` : gt`Star: mark it as one you use`}
           render={
             <Button
               size="icon-micro"
@@ -169,7 +169,7 @@ export function SettingsRowActions({
       </span>
       <span className={cn("inline-flex", !hidden && revealed)}>
         <SharedTooltipTrigger
-          label={hidden ? gt("Unhide") : gt("Hide: move it to Hidden settings")}
+          label={hidden ? gt`Unhide` : gt`Hide: move it to Hidden settings`}
           render={
             <Button
               size="icon-micro"
@@ -210,13 +210,13 @@ export function HiddenSettingsSection({ targetId }: { readonly targetId: string 
   if (containerRef === null || hiddenIds.length === 0) return null;
 
   return (
-    <section hidden={count === 0} aria-label={gt("Hidden settings")}>
+    <section hidden={count === 0} aria-label={gt`Hidden settings`}>
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className="space-y-2.5">
           <h2 className="flex min-h-7 items-center px-3 sm:px-4">
             <CollapsibleTrigger className="flex min-h-7 items-center gap-2 rounded-md text-sm font-normal text-foreground/70 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               <EyeOffIcon aria-hidden className="size-4 shrink-0" />
-              {gt("Hidden settings ({count})", { count })}
+              {gt`Hidden settings (${{ count }})`}
               <ChevronRightIcon
                 aria-hidden
                 className={cn(

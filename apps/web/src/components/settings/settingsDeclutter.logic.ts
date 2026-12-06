@@ -65,7 +65,9 @@ export function partitionSettingsNavGroups<Group extends NavGroup>(
   return { groups: visibleGroups, hidden };
 }
 
-const NAV_ORDER: readonly SettingsPath[] = settingsNavGroups(true).flatMap((group) => group.paths);
+const NAV_ORDER: readonly SettingsPath[] = settingsNavGroups(true, true).flatMap(
+  (group) => group.paths,
+);
 
 /** Starred settings that exist here, grouped by page in nav order, rows in settings index order. */
 export function groupStarredSettingsByPage(

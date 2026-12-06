@@ -32,7 +32,7 @@ async function runPlaybook(router: AnyRouter, playbook: Playbook): Promise<void>
   if (target.projectRef === null) {
     toastManager.add({
       type: "warning",
-      title: m(msg("Add a project to run {name}", { name: playbook.name })),
+      title: m(msg`Add a project to run ${{ name: playbook.name }}`),
     });
     return;
   }
@@ -54,7 +54,7 @@ async function runPlaybook(router: AnyRouter, playbook: Playbook): Promise<void>
     } else {
       toastManager.add({
         type: "warning",
-        title: m(msg("{name} is using the current model", { name: playbook.name })),
+        title: m(msg`${{ name: playbook.name }} is using the current model`),
         description: state.reason,
       });
     }
@@ -89,9 +89,9 @@ export function usePlaybookDescription() {
         candidate.id === target.projectRef.projectId,
     );
     return [
-      project?.title ?? gt("No project"),
-      target.preset?.name ?? gt("Default model"),
-      playbookLaunchMode(playbook) === "send" ? gt("Runs immediately") : gt("Opens a draft"),
+      project?.title ?? gt`No project`,
+      target.preset?.name ?? gt`Default model`,
+      playbookLaunchMode(playbook) === "send" ? gt`Runs immediately` : gt`Opens a draft`,
     ].join(" · ");
   };
 }

@@ -83,19 +83,15 @@ export function QuickCaptureSettingsRow() {
     allowModifierPairs: false,
     disabled: !bridge,
     ariaLabel: recorded
-      ? gt("Record quick capture shortcut, currently {shortcut}", {
-          shortcut: formatSnapShotShortcutLabel(recorded),
-        })
-      : gt("Choose a quick capture shortcut"),
+      ? gt`Record quick capture shortcut, currently ${{ shortcut: formatSnapShotShortcutLabel(recorded) }}`
+      : gt`Choose a quick capture shortcut`,
     ...(bridge ? { setSuppressed: bridge.setShortcutSuppressed } : {}),
     onRecord: (next) => {
       if (isModifierPairShortcut(next)) return;
       const conflict = snapShotKeybindingConflict(next, keybindings);
       if (conflict) {
         setError(
-          gt("{command} already uses this shortcut. Choose another one.", {
-            command: commandLabel(conflict, messages),
-          }),
+          gt`${{ command: commandLabel(conflict, messages) }} already uses this shortcut. Choose another one.`,
         );
         return;
       }
@@ -112,19 +108,19 @@ export function QuickCaptureSettingsRow() {
   const selected = optionsByKey.get(selectedKey);
   const selectedLabel =
     target === null
-      ? gt("Choose destination")
+      ? gt`Choose destination`
       : !selected
-        ? gt("Unavailable destination")
+        ? gt`Unavailable destination`
         : selected.target.kind === "project"
-          ? gt("New thread in {project}", { project: selected.title })
+          ? gt`New thread in ${{ project: selected.title }}`
           : selected.title;
 
   const registrationMessage =
     hostState === null || hostState.accelerator !== shortcut || hostState.failure === null
       ? null
       : hostState.failure === "invalid"
-        ? gt("This shortcut can't be used. Record another one.")
-        : gt("The system or another app already uses this shortcut. Record another one.");
+        ? gt`This shortcut can't be used. Record another one.`
+        : gt`The system or another app already uses this shortcut. Record another one.`;
   const status = error ?? registrationMessage;
 
   return (
@@ -147,7 +143,7 @@ export function QuickCaptureSettingsRow() {
       resetAction={
         (bridge && shortcut !== "") || target !== null ? (
           <SettingResetButton
-            ariaLabel={gt("Turn off quick capture")}
+            ariaLabel={gt`Turn off quick capture`}
             onClick={() => void save({ quickCaptureShortcut: "", quickCaptureTarget: null })}
           />
         ) : null
@@ -170,7 +166,7 @@ export function QuickCaptureSettingsRow() {
             <SelectTrigger
               size="sm"
               className="w-full sm:w-56"
-              aria-label={gt("Quick capture destination")}
+              aria-label={gt`Quick capture destination`}
             >
               <SelectValue>{selectedLabel}</SelectValue>
             </SelectTrigger>

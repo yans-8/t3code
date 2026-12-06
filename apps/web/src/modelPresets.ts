@@ -153,33 +153,24 @@ export function resolveModelPresetState(input: {
     reason,
   });
   if (!entry.enabled) {
-    return unavailable(resolve(msg("{provider} is turned off.", { provider: entry.displayName })));
+    return unavailable(resolve(msg`${{ provider: entry.displayName }} is turned off.`));
   }
   if (!isProviderInstancePickerReady(entry)) {
     return unavailable(
-      resolve(
-        msg("{provider} is not ready. Check provider settings.", {
-          provider: entry.displayName,
-        }),
-      ),
+      resolve(msg`${{ provider: entry.displayName }} is not ready. Check provider settings.`),
     );
   }
   if (!model) {
     return unavailable(
       resolve(
-        msg("{provider} no longer offers {model}.", {
-          provider: entry.displayName,
-          model: selection.model,
-        }),
+        msg`${{ provider: entry.displayName }} no longer offers ${{ model: selection.model }}.`,
       ),
     );
   }
   if (hasStaleOptions(selection, descriptors)) {
     return unavailable(
       resolve(
-        msg("{model} no longer offers some of these settings. Update the preset.", {
-          model: modelName,
-        }),
+        msg`${{ model: modelName }} no longer offers some of these settings. Update the preset.`,
       ),
     );
   }

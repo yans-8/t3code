@@ -87,8 +87,8 @@ export function ModelPickerCascade(props: {
     }
     if (descriptor?.type === "boolean") {
       return [
-        { value: false, label: descriptor.id === "fastMode" ? gt("Standard") : gt("Off") },
-        { value: true, label: descriptor.id === "fastMode" ? gt("Fast") : gt("On") },
+        { value: false, label: descriptor.id === "fastMode" ? gt`Standard` : gt`Off` },
+        { value: true, label: descriptor.id === "fastMode" ? gt`Fast` : gt`On` },
       ];
     }
     return [];
@@ -119,10 +119,10 @@ export function ModelPickerCascade(props: {
     props.onApply({ instanceId: entry.instanceId, model: slug, options });
   };
   const labels = {
-    account: gt("Account"),
-    model: gt("Model"),
-    reasoning: gt("Reasoning"),
-    speed: gt("Speed"),
+    account: gt`Account`,
+    model: gt`Model`,
+    reasoning: gt`Reasoning`,
+    speed: gt`Speed`,
   };
   const panels: Array<{ id: (typeof columnIds)[number]; rows: Row[] }> = [
     {
@@ -154,7 +154,7 @@ export function ModelPickerCascade(props: {
         .map((item) => {
           const info = details(account, item.slug);
           const disabledReason =
-            supports(account, item.slug) ?? (item.isUnavailable ? gt("Unavailable") : null);
+            supports(account, item.slug) ?? (item.isUnavailable ? gt`Unavailable` : null);
           const next = choices(info.reasoning).length > 0 || choices(info.speed).length > 0;
           return {
             key: item.slug,
@@ -287,7 +287,7 @@ export function ModelPickerCascade(props: {
               type="button"
               className="rounded p-1 hover:bg-accent"
               onClick={(event) => back(index, event.currentTarget)}
-              aria-label={gt("Back")}
+              aria-label={gt`Back`}
             >
               <ChevronLeftIcon className="size-3" />
             </button>

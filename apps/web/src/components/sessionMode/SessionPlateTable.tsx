@@ -88,9 +88,7 @@ export function SessionPlateTable({
               messageId: MessageId.make(stable + "-request"),
               role: "user",
               text:
-                gt(
-                  "Prepare this Session task using its existing context and prepared work. Show any decision or outgoing draft for review.",
-                ) +
+                gt`Prepare this Session task using its existing context and prepared work. Show any decision or outgoing draft for review.` +
                 "\n\n" +
                 plate.headers.map((h, i) => h + ": " + row.cells[i]).join("\n") +
                 (atlasPlate
@@ -124,7 +122,7 @@ export function SessionPlateTable({
     try {
       await navigate();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Could not open this task lane."));
+      setError(cause instanceof Error ? cause.message : gt`Could not open this task lane.`);
     }
     pending.current = false;
     setBusy(null);
@@ -141,7 +139,7 @@ export function SessionPlateTable({
                   {h}
                 </th>
               ))}
-              <th className="p-2">{gt("Lane")}</th>
+              <th className="p-2">{gt`Lane`}</th>
             </tr>
           </thead>
           <tbody>
@@ -153,7 +151,7 @@ export function SessionPlateTable({
                   lane.source.tags?.includes("task:" + stable) ||
                   lane.title === row.title,
               );
-              const action = ready ? gt("Open") : gt("Start");
+              const action = ready ? gt`Open` : gt`Start`;
               return (
                 <tr className="border-t" key={row.identity}>
                   {row.cells.map((c, i) => (
@@ -169,7 +167,7 @@ export function SessionPlateTable({
                       aria-label={action + " " + row.title}
                       onClick={() => void open(row)}
                     >
-                      {busy === row.identity ? gt("Opening…") : action}
+                      {busy === row.identity ? gt`Opening…` : action}
                     </Button>
                   </td>
                 </tr>

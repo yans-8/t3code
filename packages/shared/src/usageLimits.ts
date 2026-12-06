@@ -49,6 +49,18 @@ export function exhaustedUsageWindow(
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
+    case "antigravity": {
+      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
+      const family = model.match(/^(gemini|claude|gpt)-/)?.[1];
+      return exhausted.find((window) => {
+        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+        return (
+          pool === undefined ||
+          family === undefined ||
+          (pool === "gemini") === (family === "gemini")
+        );
+      });
+    }
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
       const hasPlanWindows = windows.some(
@@ -352,36 +364,40 @@ function agyAccountFingerprint(source: UsageLimitSourceSnapshot): string | null 
 }
 
 export function collectHttpQuotaSources(presentations: Parameters<typeof collectLimitAccounts>[0]) {
-  const readings = [...presentations].flatMap(([environmentId, presentation]) =>
-    (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) =>
-      source.kind !== "cliproxy" && source.quotaAccounts?.length
-        ? [{ environmentId, hostLabel: presentation.entry.target.label, source }]
-        : [],
-    ),
-  );
-  // Show one Antigravity block per Google account, read from whichever machine checked last.
-  const groups = new Map<string, typeof readings>();
-  for (const reading of readings) {
-    const fingerprint =
-      reading.source.kind === "agy" ? agyAccountFingerprint(reading.source) : null;
-    const key = fingerprint
-      ? `agy:${fingerprint}`
-      : `${reading.environmentId}:${reading.source.id}`;
-    groups.set(key, [...(groups.get(key) ?? []), reading]);
+  // One block per quota source: a remote hub several machines reach shows once, and so does one
+  // Google account's Antigravity quota, read from whichever machine checked last.
+  const groups = new Map<
+    string,
+    Array<{ environmentId: EnvironmentId; hostLabel: string; source: UsageLimitSourceSnapshot }>
+  >();
+  for (const [environmentId, presentation] of presentations) {
+    for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
+      if (source.kind === "cliproxy" || !source.quotaAccounts?.length) continue;
+      const fingerprint = source.kind === "agy" ? agyAccountFingerprint(source) : null;
+      const key = fingerprint
+        ? `agy:${fingerprint}`
+        : source.kind === "http"
+          ? hubIdentity(environmentId, source)
+          : `${environmentId}:${source.id}`;
+      const reading = { environmentId, hostLabel: presentation.entry.target.label, source };
+      groups.set(key, [...(groups.get(key) ?? []), reading]);
+    }
   }
   const prefixHosts = presentations.size > 1 && groups.size > 1;
-  return [...groups.values()].map((group) => {
+  return [...groups].map(([groupKey, group]) => {
     const { hostLabel, source } = group.reduce((freshest, reading) =>
       Date.parse(reading.source.checkedAt) > Date.parse(freshest.source.checkedAt)
         ? reading
         : freshest,
     );
     const label = source.kind === "agy" ? "Antigravity" : source.label;
+    const hostLabels = new Set(group.map((reading) => reading.hostLabel));
     return {
       ...source,
-      // Keep the first machine's key so hidden-limit choices survive which machine read last.
-      key: `${group[0]!.environmentId}:${group[0]!.source.id}`,
-      label: prefixHosts && group.length < presentations.size ? `${hostLabel} · ${label}` : label,
+      // An Antigravity block keeps the first machine's key, so hidden-limit choices survive
+      // which machine read last.
+      key: source.kind === "http" ? groupKey : `${group[0]!.environmentId}:${group[0]!.source.id}`,
+      label: prefixHosts && hostLabels.size === 1 ? `${hostLabel} · ${label}` : label,
     };
   });
 }
@@ -562,7 +578,9 @@ export function unshownFailedHubAccounts(
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       for (const account of source.accounts) {
         if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;
-        if (shownRows.has(hubRowKey(resolveKey, environmentId, source, account))) continue;
+        const row = hubRowKey(resolveKey, environmentId, source, account);
+        if (shownRows.has(row)) continue;
+        shownRows.add(row);
         failed.set(account, account.email ?? hubAccountName(account));
       }
     }

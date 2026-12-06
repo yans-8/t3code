@@ -19,7 +19,7 @@ export function useCommandPalettePlaybookItems(): ReadonlyArray<CommandPaletteAc
       kind: "action",
       value: `action:playbook:${playbook.id}`,
       searchTerms: ["playbook", "start", playbook.name, description],
-      title: gt("Playbook: {name}", { name: playbook.name }),
+      title: gt`Playbook: ${{ name: playbook.name }}`,
       description,
       icon: <ZapIcon className={ITEM_ICON_CLASS} />,
       run: () => runPlaybook(playbook),
