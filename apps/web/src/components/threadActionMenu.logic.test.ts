@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyThreadMenuLayout } from "@t3tools/client-runtime/personal/thread-menu-layout";
 import { parseMoveToFolderChoice } from "@t3tools/client-runtime/state/thread-folders";
 
 import {
+  applyThreadMenuLayout,
   buildMoveToFolderMenuItem,
   buildThreadActionMenuItems,
   type ThreadActionMenuState,
