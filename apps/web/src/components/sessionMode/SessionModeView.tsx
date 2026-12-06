@@ -16,8 +16,8 @@ import {
 } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, InfoIcon, LogOutIcon, RotateCcwIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { InfoIcon, LogOutIcon, RotateCcwIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef } from "react";
 
 import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
@@ -31,7 +31,6 @@ import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { useTouchLayout } from "../../touch/touchLayout";
 import { useNeedsYouQueue } from "../nextNeedsYou";
 import { resolveNeedsYouReason, resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { NextNeedsYouButton } from "../chat/NextNeedsYouButton";
@@ -44,13 +43,11 @@ import { ContinuationSaveStatus } from "../ContinuationSaveStatus";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { useSidebar } from "../ui/sidebar";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SessionCoordinator, SessionLane } from "./SessionLane";
-import { SessionLanePager, SessionPlateSheet, useVerticalPull } from "./SessionLanePager";
 import { closedLaneUndo, lanesThatLeft, listSessionLaneThreads } from "./sessionMode.logic";
 import { startFreshAtlasSession } from "./freshAtlasSession";
 import { exitSessionMode } from "./sessionModeNavigation";
@@ -71,7 +68,6 @@ export function SessionModeView(props: {
   const { coordinatorRef, pane } = props;
   const gt = useGT();
   const router = useRouter();
-  const { touch, phone } = useTouchLayout();
   const verticalTabs = useMediaQuery("md");
   const showNext = useClientSettings((settings) => settings.showNextNeedsYouButton);
   const source = useClientSettings((settings) => settings.sessionLaneSource);
@@ -175,18 +171,16 @@ export function SessionModeView(props: {
   const sidebarWasOpen = useEffectEvent(() => sidebarOpen);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hides the app sidebar for session lanes and restores it on exit
   useEffect(() => {
-    if (phone) return;
     const wasOpen = sidebarWasOpen();
     if (wasOpen) setSidebarOpen(false);
     return () => {
       if (wasOpen) setSidebarOpen(true);
     };
-  }, [phone]);
+  }, []);
   const selectTab = (index: number, focus = false) => {
     const tab = tabs[index];
     if (!tab) return;
-    restoreEditorIn.current =
-      !focus && !touch && composerLanes.current.has(tab.key) ? tab.key : null;
+    restoreEditorIn.current = !focus && composerLanes.current.has(tab.key) ? tab.key : null;
     props.onSelectPane(tab.key === PLATE_TAB ? undefined : tab.key);
     if (focus) tabListRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
   };
@@ -203,8 +197,7 @@ export function SessionModeView(props: {
     const panel = panelRef.current;
     if (
       !panel ||
-      (restoreEditorIn.current !== activePane &&
-        (touch || !hasContinuationComposerFocus(activePane)))
+      (restoreEditorIn.current !== activePane && !hasContinuationComposerFocus(activePane))
     )
       return;
     const restore = () => {
@@ -223,7 +216,7 @@ export function SessionModeView(props: {
     });
     observer.observe(panel, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [activePane, panelRef, restoreEditorIn, touch]);
+  }, [activePane, panelRef, restoreEditorIn]);
 
   const { unsettleThread, unarchiveThread } = useThreadActions();
   const archiveThread = useOrchestrationCommand(threadEnvironment.archive, {
@@ -288,9 +281,6 @@ export function SessionModeView(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the user when a lane of this session closes, through the toast manager, which lives outside React
   useEffect(() => announceLanesThatLeft(trackedLanes), [trackedLanes]);
 
-  const [plateOpen, setPlateOpen] = useState(false);
-  const platePull = useVerticalPull("down", false, () => setPlateOpen(true));
-
   const laneCostLabel = gt(
     "Items still on the plate cost nothing. Each open lane is one agent session: one opening turn that reads the item's prepared work, plus one turn per reply.",
   );
@@ -298,7 +288,6 @@ export function SessionModeView(props: {
     <ToggleGroup
       aria-label={gt("Lanes")}
       className="shrink-0"
-      size={touch ? "lg" : undefined}
       value={[source]}
       onValueChange={(next) => {
         const value = next[0];
@@ -316,107 +305,20 @@ export function SessionModeView(props: {
       </Toggle>
     </ToggleGroup>
   );
-  const coordinatorPane = (className: string) =>
-    coordinator === null && snapshotLoaded ? (
-      <p className={cn("p-3 text-xs text-muted-foreground", className)}>
-        <T>This thread is no longer there.</T>
-      </p>
-    ) : (
-      <SessionCoordinator
-        threadRef={coordinatorRef}
-        className={className}
-        active={activePane === coordinatorKey}
-        resizeStorageKey={`${sessionLayoutKey}:plate`}
-      />
-    );
-  const noLanes = (
-    <Empty className="min-h-0 flex-1 justify-center-safe">
-      <EmptyHeader>
-        {source === "session" ? (
-          <>
-            <EmptyTitle>{gt("No lanes open")}</EmptyTitle>
-            <EmptyDescription>
-              {phone
-                ? gt('Open the plate and ask the coordinator to open items, for example "do 3, 5".')
-                : gt('Ask the coordinator to open items, for example "do 3, 5".')}
-            </EmptyDescription>
-          </>
-        ) : (
-          <EmptyTitle>{gt("Nothing needs you")}</EmptyTitle>
-        )}
-      </EmptyHeader>
-    </Empty>
-  );
   const exitSession = () => void exitSessionMode(router, coordinatorRef);
 
   const freshSessionButton = canTagCoordinator && coordinator?.archivedAt === null && (
     <Button
       className="ms-auto shrink-0"
       variant="ghost"
-      size={phone ? "icon-xl" : touch ? "sm-touch" : "xs"}
+      size="xs"
       aria-label={gt("Start fresh Atlas session")}
       onClick={() => void startFreshAtlasSession(router, coordinatorRef)}
     >
       <RotateCcwIcon />
-      {!phone && <T>Start fresh Atlas session</T>}
+      <T>Start fresh Atlas session</T>
     </Button>
   );
-
-  if (phone) {
-    return (
-      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-        {/* Pulling the top bar or the pager down brings the plate down. */}
-        <WorkspacePageHeader
-          electron={isElectron}
-          className="touch-none gap-1 border-b"
-          {...platePull.handlers}
-        >
-          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">
-            <T>Session</T>
-          </h1>
-          <Button
-            className="shrink-0"
-            variant="outline"
-            size="sm-touch"
-            aria-expanded={plateOpen}
-            onClick={() => setPlateOpen(true)}
-          >
-            <T>Plate</T>
-            <ChevronDownIcon />
-          </Button>
-          {freshSessionButton}
-          <Button
-            className="shrink-0"
-            variant="ghost"
-            size="icon-xl"
-            aria-label={gt("Exit session mode")}
-            onClick={exitSession}
-          >
-            <LogOutIcon />
-          </Button>
-        </WorkspacePageHeader>
-        <SessionLanePager
-          key={`${source}:${pane ?? ""}`}
-          initialLaneKey={pane}
-          lanes={lanes}
-          onDone={(ref) => void closeLane(ref)}
-          empty={noLanes}
-          pullHandlers={platePull.handlers}
-        />
-        <SessionPlateSheet
-          open={plateOpen}
-          onOpenChange={setPlateOpen}
-          toolbar={
-            <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b px-3 py-1.5">
-              {sourceToggle}
-            </div>
-          }
-        >
-          {coordinatorPane("min-h-0 flex-1")}
-        </SessionPlateSheet>
-      </SidebarInset>
-    );
-  }
 
   const tabButtons = tabs.map((tab, index) => (
     <div key={tab.key} className="flex min-w-0 items-center">
@@ -462,7 +364,6 @@ export function SessionModeView(props: {
             className={cn(
               "flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-start text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring max-md:max-w-60 md:w-full",
               tab.key === activePane && "bg-accent font-semibold text-accent-foreground",
-              touch && "min-h-11",
             )}
           />
         }
@@ -494,7 +395,7 @@ export function SessionModeView(props: {
           </div>
         ) : null}
         {sourceToggle}
-        {(showNext || touch) && <NextNeedsYouButton threadKey={activePane} />}
+        {showNext && <NextNeedsYouButton threadKey={activePane} />}
         <SharedTooltipTrigger
           render={
             <Button variant="ghost" size="icon-xs" aria-label={laneCostLabel}>
@@ -506,9 +407,9 @@ export function SessionModeView(props: {
         />
         {freshSessionButton}
         <Button
-          className={cn("shrink-0", !freshSessionButton && "ms-auto", touch && "sm:h-11")}
+          className={cn("shrink-0", !freshSessionButton && "ms-auto")}
           variant="outline"
-          size={touch ? "sm-touch" : "xs"}
+          size="xs"
           onClick={exitSession}
         >
           <LogOutIcon />

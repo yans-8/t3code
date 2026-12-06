@@ -70,8 +70,6 @@ interface ComposerPrimaryActionsProps {
   hideCompactToggle?: boolean;
   keepFullHistory?: boolean;
   onToggleKeepFullHistory?: () => void;
-  /** The second model the next message also goes to, which makes Send a Compare. */
-  compareWith?: string | null;
 }
 
 const formatPendingPrimaryActionLabel = (
@@ -269,7 +267,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   hideCompactToggle = false,
   keepFullHistory = false,
   onToggleKeepFullHistory,
-  compareWith = null,
 }: ComposerPrimaryActionsProps) {
   const gt = useGT();
   const m = useMessages();
@@ -409,9 +406,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           ? gt("Queue message")
           : isRunning
             ? gt("Steer message")
-            : compareWith !== null
-              ? gt("Compare", { $context: "verb, sends the message to two models" })
-              : gt("Submit message");
+            : gt("Submit message");
   const submitStatus = isEnvironmentUnavailable
     ? gt("Environment disconnected")
     : isSendHeld
@@ -445,15 +440,12 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       ? gt("Summarize {tokens} tokens of history, then send", { tokens: compactTokens })
       : isRunning && !isEditingQueuedMessage && canSteer
         ? dispatchTooltip
-        : compareWith !== null && !showResume && !isEditingQueuedMessage
-          ? gt("Compare with {model}. Runs the message on both models.", { model: compareWith })
-          : submitLabel);
+        : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
   const sendButton = (
     <button
       type={showResume ? "button" : "submit"}
-      data-composer-send=""
       className={cn(
         "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
         isRunning &&

@@ -116,13 +116,6 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
-import { TouchMessageScrubber } from "./TouchMessageScrubber";
-import { scrubberScrollOffset } from "./touchMessageScrubber.logic";
-import { MessageActionSheet } from "./MessageActionSheet";
-import { hasActiveTextSelection, resolveMessageLongPressTarget } from "./messageActionSheet.logic";
-import { useTouchLayout } from "../../touch/touchLayout";
-import { useLongPress } from "../../touch/useLongPress";
-import { tableRowQuote } from "./quoteReply";
 import type { ThreadNotificationTarget } from "../ThreadNotificationCoordinator.logic";
 import {
   type TimelineRowSharedState,
@@ -234,10 +227,6 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END = {
 } as const satisfies MaintainScrollAtEndOptions;
 const EMPTY_RUN_IDS: ReadonlySet<RunId> = new Set();
 const EMPTY_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
-const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
-  ...TIMELINE_MAINTAIN_SCROLL_AT_END,
-  animated: true,
-} as const satisfies MaintainScrollAtEndOptions;
 
 const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
 
@@ -264,8 +253,6 @@ interface MessagesTimelineProps {
   ) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
-  /** The thread is catching up from a cached copy, whose working state may be stale. */
-  syncing?: boolean;
   runlessWorkActive?: boolean;
   activeTurnStartedAt?: string | null;
   /** Replaces "Thinking" while the active run's provider has not started a turn. */
@@ -397,7 +384,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onCiteAssistantText,
   onReplyToResponse,
   isWorking,
-  syncing = false,
   runlessWorkActive = false,
   activeTurnStartedAt = null,
   providerStartingLabel = null,
@@ -500,7 +486,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
   );
@@ -521,7 +506,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
       findOpenAtOpening: findOpen,
     });
     setPositionedThreadKey(null);
-    setSettlingListIdentity(listIdentityKey);
     // A viewer pinned in another thread must not keep live follow off here,
     // nor when that thread comes back.
     setFullscreenAppRowId(null);
@@ -815,12 +799,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
-  // Expanded work can remeasure several times during a live update, moving the
-  // end while a browser scroll animation is still targeting the previous layout.
-  const hasExpandedWork =
-    paintedExpandedRunIds.size > 0 ||
-    paintedExpandedWorkGroupIds.size > 0 ||
-    paintedExpandedAttemptIds.size > 0;
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1126,12 +1104,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
   // Rows added, removed or rewrapped (chat width) change the content size,
   // which moves the scroll position, the overflow, and the content lane width.
-  const handleContentSizeChanged = useStableCallback((laidOutData: unknown) => {
-    // The first laid-out content of a newly shown thread ends its settling; a
-    // frame the previous thread scheduled laid out the previous thread's rows.
-    if (laidOutData === rows) {
-      setSettlingListIdentity((current) => (current === listIdentityKey ? null : current));
-    }
+  const handleContentSizeChanged = useStableCallback(() => {
     handleScroll();
   });
   // The content lane only moves or changes width with the viewport, the chat
@@ -1372,7 +1345,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       scheduledData = laidOutData;
       contentSizeFrame = requestAnimationFrame(() => {
         contentSizeFrame = null;
-        handleContentSizeChanged(laidOutData);
+        handleContentSizeChanged();
         revealExpandedDisclosure();
       });
     };
@@ -1547,73 +1520,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     rows,
   ]);
 
-  // Touch: the scrubber flies through the thread, and a long-press on a message opens its actions.
-  const { touch } = useTouchLayout();
-  const scrubTimeline = (fractionalIndex: number) => {
-    const list = listRef.current;
-    const state = list?.getState();
-    if (!list || !state || restoringThreadPosition || state.data !== rows) return;
-    const offset = scrubberScrollOffset(
-      fractionalIndex,
-      minimapItems.map((item) => state.positionAtIndex(item.rowIndex)),
-    );
-    if (offset === null) return;
-    navigateTimeline();
-    void list.scrollToOffset({
-      offset: Math.max(0, offset - TIMELINE_MINIMAP_TARGET_OFFSET),
-      animated: false,
-    });
-  };
-  const [messageAction, setMessageAction] = useState<{
-    readonly rowId: string;
-    readonly tableRowQuote: string | null;
-  } | null>(null);
-  const messageActionRow =
-    messageAction === null
-      ? null
-      : (rows.find(
-          (row): row is Extract<MessagesTimelineRow, { kind: "message" | "assistant-meta" }> =>
-            row.id === messageAction.rowId &&
-            (row.kind === "message" || row.kind === "assistant-meta"),
-        ) ?? null);
-  const messageLongPress = useLongPress({
-    enabled: touch,
-    // A press inside a selection adjusts it; links, media and controls keep their own.
-    shouldStart: (event) =>
-      !hasActiveTextSelection(document.getSelection()) &&
-      resolveMessageLongPressTarget(event.target) !== null,
-    onLongPress: (press) => {
-      if (hasActiveTextSelection(document.getSelection())) return;
-      const target = resolveMessageLongPressTarget(press.target);
-      if (target === null) return;
-      const tableRow = press.target instanceof Element ? press.target.closest("tbody tr") : null;
-      setMessageAction({
-        rowId: target.rowId,
-        tableRowQuote: tableRow instanceof HTMLTableRowElement ? tableRowQuote(tableRow) : null,
-      });
-    },
-  });
-  const messageSheetOpen = messageActionRow !== null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the system may still select the pressed word just after the sheet opens; that stray selection is dropped
-  useEffect(() => {
-    if (!messageSheetOpen) return;
-    const dropStraySelection = () => {
-      const selection = document.getSelection();
-      const anchor = selection?.anchorNode ?? null;
-      if (anchor && timelineViewportElement?.contains(anchor)) selection?.removeAllRanges();
-    };
-    dropStraySelection();
-    document.addEventListener("selectionchange", dropStraySelection);
-    const stop = setTimeout(
-      () => document.removeEventListener("selectionchange", dropStraySelection),
-      800,
-    );
-    return () => {
-      clearTimeout(stop);
-      document.removeEventListener("selectionchange", dropStraySelection);
-    };
-  }, [messageSheetOpen, timelineViewportElement]);
-
   // LegendList moves rows one commit late; per-row providers prevent thread context leaks.
   const onAudioPlaybackChange = (rowId: string, event: SyntheticEvent) => {
     const audio = event.target;
@@ -1719,7 +1625,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
             ref={attachTimelineViewportElement}
             className="relative h-full min-h-0"
             data-assistant-citation-viewport="true"
-            {...(touch ? messageLongPress.handlers : {})}
           >
             {onCiteAssistantText && citationThreadRef ? (
               <AssistantSelectionToolbar
@@ -1752,14 +1657,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 !liveFollowEnabled ||
                 fullscreenAppRowId !== null
                   ? false
-                  : touch &&
-                      isWorking &&
-                      !hasExpandedWork &&
-                      !syncing &&
-                      !prefersReducedMotion &&
-                      settlingListIdentity === null
-                    ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-                    : TIMELINE_MAINTAIN_SCROLL_AT_END
+                  : TIMELINE_MAINTAIN_SCROLL_AT_END
               }
               // A restore owns the scroll position until it lands. Anchoring would
               // move it for the previous thread's header as the list swaps threads.
@@ -1782,36 +1680,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
-            {touch ? (
-              <TouchMessageScrubber
-                items={minimapItems}
-                currentIndex={minimapCurrentIndex}
-                bottomInset={contentInsetEndAdjustment}
-                onScrub={scrubTimeline}
-                onLand={(rowIndex, { instant }) => jumpToRow(rowIndex, instant)}
-              />
-            ) : (
-              <TimelineMinimap
-                items={minimapItems}
-                hasPersistentGutter={minimapHasPersistentGutter}
-                hitStrip={minimapHitStrip}
-                currentIndex={minimapCurrentIndex}
-                atEnd={minimapAtEnd}
-                stripMap={minimapStripMap}
-                onWheel={forwardMinimapWheel}
-                onSelect={jumpToRow}
-              />
-            )}
+            <TimelineMinimap
+              items={minimapItems}
+              hasPersistentGutter={minimapHasPersistentGutter}
+              hitStrip={minimapHitStrip}
+              currentIndex={minimapCurrentIndex}
+              atEnd={minimapAtEnd}
+              stripMap={minimapStripMap}
+              onWheel={forwardMinimapWheel}
+              onSelect={jumpToRow}
+            />
           </TooltipScrollDismissArea>
-          {touch ? (
-            <TimelineRowCtx value={sharedState}>
-              <MessageActionSheet
-                row={messageActionRow}
-                tableRowQuote={messageAction?.tableRowQuote ?? null}
-                onClose={() => setMessageAction(null)}
-              />
-            </TimelineRowCtx>
-          ) : null}
         </TimelineRowActivityCtx>
       </MarkdownFindContext>
     </>

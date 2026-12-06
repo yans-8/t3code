@@ -405,12 +405,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "touch-mode",
-    title: msg("Touch layout"),
-    to: "/settings/appearance",
-    searchTerms: [msg("touch iphone ipad phone tablet mobile finger tabs bigger buttons")],
-  },
-  {
     id: "chat-width",
     title: msg("Chat width"),
     to: "/settings/appearance",
@@ -892,14 +886,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("stuck hung frozen no progress idle restart continue minutes needs you")],
   },
   {
-    id: "web-push",
-    title: msg("Push notifications"),
-    to: "/settings/general",
-    scope: "environment-defaults",
-    environmentOnly: true,
-    searchTerms: [msg("push notification phone iphone ipad home screen needs you web push device")],
-  },
-  {
     id: "ntfy-alerts",
     title: msg("Phone alerts through ntfy"),
     to: "/settings/general",
@@ -908,13 +894,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("ntfy phone iphone alert notification needs you finished topic push test app"),
     ],
-  },
-  {
-    id: "web-push-device",
-    title: msg("Notify this device"),
-    to: "/settings/general",
-    environmentOnly: true,
-    searchTerms: [msg("push notification phone iphone ipad subscribe test this device")],
   },
   {
     id: "copy-host-client-settings",
@@ -946,18 +925,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Next button"),
     to: "/settings/general",
     searchTerms: [msg("next needs you count header button queue waiting")],
-  },
-  {
-    id: "day-start-hour",
-    title: msg("Day starts at"),
-    to: "/settings/general",
-    searchTerms: [msg("end of day summary today midnight morning hour day start")],
-  },
-  {
-    id: "end-of-day-reminder",
-    title: msg("End-of-day reminder"),
-    to: "/settings/general",
-    searchTerms: [msg("end of day summary reminder notification time evening recap")],
   },
   {
     id: "language",

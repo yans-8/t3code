@@ -100,10 +100,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetDatabaseStorage]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
   // A device subscribing to Needs you pushes sees thread titles, as reading threads does.
-  [WS_METHODS.webPushGetPublicKey]: AuthOrchestrationReadScope,
-  [WS_METHODS.webPushSubscribe]: AuthOrchestrationReadScope,
-  [WS_METHODS.webPushUnsubscribe]: AuthOrchestrationReadScope,
-  [WS_METHODS.webPushSendTest]: AuthOrchestrationReadScope,
   // Sends to the configured topic only; anyone who can read settings already sees it.
   [WS_METHODS.ntfySendTest]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetHostClientSettings]: AuthOrchestrationReadScope,

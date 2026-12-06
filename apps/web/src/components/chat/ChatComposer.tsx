@@ -63,8 +63,6 @@ import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useAtomValue } from "@effect/atom-react";
-import { composerCompareAtom } from "../../compareModels";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { type FolderDropTarget, folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
@@ -162,6 +160,8 @@ import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { useVoiceConversation } from "../../speech/useVoiceConversation";
+import { useLiveVoice } from "../../speech/useLiveVoice";
+import { ComposerLiveVoiceButton } from "./ComposerLiveVoiceButton";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import { ComposerVoiceModeButton } from "./ComposerVoiceModeButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -2578,6 +2578,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     speech: speechInput,
     submit: () => submitComposerRef.current(),
   });
+  const liveVoice = useLiveVoice({
+    ownerKey: composerDraftTargetKey,
+    threadRef: routeThreadRef,
+    threadTitle: activeThread?.title ?? null,
+    busy: isSendBusy || phase === "running" || phase === "connecting",
+    // The composer's own send, so a running thread queues or steers as a typed message would.
+    sendToAgent: (text) => sendQuickReply(text),
+  });
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     const running = phase === "running" || phase === "connecting";
@@ -2656,7 +2664,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
-  const compareTarget = useAtomValue(composerCompareAtom(scopedThreadKey(routeThreadRef))).target;
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
     phase !== "running" &&
@@ -4513,7 +4520,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     hideCompactToggle={dictationTakesFooter}
                     keepFullHistory={props.keepFullHistory}
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
-                    compareWith={routeKind === "server" ? (compareTarget?.label ?? null) : null}
                   >
                     {props.contextUsedTokens !== null &&
                     props.contextMaxTokens !== null &&
@@ -4558,6 +4564,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           />
                         ) : null}
                       </>
+                    ) : null}
+                    {liveVoice.supported && !dictationTakesFooter && !hiddenThread ? (
+                      <ComposerLiveVoiceButton
+                        status={liveVoice.status}
+                        muted={liveVoice.muted}
+                        costUsd={liveVoice.costUsd}
+                        liveSeconds={liveVoice.liveSeconds}
+                        billedTo={liveVoice.billedTo}
+                        disabled={voiceConversation.enabled}
+                        onStart={liveVoice.start}
+                        onStop={liveVoice.stop}
+                        onToggleMute={liveVoice.toggleMute}
+                      />
                     ) : null}
                     <VoiceInputSetup
                       environmentId={speechInput.transcriptionEnvironmentId}

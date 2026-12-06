@@ -23,7 +23,6 @@ it.effect("reads the desktop app's settings, filling defaults for keys it never 
     );
     assert.strictEqual(settings?.notificationAttentionSound, "rise");
     assert.strictEqual(settings?.stuckThreadMinutes, 15);
-    assert.strictEqual(settings?.touchMode, "auto");
   }),
 );
 

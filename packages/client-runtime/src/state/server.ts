@@ -2091,21 +2091,9 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:voice-reading:synthesize",
       tag: WS_METHODS.voiceReadingSynthesize,
     }),
-    getWebPushPublicKey: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:web-push:get-public-key",
-      tag: WS_METHODS.webPushGetPublicKey,
-    }),
-    subscribeWebPush: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:web-push:subscribe",
-      tag: WS_METHODS.webPushSubscribe,
-    }),
-    unsubscribeWebPush: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:web-push:unsubscribe",
-      tag: WS_METHODS.webPushUnsubscribe,
-    }),
-    sendWebPushTest: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:web-push:send-test",
-      tag: WS_METHODS.webPushSendTest,
+    startVoiceLive: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:voice-live:start",
+      tag: WS_METHODS.voiceLiveStart,
     }),
     sendNtfyTest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:ntfy:send-test",

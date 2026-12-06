@@ -39,7 +39,7 @@ function CopyHostClientSettingsRow({ environmentId }: { readonly environmentId: 
       description={
         message ??
         gt(
-          "Replaces this browser's settings with the ones the desktop app on this machine uses. Touch mode, microphones, voices and shortcuts stay as they are on this device.",
+          "Replaces this browser's settings with the ones the desktop app on this machine uses. Microphones, voices and shortcuts stay as they are on this device.",
         )
       }
       control={

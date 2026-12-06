@@ -35,7 +35,7 @@ export type HostClientSettingsImport = "imported" | "none" | "skipped";
 
 /**
  * Copies the desktop app's client settings on the serving host into this browser, keeping this
- * device's own (touch mode, microphones, voices, shortcuts). `onlyIfUnwritten` leaves a browser
+ * device's own (microphones, voices, shortcuts). `onlyIfUnwritten` leaves a browser
  * that has saved its own settings meanwhile alone.
  */
 export async function importHostClientSettings(

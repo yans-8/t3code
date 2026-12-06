@@ -69,8 +69,6 @@ import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
 import { registerReadAloudCommands } from "../speech/readAloudCommands";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-import { useTouchLayout, useTouchLayoutRootAttribute } from "../touch/touchLayout";
-import { TouchTabBar } from "../touch/TouchTabBar";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -462,8 +460,6 @@ export function AppSidebarLayout({
     }
     setSidebarWidth(resolveInitialThreadSidebarWidth(null));
   };
-  const touchLayout = useTouchLayout();
-  useTouchLayoutRootAttribute(touchLayout);
   const isWindowFullscreen = useSyncExternalStore(
     subscribeToWindowFullscreen,
     readWindowFullscreen,
@@ -517,7 +513,6 @@ export function AppSidebarLayout({
         {children}
         <BackgroundThreadAnnouncer />
         <SidebarControl showSidebar={showSidebar} />
-        {touchLayout.phone && showSidebar ? <TouchTabBar /> : null}
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

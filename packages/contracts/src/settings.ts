@@ -424,13 +424,6 @@ export const ContextContinueSuggestionPercent = Schema.Int.check(
 );
 const DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT = 60;
 
-/** Local hour at which the end-of-day summary's day begins. */
-export const DayStartHour = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 }));
-/** Local "HH:MM" for the end-of-day summary reminder; empty is off. */
-export const EndOfDayReminderTime = Schema.String.check(
-  Schema.isPattern(/^(?:(?:[01]\d|2[0-3]):[0-5]\d)?$/),
-);
-
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
@@ -700,8 +693,6 @@ export const ClientSettingsSchema = Schema.Struct({
   contextContinueSuggestionPercent: ContextContinueSuggestionPercent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_CONTEXT_CONTINUE_SUGGESTION_PERCENT)),
   ),
-  dayStartHour: DayStartHour.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
-  endOfDayReminderTime: EndOfDayReminderTime.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Tap buttons above the empty composer after a completed run: the predicted prompt, Go, Status. */
   quickRepliesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** What the quick replies show when the last message fits no rule: "classic" is Go and Status. */
@@ -779,10 +770,6 @@ export const ClientSettingsSchema = Schema.Struct({
   voiceReadingSpeed: VoiceReadingSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1))),
   /** A Read aloud button on assistant replies. */
   readAloudButton: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Touch layout: "auto" turns it on for touch screens (iPhone, iPad); device-local. */
-  touchMode: Schema.Literals(["auto", "on", "off"]).pipe(
-    Schema.withDecodingDefault(Effect.succeed("auto" as const)),
-  ),
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   speechCustomWords: SpeechCustomWords.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1697,13 +1684,6 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_VOCABULARY)),
   ),
   /**
-   * Sends a push to every subscribed browser when a thread starts needing the user (an approval,
-   * a question, or no progress for `webPushStuckMinutes`). Off sends nothing.
-   */
-  webPushEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Minutes a running thread may go without an event before it is pushed as stuck; 0 never. */
-  webPushStuckMinutes: StuckThreadMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
-  /**
    * Posts phone alerts to an ntfy topic (`ntfyServerUrl`/`ntfyTopic`) when a thread needs the user
    * or finishes. Off sends nothing.
    */
@@ -2232,8 +2212,6 @@ export const ServerSettingsPatch = Schema.Struct({
   linkPreviewCommand: Schema.optionalKey(TrimmedString),
   voiceReadingCommand: Schema.optionalKey(TrimmedString),
   voiceVocabulary: Schema.optionalKey(VoiceVocabulary),
-  webPushEnabled: Schema.optionalKey(Schema.Boolean),
-  webPushStuckMinutes: Schema.optionalKey(StuckThreadMinutes),
   ntfyEnabled: Schema.optionalKey(Schema.Boolean),
   ntfyTopic: Schema.optionalKey(TrimmedString),
   ntfyServerUrl: Schema.optionalKey(TrimmedString),
@@ -2535,8 +2513,6 @@ export const ClientSettingsPatch = Schema.Struct({
   sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
   contextContinueSuggestionPercent: Schema.optionalKey(ContextContinueSuggestionPercent),
-  dayStartHour: Schema.optionalKey(DayStartHour),
-  endOfDayReminderTime: Schema.optionalKey(EndOfDayReminderTime),
   quickRepliesEnabled: Schema.optionalKey(Schema.Boolean),
   quickRepliesFallback: Schema.optionalKey(Schema.Literals(["none", "classic"])),
   autoContinueEnabled: Schema.optionalKey(Schema.Boolean),
@@ -2572,7 +2548,6 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceReplyVoice: Schema.optionalKey(Schema.String),
   voiceReadingSpeed: Schema.optionalKey(VoiceReadingSpeed),
   readAloudButton: Schema.optionalKey(Schema.Boolean),
-  touchMode: Schema.optionalKey(Schema.Literals(["auto", "on", "off"])),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),
   speechCustomWords: Schema.optionalKey(SpeechCustomWords),

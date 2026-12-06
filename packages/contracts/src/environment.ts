@@ -121,12 +121,12 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   linkPreview: Schema.optionalKey(Schema.Boolean),
   /** Serves `voiceReading.synthesize` and honors `voiceReadingCommand`. */
   voiceReading: Schema.optionalKey(Schema.Boolean),
+  /** Serves `voiceLive.start`: GPT-Live voice paid by a provider's OPENAI_API_KEY. */
+  voiceLive: Schema.optionalKey(Schema.Boolean),
   /** Saves confirmed personal vocabulary for paired clients. */
   voiceVocabulary: Schema.optionalKey(Schema.Boolean),
   /** Reads the host’s Superwhisper vocabulary when explicitly requested. */
   superwhisperVocabularyImport: Schema.optionalKey(Schema.Boolean),
-  /** Serves the `webPush.*` methods and honors `webPushEnabled`. */
-  webPush: Schema.optionalKey(Schema.Boolean),
   /** Serves `ntfy.sendTest` and honors the `ntfy*` phone alert settings. */
   ntfyAlerts: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.getHostClientSettings`. */
