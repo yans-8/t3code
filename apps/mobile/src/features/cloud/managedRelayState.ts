@@ -11,7 +11,7 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { RelayClientEnvironmentRecord, RelayHostRequest } from "@t3tools/contracts/relay";
+import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as Runtime from "../../lib/runtime";
@@ -71,29 +71,4 @@ export function refreshManagedRelayEnvironments(): void {
   if (session) {
     managedRelayQueryManager.refreshEnvironments(appAtomRegistry, session.accountId);
   }
-}
-
-export const decideManagedRelayHostRequestCommand = createRuntimeCommand(managedRelayAtomRuntime, {
-  label: "mobile:managed-relay:decide-host-request",
-  scheduler: managedRelayMutationScheduler,
-  concurrency: { mode: "serial", key: (input: { readonly accountId: string }) => input.accountId },
-  execute: (input: Parameters<typeof managedRelayQueryManager.decideHostRequest>[1], registry) =>
-    managedRelayQueryManager.decideHostRequest(registry, input),
-});
-
-const EMPTY_HOST_REQUESTS_ATOM = Atom.make(
-  AsyncResult.success<ReadonlyArray<RelayHostRequest>>([]),
-).pipe(Atom.keepAlive, Atom.withLabel("managed-relay:mobile:host-requests:null"));
-
-/** Pending and approved machine requests. Polls while a component reads it. */
-export function useManagedRelayHostRequests() {
-  const accountId = useAtomValue(managedRelaySessionAtom)?.accountId ?? null;
-  const atom = accountId
-    ? managedRelayQueryManager.hostRequestsAtom(accountId)
-    : EMPTY_HOST_REQUESTS_ATOM;
-  const snapshot = readManagedRelaySnapshotState(useAtomValue(atom));
-  const refresh = () => {
-    if (accountId) managedRelayQueryManager.refreshHostRequests(appAtomRegistry, accountId);
-  };
-  return { ...snapshot, accountId, refresh };
 }
