@@ -22,7 +22,6 @@ export function ConnectionsRouteScreen() {
     onReconnectEnvironment,
     onRemoveEnvironmentPress,
     onSetEnvironmentEnabled,
-    onSetEnvironmentPinned,
     onUpdateEnvironment,
   } = useRemoteConnections();
   const pinnedEnvironments = connectedEnvironments.filter((environment) => environment.isPinned);
@@ -87,7 +86,6 @@ export function ConnectionsRouteScreen() {
                 onReconnect={onReconnectEnvironment}
                 onRemove={onRemoveEnvironmentPress}
                 onSetEnabled={onSetEnvironmentEnabled}
-                onSetPinned={onSetEnvironmentPinned}
                 onUpdate={onUpdateEnvironment}
               />
             </View>
@@ -113,7 +111,6 @@ export function ConnectionsRouteScreen() {
                 onReconnect={onReconnectEnvironment}
                 onRemove={onRemoveEnvironmentPress}
                 onSetEnabled={onSetEnvironmentEnabled}
-                onSetPinned={onSetEnvironmentPinned}
                 onUpdate={onUpdateEnvironment}
               />
             </View>

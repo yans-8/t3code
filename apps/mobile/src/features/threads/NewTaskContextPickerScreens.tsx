@@ -59,12 +59,10 @@ const BRANCH_SEARCH_DEBOUNCE_MS = 150;
 function EnvironmentPickerRow(props: {
   environmentId: EnvironmentId;
   title: string;
-  pinned: boolean;
   selected: boolean;
   disabled: boolean;
   isLast: boolean;
   onPress: () => void;
-  onTogglePinned: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -106,22 +104,6 @@ function EnvironmentPickerRow(props: {
           {props.selected ? (
             <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" />
           ) : null}
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            props.pinned ? gt`Unpin ${{ title: props.title }}` : gt`Pin ${{ title: props.title }}`
-          }
-          accessibilityState={{ selected: props.pinned }}
-          onPress={props.onTogglePinned}
-          className="min-h-11 min-w-10 items-center justify-center active:opacity-65"
-        >
-          <SymbolView
-            name="pin"
-            size={14}
-            tintColorClassName={props.pinned ? "accent-foreground" : "accent-icon-muted"}
-            style={{ opacity: props.pinned ? 1 : 0.45 }}
-          />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -209,7 +191,6 @@ function PickerSurface(props: { readonly children: ReactNode }) {
 export function NewTaskEnvironmentPickerRouteScreen() {
   const gt = useGT();
   const flow = useNewTaskFlow();
-  const { onSetEnvironmentPinned } = useRemoteConnections();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const pinnedEnvironments = flow.environments.filter((environment) => environment.isPinned);
@@ -220,7 +201,6 @@ export function NewTaskEnvironmentPickerRouteScreen() {
         <EnvironmentPickerRow
           key={String(environment.environmentId)}
           environmentId={environment.environmentId}
-          pinned={environment.isPinned}
           isLast={index === environments.length - 1}
           disabled={flow.switchingToEnvironmentId !== null}
           onPress={() => {
@@ -228,10 +208,6 @@ export function NewTaskEnvironmentPickerRouteScreen() {
             void flow.switchEnvironment(environment.environmentId).then((switched) => {
               if (switched) navigation.goBack();
             });
-          }}
-          onTogglePinned={() => {
-            void Haptics.selectionAsync();
-            void onSetEnvironmentPinned(environment.environmentId, !environment.isPinned);
           }}
           selected={flow.selectedEnvironmentId === environment.environmentId}
           title={environment.environmentLabel}

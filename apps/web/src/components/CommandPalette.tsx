@@ -165,7 +165,6 @@ import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
-import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import {
@@ -502,7 +501,6 @@ function OpenCommandPaletteDialog(props: {
   const sessionThreadId = useParams({ strict: false, select: (params) => params.sessionThreadId });
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
-  const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
     props.openIntent?.kind === "change-workspace-folder" ? props.openIntent.target : null,
   );
@@ -1461,11 +1459,6 @@ function OpenCommandPaletteDialog(props: {
       : option.status,
     disabled: !option.isConnected,
     icon: <EnvironmentMachineIcon kind={option.machine} className={ITEM_ICON_CLASS} />,
-    pin: {
-      name: option.label,
-      pinned: option.pinned === true,
-      toggle: () => setEnvironmentPinned(option.environmentId, !option.pinned),
-    },
     keepOpen: true,
     run: async () => {
       run(option.environmentId);
@@ -2301,7 +2294,8 @@ function OpenCommandPaletteDialog(props: {
               ]
             : isConversationSearchView
               ? conversationSearch.groups
-              : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) && portForwardItem
+              : currentView?.groups[0]?.value.startsWith(PORT_FORWARD_GROUP_PREFIX) &&
+                  portForwardItem
                 ? portForwardItem.groups
                 : currentView?.groups[0]?.value === PLAYBOOKS_GROUP
                   ? [{ value: PLAYBOOKS_GROUP, label: gt`Playbooks`, items: playbookItems }]

@@ -106,6 +106,7 @@ const usageEnvironmentsAtom = Atom.make((get): readonly EnvironmentUsageStatus[]
   [...get(environmentPresentations.presentationsAtom)].map(([environmentId, presentation]) => ({
     environmentId,
     label: presentation.entry.target.label,
+    pinned: presentation.entry.pinned === true,
     isPending: false,
     canReadDiagnostics: false,
     accessRequests: [],

@@ -27,18 +27,10 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { useAtomValue } from "@effect/atom-react";
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
-import {
-  handleHighlightedPinKeyDown,
-  isPinnedSectionBoundary,
-  useSetEnvironmentPinned,
-} from "../hooks/useEnvironmentPin";
+import { isPinnedSectionBoundary } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
-import { shortcutLabelForCommand } from "../keybindings";
-import { primaryServerKeybindingsAtom } from "../state/server";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
-import { ProjectPinButton } from "./ProjectPinButton";
 import { useProject, useThreadShellsForProjectRefs } from "../state/entities";
 import {
   ADD_TO_MACHINE_LABEL_CLASS,
@@ -218,9 +210,6 @@ const RunContextSelector = memo(function RunContextSelector({
   const gt = useGT();
   const m = useMessages();
   const [menuOpen, setMenuOpen] = useState(false);
-  const setEnvironmentPinned = useSetEnvironmentPinned();
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const pinShortcutLabel = shortcutLabelForCommand(keybindings, "thread.pin");
   const composerFloatingLayerProps = useComposerMenuProps();
   const orderedEnvironments = useOrderWhileOpen(
     availableEnvironments ?? [],
@@ -370,15 +359,6 @@ const RunContextSelector = memo(function RunContextSelector({
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
         }
-        onKeyDown={(event) =>
-          handleHighlightedPinKeyDown(
-            event,
-            keybindings,
-            orderedEnvironments,
-            (env) => env.environmentId,
-            (env) => setEnvironmentPinned(env.environmentId, !env.pinned),
-          )
-        }
         {...(!isPanel ? composerFloatingLayerProps : {})}
       >
         {availableEnvironments &&
@@ -423,7 +403,6 @@ const RunContextSelector = memo(function RunContextSelector({
                     <Fragment key={env.environmentId}>
                       {showPinnedBreak ? <MenuSeparator /> : null}
                       <MenuRadioItem
-                        data-pin-item-id={env.environmentId}
                         disabled={
                           envLocked || (!onEnvironmentChange && env.environmentId !== environmentId)
                         }
@@ -433,12 +412,6 @@ const RunContextSelector = memo(function RunContextSelector({
                         <span className="flex w-full min-w-0 items-center gap-1.5">
                           <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
                           <span className="min-w-0 flex-1 truncate">{env.label}</span>
-                          <ProjectPinButton
-                            name={env.label}
-                            pinned={env.pinned === true}
-                            shortcutLabel={pinShortcutLabel}
-                            onToggle={() => setEnvironmentPinned(env.environmentId, !env.pinned)}
-                          />
                         </span>
                       </MenuRadioItem>
                     </Fragment>

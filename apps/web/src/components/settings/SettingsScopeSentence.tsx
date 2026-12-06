@@ -8,7 +8,6 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import {
   handleHighlightedPinKeyDown,
   isPinnedSectionBoundary,
-  useSetEnvironmentPinned,
 } from "../../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -394,7 +393,6 @@ function EnvironmentScopeMenu({
 }: SettingsScopeMenuProps) {
   const messages = useMessages();
   const gt = useGT();
-  const setEnvironmentPinned = useSetEnvironmentPinned();
   const resolved = resolveSettingsScope(value, groups, environments, messages);
   const environmentValue = environmentAxisValue(
     value,
@@ -460,11 +458,6 @@ function EnvironmentScopeMenu({
             />
           ),
           offline: environment.connection.phase !== "connected",
-          pin: {
-            name: primary,
-            pinned: environment.pinned,
-            onToggle: () => setEnvironmentPinned(environment.environmentId, !environment.pinned),
-          },
         };
       })}
     />

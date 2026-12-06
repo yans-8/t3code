@@ -3,7 +3,7 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { ChevronRightIcon, EllipsisIcon, PencilIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -121,7 +121,6 @@ import {
   usePrimaryEnvironment,
 } from "~/state/environments";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
 import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentIdsKey } from "~/state/environmentAtomList";
@@ -285,7 +284,6 @@ function ConnectionsSettingsContent({
   const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
     reportFailure: false,
   });
-  const handleSetEnvironmentPinned = useSetEnvironmentPinned();
   const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
   const accessEnvironment = useEnvironment(accessEnvironmentId);
   // Pinned when the dialog opens, so a change of selection never renames another server.
@@ -1345,21 +1343,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     <EllipsisIcon className="size-3.5" />
                   </MenuTrigger>
                   <MenuPopup align="end">
-                    {accessEnvironment ? (
-                      <MenuItem
-                        onClick={() =>
-                          handleSetEnvironmentPinned(
-                            accessEnvironment.environmentId,
-                            !accessEnvironment.pinned,
-                          )
-                        }
-                      >
-                        {accessEnvironment.pinned ? <PinOffIcon /> : <PinIcon />}
-                        {accessEnvironment.pinned
-                          ? gt({ context: "verb, unpin an environment" })`Unpin`
-                          : gt({ context: "verb, pin an environment" })`Pin`}
-                      </MenuItem>
-                    ) : null}
                     <EnvironmentIconMenu
                       environmentId={accessEnvironmentId}
                       serverConfig={accessServerConfig}
@@ -1908,7 +1891,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   initialRoutesOpen
                   removingEnvironmentId={removingSavedEnvironmentId}
                   onSetEnabled={handleSetSavedBackendEnabled}
-                  onSetPinned={handleSetEnvironmentPinned}
                   onRemove={handleRemoveSavedBackend}
                   onAddRoute={openAddRoute}
                 />
@@ -1945,7 +1927,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     environment={environment}
                     removingEnvironmentId={removingSavedEnvironmentId}
                     onSetEnabled={handleSetSavedBackendEnabled}
-                    onSetPinned={handleSetEnvironmentPinned}
                     onRemove={handleRemoveSavedBackend}
                     onAddRoute={openAddRoute}
                   />

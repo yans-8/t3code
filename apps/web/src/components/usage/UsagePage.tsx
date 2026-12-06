@@ -32,11 +32,7 @@ import {
 } from "@t3tools/shared/usageMerge";
 
 import { cn } from "../../lib/utils";
-import {
-  handleHighlightedPinKeyDown,
-  isPinnedSectionBoundary,
-  useSetEnvironmentPinned,
-} from "../../hooks/useEnvironmentPin";
+import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
@@ -61,7 +57,6 @@ import {
 } from "@t3tools/shared/usageFormat";
 import { formatUsageContractMismatch, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
 import { Button, InlineButton } from "../ui/button";
-import { ProjectPinButton } from "../ProjectPinButton";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   Menu,
@@ -1264,9 +1259,6 @@ function UsageEnvironmentFilter({
   const gt = useGT();
   const m = useMessages();
   const [menuOpen, setMenuOpen] = useState(false);
-  const setEnvironmentPinned = useSetEnvironmentPinned();
-  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const pinShortcutLabel = shortcutLabelForCommand(keybindings, "thread.pin");
   const orderedEnvironments = useOrderWhileOpen(
     environments,
     (environment) => environment.environmentId,
@@ -1306,18 +1298,7 @@ function UsageEnvironmentFilter({
           )}
         </span>
       </MenuTrigger>
-      <MenuPopup
-        align="start"
-        onKeyDown={(event) =>
-          handleHighlightedPinKeyDown(
-            event,
-            keybindings,
-            orderedEnvironments,
-            (environment) => environment.environmentId,
-            (environment) => setEnvironmentPinned(environment.environmentId, !environment.pinned),
-          )
-        }
-      >
+      <MenuPopup align="start">
         <MenuCheckboxItem
           checked={allSelected}
           closeOnClick={false}
@@ -1358,7 +1339,6 @@ function UsageEnvironmentFilter({
             <Fragment key={environment.environmentId}>
               {showPinnedBreak ? <MenuSeparator /> : null}
               <MenuCheckboxItem
-                data-pin-item-id={environment.environmentId}
                 checked={checked}
                 closeOnClick={false}
                 onCheckedChange={(nextChecked) => {
@@ -1380,14 +1360,6 @@ function UsageEnvironmentFilter({
                       {status}
                     </span>
                   ) : null}
-                  <ProjectPinButton
-                    name={environment.label}
-                    pinned={environment.pinned}
-                    shortcutLabel={pinShortcutLabel}
-                    onToggle={() =>
-                      setEnvironmentPinned(environment.environmentId, !environment.pinned)
-                    }
-                  />
                 </span>
               </MenuCheckboxItem>
             </Fragment>

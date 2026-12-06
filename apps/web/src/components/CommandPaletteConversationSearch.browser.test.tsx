@@ -53,6 +53,7 @@ const environments: EnvironmentPresentation[] = [
   {
     environmentId,
     label: "Desk",
+    pinned: false,
     displayUrl: "http://localhost:12345",
     relayManaged: false,
     entry: {

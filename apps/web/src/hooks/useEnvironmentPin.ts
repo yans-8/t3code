@@ -1,17 +1,7 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import type { KeyboardEvent } from "react";
 
 import { isProjectPinShortcut } from "../components/ProjectPinButton";
-import { stackedThreadToast, toastManager } from "../components/ui/toast";
-import { environmentCatalog } from "../connection/catalog";
-import { m } from "../i18n/messages";
-import { useAtomCommand } from "../state/use-atom-command";
 
 export function isPinnedSectionBoundary<T>(
   items: ReadonlyArray<T>,
@@ -42,29 +32,4 @@ export function handleHighlightedPinKeyDown<T>(
   event.preventDefault();
   event.stopPropagation();
   onToggle(item);
-}
-
-export function useSetEnvironmentPinned() {
-  const setPinned = useAtomCommand(environmentCatalog.setPinned, { reportFailure: false });
-  return (environmentId: EnvironmentId, pinned: boolean) => {
-    void setPinned({ environmentId, pinned }).then((result) => {
-      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-        const error = squashAtomCommandFailure(result);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: pinned
-              ? m(msg("Could not pin environment"))
-              : m(msg("Could not unpin environment")),
-            description:
-              error instanceof Error
-                ? (errorDisplayMessage(error, m) ?? error.message)
-                : pinned
-                  ? m(msg("Failed to pin the environment."))
-                  : m(msg("Failed to unpin the environment.")),
-          }),
-        );
-      }
-    });
-  };
 }

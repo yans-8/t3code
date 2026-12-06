@@ -37,7 +37,6 @@ export function SettingsEnvironmentsRouteScreen() {
     onReconnectEnvironment,
     onRemoveEnvironmentPress,
     onSetEnvironmentEnabled,
-    onSetEnvironmentPinned,
     onUpdateEnvironment,
   } = useRemoteConnections();
   const navigation = useNavigation();
@@ -160,7 +159,6 @@ export function SettingsEnvironmentsRouteScreen() {
               onReconnect={onReconnectEnvironment}
               onRemove={onRemoveEnvironmentPress}
               onSetEnabled={onSetEnvironmentEnabled}
-              onSetPinned={onSetEnvironmentPinned}
               onUpdate={handleUpdateEnvironment}
             />
           </View>
@@ -185,7 +183,6 @@ export function SettingsEnvironmentsRouteScreen() {
               onReconnect={onReconnectEnvironment}
               onRemove={onRemoveEnvironmentPress}
               onSetEnabled={onSetEnvironmentEnabled}
-              onSetPinned={onSetEnvironmentPinned}
               onUpdate={handleUpdateEnvironment}
             />
           </View>
@@ -196,7 +193,6 @@ export function SettingsEnvironmentsRouteScreen() {
           connectedCloudEnvironments={unpinnedCloudEnvironments}
           onOpenEnvironment={openEnvironment}
           onSetEnvironmentEnabled={onSetEnvironmentEnabled}
-          onSetEnvironmentPinned={onSetEnvironmentPinned}
           onRemoveEnvironment={onRemoveEnvironmentPress}
           {...(SHOWCASE_ENABLED
             ? {

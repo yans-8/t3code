@@ -131,16 +131,17 @@ export interface WireTransferBenchmarkReport {
   readonly modes: Readonly<Record<WireTransportMode, WireModeSummary>>;
 }
 
-// Calibrated from measured main baselines (remote wire ~15% or +120 B floor; uncompressed/decoded ~8% or +100 B floor).
+// Calibrated from measured baselines (remote wire ~15% or +120 B floor; uncompressed/decoded ~8% or +100 B floor).
 // Lower these ceilings as wire reductions land to prevent regressions.
+// Fork: config and settings rows are calibrated from the fork's larger settings payload (FORK.md).
 const SCENARIO_CEILINGS: Readonly<
   Record<WireTransportMode, Readonly<Record<WireScenarioId, WireMetricCeiling>>>
 > = {
   remote: {
-    "config-cold-open": { totalWireBytes: 6_050, totalDecodedBytes: 41_200 },
-    "config-late-discovery": { totalWireBytes: 15_200, totalDecodedBytes: 122_000 },
+    "config-cold-open": { totalWireBytes: 6_050, totalDecodedBytes: 46_300 },
+    "config-late-discovery": { totalWireBytes: 17_700, totalDecodedBytes: 137_500 },
     "config-provider-refresh": { totalWireBytes: 300, totalDecodedBytes: 1_600 },
-    "settings-single-field-edit": { totalWireBytes: 350, totalDecodedBytes: 7_900 },
+    "settings-single-field-edit": { totalWireBytes: 350, totalDecodedBytes: 8_800 },
     "server-lifecycle-subscribe": { totalWireBytes: 650, totalDecodedBytes: 1_100 },
     "shell-snapshot-cold": { totalWireBytes: 2_900, totalDecodedBytes: 50_500 },
     "shell-snapshot-conditional": { totalWireBytes: 2_900, totalDecodedBytes: 50_500 },
@@ -166,10 +167,10 @@ const SCENARIO_CEILINGS: Readonly<
     "telemetry-history-poll": { totalWireBytes: 2_950, totalDecodedBytes: 43_800 },
   },
   uncompressed: {
-    "config-cold-open": { totalWireBytes: 41_200, totalDecodedBytes: 41_200 },
-    "config-late-discovery": { totalWireBytes: 122_000, totalDecodedBytes: 122_000 },
+    "config-cold-open": { totalWireBytes: 46_300, totalDecodedBytes: 46_300 },
+    "config-late-discovery": { totalWireBytes: 137_500, totalDecodedBytes: 137_500 },
     "config-provider-refresh": { totalWireBytes: 1_600, totalDecodedBytes: 1_600 },
-    "settings-single-field-edit": { totalWireBytes: 7_900, totalDecodedBytes: 7_900 },
+    "settings-single-field-edit": { totalWireBytes: 8_800, totalDecodedBytes: 8_800 },
     "server-lifecycle-subscribe": { totalWireBytes: 1_150, totalDecodedBytes: 1_100 },
     "shell-snapshot-cold": { totalWireBytes: 51_000, totalDecodedBytes: 50_500 },
     "shell-snapshot-conditional": { totalWireBytes: 51_000, totalDecodedBytes: 50_500 },

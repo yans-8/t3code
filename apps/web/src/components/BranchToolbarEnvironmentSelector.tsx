@@ -8,15 +8,10 @@ import { PlusIcon, ScaleIcon } from "lucide-react";
 import { Fragment, memo, useState } from "react";
 import { T, useGT } from "gt-react";
 
-import {
-  handleHighlightedPinKeyDown,
-  isPinnedSectionBoundary,
-  useSetEnvironmentPinned,
-} from "../hooks/useEnvironmentPin";
+import { isPinnedSectionBoundary } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { ADD_TO_MACHINE_LABEL_CLASS, type EnvironmentOption } from "./BranchToolbar.logic";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
-import { ProjectPinButton } from "./ProjectPinButton";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import {
   Select,
@@ -55,11 +50,9 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
 }: BranchToolbarEnvironmentSelectorProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const setEnvironmentPinned = useSetEnvironmentPinned();
   const composerFloatingLayerProps = useComposerMenuProps();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "composer.host");
-  const pinShortcutLabel = shortcutLabelForCommand(keybindings, "thread.pin");
   const orderedEnvironments = useOrderWhileOpen(
     availableEnvironments,
     (env) => env.environmentId,
@@ -145,19 +138,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
           <SelectValue />
         </ComposerContextLabel>
       </SharedTooltipTrigger>
-      <SelectPopup
-        alignItemWithTrigger={false}
-        onKeyDown={(event) =>
-          handleHighlightedPinKeyDown(
-            event,
-            keybindings,
-            orderedEnvironments,
-            (env) => env.environmentId,
-            (env) => setEnvironmentPinned(env.environmentId, !env.pinned),
-          )
-        }
-        {...composerFloatingLayerProps}
-      >
+      <SelectPopup alignItemWithTrigger={false} {...composerFloatingLayerProps}>
         <SelectGroup>
           <SelectGroupLabel>
             <T>Run on</T>
@@ -186,7 +167,6 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
                 {showPinnedBreak ? <SelectSeparator /> : null}
                 <SelectItem
                   value={environmentValue(env.environmentId)}
-                  data-pin-item-id={env.environmentId}
                   disabled={
                     onEnvironmentChange === undefined && env.environmentId !== environmentId
                   }
@@ -194,12 +174,6 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
                   <span className="flex w-full min-w-0 items-center gap-1.5">
                     <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{env.label}</span>
-                    <ProjectPinButton
-                      name={env.label}
-                      pinned={env.pinned === true}
-                      shortcutLabel={pinShortcutLabel}
-                      onToggle={() => setEnvironmentPinned(env.environmentId, !env.pinned)}
-                    />
                   </span>
                 </SelectItem>
               </Fragment>

@@ -7,10 +7,8 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import * as Dialog from "../../components/ui/Dialog";
 import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
-  THREAD_LIST_V2_FOLDER_ROW_CONTENT_CLASS_NAME,
   THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
   THREAD_LIST_V2_ROW_DIVIDERS,
-  THREAD_LIST_V2_SIDEBAR_FOLDER_ROW_CONTENT_CLASS_NAME,
   selectedThreadRowColors,
   getThreadListV2NewBranchMenuTitle,
   getThreadListV2RowAppearance,
@@ -1199,7 +1197,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   } = props;
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
-  const inFolder = variant === "folder";
+  const inFolder = variant === "folder" || props.inFolder === true;
   const dormant = useSwipeRowDormant(props.activationKey);
 
   const selectThread = () => onSelectThread(thread);
@@ -2082,7 +2080,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const hasMetaRow =
     !narrow &&
     (showsError || Boolean(props.environmentLabel) || pr !== null || Boolean(providerNameLabel));
-  const inFolder = props.inFolder === true;
   const pinIndicator = pinnedRow ? (
     <SymbolView
       name="pin"
