@@ -1,4 +1,5 @@
-import type { VoiceLiveSession, VoiceLiveStartInput } from "@t3tools/contracts";
+import type { VoiceLiveSession, VoiceLiveStartInput, VoiceTranscript } from "@t3tools/contracts";
+import { savedVoiceTranscript } from "@t3tools/client-runtime/personal/live-voice-transcript";
 
 import {
   LIVE_VOICE_OFF,
@@ -26,7 +27,11 @@ export interface LiveVoiceDeps {
   readonly sendToAgent: (text: string) => boolean;
   readonly readLatestReply: () => { readonly id: string; readonly text: string } | null;
   readonly openMicrophone: () => Promise<MediaStream>;
+  /** Saves a finished session's transcript into the thread as a note; never a message. */
+  readonly saveTranscript: (sessionId: string, transcript: VoiceTranscript) => void;
   readonly now?: () => number;
+  /** The wall clock, for the transcript's start time. */
+  readonly wallClock?: () => number;
 }
 
 export interface LiveVoiceSnapshot {
@@ -70,9 +75,14 @@ export class LiveVoiceController {
   private lastToldReplyId: string | null = null;
   private generation = 0;
   private sessionInfo: Omit<VoiceLiveSession, "answerSdp"> | null = null;
+  /** When the session went live by the wall clock; cleared once its transcript is saved. */
+  private liveSinceWallMs: number | null = null;
+
+  private readonly wallClock: () => number;
 
   constructor(private readonly deps: LiveVoiceDeps) {
     this.now = deps.now ?? (() => performance.now());
+    this.wallClock = deps.wallClock ?? (() => Date.now());
   }
 
   getSnapshot = (): LiveVoiceSnapshot => this.snapshot;
@@ -117,6 +127,7 @@ export class LiveVoiceController {
     const stale = () => generation !== this.generation;
     this.dispatch({ type: "start", nowMs: this.now() });
     this.sessionInfo = null;
+    this.liveSinceWallMs = null;
     this.replyIdAtStart = this.deps.readLatestReply()?.id ?? null;
     this.lastToldReplyId = null;
     try {
@@ -145,6 +156,7 @@ export class LiveVoiceController {
       // Opens only after the answer is applied, so the session is known by then.
       channel.onopen = () => {
         if (stale() || this.sessionInfo === null) return;
+        this.liveSinceWallMs = this.wallClock();
         this.dispatch({ type: "connected", nowMs: this.now(), session: this.sessionInfo });
       };
       channel.onmessage = (message) => {
@@ -283,7 +295,21 @@ export class LiveVoiceController {
     this.teardown();
   }
 
+  /** Hands the finished session's back-and-forth to the thread, once. */
+  private saveTranscript(): void {
+    const startedAtMs = this.liveSinceWallMs;
+    this.liveSinceWallMs = null;
+    if (startedAtMs === null || this.sessionInfo === null) return;
+    const transcript = savedVoiceTranscript({
+      lines: this.state.transcript,
+      startedAtMs,
+      durationMs: this.wallClock() - startedAtMs,
+    });
+    if (transcript !== null) this.deps.saveTranscript(this.sessionInfo.sessionId, transcript);
+  }
+
   private teardown(): void {
+    this.saveTranscript();
     this.generation += 1;
     if (this.ticker !== null) clearInterval(this.ticker);
     if (this.closeTimer !== null) clearTimeout(this.closeTimer);

@@ -3351,6 +3351,7 @@
   "6f85f14f35b3f547": "{provider} über {environment}",
   "8ad17ee9c4cdffad": "No thread is open.",
   "6bc5185fd2dfbc1c": "Live voice could not start.",
+  "457a1a98ff74f0d1": "Voice transcript not saved",
   "0f110dfd96a41a24": "Live voice stopped",
   "26b54269af3936c5": "The full reply is in the thread.",
   "7c59a888a062a8bd": "Die Spracheingabe hat keinen Entwurf, in den sie aufnehmen kann.",
@@ -3476,7 +3477,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
+      "c": [
+        " ",
+        "auf dem Computer, der diese Seite geöffnet hat"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3488,7 +3492,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
+      "c": [
+        " ",
+        "· wer es ausführt, erhält diesen Zugriff"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -3806,6 +3813,8 @@
   "d1a43a0dba7ca553": "Unmute microphone",
   "b8915d8a697e2d60": "Mute microphone",
   "170eedab54e3bb24": "Billed to {name}",
+  "cbaa5b1d6c43b88c": "Live voice captions",
+  "483d0013c0d4dfb6": "Voice",
   "461c9f865f2e9b92": "{option} an",
   "f2aa17b5c620f2a4": "{option} aus",
   "f59314a884aae1ff": "Standard",
@@ -5173,6 +5182,8 @@
   "877cb42d60a049ac": "Download abbrechen",
   "664e063ad59d3538": "Spracheinstellungen",
   "822ad2526e8f464c": "Diktat starten",
+  "9f06b34b78773a70": "{count} lines",
+  "1461610649ecf788": "Voice transcript",
   "e1b975f7dae41d69": "Workflow gestartet: {title}",
   "220a38fc2b0771c5": "Phase {title}",
   "ad6717b82320da35": "Vollständiges Skript anzeigen",
@@ -12274,6 +12285,12 @@
   "4cf6a373a7535324": "{name} · Deaktiviert",
   "c792e744936dbe1b": "HTTP-Quelle hinzufügen",
   "4032a03ee5301037": "Die gespeicherte Verbindung und ihre Zugangsdaten werden aus dieser Umgebung entfernt.",
+  "c45e913697c6bb50": "Natural",
+  "d5f05849edafb72e": "A normal conversational pace",
+  "fd07b761c2f2cd52": "Fast",
+  "701d20f3204901b8": "Brisk, with short pauses",
+  "7e3995e86566e9ec": "Fastest",
+  "128c90fe950e3a6e": "As fast as it can talk clearly",
   "0424112d5a0ecd71": "Automatisch",
   "3f0e1b77e45d53a9": "Tippen zum Umschalten, halten zum Sprechen",
   "45928549c050a1b4": "Halten",
@@ -12367,6 +12384,9 @@
   "c7835f85a1799fa0": "Reading speed",
   "f05cf63017df2f03": "How fast replies are read aloud.",
   "3f158b84b153075d": "Reset reading speed to default",
+  "2aec37ad9f6407d0": "Live voice pace",
+  "0b532c26b222657a": "How fast the live voice talks. Applies from the next session.",
+  "502850bf8cf26459": "Reset live voice pace to default",
   "25607ff5f39ac0ac": "Apple Speech (nicht verfügbar)",
   "97ce6c61f0039edd": "OpenRouter verwalten",
   "ca50ce902d534122": "Schlüssel verwalten",
@@ -12634,6 +12654,7 @@
   "fe6580f0bf80350c": "voice mode speak read aloud text to speech tts system voice premium enhanced",
   "ade66d8beb79d2e3": "voice mode read aloud text to speech tts neural voice kokoro program command audio",
   "d5f96c7d98aabb3e": "voice mode read aloud text to speech tts rate faster slower playback",
+  "bd7465c1b2c2a07b": "live voice speaking speed rate faster slower talk quickly gpt live",
   "ff9822f40c25849f": "read aloud speak reply message listen text to speech tts button",
   "22811f405e0b4b28": "sprache spracheingabe tastatur hotkey halten umschalten auto",
   "e27bccf50397d9fe": "sprache spracheingabe übersetzen englisch automatisch erkennen",

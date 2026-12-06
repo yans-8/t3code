@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { IsoDateTime, NonNegativeInt, ThreadId, TurnItemId } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 /**
@@ -25,6 +26,18 @@ export const VOICE_LIVE_API_KEY_VARIABLE = "OPENAI_API_KEY";
 
 const MAX_OFFER_SDP_LENGTH = 64 * 1024;
 const MAX_CONTEXT_LENGTH = 4000;
+const MAX_TRANSCRIPT_LINE_LENGTH = 8000;
+/** A 15-minute session is a few hundred lines; this only stops a runaway client. */
+const MAX_TRANSCRIPT_LINES = 2000;
+
+/**
+ * How fast the voice talks. GPT-Live has no speaking-rate parameter (its session `audio.output`
+ * takes only a voice, fixed at startup), so the pace is a direction in the voice's instructions,
+ * as OpenAI's Live prompting guide recommends.
+ */
+export const VoiceLivePace = Schema.Literals(["natural", "fast", "fastest"]);
+export type VoiceLivePace = typeof VoiceLivePace.Type;
+export const DEFAULT_VOICE_LIVE_PACE: VoiceLivePace = "fastest";
 
 export const VoiceLiveStartInput = Schema.Struct({
   /** The client's WebRTC SDP offer, with an audio track and an `oai-events` data channel. */
@@ -36,6 +49,8 @@ export const VoiceLiveStartInput = Schema.Struct({
   context: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_CONTEXT_LENGTH))),
   /** The provider instance whose `OPENAI_API_KEY` pays. Omitted: the host picks one. */
   providerInstanceId: Schema.optionalKey(ProviderInstanceId),
+  /** How fast the voice talks. Omitted: {@link DEFAULT_VOICE_LIVE_PACE}. */
+  pace: Schema.optionalKey(VoiceLivePace),
 });
 export type VoiceLiveStartInput = typeof VoiceLiveStartInput.Type;
 
@@ -61,6 +76,45 @@ export const VoiceLiveSession = Schema.Struct({
 });
 export type VoiceLiveSession = typeof VoiceLiveSession.Type;
 
+/** Who said a transcript line: the person, or the voice. */
+export const VoiceTranscriptSpeaker = Schema.Literals(["user", "voice"]);
+export type VoiceTranscriptSpeaker = typeof VoiceTranscriptSpeaker.Type;
+
+export const VoiceTranscriptLine = Schema.Struct({
+  speaker: VoiceTranscriptSpeaker,
+  text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_TRANSCRIPT_LINE_LENGTH)),
+  /** When the line started, in milliseconds from the start of the session. */
+  atMs: NonNegativeInt,
+});
+export type VoiceTranscriptLine = typeof VoiceTranscriptLine.Type;
+
+/** A finished live voice session's back-and-forth, as GPT-Live transcribed both sides. */
+export const VoiceTranscript = Schema.Struct({
+  /** When the session went live, as an ISO timestamp. */
+  startedAt: IsoDateTime,
+  durationMs: NonNegativeInt,
+  lines: Schema.Array(VoiceTranscriptLine).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_TRANSCRIPT_LINES),
+  ),
+});
+export type VoiceTranscript = typeof VoiceTranscript.Type;
+
+/**
+ * Saves a session's transcript into the thread as a display-only note. It never starts a run and
+ * never reaches the agent; saving the same session again replaces its note.
+ */
+export const VoiceLiveSaveTranscriptInput = Schema.Struct({
+  threadId: ThreadId,
+  /** OpenAI's Live session id; names the note, so a retry replaces it. */
+  sessionId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  transcript: VoiceTranscript,
+});
+export type VoiceLiveSaveTranscriptInput = typeof VoiceLiveSaveTranscriptInput.Type;
+
+export const VoiceLiveSavedTranscript = Schema.Struct({ turnItemId: TurnItemId });
+export type VoiceLiveSavedTranscript = typeof VoiceLiveSavedTranscript.Type;
+
 export const VoiceLiveFailure = Schema.Literals([
   "no-api-key",
   "unauthorized",
@@ -68,6 +122,7 @@ export const VoiceLiveFailure = Schema.Literals([
   "rejected",
   "failed",
   "timed-out",
+  "no-thread",
 ]);
 export type VoiceLiveFailure = typeof VoiceLiveFailure.Type;
 
@@ -93,6 +148,8 @@ export class VoiceLiveError extends Schema.TaggedError<VoiceLiveError>()("VoiceL
         return `Live voice could not start.${detail}`;
       case "timed-out":
         return "OpenAI did not answer within 15 seconds.";
+      case "no-thread":
+        return "The thread for this voice transcript no longer exists.";
     }
   }
 }

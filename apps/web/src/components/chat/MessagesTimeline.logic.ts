@@ -66,6 +66,7 @@ import {
   RunId,
   type ThreadId,
   type TurnItemId,
+  type VoiceTranscript,
 } from "@t3tools/contracts";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
@@ -91,7 +92,12 @@ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "proposed-plan") {
     return entry.proposedPlan.runId;
   }
-  if (entry.kind === "html-render" || entry.kind === "mcp-app" || entry.kind === "sent-message") {
+  if (
+    entry.kind === "html-render" ||
+    entry.kind === "mcp-app" ||
+    entry.kind === "sent-message" ||
+    entry.kind === "voice-transcript"
+  ) {
     return entry.runId;
   }
   return entry.kind === "work" ? (entry.entry.runId ?? null) : null;
@@ -793,6 +799,12 @@ type MessagesTimelineRowContent =
       text: string;
     }
   | {
+      kind: "voice-transcript";
+      id: string;
+      createdAt: string;
+      transcript: VoiceTranscript;
+    }
+  | {
       kind: "mcp-app";
       id: string;
       createdAt: string;
@@ -976,6 +988,7 @@ function deriveSupersededAttemptFolds(
       entry.kind === "html-render" ||
       entry.kind === "mcp-app" ||
       entry.kind === "sent-message" ||
+      entry.kind === "voice-transcript" ||
       timelineEntryIsPersistentResourceCard(entry) ||
       liveSubagentEntryIds.has(entry.id) ||
       (entry.kind === "work" && entry.entry.itemType === "system_notice")
@@ -2359,6 +2372,16 @@ export function deriveMessagesTimelineRows(
       continue;
     }
 
+    if (timelineEntry.kind === "voice-transcript") {
+      nextRows.push({
+        kind: "voice-transcript",
+        id: timelineEntry.id,
+        createdAt: timelineEntry.createdAt,
+        transcript: timelineEntry.transcript,
+      });
+      continue;
+    }
+
     if (timelineEntry.kind === "mcp-app") {
       nextRows.push({
         kind: "mcp-app",
@@ -2974,6 +2997,11 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     case "sent-message": {
       const bs = b as typeof a;
       return a.createdAt === bs.createdAt && a.text === bs.text;
+    }
+
+    case "voice-transcript": {
+      const bv = b as typeof a;
+      return a.createdAt === bv.createdAt && a.transcript === bv.transcript;
     }
 
     case "mcp-app": {

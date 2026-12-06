@@ -1,16 +1,30 @@
 import {
+  DEFAULT_VOICE_LIVE_PACE,
   type ProviderInstanceId,
   type SecretReference,
   type ServerSettings,
   VOICE_LIVE_API_KEY_VARIABLE,
   VOICE_LIVE_MODEL,
   type VoiceLiveFailure,
+  type VoiceLivePace,
+  type VoiceTranscript,
   resolveProviderInstanceEnabled,
 } from "@t3tools/contracts";
 
+/** The pacing direction for each pace. GPT-Live has no speaking-rate parameter. */
+const PACE_INSTRUCTIONS: Record<VoiceLivePace, string> = {
+  natural: "Pace: speak at a natural conversational pace.",
+  fast: "Pace: speak quickly, at a brisk, clear pace with short pauses between sentences.",
+  // OpenAI's Live prompting guide's own wording for its fastest pace sample.
+  fastest:
+    "Pace: speak at your fastest clear, fluent pace, with rapid connected articulation and minimal pauses. Keep every word complete and intelligible, and sustain the same speed through the end of every reply.",
+};
+
 /** What the voice is told. Trusted: built here, never from a client. */
-const VOICE_LIVE_INSTRUCTIONS = `You are Yan's voice front-end for one T3 Code thread. An agent does the real work in that thread; you are the voice in front of it.
-Speak warmly and naturally, briefly: usually one or two short sentences.
+export function voiceLiveInstructions(pace: VoiceLivePace): string {
+  return `You are Yan's voice front-end for one T3 Code thread. An agent does the real work in that thread; you are the voice in front of it.
+Be terse. Use as few words as possible: usually one short sentence, at most two. No greetings, preambles, recaps, filler, or offers of more help. Never repeat Yan's words back to him.
+${PACE_INSTRUCTIONS[pace]}
 Backchannel policy: Use few backchannels. Do not compete with Yan while he talks.
 Interruption policy: Stop speaking when Yan interrupts. Listen to what he says.
 Delegation policy:
@@ -23,8 +37,9 @@ Do not delegate when:
 - Yan greets you, asks you to repeat what the agent said, or asks whether the agent is still working. Answer from what you already know.
 - You need a brief clarification to understand the request.
 Delegate to the backend before giving an answer that depends on the agent's work.
-Do not guess the result while waiting. A short acknowledgement such as "On it" is fine.
-When the agent's reply arrives, tell Yan the gist conversationally: the outcome and anything he needs to decide. Never read code, file paths, commands, long lists or tables aloud; say the details are in the thread.`;
+Do not guess the result while waiting. A two-word acknowledgement such as "On it" is enough.
+When the agent's reply arrives, give Yan the outcome in one sentence, plus anything he must decide. Never read code, file paths, commands, long lists or tables aloud; say the details are in the thread.`;
+}
 
 /** The data-channel events a client may send; the rest stay with the host. */
 const ALLOWED_CLIENT_EVENTS = [
@@ -72,12 +87,13 @@ export function pickApiKeySource(
 export function liveSessionRequestBody(input: {
   readonly offerSdp: string;
   readonly context?: string | undefined;
+  readonly pace?: VoiceLivePace | undefined;
 }) {
   const context = input.context?.trim();
   return {
     session: {
       model: VOICE_LIVE_MODEL,
-      instructions: VOICE_LIVE_INSTRUCTIONS,
+      instructions: voiceLiveInstructions(input.pace ?? DEFAULT_VOICE_LIVE_PACE),
       audio: { output: { voice: "marin" } },
       // The client sends the request to the thread's agent and appends its reply as commentary.
       delegation: { type: "client", acknowledgement_delay_ms: 0 },
@@ -130,4 +146,21 @@ export function failureForStatus(status: number): VoiceLiveFailure {
   if (status === 402 || status === 429) return "quota";
   if (status >= 400 && status < 500) return "rejected";
   return "failed";
+}
+
+function formatOffset(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The transcript as plain text, one line per turn with its time into the session. The note's
+ * message, for readers that do not render the structured transcript (other agents, old clients).
+ */
+export function voiceTranscriptText(transcript: VoiceTranscript): string {
+  const lines = transcript.lines.map(
+    (line) =>
+      `${formatOffset(line.atMs)} ${line.speaker === "user" ? "Yan" : "Voice"}: ${line.text}`,
+  );
+  return [`Voice transcript, started ${transcript.startedAt}`, ...lines].join("\n");
 }

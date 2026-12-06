@@ -31,6 +31,7 @@ import {
   type SpeechModelUnloadTimeout,
   MAX_VOICE_READING_SPEED,
   MIN_VOICE_READING_SPEED,
+  type VoiceLivePace,
   type VoiceShortcutMode,
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
@@ -176,6 +177,21 @@ function CloudSpeechLogo({ provider }: { provider: CloudSpeechProvider }) {
   );
 }
 const formatSize = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
+const LIVE_VOICE_PACES: Record<VoiceLivePace, { label: string; hint: string }> = {
+  natural: {
+    label: msg("Natural", { $context: "live voice speaking pace" }),
+    hint: msg("A normal conversational pace"),
+  },
+  fast: {
+    label: msg("Fast", { $context: "live voice speaking pace" }),
+    hint: msg("Brisk, with short pauses"),
+  },
+  fastest: {
+    label: msg("Fastest", { $context: "live voice speaking pace" }),
+    hint: msg("As fast as it can talk clearly"),
+  },
+};
+
 const SHORTCUT_MODES: Record<VoiceShortcutMode, { label: string; hint: string }> = {
   auto: {
     label: msg("Auto", { $context: "dictation shortcut mode" }),
@@ -1553,6 +1569,58 @@ function ReadingSpeedSetting() {
   );
 }
 
+/**
+ * How fast the live voice talks. GPT-Live has no speaking-rate setting, so the pace is a direction
+ * in the voice's instructions; it applies from the next live voice session.
+ */
+function LiveVoicePaceSetting() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const messages = useMessages();
+  const pace = useClientSettings((settings) => settings.liveVoicePace);
+  return (
+    <SettingsRow
+      {...setting("live-voice-pace")}
+      title={gt("Live voice pace")}
+      description={gt("How fast the live voice talks. Applies from the next session.")}
+      resetAction={
+        pace !== DEFAULT_CLIENT_SETTINGS.liveVoicePace ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset live voice pace to default")}
+            onClick={() =>
+              void updateClientSettings({ liveVoicePace: DEFAULT_CLIENT_SETTINGS.liveVoicePace })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={pace}
+          onValueChange={(value) => {
+            if (value) void updateClientSettings({ liveVoicePace: value as VoiceLivePace });
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt("Live voice pace")}>
+            <SelectValue>{messages(LIVE_VOICE_PACES[pace].label)}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {(Object.keys(LIVE_VOICE_PACES) as VoiceLivePace[]).map((option) => (
+              <SelectItem key={option} value={option}>
+                <span className="flex flex-col">
+                  {messages(LIVE_VOICE_PACES[option].label)}
+                  <span className="text-xs text-muted-foreground">
+                    {messages(LIVE_VOICE_PACES[option].hint)}
+                  </span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 export function VoiceSettingsPanel() {
   const messages = useMessages();
   const setting = useSearchableSetting();
@@ -1740,6 +1808,7 @@ export function VoiceSettingsPanel() {
         <ReplyVoiceSetting />
         {settingsScope !== null ? <ReadingCommandRow /> : null}
         <ReadingSpeedSetting />
+        <LiveVoicePaceSetting />
         <SettingsRow
           {...setting("read-aloud-button")}
           title={gt("Read aloud button")}

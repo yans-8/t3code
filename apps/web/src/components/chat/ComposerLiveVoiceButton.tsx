@@ -2,6 +2,8 @@ import { msg, useGT, useMessages } from "gt-react";
 import { MicIcon, MicOffIcon, PhoneOffIcon, RadioIcon } from "lucide-react";
 import type { PointerEvent } from "react";
 
+import type { LiveCaption } from "@t3tools/client-runtime/personal/live-voice-transcript";
+
 import { formatLiveVoiceCost, type LiveVoiceStatus } from "../../speech/liveVoice";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -125,6 +127,41 @@ export function ComposerLiveVoiceButton(props: {
           </Button>
         }
       />
+    </div>
+  );
+}
+
+/**
+ * The running caption of a live voice session: the last few lines of what the person said and what
+ * the voice said, as GPT-Live heard and spoke them, so a mishearing shows while it can be corrected.
+ */
+export function LiveVoiceCaptions(props: { captions: ReadonlyArray<LiveCaption> }) {
+  const gt = useGT();
+  if (props.captions.length === 0) return null;
+  return (
+    <div
+      aria-label={gt("Live voice captions")}
+      aria-live="polite"
+      className="mx-3 mb-2 flex flex-col gap-0.5 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm leading-snug sm:mx-4"
+      data-live-voice-captions="true"
+    >
+      {props.captions.map((caption, index) => (
+        <p
+          // Lines only append or grow, and the newest few are shown.
+          // oxlint-disable-next-line react/no-array-index-key -- captions have no stable id
+          key={index}
+          className={
+            caption.speaker === "user" ? "break-words" : "break-words text-muted-foreground"
+          }
+        >
+          <span className="me-1.5 text-xs font-medium text-muted-foreground">
+            {caption.speaker === "user"
+              ? gt("You")
+              : gt("Voice", { $context: "live voice speaker" })}
+          </span>
+          {caption.text}
+        </p>
+      ))}
     </div>
   );
 }

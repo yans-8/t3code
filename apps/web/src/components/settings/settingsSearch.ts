@@ -730,6 +730,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("voice mode read aloud text to speech tts rate faster slower playback")],
   },
   {
+    id: "live-voice-pace",
+    title: msg("Live voice pace"),
+    to: "/settings/voice",
+    searchTerms: [msg("live voice speaking speed rate faster slower talk quickly gpt live")],
+  },
+  {
     id: "read-aloud-button",
     title: msg("Read aloud button"),
     to: "/settings/voice",

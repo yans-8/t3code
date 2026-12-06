@@ -161,7 +161,7 @@ import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmiss
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { useVoiceConversation } from "../../speech/useVoiceConversation";
 import { useLiveVoice } from "../../speech/useLiveVoice";
-import { ComposerLiveVoiceButton } from "./ComposerLiveVoiceButton";
+import { ComposerLiveVoiceButton, LiveVoiceCaptions } from "./ComposerLiveVoiceButton";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import { ComposerVoiceModeButton } from "./ComposerVoiceModeButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -4441,6 +4441,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <span className="text-muted-foreground">{speechInput.preview.tentative}</span>
                 </div>
               </div>
+            ) : null}
+
+            {liveVoice.status !== "off" && liveVoice.status !== "failed" ? (
+              <LiveVoiceCaptions captions={liveVoice.captions} />
             ) : null}
 
             {isComposerCollapsedMobile && speechInput.state.phase === "idle" ? null : (

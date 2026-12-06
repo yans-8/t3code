@@ -1,4 +1,8 @@
 import type { VoiceLiveSession } from "@t3tools/contracts";
+import {
+  appendTranscriptFragment,
+  type LiveTranscriptLine,
+} from "@t3tools/client-runtime/personal/live-voice-transcript";
 
 import { markdownPlainText } from "../components/chat/timelineMinimapItems";
 
@@ -53,6 +57,8 @@ export interface LiveVoiceState {
   /** What the person has said, by session time, and how far of it went to the agent. */
   readonly heard: ReadonlyArray<TranscriptFragment>;
   readonly sentUntilMs: number;
+  /** Both sides of the conversation, as lines: the captions and the saved transcript. */
+  readonly transcript: ReadonlyArray<LiveTranscriptLine>;
   /** A delegation the voice opened whose words have not gone to the agent yet. */
   readonly awaitingRequest: string | null;
   /** The delegation the agent is answering; its reply is told with this id. */
@@ -72,6 +78,7 @@ export const LIVE_VOICE_OFF: LiveVoiceState = {
   personTalkingUntilMs: 0,
   heard: [],
   sentUntilMs: 0,
+  transcript: [],
   awaitingRequest: null,
   answering: null,
   agentBusy: false,
@@ -123,18 +130,31 @@ function applyServerEvent(state: LiveVoiceState, nowMs: number, event: unknown):
     case "session.input_transcript.delta": {
       if (typeof event.delta !== "string") return state;
       const startMs = numberOr(event.start_ms, 0);
+      const fragment = { text: event.delta, startMs, endMs: numberOr(event.end_ms, startMs) };
       return {
         ...state,
-        heard: [
-          ...state.heard,
-          { text: event.delta, startMs, endMs: numberOr(event.end_ms, startMs) },
-        ],
+        heard: [...state.heard, fragment],
+        transcript: appendTranscriptFragment(state.transcript, "user", fragment),
         lastActivityMs: nowMs,
         personTalkingUntilMs: nowMs + TALKING_TAIL_MS,
       };
     }
-    case "session.output_transcript.delta":
-      return { ...state, lastActivityMs: nowMs, voiceSpeakingUntilMs: nowMs + SPEAKING_TAIL_MS };
+    case "session.output_transcript.delta": {
+      const startMs = numberOr(event.start_ms, 0);
+      return {
+        ...state,
+        transcript:
+          typeof event.delta === "string"
+            ? appendTranscriptFragment(state.transcript, "voice", {
+                text: event.delta,
+                startMs,
+                endMs: numberOr(event.end_ms, startMs),
+              })
+            : state.transcript,
+        lastActivityMs: nowMs,
+        voiceSpeakingUntilMs: nowMs + SPEAKING_TAIL_MS,
+      };
+    }
     case "session.delegation.created": {
       const delegation = event.delegation;
       if (!isRecord(delegation) || typeof delegation.id !== "string") return state;

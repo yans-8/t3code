@@ -252,3 +252,45 @@ describe("estimateLiveVoiceCostUsd", () => {
     );
   });
 });
+
+describe("live voice transcript", () => {
+  it("keeps both sides as lines for the captions and the saved transcript", () => {
+    const spoke = (
+      text: string,
+      startMs: number,
+      endMs: number,
+      nowMs: number,
+    ): LiveVoiceEvent => ({
+      type: "server",
+      nowMs,
+      event: {
+        type: "session.output_transcript.delta",
+        delta: text,
+        start_ms: startMs,
+        end_ms: endMs,
+      },
+    });
+    const state = run(
+      [
+        heard(" Is the build", 1_000, 1_400, 1_500),
+        heard(" green?", 1_400, 1_800, 1_900),
+        spoke(" Checking.", 2_200, 2_600, 2_700),
+        heard(" Thanks", 6_000, 6_300, 6_400),
+      ],
+      live(),
+    );
+    expect(state.transcript.map((line) => [line.speaker, line.text])).toEqual([
+      ["user", " Is the build green?"],
+      ["voice", " Checking."],
+      ["user", " Thanks"],
+    ]);
+    // The agent request still reads only what the person said.
+    expect(takeRequestText(state).text).toBe("Is the build green? Thanks");
+  });
+
+  it("starts each session with an empty transcript", () => {
+    const ended = run([heard(" hello", 0, 200, 300), { type: "closed" }], live());
+    expect(ended.transcript).toHaveLength(1);
+    expect(run([{ type: "start", nowMs: 5_000 }], ended).transcript).toEqual([]);
+  });
+});

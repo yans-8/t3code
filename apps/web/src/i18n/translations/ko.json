@@ -3349,6 +3349,7 @@
   "6f85f14f35b3f547": "{environment}을(를) 통한 {provider}",
   "8ad17ee9c4cdffad": "No thread is open.",
   "6bc5185fd2dfbc1c": "Live voice could not start.",
+  "457a1a98ff74f0d1": "Voice transcript not saved",
   "0f110dfd96a41a24": "Live voice stopped",
   "26b54269af3936c5": "The full reply is in the thread.",
   "7c59a888a062a8bd": "음성 입력을 기록할 초안이 없습니다.",
@@ -3474,7 +3475,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "(이 페이지를 연 컴퓨터)"]
+      "c": [
+        " ",
+        "(이 페이지를 연 컴퓨터)"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3486,7 +3490,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
+      "c": [
+        " ",
+        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -3801,6 +3808,8 @@
   "d1a43a0dba7ca553": "Unmute microphone",
   "b8915d8a697e2d60": "Mute microphone",
   "170eedab54e3bb24": "Billed to {name}",
+  "cbaa5b1d6c43b88c": "Live voice captions",
+  "483d0013c0d4dfb6": "Voice",
   "461c9f865f2e9b92": "{option} 켜짐",
   "f2aa17b5c620f2a4": "{option} 꺼짐",
   "f59314a884aae1ff": "기본값",
@@ -5156,6 +5165,8 @@
   "877cb42d60a049ac": "다운로드 취소",
   "664e063ad59d3538": "음성 설정",
   "822ad2526e8f464c": "받아쓰기 시작",
+  "9f06b34b78773a70": "{count} lines",
+  "1461610649ecf788": "Voice transcript",
   "e1b975f7dae41d69": "워크플로 시작됨: {title}",
   "220a38fc2b0771c5": "{title} 단계",
   "ad6717b82320da35": "전체 스크립트 표시",
@@ -12219,6 +12230,12 @@
   "4cf6a373a7535324": "{name} · 사용 안 함",
   "c792e744936dbe1b": "HTTP 소스 추가",
   "4032a03ee5301037": "저장된 연결과 인증 정보가 이 환경에서 삭제됩니다.",
+  "c45e913697c6bb50": "Natural",
+  "d5f05849edafb72e": "A normal conversational pace",
+  "fd07b761c2f2cd52": "Fast",
+  "701d20f3204901b8": "Brisk, with short pauses",
+  "7e3995e86566e9ec": "Fastest",
+  "128c90fe950e3a6e": "As fast as it can talk clearly",
   "0424112d5a0ecd71": "자동",
   "3f0e1b77e45d53a9": "탭하면 전환, 길게 누르면 말하기",
   "45928549c050a1b4": "길게 누르기",
@@ -12312,6 +12329,9 @@
   "c7835f85a1799fa0": "Reading speed",
   "f05cf63017df2f03": "How fast replies are read aloud.",
   "3f158b84b153075d": "Reset reading speed to default",
+  "2aec37ad9f6407d0": "Live voice pace",
+  "0b532c26b222657a": "How fast the live voice talks. Applies from the next session.",
+  "502850bf8cf26459": "Reset live voice pace to default",
   "25607ff5f39ac0ac": "Apple Speech(사용할 수 없음)",
   "97ce6c61f0039edd": "OpenRouter 관리",
   "ca50ce902d534122": "키 관리",
@@ -12578,6 +12598,7 @@
   "fe6580f0bf80350c": "voice mode speak read aloud text to speech tts system voice premium enhanced",
   "ade66d8beb79d2e3": "voice mode read aloud text to speech tts neural voice kokoro program command audio",
   "d5f96c7d98aabb3e": "voice mode read aloud text to speech tts rate faster slower playback",
+  "bd7465c1b2c2a07b": "live voice speaking speed rate faster slower talk quickly gpt live",
   "ff9822f40c25849f": "read aloud speak reply message listen text to speech tts button",
   "22811f405e0b4b28": "음성 키보드 단축키 길게 누르기 전환 자동",
   "e27bccf50397d9fe": "음성 번역 영어 자동 감지",
