@@ -12,7 +12,7 @@ const speech = vi.hoisted(() => ({
   plays: [] as Array<{ text: string; onEnd: () => void; stopped: boolean }>,
 }));
 
-vi.mock("./voiceConversation", () => ({
+vi.mock("./replySpeech", () => ({
   speakText: (text: string, onEnd: () => void) => {
     const play = { text, onEnd, stopped: false };
     speech.plays.push(play);

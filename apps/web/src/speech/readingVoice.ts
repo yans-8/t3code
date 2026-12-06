@@ -28,21 +28,6 @@ export function canReadWithCommand(environmentId: EnvironmentId): boolean {
   );
 }
 
-/** Warm the configured reader while the user speaks, so its first reply starts sooner. */
-export function warmReadingCommand(environmentId: EnvironmentId, speed: number): void {
-  if (!canReadWithCommand(environmentId)) return;
-  void runAtomCommand(
-    appAtomRegistry,
-    serverEnvironment.synthesizeVoiceReading,
-    {
-      environmentId,
-      // oxlint-disable-next-line t3code/no-untranslated-copy -- internal warmup audio is discarded
-      input: { text: "Ready.", speed },
-    },
-    { reportFailure: false },
-  );
-}
-
 function audioUrl(audioBase64: string, mimeType: string): string {
   const binary = atob(audioBase64);
   const bytes = new Uint8Array(binary.length);

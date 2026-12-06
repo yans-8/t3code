@@ -159,11 +159,9 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
-import { useVoiceConversation } from "../../speech/useVoiceConversation";
 import { useLiveVoice } from "../../speech/useLiveVoice";
 import { ComposerLiveVoiceButton, LiveVoiceCaptions } from "./ComposerLiveVoiceButton";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
-import { ComposerVoiceModeButton } from "./ComposerVoiceModeButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
 import {
@@ -2569,15 +2567,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
     },
   });
-  const voiceConversation = useVoiceConversation({
-    ownerKey: composerDraftTargetKey,
-    threadRef: routeThreadRef,
-    busy: isSendBusy || phase === "running" || phase === "connecting",
-    canListen: speechInput.available && !dictationDisabled && questionAttachmentTarget === null,
-    draftText: prompt,
-    speech: speechInput,
-    submit: () => submitComposerRef.current(),
-  });
   const liveVoice = useLiveVoice({
     ownerKey: composerDraftTargetKey,
     threadRef: routeThreadRef,
@@ -4557,16 +4546,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           disabled={dictationDisabled}
                           onStart={() => void speechInput.start()}
                         />
-                        {voiceConversation.supported && !dictationTakesFooter ? (
-                          <ComposerVoiceModeButton
-                            status={voiceConversation.status}
-                            playbackStarted={voiceConversation.playbackStarted}
-                            hidden={hiddenThread}
-                            disabled={dictationDisabled}
-                            onToggle={voiceConversation.toggle}
-                            onSkipSpeaking={voiceConversation.skipSpeaking}
-                          />
-                        ) : null}
                       </>
                     ) : null}
                     {liveVoice.supported && !dictationTakesFooter && !hiddenThread ? (
@@ -4576,7 +4555,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         costUsd={liveVoice.costUsd}
                         liveSeconds={liveVoice.liveSeconds}
                         billedTo={liveVoice.billedTo}
-                        disabled={voiceConversation.enabled}
                         onStart={liveVoice.start}
                         onStop={liveVoice.stop}
                         onToggleMute={liveVoice.toggleMute}

@@ -14,8 +14,8 @@ const speech = vi.hoisted(() => ({
   setPaused: vi.fn(),
 }));
 
-vi.mock("../../speech/voiceConversation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../speech/voiceConversation")>()),
+vi.mock("../../speech/replySpeech", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../speech/replySpeech")>()),
   speakText: (text: string, onEnd: () => void) => {
     speech.texts.push(text);
     speech.ends.push(onEnd);

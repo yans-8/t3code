@@ -8,7 +8,7 @@ import {
   toggleReadingPause,
   useReadingPause,
 } from "../../speech/readAloud";
-import { replyProse } from "../../speech/voiceConversation";
+import { replyProse } from "../../speech/replySpeech";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 

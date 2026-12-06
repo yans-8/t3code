@@ -152,7 +152,7 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { readAloud } from "../../speech/readAloud";
-import { canSpeakReplies, pickReplyVoice, voiceRank } from "../../speech/voiceConversation";
+import { canSpeakReplies, pickReplyVoice, voiceRank } from "../../speech/replySpeech";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import {
@@ -1383,7 +1383,7 @@ function useSystemVoices(): readonly SpeechSynthesisVoice[] {
   return voices;
 }
 
-/** Which voice reads replies aloud in voice mode, with a preview. */
+/** Which system voice reads replies aloud, with a preview. */
 function ReplyVoiceSetting() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -1408,7 +1408,7 @@ function ReplyVoiceSetting() {
               "System voice used when the reading voice command is off or fails. Preview reads through the command.",
             )
           : gt(
-              "Reads replies aloud in voice mode. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.",
+              "Reads replies aloud. For voices close to Siri, download Premium or Enhanced voices in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.",
             )
       }
       control={
@@ -1448,7 +1448,7 @@ function ReplyVoiceSetting() {
             onClick={() => {
               readAloud(
                 "voice-settings-preview",
-                gt("This is how replies will sound in voice mode."),
+                gt("This is how replies will sound when read aloud."),
                 scope?.environment?.environmentId,
                 chosen,
               );

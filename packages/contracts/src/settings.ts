@@ -765,7 +765,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
-  /** System voice that reads replies in voice mode; empty picks the best installed one. */
+  /** System voice that reads replies aloud; empty picks the best installed one. */
   voiceReplyVoice: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** How fast replies are read aloud, by the system voice or the reading voice command. */
   voiceReadingSpeed: VoiceReadingSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1))),

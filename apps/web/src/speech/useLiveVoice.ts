@@ -27,7 +27,7 @@ import {
 } from "./liveVoice";
 import { LiveVoiceController, type LiveVoiceSnapshot } from "./liveVoiceSession";
 import { requestMicrophone } from "./requestMicrophone";
-import { replyProse } from "./voiceConversation";
+import { replyProse } from "./replySpeech";
 
 const CONTEXT_REPLY_CHARACTERS = 800;
 const OFF_SNAPSHOT: LiveVoiceSnapshot = { state: LIVE_VOICE_OFF, nowMs: 0 };

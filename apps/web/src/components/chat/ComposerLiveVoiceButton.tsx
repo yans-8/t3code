@@ -33,7 +33,6 @@ export function ComposerLiveVoiceButton(props: {
   costUsd: number | null;
   liveSeconds: number;
   billedTo: string | null;
-  disabled?: boolean;
   onStart(): void;
   onStop(): void;
   onToggleMute(): void;
@@ -51,7 +50,6 @@ export function ComposerLiveVoiceButton(props: {
             size="icon-sm"
             variant="ghost-muted"
             aria-label={label}
-            disabled={props.disabled ?? false}
             onPointerDown={keepFocus}
             onClick={props.onStart}
             className="shrink-0"

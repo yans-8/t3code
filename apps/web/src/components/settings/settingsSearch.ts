@@ -709,9 +709,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "voice-reply-voice",
     title: msg("Reading voice"),
     to: "/settings/voice",
-    searchTerms: [
-      msg("voice mode speak read aloud text to speech tts system voice premium enhanced"),
-    ],
+    searchTerms: [msg("speak read aloud text to speech tts system voice premium enhanced")],
   },
   {
     id: "voice-reading-command",
@@ -719,15 +717,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/voice",
     scope: "environment-defaults",
     environmentOnly: true,
-    searchTerms: [
-      msg("voice mode read aloud text to speech tts neural voice kokoro program command audio"),
-    ],
+    searchTerms: [msg("read aloud text to speech tts neural voice kokoro program command audio")],
   },
   {
     id: "voice-reading-speed",
     title: msg("Reading speed"),
     to: "/settings/voice",
-    searchTerms: [msg("voice mode read aloud text to speech tts rate faster slower playback")],
+    searchTerms: [msg("read aloud text to speech tts rate faster slower playback")],
   },
   {
     id: "live-voice-pace",
