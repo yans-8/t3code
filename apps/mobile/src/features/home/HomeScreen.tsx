@@ -1271,13 +1271,10 @@ export function HomeScreen(props: HomeScreenProps) {
   }
 
   return (
-    <View className={containerClassName}>
+    <View ref={bindContainer} className={containerClassName}>
       <ScreenContent surface="screen">
         <View
-          ref={(node) => {
-            viewport.current = node;
-            bindContainer(node);
-          }}
+          ref={viewport}
           onLayout={measureViewport}
           collapsable={false}
           className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
