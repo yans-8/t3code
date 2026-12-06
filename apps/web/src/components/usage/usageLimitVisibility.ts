@@ -122,8 +122,11 @@ function modelAccountCapacity(provider: ServerProvider, model: string, now: numb
       Boolean(limits.announcedWeeklyResetAt) &&
       pacingWindow.resetsAt === limits.announcedWeeklyResetAt &&
       Date.parse(pacingWindow.resetsAt ?? "") > now;
-    const resetsAt = Date.parse(pacingWindow.resetsAt ?? "");
-    const plan = provider.driver === "codex" ? usageCapacityPlan(limits, now) : null;
+    const plan =
+      provider.driver === "codex" && !window.modelIds && !window.providerIds
+        ? usageCapacityPlan(limits, now)
+        : null;
+    const resetsAt = plan && !isSonam ? plan.deadline : Date.parse(pacingWindow.resetsAt ?? "");
     if (!isSonam && remaining <= 15 && !beforeAnnouncement && !plan) {
       return [{ spare: -Infinity, spendable: -Infinity, resetsAt }];
     }

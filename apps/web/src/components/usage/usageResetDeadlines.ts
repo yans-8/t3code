@@ -6,6 +6,7 @@ import {
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
 
+import { usageCapacityPlan } from "./capacityTimeline";
 import type { MessageResolver } from "../../i18n/messages";
 import { providerClients } from "../settings/providerDriverMeta";
 
@@ -14,10 +15,10 @@ export const RESET_WARNING_WINDOW = 38 * RESET_MINUTE;
 
 export interface UsageResetDeadline {
   readonly key: string;
-  readonly kind: "expiry" | "global" | "refill";
+  readonly kind: "expiry" | "global" | "refill" | "target";
   readonly at: number;
   readonly label: string;
-  readonly strategy?: "prepare" | "redeem";
+  readonly strategy?: "prepare" | "redeem" | "early";
   /**
    * Pop-up times, soonest first. A banked reset is lost if it lapses, so it gets two. A weekly
    * refill gets one. Other refills only show in the Limits countdown.
@@ -93,7 +94,8 @@ export function collectUsageResetDeadlines(
     const at = timestamp === undefined ? NaN : Date.parse(timestamp);
     if (!Number.isFinite(at)) return;
     const key = JSON.stringify([id, kind, at]);
-    let reminderMinutes: readonly number[] = kind === "expiry" ? [5, 30] : [];
+    let reminderMinutes: readonly number[] =
+      kind === "expiry" ? [5, 30] : kind === "target" ? [30] : [];
     if (weeklyOwner !== undefined) {
       // A model's weekly window refills with the account's; the first one listed speaks for both.
       const refill = `${weeklyOwner}:${Math.round(at / RESET_MINUTE)}`;
@@ -141,6 +143,20 @@ export function collectUsageResetDeadlines(
     if (account.limits.announcedWeeklyResetAt) {
       add(`${account.key}:global`, "global", account.limits.announcedWeeklyResetAt, label);
     }
+    if (account.driver === "codex") {
+      const plan = usageCapacityPlan(account.limits, Date.parse(account.limits.checkedAt));
+      const first = plan?.steps[0];
+      if (first && first.expiry - first.redeemAt > 60 * RESET_MINUTE) {
+        add(
+          `${account.key}:target`,
+          "target",
+          new Date(first.redeemAt).toISOString(),
+          label,
+          undefined,
+          "early",
+        );
+      }
+    }
     for (const { at, option } of bankedResetExpirations(account.limits.resetCredits)) {
       add(
         option ? `${account.key}:${option.creditId}` : account.key,
@@ -176,6 +192,8 @@ export function usageResetMessage(
   resolve: MessageResolver,
 ) {
   const minutes = Math.ceil((deadline.at - now) / RESET_MINUTE);
+  if (deadline.kind === "target")
+    return resolve(msg("Capacity target in {minutes} min", { minutes }));
   if (deadline.kind === "expiry") {
     return resolve(msg("Banked reset expires in {minutes} min", { minutes }));
   }
@@ -184,6 +202,12 @@ export function usageResetMessage(
 }
 
 export function usageResetAction(deadline: UsageResetDeadline, resolve: MessageResolver) {
+  if (deadline.strategy === "early")
+    return resolve(
+      msg(
+        "Refresh usage. Redeem if near empty to bring forward future natural refills; otherwise keep using quota before expiry.",
+      ),
+    );
   if (deadline.strategy === "prepare")
     return resolve(
       msg(

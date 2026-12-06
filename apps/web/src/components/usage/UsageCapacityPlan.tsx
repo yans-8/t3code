@@ -73,10 +73,17 @@ export function UsageCapacityPlan({
                   date: date(step.expiry),
                 })}
               </p>
+              {step.expiry - step.redeemAt > 60 * 60_000 ? (
+                <p className="font-medium text-success-foreground">
+                  {gt("Target redemption {date} to preserve more future capacity", {
+                    date: date(step.redeemAt),
+                  })}
+                </p>
+              ) : null}
               <p>
                 {step.hours > 0
                   ? gt(
-                      "Use up to {percent}% from {start} in {hours} hours ({rate}% per hour); redeem near empty before expiry.",
+                      "Use up to {percent}% from {start} in {hours} hours ({rate}% per hour); redeem near empty by the target.",
                       {
                         percent: step.allowance,
                         start: date(step.start),
