@@ -68,8 +68,6 @@ const DONE_LEAD =
   /^\W*(?:done|complete|completed|finished|all set|shipped|fixed|merged|pushed|deployed)\b/;
 const DONE_BODY =
   /\b(?:i(?:'ve| have)? (?:fixed|updated|added|implemented|removed|created|finished|completed|merged|pushed|deployed|refactored|renamed|wired|verified|ran|built|wrote|changed)|(?:is|are|now) (?:done|complete|live|fixed|passing|working|merged|deployed)|(?:tests?|checks?|build|typecheck|lint) (?:pass(?:es|ed)?|(?:is|are) (?:green|passing))|all (?:\d+ )?tests? pass(?:ed)?|verified)\b/;
-const WAITING =
-  /\b(?:waiting (?:on|for)|i'?ll (?:wait|check back)|still (?:running|in progress)|in progress|running in (?:the )?background|background (?:task|job|process)|ci (?:is|still) (?:running|pending)|will notify|monitoring)\b/;
 const OPTION_LINES = [
   /^\s*(?:[-*]\s+)?\**(?:option\s+)?(\d{1,2})\**\s*[.):\u2014\u2013-]\**\s+(\S.*)/i,
   /^\s*(?:[-*]\s+)?\**(?:option\s+([A-D])|([A-D]))\**\s*[.):\u2014\u2013-]\**\s+(\S.*)/,
@@ -183,10 +181,7 @@ export function contextualQuickReplies({
   if (threadState.pendingRequest || EMAIL_CARD.test(text)) return choicesOnly ? [] : leadOnly;
 
   const working =
-    threadState.running ||
-    threadState.queuedRuns > 0 ||
-    threadState.backgroundTasks > 0 ||
-    WAITING.test(lower.slice(-600));
+    threadState.running || threadState.queuedRuns > 0 || threadState.backgroundTasks > 0;
   const paragraphs = lower.trim().split(/\n\s*\n/);
   const finalParagraph = paragraphs[paragraphs.length - 1] ?? "";
   const sentence = lastSentence(finalParagraph);
@@ -207,7 +202,7 @@ export function contextualQuickReplies({
   } else if (latin && !working && PLAN.test(lower.slice(-800))) {
     chips.push("Go");
   } else if (latin && !working && (DONE_LEAD.test(lower.trim()) || DONE_BODY.test(lower))) {
-    chips.push("Next", "Summarize");
+    // A finished report gets no generic chips; the predicted next prompt, if any, leads.
   } else if (fallback === "classic") {
     chips.push(...FIXED_QUICK_REPLIES);
   }
