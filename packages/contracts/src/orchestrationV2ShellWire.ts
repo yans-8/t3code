@@ -121,6 +121,11 @@ export const THREAD_SHELL_WIRE_POLICY = {
   opens: "null",
   titleRegeneration: "null",
   lastTitleRegeneration: "null",
+  // Fork fields: optional on the shell, so an absent key stays absent.
+  nextModelSelection: "keep",
+  computerUseActive: "keep",
+  titleDrift: "keep",
+  titleRenamed: "keep",
   deletedAt: "null",
 } as const satisfies ShellWirePolicy<ThreadShellEncoded, ThreadShellDerivedKey>;
 
