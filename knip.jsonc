@@ -166,6 +166,12 @@
       // These workspace packages are private to this monorepo.
       "includeEntryExports": true,
     },
+    "packages/contracts": {
+      "includeEntryExports": true,
+      // Copied unchanged from feat/duplex-voice, whose server reads these constants; this
+      // branch carries only the client side. Drop once the live voice server is merged here.
+      "ignoreIssues": { "src/voiceLive.ts": ["exports"] },
+    },
     "packages/effect-acp": {
       "includeEntryExports": true,
       "entry": ["test/fixtures/*.ts"],

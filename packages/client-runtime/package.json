@@ -743,6 +743,10 @@
       "types": "./src/personal/readAloud.ts",
       "default": "./src/personal/readAloud.ts"
     },
+    "./personal/live-voice": {
+      "types": "./src/personal/liveVoice.ts",
+      "default": "./src/personal/liveVoice.ts"
+    },
     "./personal/context-meter": {
       "types": "./src/personal/contextMeter.ts",
       "default": "./src/personal/contextMeter.ts"

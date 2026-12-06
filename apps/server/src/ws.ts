@@ -1,4 +1,8 @@
-import { GitCommandError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
+import {
+  GitCommandError,
+  OrchestrationDispatchCommandError,
+  VoiceLiveError,
+} from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -2912,6 +2916,14 @@ export const layerWsRpc = (
         [WS_METHODS.serverSearchConversations]: (input) => conversationSearch.search(input),
         [WS_METHODS.linkPreviewFetch]: (input) => linkPreview.fetch(input),
         [WS_METHODS.voiceReadingSynthesize]: (input) => voiceReading.synthesize(input),
+        // Served by the host build with live voice (feat/duplex-voice); this one does not advertise it.
+        [WS_METHODS.voiceLiveStart]: (_input) =>
+          Effect.fail(
+            new VoiceLiveError({
+              reason: "failed",
+              detail: "This host does not serve live voice.",
+            }),
+          ),
         [WS_METHODS.webPushGetPublicKey]: (_input) => webPush.getPublicKey(),
         [WS_METHODS.webPushSubscribe]: (input) => webPush.subscribe(input),
         [WS_METHODS.webPushUnsubscribe]: (input) => webPush.unsubscribe(input),

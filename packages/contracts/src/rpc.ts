@@ -192,6 +192,7 @@ import {
   VoiceReadingError,
   VoiceReadingSynthesizeInput,
 } from "./voiceReading.ts";
+import { VoiceLiveError, VoiceLiveSession, VoiceLiveStartInput } from "./voiceLive.ts";
 import {
   HostClientSettings,
   WebPushError,
@@ -647,6 +648,7 @@ export const WS_METHODS = {
   serverSearchConversations: "server.searchConversations",
   linkPreviewFetch: "linkPreview.fetch",
   voiceReadingSynthesize: "voiceReading.synthesize",
+  voiceLiveStart: "voiceLive.start",
   webPushGetPublicKey: "webPush.getPublicKey",
   webPushSubscribe: "webPush.subscribe",
   webPushUnsubscribe: "webPush.unsubscribe",
@@ -1123,6 +1125,12 @@ const WsServerSearchConversationsRpc = Rpc.make(WS_METHODS.serverSearchConversat
   payload: ConversationSearchInput,
   success: ConversationSearchResults,
   error: Schema.Union([ConversationSearchError, EnvironmentAuthorizationError]),
+});
+
+const WsVoiceLiveStartRpc = Rpc.make(WS_METHODS.voiceLiveStart, {
+  payload: VoiceLiveStartInput,
+  success: VoiceLiveSession,
+  error: Schema.Union([VoiceLiveError, EnvironmentAuthorizationError]),
 });
 
 const WsVoiceReadingSynthesizeRpc = Rpc.make(WS_METHODS.voiceReadingSynthesize, {
@@ -2674,6 +2682,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSearchConversationsRpc,
   WsLinkPreviewFetchRpc,
   WsVoiceReadingSynthesizeRpc,
+  WsVoiceLiveStartRpc,
   WsWebPushGetPublicKeyRpc,
   WsWebPushSubscribeRpc,
   WsWebPushUnsubscribeRpc,
