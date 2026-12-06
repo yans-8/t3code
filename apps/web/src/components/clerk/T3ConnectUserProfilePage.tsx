@@ -272,7 +272,9 @@ export function T3ConnectUserProfilePage() {
       removedEnvironmentLinkedAt.get(environment.environmentId) !== environment.linkedAt,
   );
   const usage = useManagedTunnelUsage();
-  const refreshAll = usage.refresh;
+  const refreshAll = () => {
+    usage.refresh();
+  };
   const isInitialLoad =
     !environmentsState.accountId || (environmentsState.data === null && !environmentsState.error);
 

@@ -120,6 +120,7 @@ import {
   useThreadListShelfAnchor,
   type ThreadListV2ShelfSpacerItem,
 } from "../threads/thread-list-shelf-anchor";
+import { useThreadListScrollAnchor } from "../threads/thread-list-scroll-anchor";
 import { useThreadListV2ShelfPreferences } from "../threads/use-thread-list-v2-shelf-preferences";
 import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
@@ -601,6 +602,18 @@ export function HomeScreen(props: HomeScreenProps) {
     paddingBottom: listPaddingBottom,
     hasShelves: homeListItems !== homeItems,
   });
+  const { bindContainer, maintainVisibleContentPosition } = useThreadListScrollAnchor(
+    homeListItems,
+    props.visible &&
+      !hasSearchQuery &&
+      (searchMode === undefined || searchMode === "resting") &&
+      pendingOrder === null &&
+      activeNewTask === null &&
+      shelfPreferencesLoaded,
+    props.selectedEnvironmentId,
+    v2ScopedProjectGroup?.key ?? null,
+    () => listRef.current?.getState(),
+  );
   useThreadJumpShortcuts(homeItems, selectThread, props.onSelectPendingTask);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the list's visible range after commit to enable swipe gestures on those rows
   useEffect(() => {
@@ -1215,7 +1228,10 @@ export function HomeScreen(props: HomeScreenProps) {
     <View className={containerClassName}>
       <ScreenContent surface="screen">
         <View
-          ref={viewport}
+          ref={(node) => {
+            viewport.current = node;
+            bindContainer(node);
+          }}
           onLayout={measureViewport}
           collapsable={false}
           className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
@@ -1247,6 +1263,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 itemsAreEqual={homeItemsAreEqual}
                 estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
                 drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
+                maintainVisibleContentPosition={maintainVisibleContentPosition}
                 recycleItems
                 alwaysRender={drag.lifted ? { keys: [drag.lifted.source.key] } : undefined}
                 scrollEnabled={drag.lifted === null}

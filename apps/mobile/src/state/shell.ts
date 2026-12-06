@@ -1,7 +1,6 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import {
   createEnvironmentShellAtoms,
-  createEnvironmentShellSummaryAtom,
   createEnvironmentSnapshotAtom,
   createShellEnvironmentAtoms,
   EMPTY_SHELL_STATE,
@@ -40,10 +39,6 @@ export const browsableEnvironmentShellStateAtom = Atom.family((environmentId: En
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(
   browsableEnvironmentShellStateAtom,
 );
-export const environmentShellSummaryAtom = createEnvironmentShellSummaryAtom({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
-  shellStateValueAtom: environmentShell.stateValueAtom,
-});
 
 const EMPTY_ENVIRONMENT_SHELL_STATE_ATOM = Atom.make<EnvironmentShellState>(EMPTY_SHELL_STATE);
 
