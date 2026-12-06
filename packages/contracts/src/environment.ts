@@ -125,8 +125,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   voiceVocabulary: Schema.optionalKey(Schema.Boolean),
   /** Reads the host’s Superwhisper vocabulary when explicitly requested. */
   superwhisperVocabularyImport: Schema.optionalKey(Schema.Boolean),
-  /** Serves the `webPush.*` methods and honors `webPushEnabled`. */
-  webPush: Schema.optionalKey(Schema.Boolean),
   /** Serves `ntfy.sendTest` and honors the `ntfy*` phone alert settings. */
   ntfyAlerts: Schema.optionalKey(Schema.Boolean),
   /** Serves `server.getHostClientSettings`. */

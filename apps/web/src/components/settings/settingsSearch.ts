@@ -892,14 +892,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("stuck hung frozen no progress idle restart continue minutes needs you")],
   },
   {
-    id: "web-push",
-    title: msg("Push notifications"),
-    to: "/settings/general",
-    scope: "environment-defaults",
-    environmentOnly: true,
-    searchTerms: [msg("push notification phone iphone ipad home screen needs you web push device")],
-  },
-  {
     id: "ntfy-alerts",
     title: msg("Phone alerts through ntfy"),
     to: "/settings/general",
@@ -908,13 +900,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("ntfy phone iphone alert notification needs you finished topic push test app"),
     ],
-  },
-  {
-    id: "web-push-device",
-    title: msg("Notify this device"),
-    to: "/settings/general",
-    environmentOnly: true,
-    searchTerms: [msg("push notification phone iphone ipad subscribe test this device")],
   },
   {
     id: "copy-host-client-settings",

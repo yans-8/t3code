@@ -192,15 +192,7 @@ import {
   VoiceReadingError,
   VoiceReadingSynthesizeInput,
 } from "./voiceReading.ts";
-import {
-  HostClientSettings,
-  WebPushError,
-  WebPushPublicKey,
-  WebPushSendResult,
-  WebPushSendTestInput,
-  WebPushSubscribeInput,
-  WebPushUnsubscribeInput,
-} from "./webPush.ts";
+import { HostClientSettings } from "./hostClientSettings.ts";
 import { NtfySendTestResult } from "./ntfy.ts";
 import {
   ConversationSearchError,
@@ -653,10 +645,6 @@ export const WS_METHODS = {
   serverSearchConversations: "server.searchConversations",
   linkPreviewFetch: "linkPreview.fetch",
   voiceReadingSynthesize: "voiceReading.synthesize",
-  webPushGetPublicKey: "webPush.getPublicKey",
-  webPushSubscribe: "webPush.subscribe",
-  webPushUnsubscribe: "webPush.unsubscribe",
-  webPushSendTest: "webPush.sendTest",
   ntfySendTest: "ntfy.sendTest",
   serverGetHostClientSettings: "server.getHostClientSettings",
   serverSuggestThreadTitle: "server.suggestThreadTitle",
@@ -1139,30 +1127,6 @@ const WsVoiceReadingSynthesizeRpc = Rpc.make(WS_METHODS.voiceReadingSynthesize, 
   payload: VoiceReadingSynthesizeInput,
   success: VoiceReadingAudio,
   error: Schema.Union([VoiceReadingError, EnvironmentAuthorizationError]),
-});
-
-const WsWebPushGetPublicKeyRpc = Rpc.make(WS_METHODS.webPushGetPublicKey, {
-  payload: Schema.Struct({}),
-  success: WebPushPublicKey,
-  error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
-});
-
-const WsWebPushSubscribeRpc = Rpc.make(WS_METHODS.webPushSubscribe, {
-  payload: WebPushSubscribeInput,
-  success: Schema.Void,
-  error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
-});
-
-const WsWebPushUnsubscribeRpc = Rpc.make(WS_METHODS.webPushUnsubscribe, {
-  payload: WebPushUnsubscribeInput,
-  success: Schema.Void,
-  error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
-});
-
-const WsWebPushSendTestRpc = Rpc.make(WS_METHODS.webPushSendTest, {
-  payload: WebPushSendTestInput,
-  success: WebPushSendResult,
-  error: Schema.Union([WebPushError, EnvironmentAuthorizationError]),
 });
 
 const WsNtfySendTestRpc = Rpc.make(WS_METHODS.ntfySendTest, {
@@ -2693,10 +2657,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSearchConversationsRpc,
   WsLinkPreviewFetchRpc,
   WsVoiceReadingSynthesizeRpc,
-  WsWebPushGetPublicKeyRpc,
-  WsWebPushSubscribeRpc,
-  WsWebPushUnsubscribeRpc,
-  WsWebPushSendTestRpc,
   WsNtfySendTestRpc,
   WsServerGetHostClientSettingsRpc,
   WsServerSuggestThreadTitleRpc,

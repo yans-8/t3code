@@ -249,7 +249,6 @@ export const make = Effect.gen(function* () {
       voiceReading: true,
       voiceVocabulary: true,
       superwhisperVocabularyImport: hostPlatform === "darwin",
-      webPush: true,
       ntfyAlerts: true,
       hostClientSettings: true,
       titleSuggestion: true,

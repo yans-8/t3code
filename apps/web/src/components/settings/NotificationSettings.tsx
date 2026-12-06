@@ -20,7 +20,6 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { NtfySettings } from "./NtfySettings";
-import { WebPushSettings } from "./WebPushSettings";
 
 export function NotificationSettings() {
   const mode = useScopedSettings((settings) => settings.notificationMode);
@@ -29,7 +28,6 @@ export function NotificationSettings() {
       <NotificationModeSetting />
       {hasNotificationSound(mode) ? <NotificationSoundSettings /> : null}
       <StuckThreadSetting />
-      <WebPushSettings />
       <NtfySettings />
     </>
   );

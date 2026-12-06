@@ -1688,13 +1688,6 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_VOCABULARY)),
   ),
   /**
-   * Sends a push to every subscribed browser when a thread starts needing the user (an approval,
-   * a question, or no progress for `webPushStuckMinutes`). Off sends nothing.
-   */
-  webPushEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Minutes a running thread may go without an event before it is pushed as stuck; 0 never. */
-  webPushStuckMinutes: StuckThreadMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
-  /**
    * Posts phone alerts to an ntfy topic (`ntfyServerUrl`/`ntfyTopic`) when a thread needs the user
    * or finishes. Off sends nothing.
    */
@@ -2223,8 +2216,6 @@ export const ServerSettingsPatch = Schema.Struct({
   linkPreviewCommand: Schema.optionalKey(TrimmedString),
   voiceReadingCommand: Schema.optionalKey(TrimmedString),
   voiceVocabulary: Schema.optionalKey(VoiceVocabulary),
-  webPushEnabled: Schema.optionalKey(Schema.Boolean),
-  webPushStuckMinutes: Schema.optionalKey(StuckThreadMinutes),
   ntfyEnabled: Schema.optionalKey(Schema.Boolean),
   ntfyTopic: Schema.optionalKey(TrimmedString),
   ntfyServerUrl: Schema.optionalKey(TrimmedString),

@@ -177,7 +177,6 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as ConversationSearch from "./conversationSearch/ConversationSearch.ts";
 import * as LinkPreview from "./linkPreview/LinkPreview.ts";
 import * as VoiceReading from "./voiceReading/VoiceReading.ts";
-import * as WebPush from "./webPush/WebPush.ts";
 import * as NtfyAlerts from "./ntfy/NtfyAlerts.ts";
 import * as HostClientSettings from "./hostClientSettings/HostClientSettings.ts";
 import * as ThreadTitleRegeneration from "./orchestration-v2/ThreadTitleRegenerationService.ts";
@@ -845,7 +844,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ConversationSearch.ConversationSearch)({}),
   Layer.mock(LinkPreview.LinkPreview)({}),
   Layer.mock(VoiceReading.VoiceReading)({}),
-  Layer.mock(WebPush.WebPush)({}),
   Layer.mock(NtfyAlerts.NtfyAlerts)({}),
   Layer.mock(HostClientSettings.HostClientSettings)({}),
   Layer.mock(ThreadTitleRegeneration.ThreadTitleRegenerationService)({}),
