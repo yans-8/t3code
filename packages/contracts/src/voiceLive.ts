@@ -18,8 +18,18 @@ export const VOICE_LIVE_STANDBY_USD_PER_MINUTE = 0.02;
 
 /** A session ends itself at this length, whatever is happening. */
 export const VOICE_LIVE_MAX_SESSION_SECONDS = 15 * 60;
-/** And after this long with no speech either way and nothing pending for the agent. */
-export const VOICE_LIVE_IDLE_STOP_SECONDS = 2 * 60;
+/**
+ * And after this long with no speech either way and nothing pending for the agent. While a request
+ * waits on the agent the session never hangs up for silence; it sits in standby.
+ */
+export const VOICE_LIVE_IDLE_STOP_SECONDS = 60;
+/**
+ * GPT-Live pauses inference (standby, billed at the standby rate) after this many seconds with no
+ * transcript either way, and resumes when someone speaks. Commentary sent while paused waits for
+ * the next resume (tested 2026-12-06), so a reply that lands in standby is read aloud on the
+ * device instead.
+ */
+export const VOICE_LIVE_STANDBY_AFTER_SECONDS = 10;
 
 /** The provider-instance environment variable whose value is the OpenAI API key. */
 export const VOICE_LIVE_API_KEY_VARIABLE = "OPENAI_API_KEY";
@@ -31,13 +41,13 @@ const MAX_TRANSCRIPT_LINE_LENGTH = 8000;
 const MAX_TRANSCRIPT_LINES = 2000;
 
 /**
- * How fast the voice talks. GPT-Live has no speaking-rate parameter (its session `audio.output`
- * takes only a voice, fixed at startup), so the pace is a direction in the voice's instructions,
- * as OpenAI's Live prompting guide recommends.
+ * How fast the voice talks, as a direction in the startup instructions. GPT-Live has no
+ * speaking-rate field (`audio.output.speed`, `audio.speed` and `speed` are rejected, 2026-12-06)
+ * and `session.update` cannot change instructions.
  */
-export const VoiceLivePace = Schema.Literals(["natural", "fast", "fastest"]);
+export const VoiceLivePace = Schema.Literals(["brisk", "normal"]);
 export type VoiceLivePace = typeof VoiceLivePace.Type;
-export const DEFAULT_VOICE_LIVE_PACE: VoiceLivePace = "fastest";
+export const DEFAULT_VOICE_LIVE_PACE: VoiceLivePace = "brisk";
 
 export const VoiceLiveStartInput = Schema.Struct({
   /** The client's WebRTC SDP offer, with an audio track and an `oai-events` data channel. */

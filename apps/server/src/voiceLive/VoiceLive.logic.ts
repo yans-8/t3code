@@ -8,16 +8,18 @@ import {
   type VoiceLiveFailure,
   type VoiceLivePace,
   type VoiceTranscript,
+  VOICE_LIVE_STANDBY_AFTER_SECONDS,
   resolveProviderInstanceEnabled,
 } from "@t3tools/contracts";
 
-/** The pacing direction for each pace. GPT-Live has no speaking-rate parameter. */
+/**
+ * The pacing direction for each pace, phrased as OpenAI's Live prompting guide phrases pace: a
+ * concrete speed, sentence shape and pause length, held to the end of every reply.
+ */
 const PACE_INSTRUCTIONS: Record<VoiceLivePace, string> = {
-  natural: "Pace: speak at a natural conversational pace.",
-  fast: "Pace: speak quickly, at a brisk, clear pace with short pauses between sentences.",
-  // OpenAI's Live prompting guide's own wording for its fastest pace sample.
-  fastest:
-    "Pace: speak at your fastest clear, fluent pace, with rapid connected articulation and minimal pauses. Keep every word complete and intelligible, and sustain the same speed through the end of every reply.",
+  brisk:
+    "Pace: speak briskly, in short sentences, with no filler and minimal pauses. Keep every word complete and intelligible, and keep the same speed through the end of every reply.",
+  normal: "Pace: speak at a natural conversational pace.",
 };
 
 /** What the voice is told. Trusted: built here, never from a client. */
@@ -95,6 +97,10 @@ export function liveSessionRequestBody(input: {
       model: VOICE_LIVE_MODEL,
       instructions: voiceLiveInstructions(input.pace ?? DEFAULT_VOICE_LIVE_PACE),
       audio: { output: { voice: "marin" } },
+      // Standby: inference waits for speech and pauses after a quiet spell, billed at the lower
+      // standby rate; the microphone track stays open throughout.
+      wake_policy: { type: "speech" },
+      idle_timeout_s: VOICE_LIVE_STANDBY_AFTER_SECONDS,
       // The client sends the request to the thread's agent and appends its reply as commentary.
       delegation: { type: "client", acknowledgement_delay_ms: 0 },
       ...(context

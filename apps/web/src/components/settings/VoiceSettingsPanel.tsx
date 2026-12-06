@@ -178,17 +178,13 @@ function CloudSpeechLogo({ provider }: { provider: CloudSpeechProvider }) {
 }
 const formatSize = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 const LIVE_VOICE_PACES: Record<VoiceLivePace, { label: string; hint: string }> = {
-  natural: {
-    label: msg("Natural", { $context: "live voice speaking pace" }),
-    hint: msg("A normal conversational pace"),
+  brisk: {
+    label: msg("Brisk", { $context: "live voice speaking pace" }),
+    hint: msg("Short sentences, no filler, minimal pauses"),
   },
-  fast: {
-    label: msg("Fast", { $context: "live voice speaking pace" }),
-    hint: msg("Brisk, with short pauses"),
-  },
-  fastest: {
-    label: msg("Fastest", { $context: "live voice speaking pace" }),
-    hint: msg("As fast as it can talk clearly"),
+  normal: {
+    label: msg("Normal", { $context: "live voice speaking pace" }),
+    hint: msg("A natural conversational pace"),
   },
 };
 
@@ -1582,7 +1578,7 @@ function LiveVoicePaceSetting() {
     <SettingsRow
       {...setting("live-voice-pace")}
       title={gt("Live voice pace")}
-      description={gt("How fast the live voice talks. Applies from the next session.")}
+      description={gt("How fast the live voice talks. Applies when a session starts.")}
       resetAction={
         pace !== DEFAULT_CLIENT_SETTINGS.liveVoicePace ? (
           <SettingResetButton

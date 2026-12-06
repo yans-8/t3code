@@ -10,6 +10,7 @@ import {
   formatLiveVoiceCost,
   liveVoiceAutoStop,
   liveVoiceStatus,
+  nextReadingSpeed,
   reduceLiveVoice,
   replyCommentaryEvent,
   takeRequestText,
@@ -141,6 +142,73 @@ describe("live voice state machine", () => {
     expect(liveVoiceAutoStop(waiting, 900_000)).toBe("max-length");
     const talking = reduceLiveVoice(state, heard(" hi", 0, 100, 100_000));
     expect(liveVoiceAutoStop(talking, 150_000)).toBeNull();
+  });
+});
+
+describe("live voice standby", () => {
+  const paused: LiveVoiceEvent = {
+    type: "server",
+    nowMs: 20_000,
+    event: { type: "session.paused" },
+  };
+
+  it("shows standby after GPT-Live pauses, and listening once speech resumes it", () => {
+    let state = run([paused], live(0));
+    expect(state.standby).toBe(true);
+    expect(liveVoiceStatus(state, 21_000)).toBe("standby");
+    state = reduceLiveVoice(state, {
+      type: "server",
+      nowMs: 30_000,
+      event: { type: "session.resumed" },
+    });
+    expect(liveVoiceStatus(state, 31_000)).toBe("listening");
+    // Input captions also mean it is awake, even if the resume event is missed.
+    state = run([paused, heard(" hey", 40_000, 40_300, 40_400)], state);
+    expect(state.standby).toBe(false);
+  });
+
+  it("never hangs up for silence while a request waits on the agent, even in standby", () => {
+    const waiting = run(
+      [
+        { type: "request-sent", nowMs: 5_000, delegationId: "del_1", sentUntilMs: 4_000 },
+        { type: "agent-busy", nowMs: 5_000, busy: true },
+        paused,
+      ],
+      live(0),
+    );
+    expect(liveVoiceStatus(waiting, 30_000)).toBe("agent-working");
+    expect(liveVoiceAutoStop(waiting, 600_000)).toBeNull();
+    expect(liveVoiceAutoStop(waiting, 900_000)).toBe("max-length");
+  });
+
+  it("counts a reply read aloud in standby as speech, and as pending until it ends", () => {
+    let state = run([paused, { type: "reading-aloud", nowMs: 25_000, reading: true }], live(0));
+    expect(liveVoiceStatus(state, 26_000)).toBe("speaking");
+    expect(liveVoiceAutoStop(state, 400_000)).toBeNull();
+    state = reduceLiveVoice(state, { type: "reading-aloud", nowMs: 50_000, reading: false });
+    expect(liveVoiceStatus(state, 51_000)).toBe("standby");
+    expect(liveVoiceAutoStop(state, 50_000 + 119_000)).toBeNull();
+    expect(liveVoiceAutoStop(state, 50_000 + 120_000)).toBe("idle");
+  });
+
+  it("tells the voice not to repeat a reply already read aloud", () => {
+    const event = replyCommentaryEvent({
+      eventId: "t3_reply_1",
+      delegationId: "del_1",
+      replyMarkdown: "Build passed.",
+      readAloud: true,
+    });
+    expect(event.type).toBe("session.commentary.append");
+    if (event.type !== "session.commentary.append") return;
+    expect(event.content).toContain("already heard it read aloud");
+    expect(event.content).toContain("Build passed.");
+  });
+
+  it("steps the read-aloud speed up and wraps", () => {
+    expect(nextReadingSpeed(1)).toBe(1.25);
+    expect(nextReadingSpeed(1.1)).toBe(1.25);
+    expect(nextReadingSpeed(2)).toBe(2.5);
+    expect(nextReadingSpeed(2.5)).toBe(1);
   });
 });
 

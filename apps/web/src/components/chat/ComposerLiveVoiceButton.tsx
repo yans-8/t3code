@@ -13,6 +13,7 @@ const keepFocus = (event: PointerEvent) => event.preventDefault();
 const STATUS_LABEL = {
   connecting: msg("Connecting…", { $context: "live voice status" }),
   listening: msg("Listening", { $context: "live voice status" }),
+  standby: msg("Standby", { $context: "live voice status" }),
   speaking: msg("Speaking", { $context: "live voice status" }),
   "agent-working": msg("Agent working"),
   ending: msg("Ending…", { $context: "live voice status" }),
@@ -33,6 +34,12 @@ export function ComposerLiveVoiceButton(props: {
   costUsd: number | null;
   liveSeconds: number;
   billedTo: string | null;
+  /** GPT-Live paused inference after a quiet spell; speaking resumes it. */
+  standby?: boolean;
+  /** A reply that arrived in standby is being read aloud on the device, at `readingSpeed`. */
+  readingAloud?: boolean;
+  readingSpeed?: number;
+  onCycleReadingSpeed?(): void;
   onStart(): void;
   onStop(): void;
   onToggleMute(): void;
@@ -60,7 +67,12 @@ export function ComposerLiveVoiceButton(props: {
       />
     );
   }
-  const status = m(STATUS_LABEL[props.status]);
+  const status =
+    props.standby && props.status === "agent-working"
+      ? `${m(STATUS_LABEL["agent-working"])} · ${m(STATUS_LABEL.standby)}`
+      : props.readingAloud
+        ? gt("Reading reply")
+        : m(STATUS_LABEL[props.status]);
   const cost = props.costUsd === null ? null : formatLiveVoiceCost(props.costUsd);
   const detail =
     cost === null ? status : `${status} · ${formatElapsed(props.liveSeconds)} · ${cost}`;
@@ -80,7 +92,9 @@ export function ComposerLiveVoiceButton(props: {
               ? "size-2 shrink-0 animate-pulse rounded-full bg-warning"
               : props.status === "listening"
                 ? "size-2 shrink-0 rounded-full bg-info"
-                : "size-2 shrink-0 rounded-full bg-muted-foreground"
+                : props.status === "standby"
+                  ? "size-2 shrink-0 rounded-full border border-info"
+                  : "size-2 shrink-0 rounded-full bg-muted-foreground"
         }
       />
       <SharedTooltipTrigger
@@ -91,6 +105,24 @@ export function ComposerLiveVoiceButton(props: {
           </span>
         }
       />
+      {props.readingAloud && props.readingSpeed !== undefined && props.onCycleReadingSpeed ? (
+        <SharedTooltipTrigger
+          label={gt("Reading speed (the read-aloud speed in Settings → Voice)")}
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-label={gt("Reading speed {speed}x", { speed: props.readingSpeed })}
+              onPointerDown={keepFocus}
+              onClick={props.onCycleReadingSpeed}
+              className="shrink-0"
+            >
+              {`${props.readingSpeed}x`}
+            </Button>
+          }
+        />
+      ) : null}
       <SharedTooltipTrigger
         label={muteLabel}
         render={

@@ -14,7 +14,11 @@ import { readEnvironment } from "../state/environments";
 import { serverEnvironment } from "../state/server";
 import { readEnvironmentScope } from "../state/session";
 
-export type ReadingPlayback = (() => void) & { setPaused?: (paused: boolean) => void };
+export type ReadingPlayback = (() => void) & {
+  setPaused?: (paused: boolean) => void;
+  /** Changes the speed of what is still to be read, from the current chunk on. */
+  setSpeed?: (speed: number) => void;
+};
 
 let warnedFallback = false;
 
@@ -53,6 +57,7 @@ export function speakWithReadingCommand(input: {
   let audio: HTMLAudioElement | null = null;
   let stopFallback: ReadingPlayback | null = null;
   let paused = false;
+  let speed = input.speed;
   let pendingFallback: number | null = null;
   const urls = new Set<string>();
   const requests = new Map<number, Promise<string | null>>();
@@ -120,6 +125,7 @@ export function speakWithReadingCommand(input: {
       return;
     }
     stopFallback = input.fallback(chunks.slice(index).join(" "), finish);
+    if (speed !== input.speed) stopFallback.setSpeed?.(speed);
   };
 
   const play = (index: number) => {
@@ -136,6 +142,8 @@ export function speakWithReadingCommand(input: {
       }
       if (index + 1 < chunks.length) void render(index + 1);
       const element = new Audio(url);
+      // Chunks are rendered at the starting speed; a later change plays them faster or slower.
+      element.playbackRate = speed / input.speed;
       audio = element;
       let settled = false;
       const settle = (next: () => void) => {
@@ -185,6 +193,12 @@ export function speakWithReadingCommand(input: {
               if (!paused && audio === element) element.dispatchEvent(new Event("error"));
             });
         }
+      },
+      setSpeed: (value: number) => {
+        if (stopped) return;
+        speed = value;
+        if (stopFallback) stopFallback.setSpeed?.(value);
+        else if (audio) audio.playbackRate = value / input.speed;
       },
     },
   );

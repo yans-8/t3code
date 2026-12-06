@@ -195,9 +195,10 @@ function speakWithSystemVoice(
   text: string,
   onEnd: () => void,
   voiceName: string,
-  speed: number,
+  startSpeed: number,
   onStart?: () => void,
 ): ReadingPlayback {
+  let speed = startSpeed;
   if (!canSpeakReplies()) {
     onEnd();
     return () => {};
@@ -249,6 +250,10 @@ function speakWithSystemVoice(
           if (paused) synth.pause();
           else synth.resume();
         }
+      },
+      // The system voice takes its rate per utterance: the change applies from the next chunk.
+      setSpeed: (value: number) => {
+        speed = value;
       },
     },
   );
