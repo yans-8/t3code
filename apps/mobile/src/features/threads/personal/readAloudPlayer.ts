@@ -331,7 +331,7 @@ export function readAloud(input: ReadAloudInput): void {
     if (session !== null || input.withinLiveVoiceCall) return true;
     const acquired = acquireAudioSession("playback", reading.stop);
     session = acquired;
-    const activated = await activateAudioSession(acquired, { shouldPlayInBackground: true });
+    const activated = await activateAudioSession(acquired, { backgroundPlayback: true });
     if (!activated) {
       if (session === acquired) session = null;
       return false;

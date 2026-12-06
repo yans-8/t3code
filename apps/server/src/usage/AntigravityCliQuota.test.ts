@@ -74,6 +74,7 @@ const readWith = (input: {
     Effect.provide([
       Layer.mock(AntigravityInstallation.AntigravityInstallation)({
         managedDirectory: "/unused",
+        supported: true,
         resolve:
           input.resolve ??
           (() =>

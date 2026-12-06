@@ -291,6 +291,7 @@ export function UsagePage({
                   environmentId,
                   input: {
                     limitsOnly: true,
+                    fresh: !automatic,
                     cliQuota: true,
                     skipApiGrantRefresh:
                       Boolean(globalThis.window.desktopBridge?.refreshDiaApiGrant) ||
