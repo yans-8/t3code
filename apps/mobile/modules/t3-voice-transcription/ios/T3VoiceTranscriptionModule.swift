@@ -4,10 +4,15 @@ import ExpoModulesCore
 import Foundation
 import os
 import Speech
+import UIKit
 
 public class T3VoiceTranscriptionModule: Module {
   @MainActor private var activeCapture: AnyObject?
   @MainActor private var preparedSpeech: AnyObject?
+  @MainActor private var warmQueue: AnyObject?
+  @MainActor private var warmEnabled = false
+  @MainActor private var warmObservers: [NSObjectProtocol] = []
+  private let warmReady = OSAllocatedUnfairLock<Bool>(initialState: false)
   private let liveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
   private static let captionCaptureId = -1
 
@@ -17,6 +22,60 @@ public class T3VoiceTranscriptionModule: Module {
     guard previous?.locale != locale else { return }
     previous?.preparation?.cancel()
     preparedSpeech = LiveAppleSpeechAnalyzer(locale: locale, prewarm: true)
+  }
+
+  @available(iOS 26, *)
+  @MainActor private func clearWarmObservers() {
+    for observer in warmObservers { NotificationCenter.default.removeObserver(observer) }
+    warmObservers.removeAll()
+  }
+
+  @available(iOS 26, *)
+  @MainActor private func dropWarmQueue(notify: Bool = true, nativeTakeover: Bool = false) {
+    clearWarmObservers()
+    let queue = warmQueue as? LivePCMInputQueue
+    warmQueue = nil
+    warmReady.withLock { $0 = false }
+    queue?.stop()
+    if queue != nil && notify { sendEvent("warmBluetoothLost", ["nativeTakeover": nativeTakeover]) }
+  }
+
+  @available(iOS 26, *)
+  @MainActor private func retainWarmQueue(_ queue: LivePCMInputQueue) -> Bool {
+    let session = AVAudioSession.sharedInstance()
+    guard warmEnabled, UIApplication.shared.applicationState == .active,
+      let input = session.currentRoute.inputs.first, input.portType == .bluetoothHFP else { return false }
+    dropWarmQueue(notify: false)
+    warmQueue = queue
+    warmReady.withLock { $0 = true }
+    let inputUID = input.uid
+    let center = NotificationCenter.default
+    warmObservers = [
+      center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.dropWarmQueue() }
+      },
+      center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          if AVAudioSession.sharedInstance().currentRoute.inputs.first?.uid != inputUID { self?.dropWarmQueue() }
+        }
+      },
+      center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.dropWarmQueue() }
+      },
+      center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.dropWarmQueue() }
+      },
+    ]
+    return true
+  }
+
+  @available(iOS 26, *)
+  @MainActor private func takeWarmQueue() -> LivePCMInputQueue? {
+    clearWarmObservers()
+    let queue = warmQueue as? LivePCMInputQueue
+    warmQueue = nil
+    warmReady.withLock { $0 = false }
+    return queue
   }
 
   // Open the hardware tap before the language model is ready. The same capture is
@@ -38,7 +97,15 @@ public class T3VoiceTranscriptionModule: Module {
     )
     activeCapture = capture
     do {
-      try capture.startAudio(onError: onError)
+      let reusable: LivePCMInputQueue?
+      if id != Self.captionCaptureId && allowBluetoothRecording && warmEnabled &&
+        UIApplication.shared.applicationState == .active {
+        reusable = takeWarmQueue()
+      } else {
+        dropWarmQueue(nativeTakeover: id == Self.captionCaptureId)
+        reusable = nil
+      }
+      try capture.startAudio(reusing: reusable, onError: onError)
       return capture
     } catch {
       capture.discardAudio()
@@ -96,7 +163,14 @@ public class T3VoiceTranscriptionModule: Module {
       if activeCapture === capture { activeCapture = nil }
       liveLevel.withLock { $0 = nil }
     }
-    return try await capture.finish()
+    do {
+      return try await capture.finish(retainQueue: id == Self.captionCaptureId ? nil : { [weak self] queue in
+        self?.retainWarmQueue(queue) ?? false
+      })
+    } catch {
+      dropWarmQueue()
+      throw error
+    }
   }
 
   @available(iOS 26, *)
@@ -143,7 +217,22 @@ public class T3VoiceTranscriptionModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("T3VoiceTranscription")
-    Events("appleSpeechPartial", "appleSpeechError")
+    Events("appleSpeechPartial", "appleSpeechError", "warmBluetoothLost")
+
+    Function("hasWarmBluetoothAudio") { self.warmReady.withLock { $0 } }
+
+    AsyncFunction("setWarmBluetoothEnabled") { (enabled: Bool) async in
+      if #available(iOS 26, *) {
+        await MainActor.run {
+          self.warmEnabled = enabled
+          if !enabled { self.dropWarmQueue() }
+        }
+      }
+    }
+
+    AsyncFunction("stopWarmBluetoothAudio") { () async in
+      if #available(iOS 26, *) { await self.dropWarmQueue() }
+    }
 
     Function("getLiveSpeechLevel") { () -> Double? in
       self.liveLevel.withLock { $0 }
@@ -526,7 +615,12 @@ private final class LiveAppleSpeechAnalyzer {
 @available(iOS 26, *)
 private final class LivePCMInputQueue: @unchecked Sendable {
   let format: AVAudioFormat
-  private let bridge: LiveAudioTapBridge
+  private struct Target {
+    let bridge: LiveAudioTapBridge
+    let sampleFloor: Double?
+    let hostFloor: UInt64?
+  }
+  private let target = OSAllocatedUnfairLock<Target?>(initialState: nil)
   private let active = OSAllocatedUnfairLock<Bool>(initialState: false)
   private let callbacks = DispatchQueue(label: "com.t3.voice.pcm-input", qos: .userInitiated)
   private var queue: AudioQueueRef?
@@ -537,15 +631,34 @@ private final class LivePCMInputQueue: @unchecked Sendable {
         channels: 1, interleaved: true)
     else { throw CocoaError(.featureUnsupported) }
     self.format = format
-    self.bridge = bridge
+    target.withLock { $0 = Target(bridge: bridge, sampleFloor: nil, hostFloor: nil) }
+  }
+
+  // A new utterance may only contain samples captured after this attach boundary.
+  // We timestamp the running queue; a buffer that straddles the boundary is trimmed.
+  func attachWarm(_ bridge: LiveAudioTapBridge) -> Bool {
+    guard let queue, active.withLock({ $0 }) else { return false }
+    var timestamp = AudioTimeStamp()
+    guard AudioQueueGetCurrentTime(queue, nil, &timestamp, nil) == noErr else { return false }
+    let sampleFloor = timestamp.mFlags.contains(.sampleTimeValid) ? timestamp.mSampleTime : nil
+    let hostFloor = timestamp.mFlags.contains(.hostTimeValid) ? timestamp.mHostTime : nil
+    guard sampleFloor != nil || hostFloor != nil else { return false }
+    target.withLock { $0 = Target(bridge: bridge, sampleFloor: sampleFloor, hostFloor: hostFloor) }
+    return true
+  }
+
+  func detach() {
+    target.withLock { $0 = nil }
+    // Drain an in-flight callback before finishing its analyzer.
+    callbacks.sync {}
   }
 
   func prepare() throws {
     var streamFormat = format.streamDescription.pointee
     var created: AudioQueueRef?
     try check(AudioQueueNewInputWithDispatchQueue(&created, &streamFormat, 0, callbacks) {
-      [weak self] queue, buffer, _, _, _ in
-      self?.receive(queue, buffer)
+      [weak self] queue, buffer, timestamp, _, _ in
+      self?.receive(queue, buffer, timestamp.pointee)
     })
     guard let created else { throw CocoaError(.featureUnsupported) }
     queue = created
@@ -565,18 +678,34 @@ private final class LivePCMInputQueue: @unchecked Sendable {
     try check(AudioQueueStart(queue, nil))
   }
 
-  private func receive(_ queue: AudioQueueRef, _ buffer: AudioQueueBufferRef) {
+  private func receive(_ queue: AudioQueueRef, _ buffer: AudioQueueBufferRef, _ timestamp: AudioTimeStamp) {
     guard active.withLock({ $0 }) else { return }
-    let byteCount = Int(buffer.pointee.mAudioDataByteSize)
-    let bytesPerFrame = Int(format.streamDescription.pointee.mBytesPerFrame)
-    let frames = AVAudioFrameCount(byteCount / bytesPerFrame)
-    if frames > 0,
-      let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
-      let destination = pcm.int16ChannelData?[0]
-    {
-      pcm.frameLength = frames
-      memcpy(destination, buffer.pointee.mAudioData, Int(frames) * bytesPerFrame)
-      bridge.handleTapBuffer(pcm)
+    // With no attached target, do not even allocate or read PCM: the buffer is recycled.
+    if let target = target.withLock({ $0 }) {
+      let bytesPerFrame = Int(format.streamDescription.pointee.mBytesPerFrame)
+      let frameCount = Int(buffer.pointee.mAudioDataByteSize) / bytesPerFrame
+      var skip = 0
+      if let floor = target.sampleFloor, timestamp.mFlags.contains(.sampleTimeValid) {
+        skip = Int(min(Double(frameCount), max(0, ceil(floor - timestamp.mSampleTime))))
+      } else if let floor = target.hostFloor, timestamp.mFlags.contains(.hostTimeValid) {
+        if timestamp.mHostTime < floor {
+          let seconds = AVAudioTime.seconds(forHostTime: floor - timestamp.mHostTime)
+          skip = Int(min(Double(frameCount), max(0, ceil(seconds * format.sampleRate))))
+        }
+      } else if target.sampleFloor != nil || target.hostFloor != nil {
+        // No comparable timestamp: drop the buffer rather than pass pre-press audio.
+        skip = frameCount
+      }
+      let frames = AVAudioFrameCount(frameCount - skip)
+      if frames > 0,
+        let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+        let destination = pcm.int16ChannelData?[0]
+      {
+        pcm.frameLength = frames
+        memcpy(destination, buffer.pointee.mAudioData.advanced(by: skip * bytesPerFrame),
+          Int(frames) * bytesPerFrame)
+        target.bridge.handleTapBuffer(pcm)
+      }
     }
     if active.withLock({ $0 }) {
       _ = AudioQueueEnqueueBuffer(queue, buffer, 0, nil)
@@ -586,6 +715,7 @@ private final class LivePCMInputQueue: @unchecked Sendable {
   // Dispose synchronously before releasing the bridge; callbacks cannot outlive this capture.
   func stop() {
     active.withLock { $0 = false }
+    target.withLock { $0 = nil }
     guard let queue else { return }
     self.queue = nil
     AudioQueueStop(queue, true)
@@ -686,11 +816,34 @@ private final class LiveAppleSpeechCapture {
     startupTiming["ioBufferMs"] = session.ioBufferDuration * 1000
   }
 
+  private func recordActiveRoute() {
+    let session = AVAudioSession.sharedInstance()
+    let route = session.currentRoute.inputs.first
+    startupTiming["activeBluetoothHighQualitySupported"] = route?.bluetoothMicrophoneExtension?.highQualityRecording.isSupported == true ? 1 : 0
+    startupTiming["activeBluetoothHighQualityEnabled"] = route?.bluetoothMicrophoneExtension?.highQualityRecording.isEnabled == true ? 1 : 0
+    startupTiming["inputIsBluetooth"] = route?.portType == .bluetoothHFP ? 1 : 0
+    startupTiming["inputIsBuiltIn"] = route?.portType == .builtInMic ? 1 : 0
+  }
+
   func startAudio(
+    reusing reusable: LivePCMInputQueue? = nil,
     onError: @escaping @MainActor (String, String) -> Void
   ) throws {
     defer { writeStartupTiming() }
     markStartup("captureEntered")
+    if let reusable {
+      let bridge = LiveAudioTapBridge(liveLevel: liveLevel)
+      if reusable.attachWarm(bridge) {
+        pcmQueue = reusable
+        sourceFormat = reusable.format
+        tapBridge = bridge
+        markStartup("warmQueueAttached")
+        recordActiveRoute()
+        observeAudioInterruptions(onError: onError)
+        return
+      }
+      reusable.stop()
+    }
     try configureAudioSession()
     if !deactivatesAudio {
       let bridge = LiveAudioTapBridge(liveLevel: liveLevel)
@@ -702,6 +855,7 @@ private final class LiveAppleSpeechCapture {
         markStartup("queuePrepared")
         try queue.start()
         markStartup("queueStarted")
+        recordActiveRoute()
         sourceFormat = queue.format
         tapBridge = bridge
         observeAudioInterruptions(onError: onError)
@@ -801,11 +955,11 @@ private final class LiveAppleSpeechCapture {
     }
   }
 
-  func finish() async throws -> String {
+  func finish(retainQueue: ((LivePCMInputQueue) -> Bool)? = nil) async throws -> String {
     // Allow the final hardware tap buffer (~100 ms) and trailing silence to drain.
     try? await Task.sleep(for: .milliseconds(220))
     if cancelled { return "" }
-    stopAudio()
+    stopAudio(retainQueue: retainQueue)
     do {
       try await analysis?.value
       return try await results?.value ?? ""
@@ -875,14 +1029,17 @@ private final class LiveAppleSpeechCapture {
     observers = [configObserver, interruptionObserver]
   }
 
-  private func stopAudio() {
+  private func stopAudio(retainQueue: ((LivePCMInputQueue) -> Bool)? = nil) {
     guard !audioStopped else { return }
     audioStopped = true
     for observer in observers {
       NotificationCenter.default.removeObserver(observer)
     }
     observers.removeAll()
-    pcmQueue?.stop()
+    if let queue = pcmQueue {
+      queue.detach()
+      if retainQueue?(queue) != true { queue.stop() }
+    }
     pcmQueue = nil
     if let engine {
       if engine.isRunning { engine.stop() }

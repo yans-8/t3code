@@ -63,3 +63,35 @@ export function emitLiveSpeechError(event: LiveSpeechErrorEvent): void {
     listener(event);
   }
 }
+
+type WarmBluetoothController = {
+  readonly setEnabled: (enabled: boolean) => Promise<void>;
+  readonly isReady: () => boolean;
+  readonly stop: () => Promise<void>;
+};
+let warmController: WarmBluetoothController | null = null;
+const warmLossListeners = new Set<(nativeTakeover: boolean) => void>();
+
+export function registerWarmBluetoothController(controller: WarmBluetoothController): void {
+  warmController = controller;
+}
+export function setWarmBluetoothEnabled(enabled: boolean): Promise<void> {
+  return warmController?.setEnabled(enabled) ?? Promise.resolve();
+}
+export function readWarmBluetoothReady(): boolean {
+  return warmController?.isReady() ?? false;
+}
+export function stopWarmBluetoothAudio(): Promise<void> {
+  return warmController?.stop() ?? Promise.resolve();
+}
+export function subscribeWarmBluetoothLoss(
+  listener: (nativeTakeover: boolean) => void,
+): () => void {
+  warmLossListeners.add(listener);
+  return () => {
+    warmLossListeners.delete(listener);
+  };
+}
+export function emitWarmBluetoothLoss(nativeTakeover: boolean): void {
+  for (const listener of warmLossListeners) listener(nativeTakeover);
+}

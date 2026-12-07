@@ -190,6 +190,7 @@ export interface Preferences {
   readonly language?: string;
   readonly offlineVoiceVocabulary?: OfflineVoiceVocabulary;
   readonly microphones?: ReadonlyArray<MicrophoneEntry>;
+  readonly warmBluetoothDictation?: boolean;
   readonly projectGroupingEnabled?: boolean;
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly toolCallVisibility?: ToolCallVisibility;
@@ -336,6 +337,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     language?: string;
     offlineVoiceVocabulary?: OfflineVoiceVocabulary;
     microphones?: ReadonlyArray<MicrophoneEntry>;
+    warmBluetoothDictation?: boolean;
     projectGroupingEnabled?: boolean;
     projectGroupingMode?: SidebarProjectGroupingMode;
     toolCallVisibility?: ToolCallVisibility;
@@ -511,6 +513,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.language === "string") preferences.language = parsed.language;
   if (isOfflineVoiceVocabulary(parsed.offlineVoiceVocabulary)) {
     preferences.offlineVoiceVocabulary = parsed.offlineVoiceVocabulary;
+  }
+  if (typeof parsed.warmBluetoothDictation === "boolean") {
+    preferences.warmBluetoothDictation = parsed.warmBluetoothDictation;
   }
   if (Array.isArray(parsed.microphones)) {
     preferences.microphones = parsed.microphones.flatMap((entry): MicrophoneEntry[] => {

@@ -430,6 +430,24 @@ export function SettingsVoiceRouteScreen() {
             </Text>
           </>
         ) : null}
+        {PERSONAL_SHELL && Platform.OS === "ios" ? (
+          <SettingsSection
+            title={gt`Instant AirPods dictation`}
+            footer={gt`After the first Bluetooth dictation, the microphone connection stays open while T3 is active. Audio between dictations is discarded, not recorded or sent. The microphone privacy indicator stays on. Leaving T3 or changing audio devices releases it.`}
+          >
+            <SettingsSwitchRow
+              tapRow
+              label={gt`Keep Bluetooth microphone ready`}
+              value={
+                AsyncResult.isSuccess(preferencesResult) &&
+                preferencesResult.value.warmBluetoothDictation === true
+              }
+              onValueChange={(warmBluetoothDictation) =>
+                void savePreferences({ warmBluetoothDictation })
+              }
+            />
+          </SettingsSection>
+        ) : null}
         <SettingsSection title={gt`Preferred order`}>
           {entries.map((entry, index) => {
             const key = microphoneEntryKey(entry);
