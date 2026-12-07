@@ -419,6 +419,7 @@ export interface ChatComposerHandle {
   /** Applies a preset's whole model selection, as picking it in the model picker does. */
   applyModelPreset: (preset: ModelPreset) => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
+  toggleSpeed: () => void;
   toggleModelPicker: () => void;
   openControl: (command: KeybindingCommand) => void;
   isModelPickerOpen: () => boolean;
@@ -4170,6 +4171,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             expandedCursorAfterReplace: change.cursor,
           });
         }
+      },
+      toggleSpeed: () => {
+        const shell = composerFormRef.current?.closest('[data-slot="composer-shell"]');
+        const button = shell?.querySelector<HTMLButtonElement>(
+          "button[data-composer-speed-toggle]:not(:disabled)",
+        );
+        button?.click();
       },
       toggleModelPicker: () => {
         if (isComposerModelPickerOpen) {

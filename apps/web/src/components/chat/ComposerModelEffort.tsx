@@ -623,6 +623,7 @@ export function ComposerSpeedButton(props: {
         render={
           <ComposerControl
             {...controlProps}
+            data-composer-speed-toggle
             aria-label={label}
             aria-pressed={active}
             onClick={() => traits.changeSelect(speedSelect, next.id)}
@@ -637,6 +638,15 @@ export function ComposerSpeedButton(props: {
   if (speedSelect && choices.length > 1) {
     return (
       <Menu>
+        {standard && fast && (
+          <button
+            type="button"
+            hidden
+            disabled={props.disabled}
+            data-composer-speed-toggle
+            onClick={() => traits.changeSelect(speedSelect, active ? standard.id : fast.id)}
+          />
+        )}
         <MenuTrigger render={<ComposerControl {...controlProps} aria-label={tooltip} />}>
           {icon}
         </MenuTrigger>
@@ -672,6 +682,7 @@ export function ComposerSpeedButton(props: {
       render={
         <ComposerControl
           {...controlProps}
+          data-composer-speed-toggle
           aria-label={label}
           aria-pressed={active}
           onClick={() => traits.changeBoolean(fastToggle.id, !active)}
