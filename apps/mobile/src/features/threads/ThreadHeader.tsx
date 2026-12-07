@@ -2,11 +2,7 @@ import { useNavigation } from "@react-navigation/native";
 import { resolveNextNeedsYou } from "@t3tools/client-runtime/personal/needs-you";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { useState } from "react";
-import { useThreadListActions } from "../home/useThreadListActions";
-import { useThreadHeaderMenu } from "./useThreadHeaderMenu";
 import type { StarredJumpTarget } from "./personal/starredMessages";
-import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
@@ -150,19 +146,14 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
-  const threadActions = useThreadListActions();
-  const threadMenu = useThreadHeaderMenu({
-    thread: props.thread,
-    canOperate: props.canOperateThread === true,
-    actions: threadActions,
-    capabilities: props.capabilities,
-    openSnooze: () => setCustomSnoozeOpen(true),
-    openFind: props.onFind,
-    starred: props.starred,
-  });
+  if (PERSONAL_SHELL && props.onFind) {
+    actions.push({
+      accessibilityLabel: gt`Find in thread`,
+      icon: "magnifyingglass",
+      onPress: props.onFind,
+    });
+  }
   const menus = [
-    threadMenu,
     hidesEntryPoint("git") ? null : gitMenu,
     hidesEntryPoint("terminal") ? null : terminalMenu,
   ].filter((menu): menu is AppBarMenu => menu !== null);
@@ -245,12 +236,6 @@ export function ThreadHeader(props: {
         trailing={nextButton}
         hideBottomBorder
       />
-      {customSnoozeOpen && thread !== undefined ? (
-        <CustomSnoozeSheet
-          onClose={() => setCustomSnoozeOpen(false)}
-          onSnooze={(until) => void threadActions.snoozeThread(thread, until)}
-        />
-      ) : null}
     </>
   );
 }

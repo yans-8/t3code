@@ -57,6 +57,7 @@ import {
   renameThreadFolder,
   useThreadFolders,
 } from "../folders/threadFolderActions";
+import { PERSONAL_SHELL } from "../personal-shell";
 import { mergePhoneThreadMenuOrder } from "../host-client-settings.logic";
 import { modelPresetReadiness } from "../playbooks/playbookLaunch";
 import { writePlaybookMutation, type PlaybookSaveTarget } from "../playbooks/savePlaybook";
@@ -974,7 +975,7 @@ export function SettingsPersonalRouteScreen() {
             </View>
           </SettingsSection>
           <PhonePreferencesSection settings={settings} />
-          <ThreadMenuSection layout={settings.threadMenuLayout} />
+          {!PERSONAL_SHELL ? <ThreadMenuSection layout={settings.threadMenuLayout} /> : null}
           <FoldersSection connected={targets.length > 0} />
           <PlaybooksSection targets={targets} />
           <PresetsSection targets={targets} />

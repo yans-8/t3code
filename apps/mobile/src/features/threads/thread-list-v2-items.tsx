@@ -115,6 +115,7 @@ import {
   useThreadRowFolders,
   useThreadRowMenuLayout,
 } from "../personal/folders/threadRowMenu";
+import { personalThreadActions } from "./personalThreadActions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
@@ -1651,32 +1652,35 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       readonly reorder: readonly MenuAction[];
       readonly pin: readonly MenuAction[];
       readonly secondary: readonly MenuAction[];
-    }) => [
-      ...layoutThreadRowMenu(
-        [
-          ...direct,
-          ...groups.state,
-          ...(nested && groups.reorder.length > 1
-            ? [
-                {
-                  id: "arrange-menu",
-                  title: gt({ context: "submenu for reordering threads" })`Arrange`,
-                  image: "arrow.up.arrow.down",
-                  subactions: [...groups.reorder],
-                } satisfies MenuAction,
-              ]
-            : groups.reorder),
-          ...groups.pin,
-          ...groups.secondary,
-        ],
-        threadMenuLayout,
-        { nested },
-        m,
-      ),
-      ...(PERSONAL_SHELL
-        ? [{ id: "customize-menu", title: gt`Customize menu`, image: "slider.horizontal.3" }]
-        : []),
-    ];
+    }) =>
+      PERSONAL_SHELL
+        ? personalThreadActions(
+            [...direct, ...groups.state, ...groups.reorder, ...groups.pin, ...groups.secondary],
+            "accessibility",
+          )
+        : [
+            ...layoutThreadRowMenu(
+              [
+                ...direct,
+                ...groups.state,
+                ...(nested && groups.reorder.length > 1
+                  ? [
+                      {
+                        id: "arrange-menu",
+                        title: gt({ context: "submenu for reordering threads" })`Arrange`,
+                        image: "arrow.up.arrow.down",
+                        subactions: [...groups.reorder],
+                      } satisfies MenuAction,
+                    ]
+                  : groups.reorder),
+                ...groups.pin,
+                ...groups.secondary,
+              ],
+              threadMenuLayout,
+              { nested },
+              m,
+            ),
+          ];
     const snoozeMenuItems: MenuAction[] =
       swipeActions.secondary === "snooze"
         ? [
@@ -1757,9 +1761,15 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     titleMenuItems,
   ]);
   // Outside the swipeable's render callback, where the compiler can memoize it.
-  const rowMenuActions = triageOnly
-    ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
-    : menuActions;
+  const rowMenuActions = PERSONAL_SHELL
+    ? menuActions.filter((action) => {
+        if (triageOnly) return TRIAGE_MENU_ACTION_IDS.has(action.id ?? "");
+        if (action.id === "archive") return canOperateThread && threadCanArchive(thread.runtime);
+        return canOperateThread;
+      })
+    : triageOnly
+      ? menuActions.filter((action) => TRIAGE_MENU_ACTION_IDS.has(action.id ?? ""))
+      : menuActions;
   const moveToFolderActions = useMemo(
     () => buildMoveToFolderMenuActions(threadFolders, thread.source.tags, m),
     [m, thread.source.tags, threadFolders],
@@ -1909,7 +1919,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   );
   const moveSwipeAction = useMemo(
     () =>
-      canOperateThread && !snoozedRow
+      canOperateThread
         ? {
             accessibilityLabel: gt`Move ${{ title: thread.title }} to a folder`,
             icon: "folder.fill" as const,
@@ -1924,7 +1934,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             onPress: () => undefined,
           }
         : null,
-    [canOperateThread, gt, handleMenuAction, moveToFolderActions, snoozedRow, thread.title],
+    [canOperateThread, gt, handleMenuAction, moveToFolderActions, thread.title],
   );
   const radialRegistryRef = use(RadialActionsContext);
   const showActions = useCallback(
@@ -1956,7 +1966,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     [gt, handleMenuAction],
   );
   const showMore = useCallback(
-    () => showActions(rowMenuActions, thread.title),
+    () => showActions(personalThreadActions(rowMenuActions, "more"), thread.title),
     [showActions, rowMenuActions, thread.title],
   );
   const radialActions = useMemo(
@@ -1970,29 +1980,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             },
           ]
         : []),
-      ...(canOperateThread && !snoozedRow
-        ? [
-            {
-              key: "move",
-              label: gt({ context: "verb, move a thread to a folder" })`Move`,
-              run: () => showActions(moveToFolderActions, gt`Move to folder`),
-            },
-          ]
-        : []),
       { key: "rename", label: gt({ context: "verb, thread action" })`Rename`, run: handleRename },
-      { key: "more", label: gt`More`, run: showMore },
+      ...(personalThreadActions(rowMenuActions, "more").length
+        ? [{ key: "more", label: gt`More`, run: showMore }]
+        : []),
     ],
-    [
-      canOperateThread,
-      gt,
-      handleMenuAction,
-      handleRename,
-      moveToFolderActions,
-      pinMenuItems,
-      showActions,
-      showMore,
-      snoozedRow,
-    ],
+    [gt, handleMenuAction, handleRename, pinMenuItems, rowMenuActions, showMore, snoozedRow],
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the mounted row actions for its native drag gesture, then unregister on unmount.
   useLayoutEffect(() => {
@@ -2069,8 +2062,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     if (snoozedRow) {
       return {
         primary: legacyPrimaryAction,
-        secondary: null,
-        extra: null,
+        secondary:
+          canOperateThread && threadCanArchive(thread.runtime) ? archiveAction : moveSwipeAction,
+        extra: canOperateThread && threadCanArchive(thread.runtime) ? moveSwipeAction : null,
       };
     }
     const canArchiveHere = canOperateThread && threadCanArchive(thread.runtime);
@@ -2114,7 +2108,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   // VoiceOver cannot focus buttons inside the accessible row.
   const rowAccessibilityActions = useMemo(
     () => [
-      ...(props.directDrag ? [{ name: "threadActions", label: gt`More` }] : []),
+      ...(PERSONAL_SHELL && !props.preview && rowMenuActions.length
+        ? [{ name: "threadActions", label: gt`Thread actions` }]
+        : []),
       ...(prBadgeLabel && !props.preview
         ? [{ name: "openPullRequests", label: prBadgeLabel }]
         : []),
@@ -2137,14 +2133,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       pendingSync,
       prBadgeLabel,
       props.preview,
-      props.directDrag,
+      rowMenuActions.length,
       showsWoke,
     ],
   );
   const onRowAccessibilityAction: ComponentProps<typeof RowPressable>["onAccessibilityAction"] = ({
     nativeEvent,
   }) => {
-    if (nativeEvent.actionName === "threadActions") showMore();
+    if (nativeEvent.actionName === "threadActions") showActions(rowMenuActions, thread.title);
     if (nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
     if (nativeEvent.actionName === "openIssues") handleOpenIssues();
     if (nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
@@ -2608,7 +2604,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     Boolean(firstIssue) && !rowLayout.hidden.some((token) => token.id === "issues");
   const slimAccessibilityActions = useMemo(
     () => [
-      ...(props.directDrag ? [{ name: "threadActions", label: gt`More` }] : []),
+      ...(PERSONAL_SHELL && !props.preview && rowMenuActions.length
+        ? [{ name: "threadActions", label: gt`Thread actions` }]
+        : []),
       ...(showsSlimIssues && issueBadgeLabel && !props.preview
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
@@ -2628,7 +2626,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       leadingAction,
       pendingSync,
       props.preview,
-      props.directDrag,
+      rowMenuActions.length,
       showsSlimIssues,
       showsWoke,
     ],
@@ -2881,7 +2879,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           ) : (
             <Menu
               accessibilityLabel={rowAccessibilityLabel}
-              actions={rowMenuActions}
+              actions={
+                PERSONAL_SHELL ? personalThreadActions(rowMenuActions, "hold") : rowMenuActions
+              }
               onPressAction={handleMenuAction}
               shouldOpenOnLongPress
             >
