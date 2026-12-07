@@ -171,7 +171,11 @@ export const voiceInputAtom = Atom.make((get) => {
         () => registry.get(voiceRouteAtom)?.disconnected === true,
       );
     },
-    requestPermission: permission.requestPermission,
+    requestPermission: () =>
+      // An existing foreground input queue already owns a granted mic permission.
+      readWarmBluetoothReady()
+        ? Promise.resolve({ granted: true, canAskAgain: true })
+        : permission.requestPermission(),
     configureRecording: async () => {
       stopReading();
       const current = registry.get(mobilePreferencesAtom);
@@ -183,7 +187,8 @@ export const voiceInputAtom = Atom.make((get) => {
             ),
           );
       warmPreference = Platform.OS === "ios" && preferences?.warmBluetoothDictation === true;
-      await setWarmBluetoothEnabled(warmPreference);
+      if (!(warmPreference && readWarmBluetoothReady()))
+        await setWarmBluetoothEnabled(warmPreference);
       const previous = audioToken;
       const reused =
         warmPreference &&

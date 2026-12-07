@@ -11,6 +11,7 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private var preparedSpeech: AnyObject?
   @MainActor private var warmQueue: AnyObject?
   @MainActor private var warmEnabled = false
+  @MainActor private var warmHapticsBefore: Bool?
   @MainActor private var warmObservers: [NSObjectProtocol] = []
   private let warmReady = OSAllocatedUnfairLock<Bool>(initialState: false)
   private let liveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
@@ -30,6 +31,23 @@ public class T3VoiceTranscriptionModule: Module {
     warmObservers.removeAll()
   }
 
+  @MainActor private func enableWarmHaptics() {
+    guard warmHapticsBefore == nil else { return }
+    let session = AVAudioSession.sharedInstance()
+    let before = session.allowHapticsAndSystemSoundsDuringRecording
+    do {
+      // Change this only after capture has opened; never slow cold microphone startup.
+      try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+      warmHapticsBefore = before
+    } catch {}
+  }
+
+  @MainActor private func restoreWarmHaptics() {
+    guard let before = warmHapticsBefore else { return }
+    warmHapticsBefore = nil
+    try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(before)
+  }
+
   @available(iOS 26, *)
   @MainActor private func dropWarmQueue(notify: Bool = true, nativeTakeover: Bool = false) {
     clearWarmObservers()
@@ -37,6 +55,7 @@ public class T3VoiceTranscriptionModule: Module {
     warmQueue = nil
     warmReady.withLock { $0 = false }
     queue?.stop()
+    if queue != nil { restoreWarmHaptics() }
     if queue != nil && notify { sendEvent("warmBluetoothLost", ["nativeTakeover": nativeTakeover]) }
   }
 
@@ -46,6 +65,7 @@ public class T3VoiceTranscriptionModule: Module {
     guard warmEnabled, UIApplication.shared.applicationState == .active,
       let input = session.currentRoute.inputs.first, input.portType == .bluetoothHFP else { return false }
     dropWarmQueue(notify: false)
+    enableWarmHaptics()
     warmQueue = queue
     warmReady.withLock { $0 = true }
     let inputUID = input.uid
@@ -109,6 +129,7 @@ public class T3VoiceTranscriptionModule: Module {
       return capture
     } catch {
       capture.discardAudio()
+      restoreWarmHaptics()
       activeCapture = nil
       liveLevel.withLock { $0 = nil }
       throw error
@@ -150,6 +171,7 @@ public class T3VoiceTranscriptionModule: Module {
       try await capture.attachSpeech(speech, vocabulary: vocabulary, onText: onText)
     } catch {
       await capture.cancel()
+      restoreWarmHaptics()
       if activeCapture === capture { activeCapture = nil }
       liveLevel.withLock { $0 = nil }
       throw error
@@ -160,6 +182,7 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private func finishCapture(id: Int) async throws -> String {
     guard let capture = activeCapture as? LiveAppleSpeechCapture, capture.id == id else { return "" }
     defer {
+      if warmQueue == nil { restoreWarmHaptics() }
       if activeCapture === capture { activeCapture = nil }
       liveLevel.withLock { $0 = nil }
     }
@@ -177,6 +200,7 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private func cancelCapture(id: Int) async {
     guard let capture = activeCapture as? LiveAppleSpeechCapture, capture.id == id else { return }
     await capture.cancel()
+    if warmQueue == nil { restoreWarmHaptics() }
     if activeCapture === capture { activeCapture = nil }
     liveLevel.withLock { $0 = nil }
   }
@@ -821,6 +845,7 @@ private final class LiveAppleSpeechCapture {
     let route = session.currentRoute.inputs.first
     startupTiming["activeBluetoothHighQualitySupported"] = route?.bluetoothMicrophoneExtension?.highQualityRecording.isSupported == true ? 1 : 0
     startupTiming["activeBluetoothHighQualityEnabled"] = route?.bluetoothMicrophoneExtension?.highQualityRecording.isEnabled == true ? 1 : 0
+    startupTiming["hapticsDuringRecording"] = session.allowHapticsAndSystemSoundsDuringRecording ? 1 : 0
     startupTiming["inputIsBluetooth"] = route?.portType == .bluetoothHFP ? 1 : 0
     startupTiming["inputIsBuiltIn"] = route?.portType == .builtInMic ? 1 : 0
   }
