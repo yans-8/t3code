@@ -4,7 +4,9 @@ One branch serves Mac, web and iPhone. `yan/custom` and `yan/native-ios` point a
 
 ## Catch-up rule
 
-- Merge all of upstream; never cherry-pick around it. Skipped upstream commits make later ones conflict.
+- Merge all of upstream by default; never skip commits silently. Skipped upstream commits make later ones conflict.
+- Yan reviews every catch-up before it ships (Yan, 2026-12-07). The weekly job merges, checks and builds, then stops and lists what upstream changed; nothing is pushed, staged or installed until he picks what to keep. Anything that changes a fork-owned area (Usage and quota readers, providers and sign-in, model picker and presets, voice and read-aloud, composer, sidebar, iPhone navigation) is flagged with what changes for him; provider sign-in and quota changes are checked against the real readers on this Mac, because the tests mock them (the upstream Gemini quota reader broke live limits on 2026-12-07 with all tests passing).
+- When Yan drops an upstream change, revert that upstream commit with `git revert` (or hide its entry point if it is UI) and list it under "Dropped upstream changes" below with the reason, so later catch-ups keep it dropped.
 - Speed and bug fixes stay on.
 - A new upstream feature that shows UI arrives hidden unless Yan asked for it or it replaces a fork feature. List it in the catch-up summary so he can say "turn on X".
 - Hide what you don't want: remove the entry point (button, menu item, settings row, search entry) and switch off any background work. Code that never shows and never runs costs nothing.
@@ -32,6 +34,14 @@ Each catch-up checks these stay hidden.
 | Upstream read-aloud (button, bar, settings, word highlight, "Read from here")              | The fork's Kokoro/system-voice read-aloud keeps `speech/readAloud.ts` and `chat/ReadAloudButton.tsx`. Upstream's web files (`ReadAloudBar`, `ReadAloudSettingsSection`, `ReadAloudKeyDialog`, `readAloudHighlight`, `readAloudMath`, `rehypeSpeechOffsets`, `playbackLevels`) and mobile `features/read-aloud/` and `settings/ReadAloudSection` deleted; settings search entry removed. Its `readAloud` setting defaults to off and nothing reads it. | 2026-12-06 |
 | Total storage and per-disk breakdown in thread details                                     | `ThreadDetailsMachineLoad.tsx` kept at its pre-feature version (with the later hidden-tab polling pause); `.logic.ts` deleted. Server disk sampling stays (a few extra `statfs` reads in the existing sample).                                                                                                                                                                                                                                        | 2026-12-06 |
 | Guided agent install and sign-in (Welcome page, Settings → Providers, add-provider wizard) | Welcome page uses the plain agent rows and fork headline; `?setup=` route removed; Install section for Claude Code and Codex removed from Provider settings; wizard and `AddProviderInstanceDialog` keep the fork's versions (ChatGPT connection button).                                                                                                                                                                                             | 2026-12-06 |
+
+## Dropped upstream changes
+
+Each catch-up checks these stay dropped.
+
+| Upstream change | How it is dropped | Why | Since |
+| --- | --- | --- | --- |
+| Antigravity account-profile quota probe | `d81e21d27b`: the fork's `agy usage --json` reader is the only Gemini quota source when the host CLI quota setting is on | Expected a profile sign-in file the Mac doesn't have, so Gemini limits disappeared | 2026-12-07 |
 
 ## Upstream features visible after the 2026-12-06 catch-up
 
