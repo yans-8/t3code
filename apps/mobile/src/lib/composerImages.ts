@@ -467,9 +467,19 @@ export function hasComposerAttachmentGallery(): boolean {
   return getComposerAttachmentGallery() !== null;
 }
 
+export type ComposerMediaSource = "library" | "camera";
+
+async function isCameraUnavailableIosSimulator(): Promise<boolean> {
+  const [{ Platform }, { isDevice }] = await Promise.all([
+    import("react-native"),
+    import("expo-device"),
+  ]);
+  return Platform.OS === "ios" && !isDevice;
+}
+
 export async function pickComposerMedia(input: {
   readonly existingCount: number;
-  readonly source?: "camera";
+  readonly source?: ComposerMediaSource;
   readonly maxVideoBytes?: number;
   readonly showGallery?: boolean;
   readonly sendLabel?: string;
@@ -495,6 +505,10 @@ export async function pickComposerMedia(input: {
     input.showGallery && input.source !== "camera" ? getComposerAttachmentGallery() : null;
   const usingGallery = gallery !== null;
   const allowsVideos = input.maxVideoBytes !== undefined;
+  // Expo crashes on an iOS Simulator that has no camera.
+  if (input.source === "camera" && (await isCameraUnavailableIosSimulator())) {
+    return { attachments: [], error: m(msg("Could not open the camera.")) };
+  }
   const endHandoff = beginForegroundHandoff();
   let assets: readonly GalleryAsset[];
   let failed = 0;
@@ -518,8 +532,8 @@ export async function pickComposerMedia(input: {
     } else {
       const imagePicker = await loadImagePicker();
       if (input.source === "camera") {
-        const permission = await imagePicker.requestCameraPermissionsAsync();
-        if (!permission.granted) {
+        const permission = await imagePicker.requestCameraPermissionsAsync().catch(() => null);
+        if (!permission?.granted) {
           return {
             attachments: [],
             error: m(msg("Allow camera access in Settings to take a photo.")),

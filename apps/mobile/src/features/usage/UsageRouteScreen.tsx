@@ -104,13 +104,23 @@ const WIDE_WIDTH = 600;
 const MAX_CONTENT_WIDTH = 1080;
 const providerLabel = (provider: UsageProviderKind) => PROVIDER_LABEL[provider];
 
-export function UsageRouteScreen(props: { readonly workspace?: boolean }) {
+export function UsageRouteScreen(props: {
+  readonly workspace?: boolean;
+  readonly headerTrailing?: ReactNode;
+}) {
   const route = useRoute<RouteProp<{ Usage: { tab?: string } | undefined }, "Usage">>();
-  return <UsageScreen workspace={props.workspace} tabParam={route.params?.tab} />;
+  return (
+    <UsageScreen
+      workspace={props.workspace}
+      headerTrailing={props.headerTrailing}
+      tabParam={route.params?.tab}
+    />
+  );
 }
 
 function UsageScreen(props: {
   readonly workspace?: boolean;
+  readonly headerTrailing?: ReactNode;
   readonly tabParam: string | undefined;
 }) {
   const gt = useGT();
@@ -302,6 +312,7 @@ function UsageScreen(props: {
           : undefined
       }
       menus={showEnvironmentFilter ? [environmentMenu] : []}
+      trailing={props.headerTrailing}
       workspaceRoot={props.workspace}
     >
       {headerOnly ? null : (
@@ -621,7 +632,9 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
   return (
     <View className="gap-1">
       <Text className="text-4xl font-t3-semibold tabular-nums text-foreground">
-        {metric === "cost" ? formatUsd(merged.costUsd, locale) : formatTokens(merged.totalTokens)}
+        {metric === "cost"
+          ? formatUsd(merged.costUsd, locale)
+          : formatTokens(merged.totalTokens, locale)}
       </Text>
       <Text className="text-xs text-foreground-muted">
         {gt`${plural(
@@ -690,12 +703,12 @@ function ProviderSection(props: {
               <Text className="text-sm font-t3-medium tabular-nums text-foreground">
                 {metric === "cost"
                   ? formatUsd(provider.costUsd, locale)
-                  : formatTokens(provider.totalTokens)}
+                  : formatTokens(provider.totalTokens, locale)}
               </Text>
             </View>
             <Text className="text-xs text-foreground-muted">
               {metric === "cost"
-                ? gt`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatTokens(provider.totalTokens) }} ${plural(
+                ? gt`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatTokens(provider.totalTokens, locale) }} ${plural(
                     { n: Math.round(provider.totalTokens) },
                     {
                       one: "token",
@@ -721,22 +734,22 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly columns: 
         <MetricCell
           columns={props.columns}
           label={gt`Processed tokens`}
-          value={formatTokens(merged.totalTokens)}
+          value={formatTokens(merged.totalTokens, locale)}
         />
         <MetricCell
           columns={props.columns}
           label={gt`Cached input`}
-          value={formatTokens(merged.cachedInputTokens)}
+          value={formatTokens(merged.cachedInputTokens, locale)}
         />
         <MetricCell
           columns={props.columns}
           label={gt`Uncached input`}
-          value={formatTokens(merged.uncachedInputTokens)}
+          value={formatTokens(merged.uncachedInputTokens, locale)}
         />
         <MetricCell
           columns={props.columns}
           label={gt({ context: "output tokens" })`Output`}
-          value={formatTokens(merged.outputTokens)}
+          value={formatTokens(merged.outputTokens, locale)}
         />
         <MetricCell
           columns={props.columns}
@@ -1022,7 +1035,7 @@ function BreakdownSection(props: {
                         numberOfLines={1}
                         className="w-20 text-right text-sm tabular-nums text-foreground-muted"
                       >
-                        {formatTokens(model.totalTokens)}
+                        {formatTokens(model.totalTokens, locale)}
                       </Text>
                     </View>
                   );
@@ -1072,7 +1085,7 @@ function BreakdownSection(props: {
                       numberOfLines={1}
                       className="w-20 text-right text-sm tabular-nums text-foreground-muted"
                     >
-                      {formatTokens(period.totalTokens)}
+                      {formatTokens(period.totalTokens, locale)}
                     </Text>
                   </View>
                 ))}

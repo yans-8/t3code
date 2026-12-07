@@ -35,13 +35,20 @@ Each catch-up checks these stay hidden.
 | Total storage and per-disk breakdown in thread details                                     | `ThreadDetailsMachineLoad.tsx` kept at its pre-feature version (with the later hidden-tab polling pause); `.logic.ts` deleted. Server disk sampling stays (a few extra `statfs` reads in the existing sample).                                                                                                                                                                                                                                        | 2026-12-06 |
 | Guided agent install and sign-in (Welcome page, Settings → Providers, add-provider wizard) | Welcome page uses the plain agent rows and fork headline; `?setup=` route removed; Install section for Claude Code and Codex removed from Provider settings; wizard and `AddProviderInstanceDialog` keep the fork's versions (ChatGPT connection button).                                                                                                                                                                                             | 2026-12-06 |
 
+| Mobile bulk thread selection (settle, snooze, triage) | The installed Expo mobile app retains the fork Home and thread action flow; no selection entry point, state, toolbar or batch action runs. The separate Nitro app is not shipped in Yan’s builds. | 2026-12-07 |
+
 ## Dropped upstream changes
 
 Each catch-up checks these stay dropped.
 
-| Upstream change | How it is dropped | Why | Since |
-| --- | --- | --- | --- |
+| Upstream change                         | How it is dropped                                                                                                        | Why                                                                                | Since      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ---------- |
 | Antigravity account-profile quota probe | `d81e21d27b`: the fork's `agy usage --json` reader is the only Gemini quota source when the host CLI quota setting is on | Expected a profile sign-in file the Mac doesn't have, so Gemini limits disappeared | 2026-12-07 |
+
+| Antigravity model-family usage row regrouping (#49811) | Reverse `a6e1515eac` in the approved catch-up tree (shared grouping, provider and web presentation) | Preserve the working fork quota display | 2026-12-07 |
+| Global pending-question digit interception (#50222) | Reverse `1009c3294c`, preserving subsequent independent keyboard handling | Ordinary number typing should not trigger answer selection | 2026-12-07 |
+| Mobile model picker alignment (#50416) | Keep the fork model sheet and both model settings row implementations instead of `53f0eb7e8f` | Does not benefit the customized model UI | 2026-12-07 |
+| Immediate mobile model apply (#49794) | Keep fork pending selection/Use button instead of `0c623088b1` | Preserves Yan’s deliberate confirm workflow and dock | 2026-12-07 |
 
 ## Upstream features visible after the 2026-12-06 catch-up
 
@@ -68,6 +75,14 @@ To review with Yan; hide any he doesn't want.
 - Earlier thread history loads ahead while you scroll up (Mac and iPhone).
 - OpenRouter sign-in inside the cloud dictation key dialog (Mac and iPhone).
 - Many speed fixes: compact thread list and settings messages, fewer idle requests, faster thread opening and typing.
+
+## Upstream features visible after the approved 2026-12-07 catch-up
+
+- The reviewed range is 197 commits through `026cb37ba9`; subsequent commits are pending the next review.
+- Active sidebar manual order works while Working is on. Personal folder drag and the existing explicit cross-environment handoff remain; no new manual sort within custom folders.
+- Camera attachment remains available in the fork’s voice-first flow; add the upstream unavailable-camera handling and question attachment camera entry.
+- Cross-device read notifications clear; streaming haptics remain opt-in.
+- PR/issue UI code loads only on demand, scheduled settings are lazy, and lighter composer/server paths retain fork shortcuts and settings.
 
 ## Fork-sized test limits
 

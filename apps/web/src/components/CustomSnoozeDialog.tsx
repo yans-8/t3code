@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";
-import { create } from "zustand";
+import { finishCustomSnooze } from "./customSnoozeDialogStore";
 import { CalendarIcon, Settings2Icon } from "lucide-react";
 import { Button } from "./ui/button";
 import { Calendar } from "./ui/calendar";
@@ -21,28 +21,6 @@ import {
   DialogPanel,
   DialogFooter,
 } from "./ui/dialog";
-
-type SnoozeChoice = { readonly snoozedUntil: string };
-type Request = { readonly resolve: (choice: SnoozeChoice | null) => void };
-const useRequest = create<{ request: Request | null }>(() => ({ request: null }));
-
-export function requestCustomSnooze(): Promise<SnoozeChoice | null> {
-  useRequest.getState().request?.resolve(null);
-  return new Promise((resolve) => useRequest.setState({ request: { resolve } }));
-}
-
-function finish(choice: SnoozeChoice | null) {
-  const request = useRequest.getState().request;
-  useRequest.setState({ request: null });
-  request?.resolve(choice);
-}
-
-export function CustomSnoozeDialogHost() {
-  const request = useRequest((state) => state.request);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves any pending snooze request promise with null when the dialog host unmounts
-  useEffect(() => () => finish(null), []);
-  return request ? <CustomSnoozeDialog /> : null;
-}
 
 const STEP_MINUTES = 15;
 const LAST_MINUTE = 24 * 60 - STEP_MINUTES;
@@ -101,7 +79,7 @@ function relativeLabel(ms: number) {
   return hours % 24 === 0 ? `${days} d` : `${days} d ${hours % 24} h`;
 }
 
-function CustomSnoozeDialog() {
+export function CustomSnoozeDialog() {
   const gt = useGT();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
@@ -142,7 +120,7 @@ function CustomSnoozeDialog() {
   const submit = () => {
     // The minute clock can lag by under a minute, so recheck against the real time at submit.
     if (valid && wake.getTime() > new Date().getTime())
-      finish({ snoozedUntil: wake.toISOString() });
+      finishCustomSnooze({ snoozedUntil: wake.toISOString() });
   };
 
   // The day strip keeps today, so the slider's past region shades from midnight to the first open slot.
@@ -152,7 +130,7 @@ function CustomSnoozeDialog() {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) finish(null);
+        if (!open) finishCustomSnooze(null);
       }}
     >
       <DialogPopup className="sm:max-w-md" initialFocus={sliderRef}>
@@ -369,7 +347,7 @@ function CustomSnoozeDialog() {
               variant="ghost-muted"
               className="sm:mr-auto"
               onClick={() => {
-                finish(null);
+                finishCustomSnooze(null);
                 void navigate({
                   to: "/settings/threads",
                   hash: "snooze-options",
@@ -379,7 +357,7 @@ function CustomSnoozeDialog() {
               <Settings2Icon />
               <T>Edit snooze options</T>
             </Button>
-            <Button type="button" variant="outline" onClick={() => finish(null)}>
+            <Button type="button" variant="outline" onClick={() => finishCustomSnooze(null)}>
               <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={!valid}>

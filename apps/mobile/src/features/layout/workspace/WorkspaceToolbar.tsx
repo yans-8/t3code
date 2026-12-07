@@ -238,6 +238,13 @@ export function WorkspaceToolbar(props: {
       separateBackground
     />
   ) : null;
+  const headerCompose =
+    compose !== null &&
+    activeNewTask === null &&
+    !isDuoDevice(deviceType) &&
+    !(deviceType === "pad" && layout.usesSplitView) &&
+    sidebarTabs !== "picker" &&
+    !floatingTabs;
   const searchButton = explicitSearchButton ? (
     <Toolbar.Button
       identifier="workspace-search"
@@ -309,7 +316,9 @@ export function WorkspaceToolbar(props: {
       {workspace.settingsOpen ? (
         <Toolbar placement="right">
           {searchButton}
+          {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
           {createNativeHeaderMenu(settingsMenu)}
+          {nativeToolbarCompose || headerCompose ? composeButton : null}
           {sidebarWidthButton}
         </Toolbar>
       ) : (
@@ -320,14 +329,7 @@ export function WorkspaceToolbar(props: {
           {selectedTab === "threads" && searchHistory.menu
             ? createNativeHeaderMenu(searchHistory.menu)
             : null}
-          {nativeToolbarCompose ? composeButton : null}
-          {compose === null ||
-          isDuoDevice(deviceType) ||
-          (deviceType === "pad" && layout.usesSplitView) ||
-          sidebarTabs === "picker" ||
-          floatingTabs
-            ? null
-            : composeButton}
+          {nativeToolbarCompose || headerCompose ? composeButton : null}
           {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
             <Toolbar.Button
               accessibilityLabel={searchLabel}

@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   pickMedia: vi.fn(),
   takePhoto: vi.fn(),
   cameraPermission: vi.fn(),
+  device: true,
   pickGallery: vi.fn(),
   copy: vi.fn(),
   delete: vi.fn(),
@@ -95,6 +96,12 @@ vi.mock("expo-file-system", () => {
 vi.mock("../native/composerAttachmentGallery", () => ({
   getComposerAttachmentGallery: () => ({ pickAttachmentGallery: mocks.pickGallery }),
 }));
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
+vi.mock("expo-device", () => ({
+  get isDevice() {
+    return mocks.device;
+  },
+}));
 vi.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: mocks.pickMedia,
   launchCameraAsync: mocks.takePhoto,
@@ -132,6 +139,9 @@ describe("composer file attachments", () => {
     mocks.cacheUri = "file:///caches";
     mocks.pickFile.mockReset();
     mocks.pickMedia.mockReset();
+    mocks.cameraPermission.mockReset();
+    mocks.takePhoto.mockReset();
+    mocks.device = true;
     mocks.pickGallery.mockReset();
     mocks.copy.mockReset();
     mocks.delete.mockReset();
@@ -307,6 +317,15 @@ describe("composer file attachments", () => {
       ]);
       expect(mocks.pickGallery).not.toHaveBeenCalled();
       expect(mocks.pickMedia).not.toHaveBeenCalled();
+    });
+
+    it("does not open the native camera on an iOS simulator", async () => {
+      mocks.device = false;
+      const result = await pickComposerMedia({ existingCount: 0, source: "camera" });
+      expect(result.attachments).toEqual([]);
+      expect(result.error).toContain("Could not open the camera");
+      expect(mocks.cameraPermission).not.toHaveBeenCalled();
+      expect(mocks.takePhoto).not.toHaveBeenCalled();
     });
 
     it("leaves the draft unchanged when camera permission is denied", async () => {
