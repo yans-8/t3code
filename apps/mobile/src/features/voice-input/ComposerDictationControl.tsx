@@ -739,6 +739,7 @@ export function ComposerDictationStartAction({
       if (!session.cancelArmed && session.lastTranslationY <= HOLD_LOCK_Y) {
         session.settled = true;
         if (holdTranslationX) holdTranslationX.set(0);
+        if (props.strongStartHaptic && props.onHoldLock) void Haptics.strongRecordingPress();
         props.onHoldLock?.();
         return;
       }
@@ -775,6 +776,7 @@ export function ComposerDictationStartAction({
       clearHoldGestureTimer(session);
       session.settled = true;
       if (holdTranslationX) holdTranslationX.set(0);
+      if (props.strongStartHaptic && props.onHoldLock) void Haptics.strongRecordingPress();
       props.onHoldLock?.();
     }
   });
@@ -797,8 +799,10 @@ export function ComposerDictationStartAction({
     if (session.cancelArmed || (wasCancelled && !session.fingerLifted)) {
       props.onHoldCancel?.();
     } else if (session.holdConfirmed) {
+      if (props.strongStartHaptic && props.onHoldRelease) void Haptics.strongRecordingPress();
       props.onHoldRelease?.();
     } else {
+      if (props.strongStartHaptic && props.onTapRelease) void Haptics.strongRecordingPress();
       props.onTapRelease?.();
     }
   });

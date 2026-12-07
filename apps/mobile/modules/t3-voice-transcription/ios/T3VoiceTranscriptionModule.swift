@@ -11,7 +11,7 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private var preparedSpeech: AnyObject?
   @MainActor private var warmQueue: AnyObject?
   @MainActor private var warmEnabled = false
-  @MainActor private var warmHapticsBefore: Bool?
+  @MainActor private var captureHapticsBefore: Bool?
   @MainActor private var warmObservers: [NSObjectProtocol] = []
   private let warmReady = OSAllocatedUnfairLock<Bool>(initialState: false)
   private let liveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
@@ -31,20 +31,20 @@ public class T3VoiceTranscriptionModule: Module {
     warmObservers.removeAll()
   }
 
-  @MainActor private func enableWarmHaptics() {
-    guard warmHapticsBefore == nil else { return }
+  @MainActor private func enableCaptureHaptics() {
+    guard captureHapticsBefore == nil else { return }
     let session = AVAudioSession.sharedInstance()
     let before = session.allowHapticsAndSystemSoundsDuringRecording
     do {
       // Change this only after capture has opened; never slow cold microphone startup.
       try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-      warmHapticsBefore = before
+      captureHapticsBefore = before
     } catch {}
   }
 
-  @MainActor private func restoreWarmHaptics() {
-    guard let before = warmHapticsBefore else { return }
-    warmHapticsBefore = nil
+  @MainActor private func restoreCaptureHaptics() {
+    guard let before = captureHapticsBefore else { return }
+    captureHapticsBefore = nil
     try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(before)
   }
 
@@ -55,7 +55,7 @@ public class T3VoiceTranscriptionModule: Module {
     warmQueue = nil
     warmReady.withLock { $0 = false }
     queue?.stop()
-    if queue != nil { restoreWarmHaptics() }
+    if queue != nil { restoreCaptureHaptics() }
     if queue != nil && notify { sendEvent("warmBluetoothLost", ["nativeTakeover": nativeTakeover]) }
   }
 
@@ -65,7 +65,7 @@ public class T3VoiceTranscriptionModule: Module {
     guard warmEnabled, UIApplication.shared.applicationState == .active,
       let input = session.currentRoute.inputs.first, input.portType == .bluetoothHFP else { return false }
     dropWarmQueue(notify: false)
-    enableWarmHaptics()
+    enableCaptureHaptics()
     warmQueue = queue
     warmReady.withLock { $0 = true }
     let inputUID = input.uid
@@ -126,10 +126,12 @@ public class T3VoiceTranscriptionModule: Module {
         reusable = nil
       }
       try capture.startAudio(reusing: reusable, onError: onError)
+      // Allow the release and lock feedback only once the hardware is already open.
+      if id != Self.captionCaptureId { enableCaptureHaptics() }
       return capture
     } catch {
       capture.discardAudio()
-      restoreWarmHaptics()
+      restoreCaptureHaptics()
       activeCapture = nil
       liveLevel.withLock { $0 = nil }
       throw error
@@ -171,7 +173,7 @@ public class T3VoiceTranscriptionModule: Module {
       try await capture.attachSpeech(speech, vocabulary: vocabulary, onText: onText)
     } catch {
       await capture.cancel()
-      restoreWarmHaptics()
+      restoreCaptureHaptics()
       if activeCapture === capture { activeCapture = nil }
       liveLevel.withLock { $0 = nil }
       throw error
@@ -182,7 +184,7 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private func finishCapture(id: Int) async throws -> String {
     guard let capture = activeCapture as? LiveAppleSpeechCapture, capture.id == id else { return "" }
     defer {
-      if warmQueue == nil { restoreWarmHaptics() }
+      if warmQueue == nil { restoreCaptureHaptics() }
       if activeCapture === capture { activeCapture = nil }
       liveLevel.withLock { $0 = nil }
     }
@@ -200,7 +202,7 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private func cancelCapture(id: Int) async {
     guard let capture = activeCapture as? LiveAppleSpeechCapture, capture.id == id else { return }
     await capture.cancel()
-    if warmQueue == nil { restoreWarmHaptics() }
+    if warmQueue == nil { restoreCaptureHaptics() }
     if activeCapture === capture { activeCapture = nil }
     liveLevel.withLock { $0 = nil }
   }
