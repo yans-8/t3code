@@ -304,3 +304,51 @@ it("keeps the microphone's own control in place for the stop-and-review tap", ()
     act(() => root.unmount());
   }
 });
+
+it.each(["release", "lock", "tap"] as const)(
+  "gives exactly one extra strong cue for %s",
+  (action) => {
+    const root = createRoot(document.createElement("div"));
+    const impact = vi.fn(async () => {});
+    const dispose = installStrongPressHaptic(impact);
+    const onHoldRelease = vi.fn();
+    const onHoldLock = vi.fn();
+    const onTapRelease = vi.fn();
+    vi.useFakeTimers();
+    try {
+      act(() =>
+        root.render(
+          <ComposerDictationStartAction
+            isAvailable
+            strongStartHaptic
+            state={idle}
+            onStart={() => {}}
+            onTouchRecordingStart={() => {}}
+            onHoldLock={onHoldLock}
+            onHoldRelease={onHoldRelease}
+            onTapRelease={onTapRelease}
+            onCancel={() => {}}
+          />,
+        ),
+      );
+      act(() => {
+        gesture.callbacks?.onTouchesDown?.({ handlerTag: 12 });
+        if (action !== "tap") vi.runOnlyPendingTimers();
+        if (action === "lock") {
+          gesture.callbacks?.onUpdate?.({ translationX: 0, translationY: -64 });
+          gesture.callbacks?.onUpdate?.({ translationX: 0, translationY: -80 });
+        }
+        gesture.callbacks?.onTouchesUp?.();
+        gesture.callbacks?.onFinalize?.({ canceled: false });
+      });
+      expect(impact).toHaveBeenCalledTimes(2);
+      expect(onHoldRelease).toHaveBeenCalledTimes(action === "release" ? 1 : 0);
+      expect(onHoldLock).toHaveBeenCalledTimes(action === "lock" ? 1 : 0);
+      expect(onTapRelease).toHaveBeenCalledTimes(action === "tap" ? 1 : 0);
+    } finally {
+      act(() => root.unmount());
+      vi.useRealTimers();
+      dispose();
+    }
+  },
+);
