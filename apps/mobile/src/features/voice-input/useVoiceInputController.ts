@@ -188,7 +188,7 @@ export function useVoiceInputController(input: {
         ...(hapticOnCapture
           ? {
               onCaptureStarted: () => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
               },
             }
           : {}),

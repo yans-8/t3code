@@ -535,6 +535,9 @@ private final class LiveAppleSpeechCapture {
   private var tapBridge: LiveAudioTapBridge?
   private var tapInstalled = false
   private var audioStopped = false
+  private var previousRecordingHaptics: Bool?
+  private let startupAt = ProcessInfo.processInfo.systemUptime
+  private var startupTiming: [String: Double] = [:]
   private var observers: [NSObjectProtocol] = []
   private var analysis: Task<Void, Error>?
   private var results: Task<String, Error>?
@@ -554,6 +557,18 @@ private final class LiveAppleSpeechCapture {
     self.liveLevel = liveLevel
   }
 
+  private func markStartup(_ stage: String) {
+    startupTiming[stage] = (ProcessInfo.processInfo.systemUptime - startupAt) * 1000
+  }
+
+  private func writeStartupTiming() {
+    guard !deactivatesAudio,
+      let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+      let data = try? JSONSerialization.data(withJSONObject: startupTiming)
+    else { return }
+    try? data.write(to: cache.appendingPathComponent("t3-native-audio-startup-timing.json"), options: .atomic)
+  }
+
   private func configureAudioSession() throws {
     let session = AVAudioSession.sharedInstance()
     var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker]
@@ -566,24 +581,37 @@ private final class LiveAppleSpeechCapture {
       options.insert(.allowBluetoothA2DP)
       mode = .measurement
     }
-    try session.setCategory(.playAndRecord, mode: mode, options: options)
+    if session.category != .playAndRecord || session.mode != mode || session.categoryOptions != options {
+      try session.setCategory(.playAndRecord, mode: mode, options: options)
+    }
+    markStartup("category")
     if let uid = preferredInputUid,
       let preferred = session.availableInputs?.first(where: { $0.uid == uid })
     {
-      try? session.setPreferredInput(preferred)
+      if session.preferredInput?.uid != preferred.uid { try? session.setPreferredInput(preferred) }
     } else if !allowBluetoothRecording,
       let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic })
     {
-      try? session.setPreferredInput(builtIn)
+      if session.preferredInput?.uid != builtIn.uid { try? session.setPreferredInput(builtIn) }
     } else {
-      try? session.setPreferredInput(nil)
+      if session.preferredInput != nil { try? session.setPreferredInput(nil) }
     }
+    markStartup("input")
+    if !deactivatesAudio {
+      // iOS suppresses Taptic Engine feedback during microphone capture by default.
+      previousRecordingHaptics = session.allowHapticsAndSystemSoundsDuringRecording
+      try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+    }
+    markStartup("haptics")
     try session.setActive(true)
+    markStartup("activated")
   }
 
   func startAudio(
     onError: @escaping @MainActor (String, String) -> Void
   ) throws {
+    defer { writeStartupTiming() }
+    markStartup("captureEntered")
     try configureAudioSession()
     let node = engine.inputNode
     let source = node.outputFormat(forBus: 0)
@@ -600,8 +628,11 @@ private final class LiveAppleSpeechCapture {
       bridge.handleTapBuffer(buffer)
     }
     tapInstalled = true
+    markStartup("tapInstalled")
     engine.prepare()
+    markStartup("enginePrepared")
     try engine.start()
+    markStartup("engineStarted")
     observeAudioInterruptions(onError: onError)
   }
 
@@ -742,6 +773,10 @@ private final class LiveAppleSpeechCapture {
     }
     tapBridge?.stop()
     tapBridge = nil
+    if let previousRecordingHaptics {
+      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(previousRecordingHaptics)
+      self.previousRecordingHaptics = nil
+    }
     if deactivatesAudio {
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
