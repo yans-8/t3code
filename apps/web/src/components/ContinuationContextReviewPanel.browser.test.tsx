@@ -1,11 +1,11 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import appCss from "../index.css?inline";
 import { act, render } from "../../test/render";
-import { openContinuationContextReview } from "../continuationContextReviewStore";
-import { ContinuationContextDialog } from "./ContinuationContextDialog";
+import { queueContinuationContextReview } from "../continuationContextReviewStore";
+import { ContinuationContextReviewPanel } from "./ContinuationContextReviewPanel";
 
 it("requires a project for each update and retries with the same assignments", async () => {
   using cleanup = new DisposableStack();
@@ -19,10 +19,9 @@ it("requires a project for each update and retries with the same assignments", a
     .fn()
     .mockResolvedValueOnce("The Atlas folder is unavailable.")
     .mockResolvedValueOnce(null);
-  await using _screen = await render(<ContinuationContextDialog />);
+  await using _screen = await render(<ContinuationContextReviewPanel threadKey="continuation" />);
   await act(() =>
-    openContinuationContextReview({
-      targetThreadId: ThreadId.make("continuation"),
+    queueContinuationContextReview("continuation", {
       review: {
         updates: ["Add an Atlas project decision.", "Remember a T3 preference."],
         destinations: [
@@ -35,6 +34,9 @@ it("requires a project for each update and retries with the same assignments", a
     }),
   );
 
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Add an Atlas project decision.")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Review project updates" }).click();
   const saveButton = page.getByRole("button", { name: "Save and archive" });
   await expect.element(saveButton).toBeDisabled();
   await page.getByRole("combobox", { name: "Project for update 1" }).click();
@@ -49,7 +51,9 @@ it("requires a project for each update and retries with the same assignments", a
   await expect.element(page.getByRole("combobox", { name: "Project for update 1" })).toBeDisabled();
 
   await page.getByRole("button", { name: "Retry save" }).click();
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Review project updates" }))
+    .not.toBeInTheDocument();
   expect(save.mock.calls).toEqual([[[atlas, t3]], [[atlas, t3]]]);
 });
 
@@ -62,10 +66,11 @@ it("preselects existing destinations and clearly identifies new projects before 
   const atlas = ProjectId.make("atlas");
   const proposedProject = ProjectId.make("new:Device Lab");
   const save = vi.fn().mockResolvedValue(null);
-  await using _screen = await render(<ContinuationContextDialog />);
+  await using screen = await render(
+    <ContinuationContextReviewPanel threadKey="routed-continuation" />,
+  );
   await act(() =>
-    openContinuationContextReview({
-      targetThreadId: ThreadId.make("routed-continuation"),
+    queueContinuationContextReview("routed-continuation", {
       review: {
         updates: ["Save the Atlas decision.", "Save the Device Lab requirements."],
         recommendedDestinations: [atlas, proposedProject],
@@ -79,16 +84,29 @@ it("preselects existing destinations and clearly identifies new projects before 
     }),
   );
 
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Save the Atlas decision.")).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Review project updates" }).click();
   await expect
     .element(page.getByRole("combobox", { name: "Project for update 1" }))
     .toHaveTextContent("Atlas");
   await expect
     .element(page.getByText("T3 will create this project and save its context."))
     .toBeVisible();
+  await page.getByRole("button", { name: "Review later" }).click();
+  await expect.element(page.getByText("Save the Atlas decision.")).not.toBeInTheDocument();
+  await screen.rerender(<ContinuationContextReviewPanel threadKey="unrelated" />);
+  await expect
+    .element(page.getByRole("button", { name: "Review project updates" }))
+    .not.toBeInTheDocument();
+  await screen.rerender(<ContinuationContextReviewPanel threadKey="routed-continuation" />);
+  await page.getByRole("button", { name: "Review project updates" }).click();
   const approve = page.getByRole("button", { name: "Create, save and archive" });
   await expect.element(approve).toBeEnabled();
   expect(save).not.toHaveBeenCalled();
   await approve.click();
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "Review project updates" }))
+    .not.toBeInTheDocument();
   expect(save.mock.calls).toEqual([[[atlas, proposedProject]]]);
 });

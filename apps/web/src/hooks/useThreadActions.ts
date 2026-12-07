@@ -72,7 +72,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { removeThreadDetailsExpanded } from "../threadDetailsExpandedStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
-import { openContinuationContextReview } from "../continuationContextReviewStore";
+import { queueContinuationContextReview } from "../continuationContextReviewStore";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
@@ -1109,45 +1109,33 @@ export function useThreadActions() {
     const showContextResult = (value: typeof result.value, routed = false) => {
       const { contextUpdate, contextReview, sourceArchived } = value;
       if (contextReview) {
-        let lockedChoices: ReadonlyArray<ProjectId> | null = null;
-        const openReview = () =>
-          openContinuationContextReview({
-            targetThreadId: target.threadId,
-            review: contextReview,
-            lockedChoices,
-            save: async (contextDestinations) => {
-              lockedChoices = contextDestinations;
-              const saved = await continueInNewThreadMutation({
-                environmentId: source.environmentId,
-                input: {
-                  sourceThreadId: source.threadId,
-                  targetThreadId: target.threadId,
-                  runId: sourceRunId,
-                  contextDestinations,
-                },
-              });
-              if (saved._tag === "Failure") {
-                return (
-                  thrownErrorMessage(squashAtomCommandFailure(saved), m) ??
-                  m(msg("Could not save project context."))
-                );
-              }
-              if (saved.value.contextUpdate.status === "failed") {
-                return saved.value.contextUpdate.error ?? m(msg("Could not save project context."));
-              }
-              toastManager.close(reviewToast);
-              showContextResult(saved.value, true);
-              return null;
+        const save = async (contextDestinations: ReadonlyArray<ProjectId>) => {
+          const saved = await continueInNewThreadMutation({
+            environmentId: source.environmentId,
+            input: {
+              sourceThreadId: source.threadId,
+              targetThreadId: target.threadId,
+              runId: sourceRunId,
+              contextDestinations,
             },
           });
-        const reviewToast = toastManager.add(
-          stackedThreadToast({
-            type: "warning",
-            timeout: 0,
-            title: m(msg("Review project updates")),
-            actionProps: { children: m(msg("Review updates")), onClick: openReview },
-          }),
-        );
+          if (saved._tag === "Failure") {
+            return (
+              thrownErrorMessage(squashAtomCommandFailure(saved), m) ??
+              m(msg("Could not save project context."))
+            );
+          }
+          if (saved.value.contextUpdate.status === "failed") {
+            return saved.value.contextUpdate.error ?? m(msg("Could not save project context."));
+          }
+          showContextResult(saved.value, true);
+          return null;
+        };
+        queueContinuationContextReview(targetKey, {
+          review: contextReview,
+          lockedChoices: null,
+          save,
+        });
         return;
       }
       const date = contextUpdate.updatedAt

@@ -1,27 +1,23 @@
 import type { ProjectId } from "@t3tools/contracts";
 import { msg, T, useGT } from "gt-react";
 import { useState } from "react";
-import { useContextReview, type ReviewRequest } from "../continuationContextReviewStore";
+import {
+  clearContinuationContextReview,
+  queueContinuationContextReview,
+  useContextReview,
+  type ReviewRequest,
+} from "../continuationContextReviewStore";
 import { m } from "../i18n/messages";
 
 import { Button } from "./ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "./ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "./ui/select";
 
-export function ContinuationContextDialog() {
-  const request = useContextReview((state) => state.request);
-  return request ? <ReviewDialog key={request.targetThreadId} request={request} /> : null;
+export function ContinuationContextReviewPanel({ threadKey }: { threadKey: string }) {
+  const request = useContextReview((state) => state.requests[threadKey]);
+  return request ? <ReviewPanel key={threadKey} threadKey={threadKey} request={request} /> : null;
 }
 
-function ReviewDialog({ request }: { request: ReviewRequest }) {
+function ReviewPanel({ threadKey, request }: { threadKey: string; request: ReviewRequest }) {
   const gt = useGT();
   const { review, save } = request;
   const [choices, setChoices] = useState<ReadonlyArray<ProjectId | null>>(
@@ -29,41 +25,46 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
       request.lockedChoices ??
       review.updates.map((_, index) => review.recommendedDestinations?.[index] ?? null),
   );
-  const [saving, setSaving] = useState(false);
-  const [attempted, setAttempted] = useState(request.lockedChoices !== null);
-  const [error, setError] = useState<string | null>(null);
+  const { saving = false, error } = request;
+  const attempted = request.lockedChoices !== null;
   const assigned = choices.filter((choice) => choice !== null);
   const createsProject = review.destinations.some(
     (destination) => destination.createProject && assigned.includes(destination.projectId),
   );
-  const close = () => useContextReview.setState({ request: null });
+  const [expanded, setExpanded] = useState(false);
   const submit = async () => {
-    setAttempted(true);
-    setSaving(true);
-    setError(null);
+    queueContinuationContextReview(threadKey, {
+      ...request,
+      lockedChoices: assigned,
+      saving: true,
+      error: null,
+    });
     const failure = await save(assigned).catch(() => m(msg("Could not save project context.")));
-    if (failure === null) close();
-    else setError(failure);
-    setSaving(false);
+    if (failure === null) clearContinuationContextReview(threadKey);
+    else
+      queueContinuationContextReview(threadKey, {
+        ...request,
+        lockedChoices: assigned,
+        saving: false,
+        error: failure,
+      });
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) close();
-      }}
-    >
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>
-            <T>Review project updates</T>
-          </DialogTitle>
-          <DialogDescription>
+    <section className="mx-3 my-1 rounded-md border bg-background sm:mx-5">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <T>Review project updates</T>
+      </Button>
+      {expanded && (
+        <div className="max-h-[45vh] overflow-y-auto px-3 pb-3">
+          <p className="mb-3 text-xs text-muted-foreground">
             <T>Review the suggested projects before saving and archiving the original thread.</T>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
+          </p>
           <ol className="divide-y">
             {review.updates.map((update, index) => {
               const selected = review.destinations.find(
@@ -120,27 +121,27 @@ function ReviewDialog({ request }: { request: ReviewRequest }) {
               {error}
             </p>
           )}
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="outline" disabled={saving} onClick={close}>
-            <T>Review later</T>
-          </Button>
-          <Button
-            disabled={saving || assigned.length !== choices.length}
-            onClick={() => void submit()}
-          >
-            {saving ? (
-              <T>Saving…</T>
-            ) : attempted ? (
-              <T>Retry save</T>
-            ) : createsProject ? (
-              <T>Create, save and archive</T>
-            ) : (
-              <T>Save and archive</T>
-            )}
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+          <div className="mt-3 flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={saving} onClick={() => setExpanded(false)}>
+              <T>Review later</T>
+            </Button>
+            <Button
+              disabled={saving || assigned.length !== choices.length}
+              onClick={() => void submit()}
+            >
+              {saving ? (
+                <T>Saving…</T>
+              ) : attempted ? (
+                <T>Retry save</T>
+              ) : createsProject ? (
+                <T>Create, save and archive</T>
+              ) : (
+                <T>Save and archive</T>
+              )}
+            </Button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

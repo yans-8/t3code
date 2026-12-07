@@ -44,7 +44,6 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
 import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
-import { ContinuationContextDialog } from "../components/ContinuationContextDialog";
 import { AnchoredToastProvider, ToastProvider } from "../components/ui/toast";
 import { isElectron } from "../env";
 import { useClientSettings } from "../hooks/useSettings";
@@ -153,7 +152,6 @@ function RootRouteView() {
             thread, panel or message pay for tooltips nobody hovers. */}
         <SharedTooltipProvider>
           <RootRouteBranch />
-          <ContinuationContextDialog />
         </SharedTooltipProvider>
       </AnchoredToastProvider>
     </ToastProvider>

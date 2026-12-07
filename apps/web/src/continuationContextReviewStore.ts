@@ -1,17 +1,28 @@
-import type { ContinuationContextReview, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { ContinuationContextReview, ProjectId } from "@t3tools/contracts";
 import { create } from "zustand";
 
 export interface ReviewRequest {
-  readonly targetThreadId: ThreadId;
   readonly review: ContinuationContextReview;
   readonly lockedChoices: ReadonlyArray<ProjectId> | null;
+  readonly saving?: boolean;
+  readonly error?: string | null;
   readonly save: (destinations: ReadonlyArray<ProjectId>) => Promise<string | null>;
 }
 
-export const useContextReview = create<{ request: ReviewRequest | null }>(() => ({
-  request: null,
-}));
+export const useContextReview = create<{ requests: Record<string, ReviewRequest | undefined> }>(
+  () => ({ requests: {} }),
+);
 
-export function openContinuationContextReview(request: ReviewRequest) {
-  useContextReview.setState({ request });
+export function queueContinuationContextReview(threadKey: string, request: ReviewRequest) {
+  useContextReview.setState((state) => ({
+    requests: { ...state.requests, [threadKey]: request },
+  }));
+}
+
+export function clearContinuationContextReview(threadKey: string) {
+  useContextReview.setState((state) => {
+    const requests = { ...state.requests };
+    delete requests[threadKey];
+    return { requests };
+  });
 }
