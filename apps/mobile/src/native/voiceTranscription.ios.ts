@@ -38,7 +38,6 @@ interface AppleSpeechModule {
     id: number,
     allowBluetoothRecording?: boolean,
     preferredInputUid?: string | null,
-    microphoneOrder?: readonly string[],
   ) => Promise<void>;
   startAppleLiveSpeech?: (
     id: number,
@@ -279,7 +278,6 @@ async function prepareVoiceTranscription(
         return locale;
       },
       streaming: {
-        nativeAudioSession: native.beginAppleLiveAudio !== undefined,
         start: async ({ signal, onPartial }) => {
           throwIfVoiceTranscriptionAborted(signal);
           subscription = native.addListener?.("appleSpeechPartial", (event) => {
@@ -301,7 +299,6 @@ async function prepareVoiceTranscription(
                 id,
                 audioConfig.allowBluetoothRecording,
                 audioConfig.preferredInputUid,
-                ...(audioConfig.microphoneOrder ? ([audioConfig.microphoneOrder] as const) : []),
               );
             }
             await ready(signal);

@@ -679,7 +679,7 @@ export function ComposerDictationStartAction({
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
   readonly onStart: () => void;
-  readonly onTouchRecordingStart?: () => void;
+  readonly onTouchRecordingStart?: (touchAt: number) => void;
   readonly onStop?: () => void;
   readonly hapticOnCapture?: boolean;
   readonly stopping?: boolean;
@@ -715,7 +715,7 @@ export function ComposerDictationStartAction({
     [],
   );
 
-  const handleTouchDown = useEffectEvent(() => {
+  const handleTouchDown = useEffectEvent((touchAt: number) => {
     if (openSettings || props.disabled || !props.onTouchRecordingStart || gestureRef.current) {
       return;
     }
@@ -730,7 +730,7 @@ export function ComposerDictationStartAction({
     };
     gestureRef.current = session;
     if (!props.hapticOnCapture) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    props.onTouchRecordingStart();
+    props.onTouchRecordingStart(touchAt);
     session.timer = setTimeout(() => {
       session.timer = null;
       if (gestureRef.current !== session || session.settled) return;
@@ -810,11 +810,11 @@ export function ComposerDictationStartAction({
     // The guarded handler also accepts onBegin for compatibility.
     onTouchesDown: () => {
       "worklet";
-      runOnJS(handleTouchDown)();
+      runOnJS(handleTouchDown)(Date.now());
     },
     onBegin: () => {
       "worklet";
-      runOnJS(handleTouchDown)();
+      runOnJS(handleTouchDown)(Date.now());
     },
     onUpdate: (event) => {
       "worklet";

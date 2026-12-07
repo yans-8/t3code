@@ -23,6 +23,7 @@ export type VoiceInputTarget = {
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
   readonly onPartial?: (text: string) => void;
   readonly onCaptureStarted?: () => void;
+  readonly touchAt?: number;
   readonly recoverPartial?: () => string;
   readonly commitLiveTranscript?: (transcript: string) => boolean;
 };
@@ -51,6 +52,7 @@ export type VoiceInputSessionDependencies = Omit<
   readonly publishAudioLevels: (levels: ReadonlyArray<number>) => void;
   /** Holds the screen awake while recording; returns the release. */
   readonly keepAwake: () => () => void;
+  readonly recordStartupTiming?: (timing: Readonly<Record<string, number | string>>) => void;
 };
 
 export function createVoiceInputTarget(
@@ -92,6 +94,8 @@ export class VoiceInputSession {
   private releaseKeepAwake: (() => void) | null = null;
   private recordingStartedAt = 0;
   private hasCaptureSample = false;
+  private startupAt = 0;
+  private startupTiming: Record<string, number | string> = {};
   private meteringInterval: ReturnType<typeof setInterval> | null = null;
 
   constructor(dependencies: VoiceInputSessionDependencies) {
@@ -100,7 +104,17 @@ export class VoiceInputSession {
       resolve: m,
       ...dependencies,
       onStateChange: (state) => this.handleStateChange(state),
+      onStartupStage: (stage) => this.markStartup(stage),
+      onStartupFailure: (error) => {
+        if (error instanceof Error) {
+          this.startupTiming.failure = error.message.slice(0, 180);
+        }
+      },
       onPartial: (partialText) => {
+        if (partialText.length > 0 && this.startupTiming.firstPartial === undefined) {
+          this.markStartup("firstPartial");
+          this.flushStartup();
+        }
         this.target?.onPartial?.(partialText);
         if (partialText !== this.snapshot.partialText) {
           this.publish({ ...this.snapshot, partialText });
@@ -157,6 +171,13 @@ export class VoiceInputSession {
   start(target: VoiceInputTarget): Promise<void> {
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
     this.target = target;
+    this.startupAt = Date.now();
+    this.startupTiming = {
+      at: new Date(this.startupAt).toISOString(),
+      ...(target.touchAt !== undefined
+        ? { touchToJsMs: Math.max(0, this.startupAt - target.touchAt) }
+        : {}),
+    };
     this.startText = target.readDraft()?.text ?? null;
     return this.controller.start();
   }
@@ -168,8 +189,21 @@ export class VoiceInputSession {
     this.levelListeners.clear();
   }
 
+  private markStartup(stage: string): void {
+    if (this.startupAt !== 0 && this.startupTiming[stage] === undefined)
+      this.startupTiming[stage] = Date.now() - this.startupAt;
+  }
+
+  private flushStartup(): void {
+    if (this.startupAt !== 0) this.dependencies.recordStartupTiming?.({ ...this.startupTiming });
+  }
+
   private handleStateChange(state: VoiceInputState): void {
     const previousPhase = this.snapshot.state.phase;
+    if (state.phase === "error" || (previousPhase !== state.phase && !capturesAudio(state.phase))) {
+      if (state.phase === "error") this.startupTiming.error = state.errorCode ?? "error";
+      this.flushStartup();
+    }
     if (state.phase === "error" && previousPhase === "recording" && this.ownerKey) {
       saveInterruptedWords(
         this.ownerKey,
@@ -227,6 +261,7 @@ export class VoiceInputSession {
     if (phase === "preparing" && sample === null) return;
     if (sample !== null && !this.hasCaptureSample) {
       this.hasCaptureSample = true;
+      this.markStartup("firstAudioSample");
       if (this.recordingStartedAt === 0) this.recordingStartedAt = Date.now();
       this.target?.onCaptureStarted?.();
     }

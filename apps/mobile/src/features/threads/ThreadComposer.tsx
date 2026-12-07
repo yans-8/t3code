@@ -1611,10 +1611,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     holdTranslationX={holdTranslationX}
                     onTouchRecordingStart={
                       PERSONAL_SHELL
-                        ? () => {
+                        ? (touchAt) => {
                             setTouchingVoice(true);
                             setHoldCancelArmed(false);
-                            voiceInput.startLive();
+                            voiceInput.startLive(touchAt);
                           }
                         : undefined
                     }

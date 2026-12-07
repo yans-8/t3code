@@ -97,7 +97,12 @@ export type VoiceInputControllerDependencies = {
     readonly granted: boolean;
     readonly canAskAgain: boolean;
   }>;
-  readonly configureRecording: (transcription: PreparedVoiceTranscription) => Promise<void>;
+  readonly configureRecording: () => Promise<void>;
+  /** Optional local timing probe; no speech data is passed. */
+  readonly onStartupStage?: (
+    stage: "permission" | "prepared" | "configured" | "streamStarted",
+  ) => void;
+  readonly onStartupFailure?: (error: unknown) => void;
   readonly releaseRecording: () => Promise<void>;
   readonly deleteRecording: (uri: string) => void;
   /** Keep a recording whose transcription failed so the next start retries it without recording again. */
@@ -401,6 +406,7 @@ export class VoiceInputController {
 
       const permission = await this.dependencies.requestPermission();
       if (!this.isCurrent(operationToken)) return;
+      this.dependencies.onStartupStage?.("permission");
       if (!permission.granted) {
         this.setError(
           this.text(msg("Microphone access is required for voice input.")),
@@ -420,10 +426,12 @@ export class VoiceInputController {
         return;
       }
       if (!this.isCurrent(operationToken)) return;
+      this.dependencies.onStartupStage?.("prepared");
 
-      await this.dependencies.configureRecording(this.transcription);
+      await this.dependencies.configureRecording();
       this.recordingConfigured = true;
       if (!this.isCurrent(operationToken)) return;
+      this.dependencies.onStartupStage?.("configured");
       const streaming = this.transcription.streaming;
       if (!streaming?.start) {
         await this.dependencies.recorder.prepareToRecordAsync(abortController.signal);
@@ -469,6 +477,7 @@ export class VoiceInputController {
       } else {
         this.dependencies.recorder.record({ forDuration: VOICE_RECORDING_LIMIT_SECONDS });
       }
+      this.dependencies.onStartupStage?.("streamStarted");
       this.setState({ phase: "recording", error: null, errorAction: null });
       if (this.pendingFinish !== null) {
         const pending = this.pendingFinish;
@@ -477,6 +486,7 @@ export class VoiceInputController {
         pending.resolve();
       }
     } catch (error) {
+      if (this.isCurrent(operationToken)) this.dependencies.onStartupFailure?.(error);
       if (this.isCurrent(operationToken))
         this.setError(
           isMicrophonePermissionError(error)

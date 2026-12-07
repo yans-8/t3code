@@ -29,7 +29,7 @@ function createSession(
   overrides?: Partial<
     Pick<
       VoiceInputSessionDependencies,
-      "configureRecording" | "releaseRecording" | "sampleRecording"
+      "configureRecording" | "releaseRecording" | "sampleRecording" | "recordStartupTiming"
     >
   >,
 ) {
@@ -197,26 +197,16 @@ describe("global voice input", () => {
     expect(session.controller.currentState.phase).toBe("idle");
   });
 
-  it("reserves the native recording owner without a duplicate Expo activation", async () => {
-    audio.setMode.mockClear();
-    audio.setActive.mockClear();
-    const recording = acquireAudioSession("recording");
-    try {
-      expect(await activateAudioSession(recording, { nativeRecording: true })).toBe(true);
-      expect(isAudioSessionOwner(recording)).toBe(true);
-      expect(audio.setMode).not.toHaveBeenCalled();
-      expect(audio.setActive).not.toHaveBeenCalled();
-    } finally {
-      await releaseAudioSession(recording);
-    }
-  });
-
   it("shows audio levels while the native microphone captures before transcription is ready", async () => {
     vi.useFakeTimers();
+    const epoch = 1_800_000_000_000;
+    vi.setSystemTime(epoch);
     try {
       const ready = Promise.withResolvers<void>();
       let sample: VoiceRecordingSample | null = null;
+      const timing = vi.fn();
       const { session, prepare, publishAudioLevels, releaseKeepAwake } = createSession({
+        recordStartupTiming: timing,
         sampleRecording: () => sample,
       });
       prepare.mockResolvedValue({
@@ -231,6 +221,7 @@ describe("global voice input", () => {
       const starting = session.start({
         ...createVoiceInputTarget("first", () => "", vi.fn(), { start: 0, end: 0 }),
         onCaptureStarted: captureStarted,
+        touchAt: epoch - 18,
       });
       await vi.waitFor(() => expect(session.getSnapshot().state.phase).toBe("preparing"));
       expect(captureStarted).not.toHaveBeenCalled();
@@ -244,6 +235,13 @@ describe("global voice input", () => {
       expect(session.getSnapshot().state.phase).toBe("recording");
       expect(captureStarted).toHaveBeenCalledOnce();
       await session.controller.stop();
+      expect(timing).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          touchToJsMs: 18,
+          firstAudioSample: expect.any(Number),
+          streamStarted: expect.any(Number),
+        }),
+      );
       expect(releaseKeepAwake).toHaveBeenCalledOnce();
       const count = publishAudioLevels.mock.calls.length;
       vi.advanceTimersByTime(800);

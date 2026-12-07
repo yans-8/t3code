@@ -302,11 +302,11 @@ export function LaneComposer({
                 holdTranslationX={holdTranslationX}
                 onTouchRecordingStart={
                   PERSONAL_SHELL
-                    ? () => {
+                    ? (touchAt) => {
                         setVoiceHoldStartedAsPrimary(baseVoicePrimary);
                         setTouchingVoice(true);
                         setHoldCancelArmed(false);
-                        voiceInput.start();
+                        voiceInput.start(Platform.OS === "ios", touchAt);
                       }
                     : undefined
                 }

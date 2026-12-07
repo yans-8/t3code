@@ -69,7 +69,6 @@ export function activateAudioSession(
   token: AudioSessionToken,
   options: {
     readonly nativePlayback?: boolean;
-    readonly nativeRecording?: boolean;
     readonly allowBluetoothRecording?: boolean;
     readonly backgroundPlayback?: boolean;
   } = {},
@@ -77,7 +76,7 @@ export function activateAudioSession(
   return enqueue(async () => {
     if (!isAudioSessionOwner(token)) return false;
     // Video configures and activates its own native session, including moviePlayback on iOS.
-    if (options.nativePlayback || options.nativeRecording) return true;
+    if (options.nativePlayback) return true;
     await setAudioModeAsync({
       allowsRecording: token.kind === "recording",
       ...(token.kind === "recording" && options.allowBluetoothRecording === false

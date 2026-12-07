@@ -2,7 +2,7 @@ import { stopReading } from "../threads/personal/readAloudPlayer";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { AudioModule, RecordingPresets, type RecordingStatus } from "expo-audio";
-import { File } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
@@ -13,17 +13,13 @@ import { makeMutable } from "react-native-reanimated";
 import {
   type MicrophoneEntry,
   microphoneOrder,
-  microphoneEntryKey,
   preferredMicrophoneInput,
   rememberMicrophones,
 } from "../../lib/microphonePriority";
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import {
-  readCachedOfflineVocabularyHints,
-  readOfflineVocabularyHints,
-} from "../../state/offline-voice-vocabulary";
+import { readOfflineVocabularyHints } from "../../state/offline-voice-vocabulary";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
   voiceInputBlocksSubmission,
@@ -99,7 +95,6 @@ export const voiceInputAtom = Atom.make((get) => {
     Array<number>(VOICE_WAVEFORM_SAMPLE_COUNT).fill(0),
   );
   let keepAwakeSequence = 0;
-  let rememberNativeInputsOnFirstSample = false;
   let audioToken: ReturnType<typeof acquireAudioSession> | null = null;
   let recordingMicrophoneOrder: ReadonlyArray<MicrophoneEntry> | null = null;
   const permission = createVoiceRecordingPermission(() => {
@@ -139,6 +134,16 @@ export const voiceInputAtom = Atom.make((get) => {
   });
   const session: VoiceInputSession = new VoiceInputSession({
     recorder,
+    // Local, latest-attempt-only timing record. Never stores audio, draft text or account identity.
+    recordStartupTiming: (timing) => {
+      try {
+        const file = new File(Paths.cache, "t3-voice-startup-timing.json");
+        if (!file.exists) file.create();
+        file.write(JSON.stringify(timing));
+      } catch {
+        /* Diagnostics must never block dictation. */
+      }
+    },
     retryFailedRecording: true,
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
@@ -151,7 +156,7 @@ export const voiceInputAtom = Atom.make((get) => {
       );
     },
     requestPermission: permission.requestPermission,
-    configureRecording: async (transcription) => {
+    configureRecording: async () => {
       stopReading();
       const token = acquireAudioSession("recording");
       audioToken = token;
@@ -176,23 +181,8 @@ export const voiceInputAtom = Atom.make((get) => {
           builtInIndex !== -1 &&
           (bluetoothIndex === -1 || builtInIndex < bluetoothIndex);
         const allowBluetoothRecording = !builtInBeforeBluetooth;
-        const nativeRecording =
-          Platform.OS === "ios" && transcription.streaming?.nativeAudioSession === true;
-        // The native early-capture engine owns category, input routing and activation.
-        // Keep the audio ownership queue but do not activate twice.
-        await activateAudioSession(token, { allowBluetoothRecording, nativeRecording });
-        rememberNativeInputsOnFirstSample = nativeRecording;
-        if (nativeRecording) {
-          const hints = readCachedOfflineVocabularyHints(registry);
-          setLiveSpeechAudioConfig({
-            allowBluetoothRecording,
-            preferredInputUid: null,
-            ...(recordingMicrophoneOrder
-              ? { microphoneOrder: recordingMicrophoneOrder.map(microphoneEntryKey) }
-              : {}),
-            ...(hints.length > 0 ? { vocabulary: hints } : {}),
-          });
-        } else if (Platform.OS === "ios") {
+        await activateAudioSession(token, { allowBluetoothRecording });
+        if (Platform.OS === "ios") {
           const inputs = readAvailableAppleInputs();
           let preferredInputUid: string | null = null;
           if (recordingMicrophoneOrder && inputs.length > 0) {
@@ -224,7 +214,6 @@ export const voiceInputAtom = Atom.make((get) => {
     releaseRecording: async () => {
       if (audioToken) await releaseAudioSession(audioToken);
       audioToken = null;
-      rememberNativeInputsOnFirstSample = false;
     },
     deleteRecording: (uri) => new File(uri).delete(),
     sampleRecording: () => {
@@ -235,21 +224,6 @@ export const voiceInputAtom = Atom.make((get) => {
       if (Platform.OS === "ios") {
         const level = readLiveSpeechLevel();
         if (typeof level === "number" && Number.isFinite(level)) {
-          if (rememberNativeInputsOnFirstSample) {
-            rememberNativeInputsOnFirstSample = false;
-            const inputs = readAvailableAppleInputs();
-            const known = recordingMicrophoneOrder;
-            if (known && rememberMicrophones(known, inputs) !== known) {
-              void runAtomCommand(registry, saveMobilePreferences, {
-                transform: (current) => ({
-                  microphones: rememberMicrophones(
-                    deviceMicrophoneOrder(current.microphones),
-                    inputs,
-                  ),
-                }),
-              });
-            }
-          }
           return { metering: level };
         }
       }

@@ -89,7 +89,7 @@ export function useVoiceInputController(input: {
   );
 
   const start = useCallback(
-    (hapticOnCapture = false) => {
+    (hapticOnCapture = false, touchAt?: number) => {
       const captured = latestInput.current;
       if (
         !captured.ownerKey ||
@@ -184,6 +184,7 @@ export function useVoiceInputController(input: {
           return true;
         },
         label: captured.label,
+        ...(touchAt !== undefined ? { touchAt } : {}),
         ...(hapticOnCapture
           ? {
               onCaptureStarted: () => {
@@ -324,8 +325,8 @@ export function useVoiceInputController(input: {
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
     start,
-    startLive: () => {
-      start(Platform.OS === "ios");
+    startLive: (touchAt?: number) => {
+      start(Platform.OS === "ios", touchAt);
       enableLiveEditing();
     },
     liveDraft: isBusy && liveDraft?.owner === owner ? liveDraft : null,

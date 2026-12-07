@@ -27,15 +27,11 @@ function currentVocabulary(registry: AtomRegistry.AtomRegistry) {
   return { cached, next };
 }
 
-export function readCachedOfflineVocabularyHints(registry: AtomRegistry.AtomRegistry) {
-  return selectVocabularyHints(currentVocabulary(registry)?.next ?? {});
-}
-
 export async function readOfflineVocabularyHints(registry: AtomRegistry.AtomRegistry) {
   await Effect.runPromise(
     AtomRegistry.getResult(registry, mobilePreferencesAtom).pipe(Effect.orElseSucceed(() => null)),
   );
-  return readCachedOfflineVocabularyHints(registry);
+  return selectVocabularyHints(currentVocabulary(registry)?.next ?? {});
 }
 
 export function installOfflineVoiceVocabulary() {

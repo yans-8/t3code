@@ -26,7 +26,6 @@ public class T3VoiceTranscriptionModule: Module {
     id: Int,
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
-    microphoneOrder: [String] = [],
     onError: @escaping @MainActor (String, String) -> Void
   ) throws -> LiveAppleSpeechCapture {
     guard activeCapture == nil else { throw CocoaError(.featureUnsupported) }
@@ -34,7 +33,6 @@ public class T3VoiceTranscriptionModule: Module {
       id: id,
       allowBluetoothRecording: allowBluetoothRecording,
       preferredInputUid: preferredInputUid,
-      microphoneOrder: microphoneOrder,
       liveLevel: liveLevel,
       deactivatesAudio: id == Self.captionCaptureId
     )
@@ -158,13 +156,12 @@ public class T3VoiceTranscriptionModule: Module {
     }
 
     AsyncFunction("beginAppleLiveAudio") {
-      (id: Int, allowBluetoothRecording: Bool?, preferredInputUid: String?, microphoneOrder: [String]?) async throws in
+      (id: Int, allowBluetoothRecording: Bool?, preferredInputUid: String?) async throws in
       guard #available(iOS 26, *) else { throw CocoaError(.featureUnsupported) }
       _ = try await self.beginAudio(
         id: id,
         allowBluetoothRecording: allowBluetoothRecording ?? false,
         preferredInputUid: preferredInputUid,
-        microphoneOrder: microphoneOrder ?? [],
         onError: { [weak self] code, message in
           self?.sendEvent("appleSpeechError", ["id": id, "code": code, "message": message])
         }
@@ -530,7 +527,6 @@ private final class LiveAppleSpeechCapture {
   let id: Int
   private let allowBluetoothRecording: Bool
   private let preferredInputUid: String?
-  private let microphoneOrder: [String]
   private let liveLevel: OSAllocatedUnfairLock<Double?>
   private var speech: LiveAppleSpeechAnalyzer?
   private var sourceFormat: AVAudioFormat?
@@ -548,7 +544,6 @@ private final class LiveAppleSpeechCapture {
     id: Int,
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
-    microphoneOrder: [String],
     liveLevel: OSAllocatedUnfairLock<Double?>,
     deactivatesAudio: Bool
   ) {
@@ -556,7 +551,6 @@ private final class LiveAppleSpeechCapture {
     self.deactivatesAudio = deactivatesAudio
     self.allowBluetoothRecording = allowBluetoothRecording
     self.preferredInputUid = preferredInputUid
-    self.microphoneOrder = microphoneOrder
     self.liveLevel = liveLevel
   }
 
@@ -573,27 +567,7 @@ private final class LiveAppleSpeechCapture {
       mode = .measurement
     }
     try session.setCategory(.playAndRecord, mode: mode, options: options)
-    if !microphoneOrder.isEmpty {
-      let inputs = session.availableInputs ?? []
-      let explicit = Set(microphoneOrder.filter { !$0.hasPrefix("kind:") })
-      func kind(_ port: AVAudioSessionPortDescription) -> String? {
-        switch port.portType.rawValue {
-        case "MicrophoneWired", "USBAudio", "LineIn": return "wired"
-        case "MicrophoneBuiltIn": return "builtIn"
-        case "BluetoothHFP", "BluetoothSCO", "BluetoothLE": return "bluetooth"
-        case "CarAudio": return "carPlay"
-        default: return nil
-        }
-      }
-      let preferred = microphoneOrder.lazy.compactMap { entry in
-        inputs.first { port in
-          entry.hasPrefix("kind:")
-            ? !explicit.contains(port.uid) && kind(port) == String(entry.dropFirst(5))
-            : port.uid == entry
-        }
-      }.first
-      try? session.setPreferredInput(preferred)
-    } else if let uid = preferredInputUid,
+    if let uid = preferredInputUid,
       let preferred = session.availableInputs?.first(where: { $0.uid == uid })
     {
       try? session.setPreferredInput(preferred)
