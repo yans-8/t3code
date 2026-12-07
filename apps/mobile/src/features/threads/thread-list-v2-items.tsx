@@ -979,7 +979,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
           </Text>
         </View>
       ) : null}
-      {!narrow && (branch || props.environmentLabel) ? (
+      {!PERSONAL_SHELL && !narrow && (branch || props.environmentLabel) ? (
         <View className="mt-1 flex-row items-center gap-1" style={{ paddingLeft: titleTextInset }}>
           {props.environmentLabel && props.environmentMachine ? (
             <EnvironmentMachineSymbol
@@ -1174,7 +1174,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 }) {
   const { width: windowWidth } = useWindowDimensions();
   const metrics = useThreadRowMetrics();
-  const { titleLineHeight, projectIconSize, machineIconSize } = metrics;
+  const { titleLineHeight, projectIconSize } = metrics;
   // The unfolded Duo's narrow sidebar keeps one-line titles and status icons only.
   const narrow = use(SidebarDensityContext) === "narrow";
   const gt = useGT();
@@ -2161,9 +2161,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       : 0;
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasMetaRow =
-    !narrow &&
-    (showsError || Boolean(props.environmentLabel) || pr !== null || Boolean(providerNameLabel));
+  const hasMetaRow = !narrow && (showsError || pr !== null || Boolean(providerNameLabel));
   const pinIndicator = pinnedRow ? (
     <SymbolView
       name="pin"
@@ -2307,31 +2305,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           >
             {thread.runtime?.lastError}
           </Text>
-        ) : props.environmentLabel ? (
-          <View className="min-w-0 flex-1 flex-row items-center gap-1">
-            {props.environmentMachine ? (
-              <EnvironmentMachineSymbol
-                kind={props.environmentMachine}
-                size={machineIconSize}
-                tintColorClassName={
-                  selected
-                    ? selectedThreadRowColors.mutedIconTintClassName
-                    : rowAppearance.tertiaryIconTintClassName
-                }
-              />
-            ) : null}
-            <Text
-              className={cn(
-                "shrink text-xs",
-                selected
-                  ? selectedThreadRowColors.mutedForegroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
-              )}
-              numberOfLines={1}
-            >
-              {props.environmentLabel}
-            </Text>
-          </View>
         ) : (
           <View className="flex-1" />
         )}
