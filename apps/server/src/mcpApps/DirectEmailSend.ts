@@ -109,6 +109,23 @@ function matches(input: DirectEmailInput, message: Data, sent: boolean) {
   );
 }
 
+// On a reply, Superhuman may merge its default recipients into the requested To/Cc
+// when it first creates a draft. Only repair our own newly created reply, and only
+// when all other approved fields match and no unrelated address was introduced.
+function hasReplyRecipientDefaults(input: DirectEmailInput, draft: Data) {
+  const to = addresses(draft.to);
+  const cc = addresses(draft.cc);
+  const intended = addresses([...input.to, ...input.cc]);
+  if (!to || !cc || !intended || !sameAddresses(draft.bcc, input.bcc)) return false;
+  const actual = new Set([...to, ...cc]);
+  const allowed = new Set([...intended, account]);
+  return (
+    intended.every((email) => actual.has(email)) &&
+    [...actual].every((email) => allowed.has(email)) &&
+    matches(input, { ...draft, to: input.to, cc: input.cc }, false)
+  );
+}
+
 function htmlBody(body: string) {
   return body
     .replace(/&/g, "&amp;")
@@ -411,7 +428,43 @@ export async function sendDirectEmail(
         return uncertain("The draft creation was not confirmed. Check Superhuman.");
     }
     if (!draftId || !threadId) return uncertain("The exact draft could not be identified.");
-    const draft = await readDraft(call, draftId);
+    let draft = await readDraft(call, draftId);
+    // Creation can inject the reply sender (Yan or a Cc'd team member) into To.
+    // The update path honors explicit recipient lists. Do not repair an existing
+    // draft or any body/attachment/unknown-recipient drift.
+    if (
+      !found.existing &&
+      input.thread &&
+      found.reply &&
+      threadId === input.thread &&
+      draft.thread_id === threadId &&
+      draft.in_reply_to_message_id === found.reply.latestId &&
+      !draft.scheduled_for &&
+      !matches(input, draft, false) &&
+      hasReplyRecipientDefaults(input, draft)
+    ) {
+      const beforeUpdate = await status(call, draftId, threadId);
+      if (beforeUpdate.state !== "idle")
+        return { ...uncertain("The newly created draft is not idle."), draftId, threadId };
+      const updated = record(
+        await call("create_or_update_draft", {
+          type: "reply",
+          draft_id: draftId,
+          thread_id: threadId,
+          message_id: found.reply.latestId,
+          from: account,
+          to: input.to,
+          cc: input.cc,
+          bcc: input.bcc,
+          subject: input.subject,
+          body: htmlBody(input.body),
+        }),
+      );
+      const saved = record(updated?.draft);
+      if (saved?.draft_id !== draftId || saved.thread_id !== threadId)
+        return { ...uncertain("The recipient correction was not confirmed."), draftId, threadId };
+      draft = await readDraft(call, draftId);
+    }
     if (
       !matches(input, draft, false) ||
       draft.thread_id !== threadId ||

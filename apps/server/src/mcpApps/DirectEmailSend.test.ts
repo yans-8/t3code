@@ -23,6 +23,8 @@ function mailbox(input: DirectEmailInput = approved) {
   let pending = false;
   let scheduled: string | undefined;
   let addedRecipient = false;
+  let autoReplyRecipient: string | undefined;
+  let ignoreRecipientCorrection = false;
   let unknownSend = false;
   const lastMessage = {
     message_id: "message-one",
@@ -57,6 +59,9 @@ function mailbox(input: DirectEmailInput = approved) {
           draft_id: "draft-one",
           in_reply_to_message_id: args.message_id,
           ...(addedRecipient ? { cc: [...input.cc, "another@example.com"] } : {}),
+          ...(autoReplyRecipient && (!args.draft_id || ignoreRecipientCorrection)
+            ? { to: [autoReplyRecipient, ...input.to] }
+            : {}),
         };
         return { draft };
       case "get_draft":
@@ -96,6 +101,10 @@ function mailbox(input: DirectEmailInput = approved) {
     },
     addUnapprovedRecipient: () => {
       addedRecipient = true;
+    },
+    injectReplyRecipient: (email: string, ignoreCorrection = false) => {
+      autoReplyRecipient = email;
+      ignoreRecipientCorrection = ignoreCorrection;
     },
     loseSendResponse: () => {
       unknownSend = true;
@@ -167,6 +176,35 @@ describe("direct approved Superhuman sends", () => {
     altered.addUnapprovedRecipient();
     expect((await sendDirectEmail(approved, altered.read, altered.clock)).state).toBe("held");
     expect(altered.writes()).toHaveLength(0);
+  });
+
+  it.each(["yan@operatingcrew.com", "xun@operatingcrew.com"])(
+    "corrects a freshly created reply with injected default recipient %s",
+    async (extra) => {
+      const mail = mailbox();
+      mail.injectReplyRecipient(extra);
+      expect((await sendDirectEmail(approved, mail.read, mail.clock)).state).toBe("sent");
+      const updates = mail.calls.filter(([name]) => name === "create_or_update_draft");
+      expect(updates).toHaveLength(2);
+      expect(updates[1]?.[1]).toMatchObject({
+        draft_id: "draft-one",
+        thread_id: "thread-one",
+        message_id: "message-one",
+        to: approved.to,
+        cc: approved.cc,
+        bcc: approved.bcc,
+        body: "Hey,<br><br>Samples &amp; cartons are ready.<br><br>Yan",
+      });
+      expect(mail.writes()).toHaveLength(1);
+    },
+  );
+
+  it("holds if the provider still injects a recipient after correction", async () => {
+    const mail = mailbox();
+    mail.injectReplyRecipient("yan@operatingcrew.com", true);
+    expect((await sendDirectEmail(approved, mail.read, mail.clock)).state).toBe("held");
+    expect(mail.calls.filter(([name]) => name === "create_or_update_draft")).toHaveLength(2);
+    expect(mail.writes()).toHaveLength(0);
   });
 
   it("does not mark an undo-window send as sent and can check that same draft without writing", async () => {
