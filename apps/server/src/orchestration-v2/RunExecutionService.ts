@@ -1,3 +1,4 @@
+import { GitCheckpointsEnabled } from "./GitCheckpointPolicy.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -725,6 +726,7 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const checkpointService = yield* CheckpointService.CheckpointServiceV2;
+    const gitCheckpointsEnabled = yield* GitCheckpointsEnabled;
     const eventSink = yield* EventSink.EventSinkV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
@@ -884,9 +886,10 @@ export const layer: Layer.Layer<
         // Stopped runs capture rollback points for the next message; enqueue before later starts on this effect lane.
         const finalization = {
           effects:
-            input.terminal.status === "completed" ||
-            input.terminal.status === "interrupted" ||
-            input.terminal.status === "cancelled"
+            gitCheckpointsEnabled &&
+            (input.terminal.status === "completed" ||
+              input.terminal.status === "interrupted" ||
+              input.terminal.status === "cancelled")
               ? [
                   {
                     id: `effect:checkpoint.capture:${input.run.id}`,
@@ -1098,7 +1101,7 @@ export const layer: Layer.Layer<
       input: RunBaselineInput,
     ) {
       // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
-      if (input.appThread.lineage.sideChat === true) return;
+      if (!gitCheckpointsEnabled || input.appThread.lineage.sideChat === true) return;
       yield* checkpointService
         .captureBaseline({
           scope: input.checkpointScope,

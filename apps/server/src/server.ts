@@ -1,3 +1,4 @@
+import { GitCheckpointsEnabled } from "./orchestration-v2/GitCheckpointPolicy.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -675,6 +676,8 @@ const layerTaskFolders = TaskFolders.layer.pipe(
 );
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
+  // Yan opted out of automatic Git snapshots; explicit opt-in is available for recovery.
+  Layer.provide(Layer.succeed(GitCheckpointsEnabled, process.env.T3CODE_GIT_CHECKPOINTS === "1")),
   Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),

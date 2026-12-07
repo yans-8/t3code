@@ -1,3 +1,4 @@
+import { GitCheckpointsEnabled } from "./GitCheckpointPolicy.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
@@ -2578,6 +2579,22 @@ it.effect("emits run_interrupt_result when superseded attempt still has a hard-s
   }),
 );
 
+it.effect(
+  "settles immediately without Git baselines or capture effects when checkpoints are disabled",
+  () =>
+    Effect.gen(function* () {
+      const { observed, submittedEffects, committedEffects } = yield* captureRootRunTermination({
+        key: "checkpoints-disabled",
+        shouldFinalizeRun: () => Effect.succeed(true),
+        gitCheckpointsEnabled: false,
+        events: (ids) => Stream.make(rootTerminalEvent(ids, "completed")),
+      });
+      assert.deepEqual(observed, ["run:completed", "pull-requests-refreshed"]);
+      assert.deepEqual(submittedEffects, []);
+      assert.deepEqual(committedEffects, []);
+    }),
+);
+
 it.effect("does not overwrite Stop when ownership changes after the finalization read", () =>
   Effect.gen(function* () {
     const { written, observed, submittedEffects, committedEffects } =
@@ -3283,6 +3300,7 @@ it.effect.each(["completed", "failed"] as const)(
 );
 
 function captureRootRunTermination(input: {
+  readonly gitCheckpointsEnabled?: boolean;
   readonly key: string;
   readonly shouldFinalizeRun: () => Effect.Effect<boolean, ProjectionStore.ProjectionStoreV2Error>;
   readonly rejectTerminalWrite?: boolean;
@@ -3375,12 +3393,18 @@ function captureRootRunTermination(input: {
         }
       });
     const layerTest = RunExecutionService.layer.pipe(
+      Layer.provide(Layer.succeed(GitCheckpointsEnabled, input.gitCheckpointsEnabled ?? true)),
       Layer.provide(
         Layer.mergeAll(
           Layer.mock(McpAppModelContext.McpAppModelContext)({
             forThread: () => input.appContext ?? Effect.succeed([]),
           }),
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
+          Layer.mock(CheckpointService.CheckpointServiceV2)({
+            captureBaseline: () =>
+              input.gitCheckpointsEnabled === false
+                ? Effect.die("Git baseline must not run when checkpoints are disabled")
+                : Effect.void,
+          }),
           layerTurnItemPositionsTest,
           mockEventSink({
             write: (payload) =>
