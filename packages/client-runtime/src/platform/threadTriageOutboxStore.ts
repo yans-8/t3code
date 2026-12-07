@@ -11,9 +11,11 @@ export const PendingThreadTriage = Schema.Struct({
   commandId: CommandId,
   action: Schema.Union([
     Schema.Struct({ type: Schema.Literal("settle") }),
+    Schema.Struct({ type: Schema.Literal("archive") }),
     Schema.Struct({ type: Schema.Literal("snooze"), snoozedUntil: Schema.String }),
   ]),
   queuedAt: Schema.DateTimeUtcFromString,
+  failed: Schema.optional(Schema.Boolean),
   /** The thread as the user saw it; if it shows otherwise on reconnect, the change is dropped. */
   seen: Schema.String,
 });

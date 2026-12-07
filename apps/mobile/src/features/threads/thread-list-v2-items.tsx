@@ -1274,6 +1274,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     threadEnvironment.pendingSyncAtom(thread.environmentId),
     (threads) => threads.has(thread.id),
   );
+  const failedSync = useAtomValue(
+    threadEnvironment.failedSyncAtom(thread.environmentId),
+    (threads) => threads.has(thread.id),
+  );
   const pendingSync = !props.preview && livePendingSync;
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const isContinuation = thread.lineage.continuation === true;
@@ -1289,7 +1293,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         />
       </View>
     ) : null;
-  const pendingLabel = gt({ context: "thread waiting to sync with its environment" })`Pending`;
+  const pendingLabel = failedSync
+    ? m(msg("Could not archive thread"))
+    : gt({ context: "thread waiting to sync with its environment" })`Pending`;
   const timeLabel = pendingSync ? pendingLabel : props.timeLabel;
   const { snoozeWakeLabelText } = props;
   const liveHostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);

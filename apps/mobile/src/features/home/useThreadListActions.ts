@@ -138,7 +138,11 @@ function useThreadActionExecutor(
     restoreUnsettledAt?: string | null,
     onSucceeded?: (value: unknown) => void,
   ) => {
-    const triage = action === "settle" || action === "unsettle";
+    const triage =
+      action === "settle" ||
+      action === "unsettle" ||
+      action === "archive" ||
+      action === "unarchive";
     if (!checkThreadOperationPermission(thread, actionFailureTitle(action), triage)) return false;
     const key = scopedThreadKey(thread.environmentId, thread.id);
     // Drop only a repeat of the latest pending action; Settle → Un-settle → Settle must all send.

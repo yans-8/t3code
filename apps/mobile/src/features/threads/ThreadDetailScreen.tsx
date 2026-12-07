@@ -334,7 +334,10 @@ export interface ThreadDetailScreenProps {
   readonly onHeaderMaterialVisibilityChange?: (visible: boolean) => void;
   readonly onOpenConnectionEditor: () => void;
   readonly onChangeDraftMessage: (value: string) => void;
-  readonly onPickDraftMedia: (source?: "camera", sendLabel?: string) => Promise<boolean | void>;
+  readonly onPickDraftMedia: (
+    source?: "camera",
+    sendLabel?: string,
+  ) => Promise<boolean | { caption?: string } | void>;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onAttachPreviewFile?: AttachPreviewFile;

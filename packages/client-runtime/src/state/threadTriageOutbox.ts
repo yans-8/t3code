@@ -60,7 +60,10 @@ function seenState(thread: OrchestrationV2ThreadShell, withOrder = true) {
 }
 
 const sameEntries = (a: PendingThreadTriages, b: PendingThreadTriages) =>
-  a.length === b.length && a.every((entry, index) => entry.commandId === b[index]!.commandId);
+  a.length === b.length &&
+  a.every(
+    (entry, index) => entry.commandId === b[index]!.commandId && entry.failed === b[index]!.failed,
+  );
 
 /**
  * Settle and snooze for an environment that is not connected: the change is stored on the
@@ -132,7 +135,7 @@ export function createThreadTriageOutbox<R, E, SendError, RE>(input: {
     environmentId: EnvironmentId,
   ) {
     for (const entry of yield* read(registry)) {
-      if (entry.environmentId !== environmentId) continue;
+      if (entry.environmentId !== environmentId || entry.failed) continue;
       const find = (rows: OrchestrationV2ThreadFamily | null) =>
         rows?.threads.find((candidate) => candidate.id === entry.threadId);
       const shell = () => registry.get(input.sourceSnapshotAtom(environmentId));
@@ -156,11 +159,23 @@ export function createThreadTriageOutbox<R, E, SendError, RE>(input: {
       if (
         thread !== undefined &&
         // A change stored before order keys were compared has none, so it matches without them.
-        (seenState(thread) === entry.seen || seenState(thread, false) === entry.seen) &&
+        (entry.action.type === "archive" ||
+          seenState(thread) === entry.seen ||
+          seenState(thread, false) === entry.seen) &&
         input.apply(thread, entry.action, DateTime.nowUnsafe()) !== thread
       ) {
         const sent = yield* Effect.exit(input.send(registry, entry));
-        if (Exit.isFailure(sent) && isTransient(sent.cause)) continue;
+        if (Exit.isFailure(sent)) {
+          if (isTransient(sent.cause)) continue;
+          if (entry.action.type === "archive") {
+            yield* update(registry, (stored) =>
+              stored.map((current) =>
+                current.commandId === entry.commandId ? { ...current, failed: true } : current,
+              ),
+            );
+            continue;
+          }
+        }
       }
       yield* forget(registry, entry.commandId);
     }
@@ -191,7 +206,9 @@ export function createThreadTriageOutbox<R, E, SendError, RE>(input: {
         ...snapshot,
         threads: snapshot.threads.map((thread) => {
           const entry = byThread.get(thread.id);
-          return entry === undefined ? thread : input.apply(thread, entry.action, entry.queuedAt);
+          return entry === undefined || entry.failed
+            ? thread
+            : input.apply(thread, entry.action, entry.queuedAt);
         }),
       };
     }),
@@ -201,6 +218,17 @@ export function createThreadTriageOutbox<R, E, SendError, RE>(input: {
     Atom.make(
       (get): ReadonlySet<ThreadId> =>
         new Set(get(environmentEntriesAtom(environmentId)).map((entry) => entry.threadId)),
+    ),
+  );
+
+  const failedSyncAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get): ReadonlySet<ThreadId> =>
+        new Set(
+          get(environmentEntriesAtom(environmentId))
+            .filter((entry) => entry.failed)
+            .map((entry) => entry.threadId),
+        ),
     ),
   );
 
@@ -326,5 +354,5 @@ export function createThreadTriageOutbox<R, E, SendError, RE>(input: {
     };
   }
 
-  return { snapshotAtom, pendingSyncAtom, queueWhenOffline, cancelQueued };
+  return { snapshotAtom, pendingSyncAtom, failedSyncAtom, queueWhenOffline, cancelQueued };
 }

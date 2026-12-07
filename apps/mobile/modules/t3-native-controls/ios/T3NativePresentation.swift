@@ -334,6 +334,7 @@ struct T3DraftPhotoPicker: View {
           }
           .scrollPosition($gridPosition)
           .defaultScrollAnchor(.bottom, for: .initialOffset)
+          .defaultScrollAnchor(.bottom, for: .sizeChanges)
           .onAppear {
             guard media.count > 0 else { return }
             gridPosition.scrollTo(id: media.count - 1, anchor: .bottom)
@@ -392,7 +393,7 @@ struct T3DraftPhotoPicker: View {
     VStack(spacing: 10) {
       if showsCaption {
         if dictationPhase == .idle || micTouch != nil {
-          VStack(alignment: .trailing, spacing: 0) {
+          HStack(alignment: .bottom, spacing: 0) {
             if dictationPhase == .idle {
               TextField("Message", text: $caption, axis: .vertical)
                 .focused($captionFocused)
@@ -403,9 +404,7 @@ struct T3DraftPhotoPicker: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .disabled(exporting)
             } else {
-              // Runs on under the mic row, which is drawn over the bottom corner.
-              liveTranscript(clearing: CGSize(width: 56, height: 44))
-                .padding(.bottom, -44)
+              liveTranscript()
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
               // The mic keeps the corner. Send sits beside it, over the wide hold target, and
@@ -538,8 +537,7 @@ struct T3DraftPhotoPicker: View {
   private func liveTranscript(clearing: CGSize = .zero) -> some View {
     let transcript = combinedCaption(dictatedText)
     return T3DictationText(text: transcript.isEmpty ? "Listening…" : transcript, corner: clearing)
-      // Padding plus five body lines.
-      .frame(height: 128)
+      .frame(maxHeight: 128)
   }
 
   private func addAttachmentsToDraft(send: Bool = false) {
@@ -817,6 +815,13 @@ private struct T3DictationText: UIViewRepresentable {
     view.textColor = .label
     view.textContainerInset = UIEdgeInsets(top: 10, left: 11, bottom: 8, right: 11)
     return view
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, uiView: T3CornerWrappingTextView, context: Context) -> CGSize? {
+    guard let width = proposal.width, width > 0 else { return nil }
+    uiView.text = text
+    let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+    return CGSize(width: width, height: min(128, max(44, height)))
   }
 
   func updateUIView(_ view: T3CornerWrappingTextView, context: Context) {

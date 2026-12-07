@@ -106,21 +106,24 @@ export function useComposerAttachmentActions(props: {
         return;
       }
       const previousCount = getComposerDraftSnapshot(key).attachments.length;
+      const directCaption = result.send === true && !result.error ? result.caption : undefined;
       const rejected = await append(key, signal, result.attachments, {
         appendReference: !compactMedia,
         insertion,
-        ...(result.caption ? { caption: result.caption } : {}),
+        ...(result.caption && !directCaption ? { caption: result.caption } : {}),
       });
       report(m(msg("Could not attach photo or video")), result.error, rejected);
-      return (
+      const send =
         result.send === true &&
         !signal.aborted &&
         !result.error &&
         rejected === 0 &&
         getComposerDraftSnapshot(key).attachments.length ===
           previousCount + result.attachments.length &&
-        result.attachments.length > 0
-      );
+        result.attachments.length > 0;
+      if (!send && directCaption && !signal.aborted)
+        appendComposerDraftAttachments(key, [], { caption: directCaption });
+      return send ? { caption: directCaption } : false;
     });
   };
   const onPickDraftFiles = async () => {

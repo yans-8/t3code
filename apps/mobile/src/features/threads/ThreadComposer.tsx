@@ -51,6 +51,7 @@ import { rememberModelOptions } from "../../state/use-model-option-memory";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
+  appendComposerDraftAttachments,
   captureComposerDraftInsertion,
   getComposerDraftSnapshot,
   commitComposerDictation,
@@ -207,7 +208,10 @@ export interface ThreadComposerProps {
   readonly hidden: boolean;
   readonly editorRef?: RefObject<ComposerEditorHandle | null>;
   readonly onChangeDraftMessage: (value: string) => void;
-  readonly onPickDraftMedia: (source?: "camera", sendLabel?: string) => Promise<boolean | void>;
+  readonly onPickDraftMedia: (
+    source?: "camera",
+    sendLabel?: string,
+  ) => Promise<boolean | { caption?: string } | void>;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>) => Promise<boolean>;
   readonly onNativePasteText: (paste: ComposerTextPaste) => Promise<void>;
@@ -353,16 +357,23 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
   const attachmentPickerRef = useRef<{ readonly draftKey: string } | null>(null);
+  const pendingPhotoCaption = useRef<{ key: string; caption: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels focus restoration if the native picker outlives the draft
   useEffect(
     () => () => {
       if (attachmentPickerRef.current?.draftKey === composerDraftKey)
         attachmentPickerRef.current = null;
+      if (pendingPhotoCaption.current?.key === composerDraftKey) {
+        appendComposerDraftAttachments(composerDraftKey, [], {
+          caption: pendingPhotoCaption.current.caption,
+        });
+        pendingPhotoCaption.current = null;
+      }
     },
     [composerDraftKey],
   );
   const pickAttachment = (
-    pick: () => Promise<boolean | void>,
+    pick: () => Promise<boolean | { caption?: string } | void>,
     photoAction?: ActiveTurnComposerAction | null,
   ) => {
     const editor = inputRef.current;
@@ -372,16 +383,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     let send = false;
     return pick()
       .then((requestedSend) => {
-        send = requestedSend === true;
+        send =
+          requestedSend === true || (typeof requestedSend === "object" && requestedSend !== null);
         if (send && attachmentPickerRef.current === picker) {
           const draft = getComposerDraftSnapshot(composerDraftKey);
+          if (typeof requestedSend === "object" && requestedSend?.caption)
+            pendingPhotoCaption.current = { key: composerDraftKey, caption: requestedSend.caption };
           setSendRequest({
             key: composerDraftKey,
             text: draft.text,
+            caption: typeof requestedSend === "object" ? requestedSend.caption : undefined,
             attachmentIds: draft.attachments.map((attachment) => attachment.id),
             photoAction,
             photoRunId: props.selectedThread.latestRun?.runId,
           });
+        } else if (typeof requestedSend === "object" && requestedSend?.caption) {
+          appendComposerDraftAttachments(composerDraftKey, [], { caption: requestedSend.caption });
         }
       })
       .finally(() => {
@@ -581,6 +598,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     key: string;
     text: string;
     attachmentIds?: ReadonlyArray<string>;
+    caption?: string | undefined;
     photoAction?: ActiveTurnComposerAction | null | undefined;
     photoRunId?: string | undefined;
   } | null>(null);
@@ -873,7 +891,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     if (handledSendRequest.current === request) return;
     handledSendRequest.current = request;
     setSendRequest(null);
-    const { key, text, attachmentIds } = request;
+    const { key, text, attachmentIds, caption } = request;
+    pendingPhotoCaption.current = null;
+    const restoreCaption = () => {
+      if (caption) appendComposerDraftAttachments(key, [], { caption });
+    };
     const draft = getComposerDraftSnapshot(key);
     if (
       key === composerDraftKey &&
@@ -898,9 +920,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           composerOwnerKey,
           gt`The run changed while the picker was open. Your photos and caption are in the draft.`,
         );
+        restoreCaption();
         return;
       }
-      void handleSend();
+      if (caption) {
+        const separator = text.length > 0 && !text.endsWith("\n") ? "\n" : "";
+        void sendVoiceDraft(key, {
+          text: text + separator + caption,
+          previousText: text,
+          restore: restoreCaption,
+        });
+      } else {
+        void handleSend();
+      }
+    } else {
+      restoreCaption();
     }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends the captured draft after the native picker releases the composer

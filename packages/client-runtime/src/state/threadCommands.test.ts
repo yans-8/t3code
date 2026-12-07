@@ -568,6 +568,70 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 
+  it.effect("persists an offline archive and sends it after reconnect", () =>
+    Effect.gen(function* () {
+      const storage = { value: null as string | null };
+      const before = yield* makeHarness({ connected: false, storage });
+      yield* before.commands.archive.run(before.registry, target);
+      expect(before.registry.get(before.visibleAtom)?.threads[0]?.archivedAt).not.toBeNull();
+      const [entry] = yield* queued(before);
+      const h = yield* makeHarness({ connected: false, storage });
+      yield* waitFor(h.registry, h.pendingSyncAtom, (threads) => threads.has(THREAD_ID));
+      yield* h.reconnect();
+      const request = yield* Queue.take(h.requests);
+      expect(request.command).toMatchObject({
+        type: "thread.archive",
+        commandId: entry!.commandId,
+      });
+      yield* Deferred.succeed(request.reply, { sequence: 2 });
+      yield* nothingPending(h);
+      expect(yield* queued(h)).toEqual([]);
+    }),
+  );
+
+  it.effect("sends the archive even if the thread changed while offline", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      yield* h.commands.archive.run(h.registry, target);
+      yield* h.reconnect("synchronizing");
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 5,
+        threads: [{ ...SNAPSHOT.threads[0]!, latestRunId: RunId.make("run-2"), itemCount: 3 }],
+      });
+      h.registry.set(h.statusAtom(ENVIRONMENT_ID), "live");
+      const request = yield* Queue.take(h.requests);
+      expect(request.command.type).toBe("thread.archive");
+      yield* Deferred.succeed(request.reply, { sequence: 6 });
+      yield* nothingPending(h);
+    }),
+  );
+
+  it.effect("keeps a rejected offline archive visible for retry", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      const failed = h.commands.failedSyncAtom(ENVIRONMENT_ID);
+      h.registry.mount(failed);
+      yield* h.commands.archive.run(h.registry, target);
+      yield* h.reconnect();
+      const request = yield* Queue.take(h.requests);
+      yield* Deferred.fail(request.reply, new Error("Archive rejected"));
+      yield* waitFor(h.registry, failed, (threads) => threads.has(THREAD_ID));
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.archivedAt).toBeNull();
+      expect((yield* queued(h))[0]).toMatchObject({ failed: true });
+    }),
+  );
+
+  it.effect("undo cancels an offline archive", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      yield* h.commands.archive.run(h.registry, target);
+      yield* h.commands.unarchive.run(h.registry, target);
+      expect(yield* queued(h)).toEqual([]);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.archivedAt).toBeNull();
+    }),
+  );
+
   it.effect("un-settling a queued settle cancels it without contacting the server", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ connected: false });

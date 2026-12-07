@@ -297,7 +297,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     }),
     archive: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:archive",
-      execute: archiveThread,
+      execute: withShellReceipt(archiveThread),
       scheduler,
       concurrency,
     }),
@@ -615,16 +615,22 @@ export function createThreadEnvironmentAtoms<R, E>(
     sourceSnapshotAtom: snapshotAtom,
     shellStatusAtom,
     apply: (thread, action, queuedAt) =>
-      action.type === "settle"
-        ? applySettle(thread, queuedAt, false)
-        : applySnooze(thread, action.snoozedUntil, queuedAt, false),
+      action.type === "archive"
+        ? thread.archivedAt === null
+          ? { ...thread, archivedAt: queuedAt }
+          : thread
+        : action.type === "settle"
+          ? applySettle(thread, queuedAt, false)
+          : applySnooze(thread, action.snoozedUntil, queuedAt, false),
     send: (registry, { environmentId, threadId, commandId, action }) =>
-      action.type === "settle"
-        ? settle.run(registry, { environmentId, input: { threadId, commandId } })
-        : snooze.run(registry, {
-            environmentId,
-            input: { threadId, commandId, snoozedUntil: action.snoozedUntil },
-          }),
+      action.type === "archive"
+        ? commands.archive.run(registry, { environmentId, input: { threadId, commandId } })
+        : action.type === "settle"
+          ? settle.run(registry, { environmentId, input: { threadId, commandId } })
+          : snooze.run(registry, {
+              environmentId,
+              input: { threadId, commandId, snoozedUntil: action.snoozedUntil },
+            }),
     readFamily: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commands:thread:read-family",
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadFamily,
@@ -679,6 +685,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     snapshotAtom: optimistic.snapshotAtom,
     pendingThreadIdsAtom: optimistic.pendingThreadIdsAtom,
     pendingSyncAtom: triage.pendingSyncAtom,
+    failedSyncAtom: triage.failedSyncAtom,
+    archive: optimistic.wrap(
+      triage.queueWhenOffline(commands.archive, () => ({ type: "archive" as const })),
+      (thread, _input, now) => ({ ...thread, archivedAt: now }),
+    ),
+    unarchive: triage.cancelQueued(commands.unarchive, "archive"),
     // Queued inside the optimistic update, so it stays shown until the queued entry replaces it.
     settle: optimistic.wrap(
       triage.queueWhenOffline(commands.settle, () => ({ type: "settle" as const })),
