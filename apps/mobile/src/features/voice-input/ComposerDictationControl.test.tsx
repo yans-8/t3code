@@ -202,3 +202,42 @@ it("locks hands-free when swiping up during a hold", () => {
     vi.useRealTimers();
   }
 });
+
+it("keeps the microphone's own control in place for the stop-and-review tap", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const start = vi.fn();
+  const stop = vi.fn();
+  const tapRelease = vi.fn();
+  const cancel = vi.fn();
+  try {
+    const renderControl = (recording: boolean) => (
+      <ComposerDictationStartAction
+        isAvailable
+        state={recording ? { ...idle, phase: "recording" } : idle}
+        onStart={start}
+        onTouchRecordingStart={start}
+        onTapRelease={tapRelease}
+        onStop={recording ? stop : undefined}
+        onCancel={cancel}
+      />
+    );
+    act(() => root.render(renderControl(false)));
+    const mic = container.querySelector<HTMLButtonElement>("button");
+    act(() => {
+      gesture.callbacks?.onBegin?.();
+      gesture.callbacks?.onTouchesUp?.();
+      gesture.callbacks?.onFinalize?.({ canceled: true });
+    });
+    act(() => root.render(renderControl(true)));
+    expect(container.querySelector("button")).toBe(mic);
+    expect(mic?.getAttribute("aria-label")).toBe("Finish dictation");
+    act(() => mic?.click());
+    expect(stop).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+    expect(tapRelease).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+  }
+});

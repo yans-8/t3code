@@ -126,15 +126,12 @@ import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
-  CompactVoiceWaveform,
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,
   ComposerDictationError,
-  ComposerDictationHoldHints,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
   ComposerLiveVoiceStartAction,
-  DictationElapsedTime,
   ComposerDictationStatus,
   ComposerDictationToolbar,
   useDictationAccessibilityFocus,
@@ -591,7 +588,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const [touchingVoice, setTouchingVoice] = useState(false);
   const [heldVoice, setHeldVoice] = useState(false);
   const [holdCancelArmed, setHoldCancelArmed] = useState(false);
-  const [voiceHoldStartedAsPrimary, setVoiceHoldStartedAsPrimary] = useState(false);
   const holdTranslationX = useSharedValue(0);
   const dictationPreview = useRef<ComponentRef<typeof ScrollView>>(null);
   const [sendRequest, setSendRequest] = useState<{
@@ -636,7 +632,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       setTouchingVoice(false);
       setHeldVoice(false);
       setHoldCancelArmed(false);
-      setVoiceHoldStartedAsPrimary(false);
       holdTranslationX.set(0);
     }
   }, [composerDraftKey, voicePhase, holdTranslationX]);
@@ -657,9 +652,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const compactEditor = useCompactComposerEditor(
     bodyText,
     liveDictation?.text ?? draftMessage,
-    Platform.OS === "ios" && isFocused,
+    Platform.OS === "ios" && isFocused && !isVoiceInputPresented,
+    PERSONAL_SHELL && isVoiceInputPresented,
   );
-  const isToolbarVisible = isVoiceInputPresented && !heldVoice && !touchingVoice;
+  const isToolbarVisible = !PERSONAL_SHELL && isVoiceInputPresented && !heldVoice && !touchingVoice;
   const showsCompactDictation = isToolbarVisible && liveDictation === null;
   const canEditText =
     !isSubmissionLocked ||
@@ -1117,9 +1113,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </View>
   );
 
-  const baseVoicePrimary =
+  const voicePrimary =
     PERSONAL_SHELL && voiceInput.isAvailable && !hasContent && queuedEdit === null;
-  const voicePrimary = touchingVoice || heldVoice ? voiceHoldStartedAsPrimary : baseVoicePrimary;
 
   const stopControl = showInlineStop ? (
     <ComposerActionButton
@@ -1222,35 +1217,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             disabled={!props.canOperateThread || resumingQueue}
           />
         ) : null}
-        {heldVoice ? (
-          <View
-            pointerEvents="none"
-            className="mb-2 min-h-10 flex-row items-center justify-between gap-2 overflow-hidden rounded-xl bg-card px-3"
-          >
-            {voiceInput.state.phase === "recording" && !holdCancelArmed ? (
-              <View
-                accessible
-                accessibilityLabel={voicePresentation.statusLabel ?? undefined}
-                className="shrink-0 flex-row items-center gap-1.5"
-              >
-                <View className="size-2 rounded-full bg-danger-foreground" />
-                <DictationElapsedTime
-                  className="text-danger-foreground"
-                  seconds={voiceInput.elapsedSeconds}
-                />
-                <CompactVoiceWaveform audioLevels={voiceInput.audioLevels} />
-              </View>
-            ) : voiceInput.state.phase === "preparing" && !holdCancelArmed ? (
-              <Text className="min-w-0 shrink text-sm text-foreground-muted" numberOfLines={1}>
-                {gt`Preparing voice input`}
-              </Text>
-            ) : null}
-            <ComposerDictationHoldHints
-              cancelArmed={holdCancelArmed}
-              translationX={holdTranslationX}
-            />
-          </View>
-        ) : null}
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
@@ -1336,20 +1302,36 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               compact
               hidden={showsCompactDictation}
             >
-              <ComposerAttachmentButton
-                size={usesLargeControls ? "large" : "regular"}
-                disabled={isSubmissionLocked}
-                supportsFiles={props.serverConfig !== null}
-                showsGallery={usesCompactMedia}
-                onPickMedia={() =>
-                  pickAttachment(
-                    () => props.onPickDraftMedia(undefined, photoSendPresentation?.label),
-                    photoSendPresentation?.action,
-                  )
-                }
-                onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
-                onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
-              />
+              {PERSONAL_SHELL && isVoiceInputPresented ? (
+                <View className="h-[44px] min-w-0 flex-1 flex-row items-center">
+                  <ComposerDictationCancelAction
+                    presentation={voicePresentation}
+                    onCancel={voiceInput.cancel}
+                  />
+                  <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
+                    {holdCancelArmed
+                      ? gt`Release to cancel`
+                      : heldVoice
+                        ? gt`Swipe up to lock` + " · " + gt`Swipe left to cancel`
+                        : voicePresentation.statusLabel}
+                  </Text>
+                </View>
+              ) : (
+                <ComposerAttachmentButton
+                  size={usesLargeControls ? "large" : "regular"}
+                  disabled={isSubmissionLocked}
+                  supportsFiles={props.serverConfig !== null}
+                  showsGallery={usesCompactMedia}
+                  onPickMedia={() =>
+                    pickAttachment(
+                      () => props.onPickDraftMedia(undefined, photoSendPresentation?.label),
+                      photoSendPresentation?.action,
+                    )
+                  }
+                  onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
+                  onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
+                />
+              )}
               {/* The editor expands when its text outgrows the space left by the controls. */}
               <Animated.View
                 className="min-w-0 flex-1"
@@ -1551,49 +1533,78 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   ) : null}
                 </View>
               ) : null}
-              {!liveDictation && (
+              {(PERSONAL_SHELL || !liveDictation) && (
                 <View
                   className="min-w-0 shrink flex-row items-center"
                   style={
-                    compactEditor.isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined
+                    compactEditor.isExpanded && !(PERSONAL_SHELL && isVoiceInputPresented)
+                      ? { flex: 1, justifyContent: "flex-end" }
+                      : undefined
                   }
                 >
-                  <Animated.View
-                    key={compactEditor.isExpanded ? "expanded" : "compact"}
-                    className="min-w-0 shrink flex-row items-center"
-                    entering={compactEditor.toolbarControlsEntering}
-                  >
-                    {compactControl}
-                    {modelControl}
-                  </Animated.View>
-                  {props.sendAccessory}
-                  {showLiveVoiceButton ? (
+                  {!(PERSONAL_SHELL && isVoiceInputPresented) && (
+                    <Animated.View
+                      key={compactEditor.isExpanded ? "expanded" : "compact"}
+                      className="min-w-0 shrink flex-row items-center"
+                      entering={compactEditor.toolbarControlsEntering}
+                    >
+                      {compactControl}
+                      {modelControl}
+                    </Animated.View>
+                  )}
+                  {!(PERSONAL_SHELL && isVoiceInputPresented) && props.sendAccessory}
+                  {showLiveVoiceButton && !isVoiceInputPresented ? (
                     <ComposerLiveVoiceStartAction
                       size={usesLargeControls ? "large" : "regular"}
                       disabled={isSubmissionLocked}
                       onStart={liveVoice.start}
                     />
                   ) : null}
+                  {!(PERSONAL_SHELL && isVoiceInputPresented) && stopControl}
                   <ComposerDictationStartAction
-                    size={usesLargeControls ? "large" : "regular"}
+                    size={PERSONAL_SHELL ? "regular" : usesLargeControls ? "large" : "regular"}
                     ref={dictationStartRef}
-                    variant={voicePrimary ? "primary" : "plain"}
-                    prominent={voicePrimary}
+                    variant={
+                      (voicePrimary && !isVoiceInputPresented) || touchingVoice || heldVoice
+                        ? "primary"
+                        : "plain"
+                    }
+                    prominent={false}
                     active={touchingVoice || heldVoice}
                     cancelArmed={holdCancelArmed}
                     state={voiceInput.state}
                     isAvailable={voiceInput.isAvailable}
-                    disabled={isSubmissionLocked && !heldVoice && !touchingVoice}
+                    disabled={
+                      isSubmissionLocked &&
+                      !heldVoice &&
+                      !touchingVoice &&
+                      !(PERSONAL_SHELL && isVoiceInputPresented)
+                    }
+                    onStop={
+                      PERSONAL_SHELL && isVoiceInputPresented && !heldVoice && !touchingVoice
+                        ? () => {
+                            void Promise.resolve(inputRef.current?.flushPendingInput()).then(
+                              voiceInput.stop,
+                            );
+                          }
+                        : undefined
+                    }
+                    stopping={
+                      PERSONAL_SHELL &&
+                      isVoiceInputPresented &&
+                      !canFinishVoice &&
+                      !heldVoice &&
+                      !touchingVoice
+                    }
                     onStart={PERSONAL_SHELL ? voiceInput.startLive : voiceInput.start}
                     onCancel={voiceInput.cancel}
                     holdTranslationX={holdTranslationX}
                     onTouchRecordingStart={
                       PERSONAL_SHELL
                         ? () => {
-                            setVoiceHoldStartedAsPrimary(baseVoicePrimary);
                             setTouchingVoice(true);
                             setHoldCancelArmed(false);
-                            voiceInput.start();
+                            voiceInput.startLive();
                           }
                         : undefined
                     }
@@ -1603,7 +1614,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       setTouchingVoice(false);
                       setHeldVoice(false);
                       setHoldCancelArmed(false);
-                      setVoiceHoldStartedAsPrimary(false);
                     }}
                     onHoldCancelArmed={() => setHoldCancelArmed(true)}
                     onHoldCancelDisarmed={() => setHoldCancelArmed(false)}
@@ -1612,111 +1622,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       setTouchingVoice(false);
                       setHeldVoice(false);
                       setHoldCancelArmed(false);
-                      setVoiceHoldStartedAsPrimary(false);
                     }}
                     onHoldRelease={() => {
                       setTouchingVoice(false);
                       setHeldVoice(false);
                       setHoldCancelArmed(false);
-                      setVoiceHoldStartedAsPrimary(false);
                       void finishAndSendVoice();
                     }}
                     onHoldCancel={() => {
                       setTouchingVoice(false);
                       setHeldVoice(false);
                       setHoldCancelArmed(false);
-                      setVoiceHoldStartedAsPrimary(false);
                       voiceInput.cancel();
                     }}
                   />
-                  {stopControl}
-                  {showStopAction ? (
-                    <ComposerActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Stop agent`}
-                      icon="stop.fill"
-                      variant="danger"
-                      disabled={!props.canOperateThread}
-                      onPress={props.onStopThread}
-                    />
-                  ) : !PERSONAL_SHELL && showResumeAction ? (
-                    <ComposerActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Resume thread`}
-                      icon="play"
-                      disabled={!props.canOperateThread || resumingQueue}
-                      onPress={() => void handleResumeQueue()}
-                    />
-                  ) : voicePrimary ? null : (
-                    <SendActionButton
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={sendBlockedReason ?? sendLabel}
-                      presentation={sendPresentation}
-                      disabled={!canSend}
-                      onSend={handleSend}
-                    />
-                  )}
-                </View>
-              )}
-            </ComposerDictationDraftContent>
-          </View>
-          <Animated.View
-            accessibilityElementsHidden={!isToolbarVisible}
-            collapsable={false}
-            importantForAccessibility={isToolbarVisible ? "auto" : "no-hide-descendants"}
-            pointerEvents={isToolbarVisible ? "auto" : "none"}
-            style={
-              liveDictation
-                ? undefined
-                : { position: "absolute", bottom: surfacePaddingVertical, left: 0, right: 0 }
-            }
-          >
-            <ComposerDictationToolbar
-              showsDictation={isToolbarVisible}
-              onShown={focusFinish}
-              onHidden={focusStart}
-              visible={isToolbarVisible}
-            >
-              <ComposerToolbarRow
-                paddingBottom={0}
-                paddingHorizontal={0}
-                paddingTop={0}
-                style={{ gap: 0 }}
-              >
-                <ComposerDictationCancelAction
-                  size={usesLargeControls ? "large" : "regular"}
-                  presentation={voicePresentation}
-                  onCancel={() => {
-                    void Promise.resolve(inputRef.current?.flushPendingInput()).then(
-                      voiceInput.cancel,
-                    );
-                  }}
-                />
-                <ComposerDictationStatus
-                  audioLevels={voiceInput.audioLevels}
-                  elapsedSeconds={voiceInput.elapsedSeconds}
-                  phase={voiceInput.state.phase}
-                  presentation={voicePresentation}
-                />
-                <View className="shrink-0 flex-row items-center">
-                  <ComposerDictationPrimaryAction
-                    ref={dictationFinishRef}
-                    size={usesLargeControls ? "large" : "regular"}
-                    state={voiceInput.state}
-                    presentation={voicePresentation}
-                    isAvailable={voiceInput.isAvailable}
-                    disabled={isSubmissionLocked}
-                    onStart={voiceInput.start}
-                    onConfirm={() => {
-                      void Promise.resolve(inputRef.current?.flushPendingInput()).then(
-                        voiceInput.stop,
-                      );
-                    }}
-                    keepAsDraft={PERSONAL_SHELL}
-                    onCancel={voiceInput.cancel}
-                  />
-                  {stopControl}
-                  {showsDictationSendSlot ? (
+                  {PERSONAL_SHELL && isVoiceInputPresented ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={gt`Send dictation`}
@@ -1724,6 +1644,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       variant="primary"
                       disabled={
                         !canFinishVoice ||
+                        heldVoice ||
+                        touchingVoice ||
                         (!props.canOperateThread && props.connectionState === "connected") ||
                         modelUnavailable ||
                         sendBlockedReason !== null ||
@@ -1742,7 +1664,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       disabled={!props.canOperateThread}
                       onPress={props.onStopThread}
                     />
-                  ) : !PERSONAL_SHELL && showResumeAction && voicePresentation.showsSend ? (
+                  ) : !PERSONAL_SHELL && showResumeAction ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={gt`Resume thread`}
@@ -1750,7 +1672,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       disabled={!props.canOperateThread || resumingQueue}
                       onPress={() => void handleResumeQueue()}
                     />
-                  ) : voicePresentation.showsSend ? (
+                  ) : (
                     <SendActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={sendBlockedReason ?? sendLabel}
@@ -1758,11 +1680,116 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       disabled={!canSend}
                       onSend={handleSend}
                     />
-                  ) : null}
+                  )}
                 </View>
-              </ComposerToolbarRow>
-            </ComposerDictationToolbar>
-          </Animated.View>
+              )}
+            </ComposerDictationDraftContent>
+          </View>
+          {!PERSONAL_SHELL && (
+            <Animated.View
+              accessibilityElementsHidden={!isToolbarVisible}
+              collapsable={false}
+              importantForAccessibility={isToolbarVisible ? "auto" : "no-hide-descendants"}
+              pointerEvents={isToolbarVisible ? "auto" : "none"}
+              style={
+                liveDictation
+                  ? undefined
+                  : { position: "absolute", bottom: surfacePaddingVertical, left: 0, right: 0 }
+              }
+            >
+              <ComposerDictationToolbar
+                showsDictation={isToolbarVisible}
+                onShown={focusFinish}
+                onHidden={focusStart}
+                visible={isToolbarVisible}
+              >
+                <ComposerToolbarRow
+                  paddingBottom={0}
+                  paddingHorizontal={0}
+                  paddingTop={0}
+                  style={{ gap: 0 }}
+                >
+                  <ComposerDictationCancelAction
+                    size={usesLargeControls ? "large" : "regular"}
+                    presentation={voicePresentation}
+                    onCancel={() => {
+                      void Promise.resolve(inputRef.current?.flushPendingInput()).then(
+                        voiceInput.cancel,
+                      );
+                    }}
+                  />
+                  <ComposerDictationStatus
+                    audioLevels={voiceInput.audioLevels}
+                    elapsedSeconds={voiceInput.elapsedSeconds}
+                    phase={voiceInput.state.phase}
+                    presentation={voicePresentation}
+                  />
+                  <View className="shrink-0 flex-row items-center">
+                    <ComposerDictationPrimaryAction
+                      ref={dictationFinishRef}
+                      size={usesLargeControls ? "large" : "regular"}
+                      state={voiceInput.state}
+                      presentation={voicePresentation}
+                      isAvailable={voiceInput.isAvailable}
+                      disabled={isSubmissionLocked}
+                      onStart={voiceInput.start}
+                      onConfirm={() => {
+                        void Promise.resolve(inputRef.current?.flushPendingInput()).then(
+                          voiceInput.stop,
+                        );
+                      }}
+                      keepAsDraft={PERSONAL_SHELL}
+                      onCancel={voiceInput.cancel}
+                    />
+                    {stopControl}
+                    {showsDictationSendSlot ? (
+                      <ComposerActionButton
+                        size={usesLargeControls ? "large" : "regular"}
+                        accessibilityLabel={gt`Send dictation`}
+                        icon="arrow.up"
+                        variant="primary"
+                        disabled={
+                          !canFinishVoice ||
+                          (!props.canOperateThread && props.connectionState === "connected") ||
+                          modelUnavailable ||
+                          sendBlockedReason !== null ||
+                          props.interactionLocked
+                        }
+                        onPress={() => {
+                          void finishAndSendVoice();
+                        }}
+                      />
+                    ) : showStopAction ? (
+                      <ComposerActionButton
+                        size={usesLargeControls ? "large" : "regular"}
+                        accessibilityLabel={gt`Stop agent`}
+                        icon="stop.fill"
+                        variant="danger"
+                        disabled={!props.canOperateThread}
+                        onPress={props.onStopThread}
+                      />
+                    ) : !PERSONAL_SHELL && showResumeAction && voicePresentation.showsSend ? (
+                      <ComposerActionButton
+                        size={usesLargeControls ? "large" : "regular"}
+                        accessibilityLabel={gt`Resume thread`}
+                        icon="play"
+                        disabled={!props.canOperateThread || resumingQueue}
+                        onPress={() => void handleResumeQueue()}
+                      />
+                    ) : voicePresentation.showsSend ? (
+                      <SendActionButton
+                        size={usesLargeControls ? "large" : "regular"}
+                        accessibilityLabel={sendBlockedReason ?? sendLabel}
+                        presentation={sendPresentation}
+                        disabled={!canSend}
+                        onSend={handleSend}
+                      />
+                    ) : null}
+                  </View>
+                </ComposerToolbarRow>
+              </ComposerDictationToolbar>
+            </Animated.View>
+          )}
         </ComposerSurface>
 
         {PERSONAL_SHELL &&

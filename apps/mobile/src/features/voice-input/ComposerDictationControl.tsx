@@ -614,7 +614,7 @@ export function ComposerDictationPrimaryAction({
             : (props.presentation.statusLabel ?? gt`Preparing voice input`)
         }
         disabled={!canConfirm}
-        icon={props.keepAsDraft ? "text.bubble" : "checkmark"}
+        icon={props.keepAsDraft ? "stop.fill" : "checkmark"}
         loading={!canConfirm}
         onPress={props.onConfirm}
         variant={props.keepAsDraft ? "plain" : "primary"}
@@ -680,6 +680,8 @@ export function ComposerDictationStartAction({
   readonly disabled?: boolean;
   readonly onStart: () => void;
   readonly onTouchRecordingStart?: () => void;
+  readonly onStop?: () => void;
+  readonly stopping?: boolean;
   readonly onHoldActive?: () => void;
   readonly onTapRelease?: () => void;
   readonly onHoldRelease?: () => void;
@@ -697,7 +699,8 @@ export function ComposerDictationStartAction({
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
   const showRetry = props.state.phase === "error" && props.state.errorAction === "retry";
   const hasHoldGesture = props.onTouchRecordingStart !== undefined;
-  const panEnabled = hasHoldGesture && !openSettings && props.disabled !== true;
+  const panEnabled =
+    hasHoldGesture && !openSettings && props.disabled !== true && props.onStop === undefined;
   const holdTranslationX = props.holdTranslationX;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears any pending hold-to-send timer when the dictation button unmounts
@@ -837,15 +840,22 @@ export function ComposerDictationStartAction({
       active={props.active}
       cancelArmed={props.cancelArmed}
       accessibilityLabel={
-        openSettings
-          ? gt`Open microphone settings`
-          : showRetry
-            ? gt`Retry dictation`
-            : gt`Start dictation`
+        props.onStop
+          ? gt`Finish dictation`
+          : openSettings
+            ? gt`Open microphone settings`
+            : showRetry
+              ? gt`Retry dictation`
+              : gt`Start dictation`
       }
       disabled={props.disabled}
-      icon="mic"
+      icon={props.onStop ? "stop.fill" : "mic"}
+      loading={props.stopping}
       onPress={() => {
+        if (props.onStop) {
+          props.onStop();
+          return;
+        }
         if (openSettings) {
           props.onCancel();
           void Linking.openSettings();

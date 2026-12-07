@@ -271,6 +271,7 @@ struct T3DraftPhotoPicker: View {
   // Starts at the bottom edge; onAppear then lands exactly on the newest item, since a lazy
   // grid's estimated height alone leaves a large library short of the bottom.
   @State private var gridPosition = ScrollPosition(edge: .bottom)
+  @State private var gridPinnedToBottom = true
   @State private var caption = ""
   @State private var dictatedText = ""
   @State private var dictationPhase = DictationPhase.idle
@@ -279,7 +280,10 @@ struct T3DraftPhotoPicker: View {
   @State private var micTouch: Date?
   @GestureState private var micGestureActive = false
   @State private var micCancelArmed = false
+  @State private var micStopTap = false
+  @State private var micLockedThisGesture = false
   @State private var addAfterStarting = false
+  @State private var reviewAfterStarting = false
   private let micDownFeedback = UIImpactFeedbackGenerator(style: .heavy)
   private let micUpFeedback = UIImpactFeedbackGenerator(style: .rigid)
   @Environment(\.scenePhase) private var scenePhase
@@ -287,6 +291,7 @@ struct T3DraftPhotoPicker: View {
   private enum DictationPhase {
     case idle, starting, recording, finishing, cancelling
   }
+  @State private var composerWidth: CGFloat = 0
   @State private var exporting = false
   private let media: PHFetchResult<PHAsset>
   @FocusState private var captionFocused: Bool
@@ -335,6 +340,13 @@ struct T3DraftPhotoPicker: View {
           .scrollPosition($gridPosition)
           .defaultScrollAnchor(.bottom, for: .initialOffset)
           .defaultScrollAnchor(.bottom, for: .sizeChanges)
+          .onScrollPhaseChange { oldPhase, phase, context in
+            if phase == .idle && (oldPhase == .interacting || oldPhase == .decelerating) {
+              let geometry = context.geometry
+              gridPinnedToBottom = geometry.contentOffset.y + geometry.containerSize.height
+                >= geometry.contentSize.height + geometry.contentInsets.bottom - 16
+            }
+          }
           .onAppear {
             guard media.count > 0 else { return }
             gridPosition.scrollTo(id: media.count - 1, anchor: .bottom)
@@ -369,7 +381,12 @@ struct T3DraftPhotoPicker: View {
           }
         }
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        footer
+          .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in
+            if gridPinnedToBottom && preview == nil { gridPosition.scrollTo(edge: .bottom) }
+          }
+      }
     }
     .interactiveDismissDisabled(exporting)
     .onDisappear { cancelDictation(keepPartial: true) }
@@ -389,73 +406,64 @@ struct T3DraftPhotoPicker: View {
     }
   }
 
+  private var expandedCaption: Bool {
+    guard !caption.isEmpty else { return false }
+    let width = (caption as NSString).size(withAttributes: [
+      .font: UIFont.preferredFont(forTextStyle: .body)
+    ]).width
+    return caption.contains("\n") || width > max(1, composerWidth - captionControlsWidth - 32)
+  }
+
+  private var activeDictation: Bool { dictationPhase != .idle }
+
   private var footerContent: some View {
-    VStack(spacing: 10) {
+    VStack(spacing: 8) {
       if showsCaption {
-        if micTouch != nil && dictationPhase != .idle {
-          Text(micCancelArmed ? "Release to cancel" : holdHint)
-            .font(.footnote)
-            .multilineTextAlignment(.center)
-            .foregroundStyle(micCancelArmed ? Color.red : Color.secondary)
-        }
-        if dictationPhase == .idle || micTouch != nil {
-          // The controls are an overlay so only the bottom corner costs transcript width.
-          ZStack(alignment: .bottomTrailing) {
-            if dictationPhase == .idle {
+        ZStack(alignment: .bottomTrailing) {
+          VStack(spacing: 0) {
+            if activeDictation {
+              liveTranscript()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 44)
+            } else {
               TextField("Message", text: $caption, axis: .vertical)
                 .focused($captionFocused)
-                .lineLimit(1...3)
+                .lineLimit(1...4)
                 .padding(.leading, 16)
-                .padding(.trailing, captionControlsWidth + 8)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
+                .padding(.trailing, expandedCaption ? 16 : captionControlsWidth + 8)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.bottom, expandedCaption ? 44 : 0)
                 .disabled(exporting)
+            }
+          }
+          HStack(spacing: 0) {
+            if activeDictation {
+              Button("Cancel dictation", systemImage: "xmark") { cancelDictation() }
+                .labelStyle(.iconOnly)
+                .frame(width: 44, height: 44)
+                .buttonStyle(.plain)
+              Text(micCancelArmed ? "Release to cancel" : micTouch != nil ? holdHint : dictationStatus)
+                .font(.caption)
+                .lineLimit(1)
+                .foregroundStyle(micCancelArmed ? Color.red : Color.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.updatesFrequently)
             } else {
-              liveTranscript(clearing: CGSize(width: 56, height: 44))
+              Spacer(minLength: 0)
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
               dictationZone(speech)
-                .overlay(alignment: .trailing) {
-                  if let sendLabel {
-                    sendButton(sendLabel)
-                      .padding(.trailing, 48)
-                      .opacity(micTouch == nil ? 1 : 0)
-                      .allowsHitTesting(micTouch == nil)
-                      .accessibilityHidden(micTouch != nil)
-                  }
-                }
-            } else if let sendLabel {
-              sendButton(sendLabel)
             }
-          }
-          .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-          .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-              .strokeBorder(micTouch != nil ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
-          }
-          .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        } else if #available(iOS 26, *), let speech {
-          liveTranscript()
-            .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-          HStack {
-            Button("Cancel dictation", systemImage: "xmark") { cancelDictation() }
-              .labelStyle(.iconOnly)
-              .frame(minWidth: 44, minHeight: 44)
-            if dictationPhase == .recording {
-              Label("Recording", systemImage: "circle.fill").foregroundStyle(.red)
-            } else {
-              ProgressView()
-            }
-            Spacer()
-            Button("Keep as draft", systemImage: "text.bubble") {
-              finishDictation(speech)
-            }
-            .labelStyle(.iconOnly)
-            .frame(minWidth: 44, minHeight: 44)
-            .disabled(dictationPhase != .recording)
             if let sendLabel { sendButton(sendLabel) }
           }
+          .frame(height: 44)
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { composerWidth = $0 }
+        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+          RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(activeDictation ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: 1)
         }
         if let dictationError {
           Text(dictationError).font(.footnote).foregroundStyle(.secondary)
@@ -472,9 +480,19 @@ struct T3DraftPhotoPicker: View {
       }
     }
     .padding(.horizontal, 16)
-    .padding(.top, 10)
+    .padding(.top, 8)
     .padding(.bottom, 8)
-    .background(.regularMaterial)
+    .background(Color(.systemBackground))
+  }
+
+  private var dictationStatus: String {
+    switch dictationPhase {
+    case .starting: return "Preparing…"
+    case .recording: return "Recording"
+    case .finishing: return "Transcribing…"
+    case .cancelling: return "Cancelling…"
+    case .idle: return ""
+    }
   }
 
   private var draftButtonLabel: some View {
@@ -490,8 +508,7 @@ struct T3DraftPhotoPicker: View {
   }
 
   private var holdHint: String {
-    let gestures = "Swipe left to cancel · Swipe up to lock"
-    return sendLabel.map { "Release to \($0) · \(gestures)" } ?? gestures
+    "Release to " + (sendLabel?.lowercased() ?? "add") + " · ↑ Lock · ← Cancel"
   }
 
   /// The composer's round send arrow; `label` says whether it sends, queues or steers.
@@ -536,7 +553,7 @@ struct T3DraftPhotoPicker: View {
   private func liveTranscript(clearing: CGSize = .zero) -> some View {
     let transcript = combinedCaption(dictatedText)
     return T3DictationText(text: transcript.isEmpty ? "Listening…" : transcript, corner: clearing)
-      .frame(maxHeight: 128)
+      .fixedSize(horizontal: false, vertical: true)
   }
 
   private func addAttachmentsToDraft(send: Bool = false) {
@@ -553,7 +570,7 @@ struct T3DraftPhotoPicker: View {
 
   private var captionControlsWidth: CGFloat {
     if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
-      return sendLabel == nil ? 52 : 100
+      return sendLabel == nil ? 44 : 92
     }
     return sendLabel == nil ? 0 : 48
   }
@@ -562,28 +579,30 @@ struct T3DraftPhotoPicker: View {
   @available(iOS 26, *)
   private func dictationZone(_ speech: T3VoiceTranscriptionModule) -> some View {
     let pressed = micTouch != nil
-    return ZStack(alignment: .trailing) {
+    let handsFree = activeDictation && !pressed
+    return ZStack {
       Color.clear
-      Image(systemName: "mic.fill")
+      Image(systemName: handsFree ? "stop.fill" : "mic.fill")
         .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(sendLabel == nil || pressed ? Color.white : Color.primary)
+        .foregroundStyle(pressed ? Color.white : Color.accentColor)
         .frame(width: 36, height: 36)
         .background(
           micCancelArmed
             ? Color.red
-            : sendLabel == nil || pressed ? Color.accentColor : Color(.secondarySystemFill),
+            : pressed ? Color.accentColor : Color(.secondarySystemFill),
           in: Circle())
-        .scaleEffect(pressed ? 1.18 : 1)
-        .padding(.trailing, 8)
+        .scaleEffect(pressed ? 1.06 : 1)
     }
-    .frame(width: captionControlsWidth, height: 44)
-    .animation(.spring(duration: 0.18, bounce: 0.3), value: pressed)
+    .frame(width: 44, height: 44)
+    .animation(.easeOut(duration: 0.12), value: pressed)
     .contentShape(Rectangle())
     .gesture(
       DragGesture(minimumDistance: 0, coordinateSpace: .global)
         .updating($micGestureActive) { _, active, _ in active = true }
         .onChanged { value in
           if micTouch == nil {
+            guard !micLockedThisGesture else { return }
+            if dictationPhase == .recording || dictationPhase == .starting { micStopTap = true; return }
             guard dictationPhase == .idle else { return }
             micTouch = value.time
             micPressFeedback(down: true)
@@ -592,10 +611,17 @@ struct T3DraftPhotoPicker: View {
           let x = value.translation.width
           micCancelArmed = x <= (micCancelArmed ? -48 : -64)
           if !micCancelArmed, value.translation.height <= -48 {
+            micLockedThisGesture = true
             micTouch = nil
           }
         }
         .onEnded { value in
+          defer { micStopTap = false; micLockedThisGesture = false }
+          if micStopTap {
+            if dictationPhase == .recording { finishDictation(speech) }
+            else if dictationPhase == .starting { reviewAfterStarting = true }
+            return
+          }
           guard let started = micTouch else { return }
           micTouch = nil
           micPressFeedback(down: false)
@@ -618,10 +644,11 @@ struct T3DraftPhotoPicker: View {
     }
     .onAppear { micDownFeedback.prepare(); micUpFeedback.prepare() }
     .accessibilityAddTraits(.isButton)
-    .accessibilityLabel("Start dictation")
+    .accessibilityLabel(handsFree ? "Finish dictation" : "Start dictation")
     .accessibilityAction {
-      guard dictationPhase == .idle else { return }
-      startDictation(speech)
+      if dictationPhase == .recording { finishDictation(speech) }
+      else if dictationPhase == .starting { reviewAfterStarting = true }
+      else if dictationPhase == .idle { startDictation(speech) }
     }
     .disabled(exporting)
   }
@@ -641,7 +668,10 @@ struct T3DraftPhotoPicker: View {
   private func startDictation(_ speech: T3VoiceTranscriptionModule) {
     captionFocused = false
     dictationError = nil
+    micStopTap = false
+    micLockedThisGesture = false
     addAfterStarting = false
+    reviewAfterStarting = false
     dictationPhase = .starting
     dictationTask = Task {
       do {
@@ -669,6 +699,9 @@ struct T3DraftPhotoPicker: View {
         if addAfterStarting {
           addAfterStarting = false
           finishDictation(speech, attach: true)
+        } else if reviewAfterStarting {
+          reviewAfterStarting = false
+          finishDictation(speech)
         }
       } catch {
         guard !Task.isCancelled else { return }
@@ -714,6 +747,7 @@ struct T3DraftPhotoPicker: View {
     micTouch = nil
     micCancelArmed = false
     addAfterStarting = false
+    reviewAfterStarting = false
     guard dictationPhase != .idle, dictationPhase != .cancelling else { return }
     dictationTask?.cancel()
     if keepPartial { caption = combinedCaption(dictatedText) }
