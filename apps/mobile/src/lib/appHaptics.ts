@@ -28,3 +28,8 @@ export async function notificationAsync(
 ): Promise<void> {
   if (enabled) await SystemHaptics.notificationAsync(type);
 }
+
+/** A longer, platform vibration for the user's recording press acknowledgment. */
+export function recordingPressVibration(vibrate: () => void): void {
+  if (enabled) vibrate();
+}

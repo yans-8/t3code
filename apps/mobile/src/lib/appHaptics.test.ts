@@ -17,6 +17,7 @@ import {
   impactAsync,
   ImpactFeedbackStyle,
   notificationAsync,
+  recordingPressVibration,
   NotificationFeedbackType,
   selectionAsync,
   setHapticsEnabled,
@@ -45,5 +46,19 @@ it("mutes app feedback and coalesces fast dictation and queue acknowledgments", 
   } finally {
     setHapticsEnabled(true);
     vi.useRealTimers();
+  }
+});
+
+it("respects the user's haptics setting for recording vibration", () => {
+  const vibrate = vi.fn();
+  try {
+    setHapticsEnabled(false);
+    recordingPressVibration(vibrate);
+    expect(vibrate).not.toHaveBeenCalled();
+    setHapticsEnabled(true);
+    recordingPressVibration(vibrate);
+    expect(vibrate).toHaveBeenCalledOnce();
+  } finally {
+    setHapticsEnabled(true);
   }
 });

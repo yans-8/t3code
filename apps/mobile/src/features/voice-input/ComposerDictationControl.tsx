@@ -9,6 +9,7 @@ import {
   Pressable,
   Text as SystemText,
   View,
+  Vibration,
   type LayoutChangeEvent,
   type PressableProps,
   type ViewInstance,
@@ -729,11 +730,8 @@ export function ComposerDictationStartAction({
       timer: null,
     };
     gestureRef.current = session;
-    void Haptics.impactAsync(
-      props.strongStartHaptic
-        ? Haptics.ImpactFeedbackStyle.Heavy
-        : Haptics.ImpactFeedbackStyle.Light,
-    );
+    if (props.strongStartHaptic) Haptics.recordingPressVibration(() => Vibration.vibrate());
+    else void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     props.onTouchRecordingStart(touchAt);
     session.timer = setTimeout(() => {
       session.timer = null;
@@ -878,11 +876,8 @@ export function ComposerDictationStartAction({
             return;
           }
         }
-        void Haptics.impactAsync(
-          props.strongStartHaptic
-            ? Haptics.ImpactFeedbackStyle.Heavy
-            : Haptics.ImpactFeedbackStyle.Light,
-        );
+        if (props.strongStartHaptic) Haptics.recordingPressVibration(() => Vibration.vibrate());
+        else void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         props.onStart();
       }}
     />

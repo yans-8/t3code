@@ -17,6 +17,7 @@ vi.mock("react-native", () => ({
   AccessibilityInfo: { sendAccessibilityEvent: vi.fn() },
   Linking: {},
   Platform: { OS: "ios" },
+  Vibration: { vibrate: vi.fn() },
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   Pressable: ({
@@ -69,7 +70,7 @@ import {
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
 } from "./ComposerDictationControl";
-import { impactAsync } from "expo-haptics";
+import { Vibration } from "react-native";
 import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
 
 const idle: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -104,9 +105,9 @@ it("starts on raw touch-down, without waiting for pan recognition or duplicating
 
 it("gives strong feedback on touch-down before requesting recording", () => {
   const root = createRoot(document.createElement("div"));
-  const impact = vi.mocked(impactAsync);
+  const impact = vi.mocked(Vibration.vibrate);
   impact.mockClear();
-  const start = vi.fn(() => expect(impact).toHaveBeenCalledWith("heavy"));
+  const start = vi.fn(() => expect(impact).toHaveBeenCalledOnce());
   try {
     act(() =>
       root.render(

@@ -521,6 +521,78 @@ private final class LiveAppleSpeechAnalyzer {
   }
 }
 
+// AudioQueue opens the recording device directly instead of starting an AVAudioEngine
+// graph. Feed the identical PCM buffering/analyzer path so the composer keeps live text.
+@available(iOS 26, *)
+private final class LivePCMInputQueue: @unchecked Sendable {
+  let format: AVAudioFormat
+  private let bridge: LiveAudioTapBridge
+  private let active = OSAllocatedUnfairLock<Bool>(initialState: false)
+  private let callbacks = DispatchQueue(label: "com.t3.voice.pcm-input", qos: .userInitiated)
+  private var queue: AudioQueueRef?
+
+  init(sampleRate: Double, bridge: LiveAudioTapBridge) throws {
+    guard sampleRate > 0,
+      let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate,
+        channels: 1, interleaved: true)
+    else { throw CocoaError(.featureUnsupported) }
+    self.format = format
+    self.bridge = bridge
+  }
+
+  func prepare() throws {
+    var streamFormat = format.streamDescription.pointee
+    var created: AudioQueueRef?
+    try check(AudioQueueNewInputWithDispatchQueue(&created, &streamFormat, 0, callbacks) {
+      [weak self] queue, buffer, _, _, _ in
+      self?.receive(queue, buffer)
+    })
+    guard let created else { throw CocoaError(.featureUnsupported) }
+    queue = created
+    // 40 ms keeps the first captured sample visible quickly and avoids tiny allocations.
+    let capacity = UInt32(format.sampleRate * 0.04) * streamFormat.mBytesPerFrame
+    for _ in 0..<3 {
+      var buffer: AudioQueueBufferRef?
+      try check(AudioQueueAllocateBuffer(created, capacity, &buffer))
+      guard let buffer else { throw CocoaError(.featureUnsupported) }
+      try check(AudioQueueEnqueueBuffer(created, buffer, 0, nil))
+    }
+  }
+
+  func start() throws {
+    guard let queue else { throw CocoaError(.featureUnsupported) }
+    active.withLock { $0 = true }
+    try check(AudioQueueStart(queue, nil))
+  }
+
+  private func receive(_ queue: AudioQueueRef, _ buffer: AudioQueueBufferRef) {
+    guard active.withLock({ $0 }) else { return }
+    let byteCount = Int(buffer.pointee.mAudioDataByteSize)
+    let bytesPerFrame = Int(format.streamDescription.pointee.mBytesPerFrame)
+    let frames = AVAudioFrameCount(byteCount / bytesPerFrame)
+    if frames > 0,
+      let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+      let destination = pcm.int16ChannelData?[0]
+    {
+      pcm.frameLength = frames
+      memcpy(destination, buffer.pointee.mAudioData, Int(frames) * bytesPerFrame)
+      bridge.handleTapBuffer(pcm)
+    }
+    if active.withLock({ $0 }) {
+      _ = AudioQueueEnqueueBuffer(queue, buffer, 0, nil)
+    }
+  }
+
+  // Dispose synchronously before releasing the bridge; callbacks cannot outlive this capture.
+  func stop() {
+    active.withLock { $0 = false }
+    guard let queue else { return }
+    self.queue = nil
+    AudioQueueStop(queue, true)
+    AudioQueueDispose(queue, true)
+  }
+}
+
 @available(iOS 26, *)
 @MainActor
 private final class LiveAppleSpeechCapture {
@@ -530,7 +602,8 @@ private final class LiveAppleSpeechCapture {
   private let liveLevel: OSAllocatedUnfairLock<Double?>
   private var speech: LiveAppleSpeechAnalyzer?
   private var sourceFormat: AVAudioFormat?
-  private let engine = AVAudioEngine()
+  private var engine: AVAudioEngine?
+  private var pcmQueue: LivePCMInputQueue?
   private let deactivatesAudio: Bool
   private var tapBridge: LiveAudioTapBridge?
   private var tapInstalled = false
@@ -615,6 +688,30 @@ private final class LiveAppleSpeechCapture {
     defer { writeStartupTiming() }
     markStartup("captureEntered")
     try configureAudioSession()
+    if !deactivatesAudio {
+      let bridge = LiveAudioTapBridge(liveLevel: liveLevel)
+      do {
+        let queue = try LivePCMInputQueue(
+          sampleRate: AVAudioSession.sharedInstance().sampleRate, bridge: bridge)
+        pcmQueue = queue
+        try queue.prepare()
+        markStartup("queuePrepared")
+        try queue.start()
+        markStartup("queueStarted")
+        sourceFormat = queue.format
+        tapBridge = bridge
+        observeAudioInterruptions(onError: onError)
+        return
+      } catch {
+        // The former engine path remains a fallback for unsupported input hardware.
+        pcmQueue?.stop()
+        pcmQueue = nil
+        bridge.stop()
+        startupTiming["queueFailureCode"] = Double((error as NSError).code)
+      }
+    }
+    let engine = AVAudioEngine()
+    self.engine = engine
     let node = engine.inputNode
     let source = node.outputFormat(forBus: 0)
     guard source.sampleRate > 0, source.channelCount > 0 else {
@@ -732,15 +829,30 @@ private final class LiveAppleSpeechCapture {
     onError: @escaping @MainActor (String, String) -> Void
   ) {
     let center = NotificationCenter.default
-    let configObserver = center.addObserver(
-      forName: .AVAudioEngineConfigurationChange,
-      object: engine,
-      queue: nil
-    ) { [weak self] _ in
-      Task { @MainActor [weak self] in
-        guard let self, !self.cancelled, !self.audioStopped else { return }
-        self.stopAudio()
-        onError("route-changed", "Audio input changed while recording.")
+    let configObserver: NSObjectProtocol
+    if let engine {
+      configObserver = center.addObserver(
+        forName: .AVAudioEngineConfigurationChange,
+        object: engine, queue: nil
+      ) { [weak self] _ in
+        Task { @MainActor [weak self] in
+          guard let self, !self.cancelled, !self.audioStopped else { return }
+          self.stopAudio()
+          onError("route-changed", "Audio input changed while recording.")
+        }
+      }
+    } else {
+      let inputUIDs = AVAudioSession.sharedInstance().currentRoute.inputs.map(\.uid)
+      configObserver = center.addObserver(
+        forName: AVAudioSession.routeChangeNotification,
+        object: AVAudioSession.sharedInstance(), queue: nil
+      ) { [weak self] _ in
+        Task { @MainActor [weak self] in
+          guard let self, !self.cancelled, !self.audioStopped,
+            AVAudioSession.sharedInstance().currentRoute.inputs.map(\.uid) != inputUIDs else { return }
+          self.stopAudio()
+          onError("route-changed", "Audio input changed while recording.")
+        }
       }
     }
     let interruptionObserver = center.addObserver(
@@ -766,12 +878,13 @@ private final class LiveAppleSpeechCapture {
       NotificationCenter.default.removeObserver(observer)
     }
     observers.removeAll()
-    if engine.isRunning {
-      engine.stop()
-    }
-    if tapInstalled {
-      engine.inputNode.removeTap(onBus: 0)
+    pcmQueue?.stop()
+    pcmQueue = nil
+    if let engine {
+      if engine.isRunning { engine.stop() }
+      if tapInstalled { engine.inputNode.removeTap(onBus: 0) }
       tapInstalled = false
+      self.engine = nil
     }
     tapBridge?.stop()
     tapBridge = nil
