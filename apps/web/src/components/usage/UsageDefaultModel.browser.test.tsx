@@ -220,7 +220,7 @@ it("saves the selected account's preset and its options on the requested environ
   await expect
     .element(screen.getByRole("button", { name: /Work Codex · Sol/ }))
     .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: /Personal Codex · Terra.*76% usable/ }).click();
+  await screen.getByRole("button", { name: /Personal Codex · Terra.*76% above pace/ }).click();
   await expect.element(picker).toHaveAccessibleName("New-thread default, Terra");
   expect(writeSettings).not.toHaveBeenCalled();
   await picker.click();
@@ -350,7 +350,7 @@ it.each([
     );
     const recommendation = screen.getByRole("button", { name: /Sonam · Terra/ });
     if (recommended) {
-      await expect.element(recommendation).toHaveAccessibleName(/5% usable/);
+      await expect.element(recommendation).toHaveAccessibleName(/5% above reserve/);
     } else {
       await expect.element(recommendation).not.toBeInTheDocument();
     }
@@ -384,7 +384,7 @@ it("shows measured Claude weekly spare with an untouched session window", async 
     <UsageDefaultModel environmentId={remoteId} providers={[...providers, claude]} now={now} />,
   );
   await expect
-    .element(screen.getByRole("button", { name: /Claude · Opus.*16% usable/ }))
+    .element(screen.getByRole("button", { name: /Claude · Opus.*16% above pace/ }))
     .toBeVisible();
 });
 
@@ -435,11 +435,13 @@ it("places both accounts with an announced reset above Claude in spendable order
       now={Date.parse(observedAt)}
     />,
   );
-  const recommendations = screen.getByRole("button", { name: /% usable/ });
-  await expect.element(recommendations.nth(0)).toHaveAccessibleName(/Sonam · Terra.*92% usable/);
+  const recommendations = screen.getByRole("button", { name: /% above (pace|reserve)/ });
+  await expect
+    .element(recommendations.nth(0))
+    .toHaveAccessibleName(/Sonam · Terra.*92% above reserve/);
   await expect
     .element(recommendations.nth(1))
-    .toHaveAccessibleName(/Personal Codex · Terra.*9% usable/);
+    .toHaveAccessibleName(/Personal Codex · Terra.*9% above pace/);
   await expect.element(recommendations.nth(2)).not.toBeInTheDocument();
   await expect.element(screen.getByText("Unknown", { exact: true })).toBeVisible();
 });
@@ -660,7 +662,8 @@ it("keeps the December 6 reset sequence beside the queue and selects a model onl
     />,
   );
   const queue = screen.getByRole("region", { name: "Account capacity queue" });
-  await expect.element(queue.getByText("97% usable", { exact: true })).toBeVisible();
+  await expect.element(queue.getByText("97% left", { exact: true })).toBeVisible();
+  await expect.element(queue.getByText("10% above pace", { exact: true })).toBeVisible();
   await expect.element(queue.getByText("64% protected", { exact: true })).toBeVisible();
   await expect.element(queue.getByText(/about \$34 projected unused/)).toBeVisible();
   const early = queue.getByText(/Early target · redeem near empty/).first();
@@ -668,7 +671,7 @@ it("keeps the December 6 reset sequence beside the queue and selects a model onl
   await expect.element(queue.getByText(/Dec 11.*3:48 AM/)).toBeVisible();
   await expect.element(queue.getByText(/Dec 12.*5:49 PM/)).toBeVisible();
   await expect.element(queue.getByText(/Dec 26.*1:23 AM/)).toBeVisible();
-  await queue.getByRole("button", { name: /Yan · Terra.*97%/ }).click();
+  await queue.getByRole("button", { name: /Yan · Terra.*10% above pace/ }).click();
   await expect.element(screen.getByRole("button", { name: "Save default" })).toBeEnabled();
   expect(writeSettings).not.toHaveBeenCalled();
 });

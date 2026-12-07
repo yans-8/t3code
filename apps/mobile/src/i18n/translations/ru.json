@@ -15310,5 +15310,9 @@
   "942669b7c258adde": "Detailed statistics",
   "b72e8f72cbb9e9b3": "Start",
   "7ded434b43134127": [["used"], "% context · Continue in new thread"],
-  "2f4389b6704643bc": "Where this thread stands"
+  "2f4389b6704643bc": "Where this thread stands",
+  "2ea243edf5692867": "Темп не подтверждён",
+  "92d7c96b7779ee58": [["percent"], "% сверх резерва"],
+  "d2a0f32cc1232e3c": [["percent"], "% выше темпа"],
+  "b4bdf88d37a6ad16": [["percent"], "% ниже темпа"]
 }

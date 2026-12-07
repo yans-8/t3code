@@ -13644,5 +13644,9 @@
   "942669b7c258adde": "Detailed statistics",
   "b72e8f72cbb9e9b3": "Start",
   "7ded434b43134127": [["used"], "% context · Continue in new thread"],
-  "2f4389b6704643bc": "Where this thread stands"
+  "2f4389b6704643bc": "Where this thread stands",
+  "2ea243edf5692867": "페이스 미확인",
+  "92d7c96b7779ee58": [["percent"], "% 예약분 초과"],
+  "d2a0f32cc1232e3c": [["percent"], "% 주간 페이스 초과"],
+  "b4bdf88d37a6ad16": [["percent"], "% 주간 페이스 미달"]
 }

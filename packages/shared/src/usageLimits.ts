@@ -1192,6 +1192,8 @@ export function modelAccountCapacity(provider: ServerProvider, model: string | n
     deadline,
     globalReset: announcement > now ? announcement : null,
     spendable,
+    // This is the signed pacing surplus, not the allowance ranked through a planned deadline.
+    paceSpare: binding?.pace == null ? null : binding.remaining - binding.pace,
     points,
     // A sliver about to reset should not outrank substantial capacity.
     pointsPerHour: deadline ? points / Math.max(3, (deadline.at - now) / PLAN_HOUR) : 0,

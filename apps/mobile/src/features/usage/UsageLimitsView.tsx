@@ -1047,7 +1047,13 @@ function RecommendedByCapacity({
               {entry.provider.displayName ?? entry.provider.instanceId} · {entry.model.name}
             </Text>
             <Text className="text-xs text-foreground-muted">
-              {entry.spendable > 0 ? gt`${{ percent: entry.spendable }}% spare` : gt`On pace`}
+              {entry.isSonam
+                ? gt`${{ percent: entry.spendable }}% above reserve`
+                : entry.paceSpare === null
+                  ? gt`Pace unverified`
+                  : entry.paceSpare < 0
+                    ? gt`${{ percent: -entry.paceSpare }}% below pace`
+                    : gt`${{ percent: entry.paceSpare }}% above pace`}
             </Text>
           </Pressable>
         ))}

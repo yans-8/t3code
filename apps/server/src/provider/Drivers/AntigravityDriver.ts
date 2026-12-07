@@ -1093,6 +1093,10 @@ export const AntigravityDriver: ProviderDriver<
       ),
       probe,
       probeUsage: usage.probe,
+      externalQuotaEnabled: host.settings.get.pipe(
+        Effect.map((current) => current.antigravityCliQuota),
+        Effect.orElseSucceed(() => true),
+      ),
       usageAccess,
       clearUsage: usage.clear,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },

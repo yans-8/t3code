@@ -221,6 +221,8 @@ interface AntigravityProviderOptions {
   >;
   readonly supportsTextGeneration: Effect.Effect<boolean>;
   readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
+  /** The fork's explicit terminal-CLI quota source owns the host's quota display. */
+  readonly externalQuotaEnabled?: Effect.Effect<boolean>;
   /** Whether the user lets `probeUsage` read the sign-in. Absent means not allowed. */
   readonly usageAccess?: Effect.Effect<boolean>;
   readonly clearUsage?: Effect.Effect<void>;
@@ -343,9 +345,14 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const usageAccess = usesCredentials
     ? Effect.succeed(true)
     : (options.usageAccess ?? Effect.succeed(false));
+  const externalQuotaEnabled = options.externalQuotaEnabled ?? Effect.succeed(false);
   let lastUsageReadAt: number | undefined;
   const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (throttled = false) {
     if (!options.probeUsage || (yield* PublishingUsage)) return;
+    if (yield* externalQuotaEnabled) {
+      yield* useExternalQuota;
+      return;
+    }
     if (!(yield* usageAccess)) return yield* denyUsage;
     const now = yield* Clock.currentTimeMillis;
     if (
@@ -390,6 +397,21 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     yield* FiberHandle.clear(usageRead);
     if (options.clearUsage) yield* options.clearUsage;
   });
+  // The host CLI source publishes its own real account windows and errors. Do not start a second
+  // credential-based reader or report a misleading sign-in warning for a source the user did not select.
+  const useExternalQuota = Effect.gen(function* () {
+    const previous = (yield* SubscriptionRef.get(metadata)).draft.usageLimits;
+    if (previous?.unavailable?.reason === "unsupported" && !previous.unavailable.message)
+      return false;
+    yield* resetUsage;
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    const limits = { checkedAt, windows: [], unavailable: { reason: "unsupported" } } as const;
+    yield* SubscriptionRef.update(metadata, (state) => ({
+      ...state,
+      draft: { ...state.draft, usageLimits: limits },
+    }));
+    return true;
+  });
   // Publishes directly: the health check that publishes a read can hang for 90 seconds or fail.
   // Also resets the throttle, so a new grant reads at once.
   const denyUsage = Effect.gen(function* () {
@@ -406,6 +428,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
 
   const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {
     if (!settings.enabled) return yield* getSnapshot;
+    // Publish the selected source before constructing the health-check result. Enrichment does not
+    // replace published quota, so the base snapshot must carry the disabled upstream reader.
+    if (yield* externalQuotaEnabled) yield* useExternalQuota;
     const before = yield* SubscriptionRef.get(metadata);
     const timeoutMs = resolveProviderProbeTimeoutMs(
       "antigravity",
@@ -719,14 +744,26 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       getSnapshot,
       // A revoked grant clears limits without a health check, which can hang. Each read launches
       // agy, so only a user's refresh skips the interval, and it joins a read already running.
-      refreshUsage: ({ fresh = false } = {}) =>
-        usageAccess.pipe(
-          Effect.flatMap((allowed) => {
-            if (!allowed && options.probeUsage && settings.enabled) return denyUsage;
-            if (fresh) lastUsageReadAt = undefined;
-            return managed.refreshUsage?.() ?? Effect.void;
-          }),
-        ),
+      refreshUsage: Effect.fn("AntigravityProvider.refreshUsageNow")(function* ({
+        fresh = false,
+      } = {}) {
+        if (yield* externalQuotaEnabled) {
+          if (yield* useExternalQuota) yield* managed.refresh;
+          return;
+        }
+        if (!(yield* usageAccess) && options.probeUsage && settings.enabled) {
+          return yield* denyUsage;
+        }
+        if (fresh) lastUsageReadAt = undefined;
+        // Switching away from the host CLI source requires a base refresh, since unsupported
+        // limits intentionally block the generic usage-only refresh path.
+        const limits = (yield* SubscriptionRef.get(metadata)).draft.usageLimits;
+        if (limits?.unavailable?.reason === "unsupported" && !limits.unavailable.message) {
+          yield* managed.refresh;
+          return;
+        }
+        return yield* managed.refreshUsage?.() ?? Effect.void;
+      }),
     } satisfies ManagedServerProvider,
     onSessionStarted,
     onConfigOptionsUpdated,

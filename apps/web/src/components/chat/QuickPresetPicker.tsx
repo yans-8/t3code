@@ -37,7 +37,7 @@ import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PopoverTitle } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { capacityDeadlineLabel, capacityReason } from "../usage/capacityCopy";
+import { capacityDeadlineLabel, capacityPaceLabel, capacityReason } from "../usage/capacityCopy";
 import { isCapacityCandidate, rankModelPresetAccounts } from "../usage/recommendModelPreset";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { modelJumpLabelsByKey, WindowKeyDownListener } from "./ModelPickerContent";
@@ -550,7 +550,7 @@ export function QuickPresetPicker(props: {
                   >
                     {row.usePresetSpeed
                       ? gt`${{ account: state.entry.displayName }} · saved default`
-                      : gt`${{ account: state.entry.displayName }} · ${{ percent: row.choices?.[0]?.capacity.spendable ?? 0 }}% usable`}
+                      : gt`${{ account: state.entry.displayName }} · ${{ pace: row.choices?.[0] ? capacityPaceLabel(row.choices[0].capacity, messages) : gt`Pace unverified` }}`}
                   </summary>
                   <div className="space-y-1 pb-1.5 text-xs">
                     {row.usePresetSpeed ? (
@@ -562,8 +562,8 @@ export function QuickPresetPicker(props: {
                         route.preset.modelSelection,
                       );
                       const budget = capacity.deadline
-                        ? gt`${{ percent: capacity.spendable }}% usable · ${{ deadline: capacityDeadlineLabel(capacity.deadline, locale, messages) }} ET`
-                        : gt`${{ percent: capacity.spendable }}% usable`;
+                        ? gt`${{ pace: capacityPaceLabel(capacity, messages) }} · ${{ deadline: capacityDeadlineLabel(capacity.deadline, locale, messages) }} ET`
+                        : capacityPaceLabel(capacity, messages);
                       return (
                         <div
                           key={entry.instanceId}

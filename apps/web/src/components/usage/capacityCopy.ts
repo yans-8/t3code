@@ -65,3 +65,12 @@ export function capacityReason(capacity: ModelAccountCapacity, m: MessageResolve
       return m(msg`This account has no usable subscription limits.`);
   }
 }
+
+/** Show pacing separately from the full deadline allowance used to rank Yan's Codex. */
+export function capacityPaceLabel(capacity: ModelAccountCapacity, m: MessageResolver) {
+  if (capacity.isSonam) return m(msg`${{ percent: capacity.spendable }}% above reserve`);
+  const spare = capacity.paceSpare;
+  if (spare === null) return m(msg`Pace unverified`);
+  if (spare < 0) return m(msg`${{ percent: -spare }}% below pace`);
+  return m(msg`${{ percent: spare }}% above pace`);
+}

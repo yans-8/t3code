@@ -65,4 +65,4 @@ To review with Yan; hide any he doesn't want.
 
 ## Fork features upstream now duplicates
 
-- Antigravity limits: fork `apps/server/src/usage/AntigravityCliQuota.ts` vs upstream `apps/server/src/provider/antigravityUsageLimits.ts`. Both run the approved `agy usage --json`. Next: switch the Usage page to upstream's reader, then delete ours and the fingerprint merge in `packages/shared/src/usageLimits.ts`.
+- Antigravity limits: fork `apps/server/src/usage/AntigravityCliQuota.ts` vs upstream `apps/server/src/provider/antigravityUsageLimits.ts`. Both run the approved `agy usage --json`. When the fork CLI quota switch is enabled, it is the sole limits source for Antigravity on that host; the upstream profile reader is not run. Keep the fork reader and fingerprint merge (Yan, 2026-12-07). The terminal sign-in is not silently assigned to an agent profile.

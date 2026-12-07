@@ -3,7 +3,12 @@ import { useGT, useLocale, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { capacityDeadlineLabel, capacityReason, capacityStatus } from "./capacityCopy";
+import {
+  capacityDeadlineLabel,
+  capacityPaceLabel,
+  capacityReason,
+  capacityStatus,
+} from "./capacityCopy";
 import { type ExpiringApiCredit, UsageCapacityCalendar } from "./UsageCapacityCalendar";
 
 interface QueueAccount {
@@ -65,7 +70,10 @@ export function UsageCapacityQueue({
           const index = ranked.indexOf(account);
           const eligible = index >= 0;
           const status = duplicate || !ready ? "unavailable" : capacity.status;
-          const usable = eligible ? capacity.spendable : 0;
+          const usable = eligible
+            ? Math.max(0, capacity.isSonam ? capacity.spendable : (capacity.paceSpare ?? 0))
+            : 0;
+          const paceLabel = capacityPaceLabel(capacity, m);
           const reserve = duplicate ? 0 : capacity.protected;
           const remaining = duplicate ? null : capacity.remaining;
           const statusLabel = eligible
@@ -117,7 +125,13 @@ export function UsageCapacityQueue({
                           : gt`${{ percent: remaining }}% left`}
                       </span>
                       {eligible ? (
-                        <span className="text-success-foreground">{gt`${{ percent: usable }}% usable`}</span>
+                        <span
+                          className={
+                            usable > 0 ? "text-success-foreground" : "text-muted-foreground"
+                          }
+                        >
+                          {paceLabel}
+                        </span>
                       ) : null}
                       {reserve > 0 ? (
                         <span className="text-warning-foreground">{gt`${{ percent: reserve }}% protected`}</span>
@@ -159,7 +173,7 @@ export function UsageCapacityQueue({
                     variant="outline"
                     size="xs"
                     onClick={() => onPick(id)}
-                    aria-label={gt`Choose ${{ account: label }} · ${{ model }} · ${{ percent: usable }}% usable`}
+                    aria-label={gt`Choose ${{ account: label }} · ${{ model }} · ${{ pace: paceLabel }}`}
                   >
                     {model}
                   </Button>
@@ -196,7 +210,7 @@ export function UsageCapacityQueue({
       <details className="border-t border-border/70 pb-1">
         <summary className="min-h-8 cursor-pointer rounded-sm py-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{gt`How capacity is ranked`}</summary>
         <div className="space-y-1 pb-2 text-muted-foreground">
-          <p>{gt`Accounts rank on usable weekly quota relative to the time left, adjusted for model cost and account size. Five-hour limits are not used in this ranking.`}</p>
+          <p>{gt`The green portion shows spare above weekly pace (or above Sonam’s reserve). Yan’s Codex is ranked by the full remaining allowance before its next planned deadline, not by how much to spend right now. Five-hour limits are not used in ranking.`}</p>
           <p>{gt`Sonam keeps her remaining weekly pace plus the larger of 30% of that pace or five points. Work that needs Yan’s account stays on Yan’s account.`}</p>
           {accounts.flatMap(({ id, label, capacity, duplicate }) =>
             capacity.plan && !duplicate

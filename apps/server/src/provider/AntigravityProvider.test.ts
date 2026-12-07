@@ -140,6 +140,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly enabled?: boolean;
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
+    readonly externalQuotaEnabled?: Effect.Effect<boolean>;
     readonly usageAccess?: Effect.Effect<boolean>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
@@ -158,6 +159,9 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
+      ...(options.externalQuotaEnabled
+        ? { externalQuotaEnabled: options.externalQuotaEnabled }
+        : {}),
       usageAccess: options.usageAccess ?? Effect.succeed(true),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
@@ -822,6 +826,32 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         );
         yield* harness.provider.snapshot.refresh;
         expect((yield* unsupported)?.usageLimits?.windows).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "uses the selected host CLI quota source without probing or requesting profile access",
+    () =>
+      Effect.gen(function* () {
+        const reads = yield* Ref.make(0);
+        const harness = yield* makeHarness({
+          externalQuotaEnabled: Effect.succeed(true),
+          usageAccess: Effect.succeed(false),
+          probeUsage: Ref.update(reads, (count) => count + 1).pipe(
+            Effect.as({ checkedAt: "2026-10-09T12:00:00.000Z", windows: [] }),
+          ),
+        });
+        yield* Deferred.succeed(harness.initialProbe, initializeResult);
+        const [published] = yield* harness.initialUpdate;
+        expect(published?.usageLimits).toMatchObject({
+          windows: [],
+          unavailable: { reason: "unsupported" },
+        });
+        yield* harness.provider.snapshot.refreshUsage!({ fresh: true });
+        expect(yield* Ref.get(reads)).toBe(0);
+        const limits = (yield* harness.provider.snapshot.getSnapshot).usageLimits;
+        expect(limits?.needsUsageAccess).toBeUndefined();
+        expect(limits?.unavailable?.message).toBeUndefined();
       }),
   );
 
