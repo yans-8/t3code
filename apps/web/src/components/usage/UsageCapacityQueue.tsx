@@ -9,7 +9,7 @@ import {
   capacityReason,
   capacityStatus,
 } from "./capacityCopy";
-import { type ExpiringApiCredit, UsageCapacityCalendar } from "./UsageCapacityCalendar";
+import { type ExpiringApiCredit, UsageCapacityActionPlan } from "./UsageCapacityActionPlan";
 
 interface QueueAccount {
   readonly id: string;
@@ -24,14 +24,12 @@ interface QueueAccount {
 export function UsageCapacityQueue({
   accounts,
   credits,
-  now,
   environmentLabel,
   presetPicker,
   onPick,
 }: {
   readonly accounts: readonly QueueAccount[];
   readonly credits: readonly ExpiringApiCredit[];
-  readonly now: number;
   readonly environmentLabel?: string | undefined;
   readonly presetPicker?: ReactNode;
   readonly onPick?: ((id: string) => void) | undefined;
@@ -202,10 +200,9 @@ export function UsageCapacityQueue({
           ))}
         </div>
       ) : null}
-      <UsageCapacityCalendar
+      <UsageCapacityActionPlan
         accounts={accounts.filter(({ duplicate, ready }) => !duplicate && ready)}
         credits={credits}
-        now={now}
       />
       <details className="border-t border-border/70 pb-1">
         <summary className="min-h-8 cursor-pointer rounded-sm py-2 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">{gt`How capacity is ranked`}</summary>

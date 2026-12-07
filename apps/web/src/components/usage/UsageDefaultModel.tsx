@@ -270,7 +270,6 @@ function DefaultModelControls({
             bankedCount: entry.snapshot.usageLimits?.resetCredits?.availableCount ?? 0,
           }))}
           credits={credits}
-          now={now}
           environmentLabel={environmentLabel}
           presetPicker={
             capacityPreset && slots.length > 1 ? (

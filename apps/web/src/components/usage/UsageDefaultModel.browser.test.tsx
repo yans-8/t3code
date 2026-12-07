@@ -582,15 +582,11 @@ it("displays the quota-ranked automatic default when no explicit default is save
     .element(screen.getByRole("button", { name: /^New-thread default/ }))
     .toHaveTextContent("Automatic");
   await expect.element(screen.getByText(/Yan’s Claude · Opus 5.5 · Medium/)).toBeVisible();
-  const calendar = screen.getByText("Capacity calendar", { exact: true });
-  await expect
-    .element(screen.getByText("Preserve natural refill", { exact: false }).first())
-    .not.toBeInTheDocument();
-  await calendar.click();
-  await expect.element(screen.getByText(/Preserve natural refill/).first()).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Action plan" })).toBeVisible();
+  await expect.element(screen.getByText(/No verified banked resets to redeem/)).toBeVisible();
 });
 
-it("keeps the December 6 reset sequence beside the queue and selects a model only when clicked", async () => {
+it("shows a simple action plan for the reset sequence and selects a model only when clicked", async () => {
   const observedAt = Date.parse("2026-12-06T07:11:45Z");
   const snapshot = (
     base: ServerProvider,
@@ -666,10 +662,12 @@ it("keeps the December 6 reset sequence beside the queue and selects a model onl
   await expect.element(queue.getByText("10% above pace", { exact: true })).toBeVisible();
   await expect.element(queue.getByText("64% protected", { exact: true })).toBeVisible();
   await expect.element(queue.getByText(/about \$34 projected unused/)).toBeVisible();
-  const early = queue.getByText(/Early target · redeem near empty/).first();
+  const early = queue.getByText(/Aim for Dec 11 if near empty/).first();
   await expect.element(early).toBeVisible();
-  await expect.element(queue.getByText(/Dec 11.*3:48 AM/)).toBeVisible();
-  await expect.element(queue.getByText(/Dec 12.*5:49 PM/)).toBeVisible();
+  await expect
+    .element(queue.getByText(/Wait for the scheduled resets before using banked resets/))
+    .toBeVisible();
+  await expect.element(queue.getByText(/Redeem before Dec 12.*5:49 PM/)).toBeVisible();
   await expect.element(queue.getByText(/Dec 26.*1:23 AM/)).toBeVisible();
   await queue.getByRole("button", { name: /Yan · Terra.*10% above pace/ }).click();
   await expect.element(screen.getByRole("button", { name: "Save default" })).toBeEnabled();
