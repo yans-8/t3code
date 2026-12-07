@@ -1358,10 +1358,10 @@ export function HomeScreen(props: HomeScreenProps) {
                   ? drag.lifted.source.folder.name
                   : drag.lifted.source.item.thread.title
               }
-              sections={drag.lifted.sections}
-              fromFolder={
-                drag.lifted.source.type === "v2-thread" && drag.lifted.source.folderId !== undefined
-              }
+              actions={drag.lifted.actions}
+              origin={drag.lifted.origin}
+              bounds={drag.lifted.bounds}
+
               bottomInset={iosBottomClearance}
               targetKeyStore={drag.targetKeyStore}
               fingerY={drag.fingerY}

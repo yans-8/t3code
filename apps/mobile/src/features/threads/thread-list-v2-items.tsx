@@ -47,12 +47,14 @@ import {
   use,
   useCallback,
   useMemo,
+  useLayoutEffect,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react";
 import { SidebarDensityContext } from "../layout/duo-sidebar-width";
 import {
+  ActionSheetIOS,
   Platform,
   Pressable,
   Text as RNText,
@@ -66,6 +68,7 @@ import type { ThreadListProvider } from "../../state/thread-list-environments";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
+import { RadialActionsContext } from "../home/ThreadListDrag";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { THREAD_TITLE_MARK_SIZE, ThreadTitleMark } from "../../components/ThreadTitleMark";
@@ -1923,6 +1926,82 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : null,
     [canOperateThread, gt, handleMenuAction, moveToFolderActions, snoozedRow, thread.title],
   );
+  const radialRegistryRef = use(RadialActionsContext);
+  const showActions = useCallback(
+    (actions: readonly MenuAction[], title: string) => {
+      const show = (items: readonly MenuAction[], heading: string) => {
+        const visible = items.filter((item) => !item.attributes?.hidden);
+        ActionSheetIOS.showActionSheetWithOptions(
+          {
+            title: heading,
+            options: [...visible.map((item) => item.title), gt`Cancel`],
+            cancelButtonIndex: visible.length,
+            disabledButtonIndices: visible.flatMap((item, index) =>
+              item.attributes?.disabled ? [index] : [],
+            ),
+            destructiveButtonIndex: visible.flatMap((item, index) =>
+              item.attributes?.destructive ? [index] : [],
+            ),
+          },
+          (index) => {
+            const item = visible[index];
+            if (!item || item.attributes?.disabled) return;
+            if (item.subactions?.length) show(item.subactions, item.title);
+            else if (item.id) handleMenuAction({ nativeEvent: { event: item.id } });
+          },
+        );
+      };
+      show(actions, title);
+    },
+    [gt, handleMenuAction],
+  );
+  const showMore = useCallback(
+    () => showActions(rowMenuActions, thread.title),
+    [showActions, rowMenuActions, thread.title],
+  );
+  const radialActions = useMemo(
+    () => [
+      ...(!snoozedRow && pinMenuItems.length
+        ? [
+            {
+              key: "pin",
+              label: pinMenuItems[0]!.title,
+              run: () => handleMenuAction({ nativeEvent: { event: pinMenuItems[0]!.id! } }),
+            },
+          ]
+        : []),
+      ...(canOperateThread && !snoozedRow
+        ? [
+            {
+              key: "move",
+              label: gt({ context: "verb, move a thread to a folder" })`Move`,
+              run: () => showActions(moveToFolderActions, gt`Move to folder`),
+            },
+          ]
+        : []),
+      { key: "rename", label: gt({ context: "verb, thread action" })`Rename`, run: handleRename },
+      { key: "more", label: gt`More`, run: showMore },
+    ],
+    [
+      canOperateThread,
+      gt,
+      handleMenuAction,
+      handleRename,
+      moveToFolderActions,
+      pinMenuItems,
+      showActions,
+      showMore,
+      snoozedRow,
+    ],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the mounted row actions for its native drag gesture, then unregister on unmount.
+  useLayoutEffect(() => {
+    if (!radialRegistryRef) return;
+    radialRegistryRef.current = radialActions;
+    return () => {
+      radialRegistryRef.current = [];
+    };
+  }, [radialRegistryRef, radialActions]);
   const leadingAction = useMemo(
     () =>
       PERSONAL_SHELL && canOperateThread
@@ -2035,6 +2114,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   // VoiceOver cannot focus buttons inside the accessible row.
   const rowAccessibilityActions = useMemo(
     () => [
+      ...(props.directDrag ? [{ name: "threadActions", label: gt`More` }] : []),
       ...(prBadgeLabel && !props.preview
         ? [{ name: "openPullRequests", label: prBadgeLabel }]
         : []),
@@ -2057,12 +2137,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       pendingSync,
       prBadgeLabel,
       props.preview,
+      props.directDrag,
       showsWoke,
     ],
   );
   const onRowAccessibilityAction: ComponentProps<typeof RowPressable>["onAccessibilityAction"] = ({
     nativeEvent,
   }) => {
+    if (nativeEvent.actionName === "threadActions") showMore();
     if (nativeEvent.actionName === "openPullRequests") handleOpenPullRequests();
     if (nativeEvent.actionName === "openIssues") handleOpenIssues();
     if (nativeEvent.actionName === "dismissWoke") handleAcknowledgeWoke();
@@ -2173,7 +2255,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   // The personal shell keeps its own row; elsewhere the row follows the customizable layout.
   const cardContent = PERSONAL_SHELL ? (
     <>
-      <View className="flex-row items-start gap-2">
+      <View className="min-w-0">
         {iconProject ? (
           <View className="justify-center" style={{ height: titleLineHeight }}>
             <ProjectFavicon
@@ -2187,27 +2269,147 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             />
           </View>
         ) : null}
-        {titleMark ? (
-          <View className="justify-center" style={{ height: titleLineHeight }}>
-            {titleMark}
-          </View>
-        ) : null}
-        {lineageMarker}
         <Text
           className={cn(
-            "flex-1 text-base",
+            "text-base",
             !recede && "font-t3-medium",
             selected
               ? selectedThreadRowColors.foregroundClassName
               : rowAppearance.foregroundClassName,
             isRegeneratingTitle && "opacity-55",
           )}
-          numberOfLines={narrow ? 1 : 2}
+          numberOfLines={2}
           onTextLayout={metrics.onTitleTextLayout}
         >
+          {titleMark ? <>{titleMark} </> : null}
           {displayTitle}
         </Text>
-        <View className="flex-row items-center gap-1.5" style={{ minHeight: titleLineHeight }}>
+      </View>
+      {props.searchMatch ? (
+        <View className="mt-1" style={{ paddingLeft: PERSONAL_SHELL ? 0 : titleTextInset }}>
+          <ThreadSearchMatchExcerpt
+            sidebar={sidebarPane}
+            match={props.searchMatch}
+            query={props.searchQuery ?? ""}
+            selected={selected}
+          />
+        </View>
+      ) : null}
+      <View className="mt-0.5 flex-row items-center gap-1.5">
+        {lineageMarker}
+        {showsError ? (
+          <Text
+            className={cn(
+              "flex-1 text-xs",
+              selected
+                ? selectedThreadRowColors.mutedForegroundClassName
+                : status === "limited"
+                  ? "text-warning-foreground"
+                  : "text-danger-foreground",
+            )}
+            numberOfLines={1}
+          >
+            {thread.runtime?.lastError}
+          </Text>
+        ) : props.environmentLabel ? (
+          <View className="min-w-0 flex-1 flex-row items-center gap-1">
+            {props.environmentMachine ? (
+              <EnvironmentMachineSymbol
+                kind={props.environmentMachine}
+                size={machineIconSize}
+                tintColorClassName={
+                  selected
+                    ? selectedThreadRowColors.mutedIconTintClassName
+                    : rowAppearance.tertiaryIconTintClassName
+                }
+              />
+            ) : null}
+            <Text
+              className={cn(
+                "shrink text-xs",
+                selected
+                  ? selectedThreadRowColors.mutedForegroundClassName
+                  : rowAppearance.tertiaryForegroundClassName,
+              )}
+              numberOfLines={1}
+            >
+              {props.environmentLabel}
+            </Text>
+          </View>
+        ) : (
+          <View className="flex-1" />
+        )}
+        {pr ? (
+          <Pressable
+            // Padding cancelled by negative margin grows the touch target into
+            // the row padding without moving the badge.
+            className="-m-2.5 flex-row items-center gap-1 p-2.5"
+            accessibilityRole="button"
+            accessibilityLabel={prBadgeLabel ?? undefined}
+            onPress={handleOpenPullRequests}
+            // Handle long-press so opening the iOS row menu cannot also open the PR on release.
+            onLongPress={() => undefined}
+            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+          >
+            <SymbolView
+              name={
+                pr.kind === "stack"
+                  ? PullRequestGlyph.stack
+                  : pr.state === null
+                    ? PullRequestGlyph.pullRequest
+                    : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
+              }
+              size={12}
+              tintColorClassName={
+                pr.state === null || pr.isDraft
+                  ? rowAppearance.mutedIconTintClassName
+                  : pr.state === "open"
+                    ? "accent-adaptive-emerald-600-400"
+                    : pr.state === "closed"
+                      ? "accent-adaptive-rose-600-400"
+                      : "accent-adaptive-violet-600-400"
+              }
+            />
+            <Text
+              accessibilityLabel={pr.accessibilityLabel}
+              className={cn("font-mono text-xs", pr.textClassName)}
+            >
+              {pr.label}
+            </Text>
+          </Pressable>
+        ) : null}
+        {hasMetaRow && providerInstance ? (
+          <View className="flex-row items-center">
+            <ProviderInstanceIcon
+              iconUrl={providerIconUrl}
+              provider={providerInstance.driverKind}
+              size={14}
+              displayName={providerInstance.displayName}
+              accentColor={providerInstance.accentColor}
+              showBadge={providerInstance.showBadge}
+              surfaceColor={rowAppearance.providerIconSurfaceColor}
+            />
+            {providerNameLabel ? (
+              <Text
+                className={cn(
+                  "ml-1.5 text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+                )}
+                ellipsizeMode="middle"
+                numberOfLines={1}
+                style={{ maxWidth: 85 }}
+              >
+                {providerNameLabel}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        <View
+          className="flex-row items-center gap-1.5"
+          style={{ minHeight: metrics.metadataLineHeight }}
+        >
           {!hasMetaRow && providerInstance ? (
             <ProviderInstanceIcon
               iconUrl={providerIconUrl}
@@ -2324,129 +2526,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           {pinIndicator}
         </View>
       </View>
-      {props.searchMatch ? (
-        <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
-          <ThreadSearchMatchExcerpt
-            sidebar={sidebarPane}
-            match={props.searchMatch}
-            query={props.searchQuery ?? ""}
-            selected={selected}
-          />
-        </View>
-      ) : null}
-      {hasMetaRow ? (
-        <View className="mt-1 flex-row items-center gap-2" style={{ paddingLeft: titleTextInset }}>
-          {showsError ? (
-            <Text
-              className={cn(
-                "flex-1 text-xs",
-                selected
-                  ? selectedThreadRowColors.mutedForegroundClassName
-                  : status === "limited"
-                    ? "text-warning-foreground"
-                    : "text-danger-foreground",
-              )}
-              numberOfLines={1}
-            >
-              {thread.runtime?.lastError}
-            </Text>
-          ) : props.environmentLabel ? (
-            <View className="min-w-0 flex-1 flex-row items-center gap-1">
-              {props.environmentMachine ? (
-                <EnvironmentMachineSymbol
-                  kind={props.environmentMachine}
-                  size={machineIconSize}
-                  tintColorClassName={
-                    selected
-                      ? selectedThreadRowColors.mutedIconTintClassName
-                      : rowAppearance.tertiaryIconTintClassName
-                  }
-                />
-              ) : null}
-              <Text
-                className={cn(
-                  "shrink text-xs",
-                  selected
-                    ? selectedThreadRowColors.mutedForegroundClassName
-                    : rowAppearance.tertiaryForegroundClassName,
-                )}
-                numberOfLines={1}
-              >
-                {props.environmentLabel}
-              </Text>
-            </View>
-          ) : (
-            <View className="flex-1" />
-          )}
-          {pr ? (
-            <Pressable
-              // Padding cancelled by negative margin grows the touch target into
-              // the row padding without moving the badge.
-              className="-m-2.5 flex-row items-center gap-1 p-2.5"
-              accessibilityRole="button"
-              accessibilityLabel={prBadgeLabel ?? undefined}
-              onPress={handleOpenPullRequests}
-              // Handle long-press so opening the iOS row menu cannot also open the PR on release.
-              onLongPress={() => undefined}
-              style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-            >
-              <SymbolView
-                name={
-                  pr.kind === "stack"
-                    ? PullRequestGlyph.stack
-                    : pr.state === null
-                      ? PullRequestGlyph.pullRequest
-                      : pullRequestStatus({ state: pr.state, isDraft: pr.isDraft }).icon
-                }
-                size={12}
-                tintColorClassName={
-                  pr.state === null || pr.isDraft
-                    ? rowAppearance.mutedIconTintClassName
-                    : pr.state === "open"
-                      ? "accent-adaptive-emerald-600-400"
-                      : pr.state === "closed"
-                        ? "accent-adaptive-rose-600-400"
-                        : "accent-adaptive-violet-600-400"
-                }
-              />
-              <Text
-                accessibilityLabel={pr.accessibilityLabel}
-                className={cn("font-mono text-xs", pr.textClassName)}
-              >
-                {pr.label}
-              </Text>
-            </Pressable>
-          ) : null}
-          {providerInstance ? (
-            <View className="flex-row items-center">
-              <ProviderInstanceIcon
-                iconUrl={providerIconUrl}
-                provider={providerInstance.driverKind}
-                size={14}
-                displayName={providerInstance.displayName}
-                accentColor={providerInstance.accentColor}
-                showBadge={providerInstance.showBadge}
-                surfaceColor={rowAppearance.providerIconSurfaceColor}
-              />
-              {providerNameLabel ? (
-                <Text
-                  className={cn(
-                    "ml-1.5 text-xs",
-                    selected
-                      ? selectedThreadRowColors.mutedForegroundClassName
-                      : rowAppearance.tertiaryForegroundClassName,
-                  )}
-                  ellipsizeMode="middle"
-                  numberOfLines={1}
-                  style={{ maxWidth: 140 }}
-                >
-                  {providerNameLabel}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
     </>
   ) : (
     <ThreadRowLines
@@ -2529,6 +2608,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     Boolean(firstIssue) && !rowLayout.hidden.some((token) => token.id === "issues");
   const slimAccessibilityActions = useMemo(
     () => [
+      ...(props.directDrag ? [{ name: "threadActions", label: gt`More` }] : []),
       ...(showsSlimIssues && issueBadgeLabel && !props.preview
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
@@ -2548,6 +2628,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       leadingAction,
       pendingSync,
       props.preview,
+      props.directDrag,
       showsSlimIssues,
       showsWoke,
     ],
@@ -2572,8 +2653,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         }}
         style={
           sidebarPane && inFolder
-            ? [rowAppearance.cardStyle, { paddingLeft: 20 }]
-            : rowAppearance.cardStyle
+            ? [
+                rowAppearance.cardStyle,
+                { paddingLeft: 16, ...(PERSONAL_SHELL ? { paddingVertical: 6 } : {}) },
+              ]
+            : [
+                rowAppearance.cardStyle,
+                PERSONAL_SHELL && sidebarPane ? { paddingVertical: 6 } : undefined,
+              ]
         }
       >
         {sidebarPane ? (
@@ -2588,7 +2675,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               className={cn(
                 THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
                 inFolder && "pl-7",
-                props.directDrag && "pr-1",
+                PERSONAL_SHELL && "px-3 py-1.5",
               )}
             >
               {fadedCardContent}
@@ -2623,7 +2710,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             "min-h-[44px] flex-row items-center gap-2 py-2",
             sidebarPane && "px-3",
             inFolder && (sidebarPane ? "pl-5" : "pl-7"),
-            props.directDrag && !sidebarPane && "pr-1",
+            PERSONAL_SHELL && "px-3 py-1.5",
           )}
         >
           {folderAccentBar}
@@ -2640,7 +2727,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               />
             </View>
           ) : null}
-          {titleMark}
           {lineageMarker}
           <View className="min-w-0 flex-1">
             <Text
@@ -2654,9 +2740,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                     : rowAppearance.mutedForegroundClassName,
                 (isRegeneratingTitle || (inFolder && fadeCard)) && "opacity-55",
               )}
-              numberOfLines={1}
-              ellipsizeMode={PERSONAL_SHELL ? "middle" : "tail"}
+              numberOfLines={PERSONAL_SHELL ? 2 : 1}
+              ellipsizeMode="tail"
             >
+              {titleMark ? <>{titleMark} </> : null}
               {displayTitle}
             </Text>
             {!inFolder && providerNameLabel ? (
@@ -2771,7 +2858,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         dormant={dormant}
         threadKey={`${thread.environmentId}:${thread.id}`}
         backgroundColor={rowAppearance.swipeBackgroundColor}
-        compactActions={variant !== "card"}
+        compactActions={PERSONAL_SHELL || variant !== "card"}
         containerStyle={rowAppearance.swipeContainerStyle}
         enableTrackpadSwipe
         fullSwipeAction="primary"
@@ -2790,27 +2877,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       >
         {(close) =>
           props.directDrag ? (
-            <View>
-              <View className="flex-row items-center">
-                <View className="min-w-0 flex-1">{rowContent(close, true)}</View>
-                <Menu actions={menuActions} onPressAction={handleMenuAction}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt`Actions for ${{ title: thread.title }}`}
-                    className="min-h-11 w-10 self-stretch items-center justify-center pr-2"
-                  >
-                    <SymbolView
-                      name="ellipsis"
-                      size={17}
-                      tintColorClassName={rowAppearance.mutedIconTintClassName}
-                    />
-                  </Pressable>
-                </Menu>
-              </View>
-              {showsCardDivider ? (
-                <View className={cn("h-px bg-border-subtle", inFolder ? "ml-7" : "ml-5")} />
-              ) : null}
-            </View>
+            rowContent(close)
           ) : (
             <Menu
               accessibilityLabel={rowAccessibilityLabel}

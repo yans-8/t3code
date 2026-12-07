@@ -1,7 +1,7 @@
 import type { LegendListRef } from "@legendapp/list/react-native";
 import * as Haptics from "../../lib/appHaptics";
-import { msg, useMessages, type Msg } from "gt-react-native";
 import {
+  createContext,
   useEffect,
   useMemo,
   useRef,
@@ -28,8 +28,9 @@ import type {
   HomeThreadListItem,
   ThreadListFolderListItem,
 } from "../personal/folders/threadListFolders";
-import { PERSONAL_SHELL } from "../personal/personal-shell";
 import type { ThreadDragSection } from "../threads/threadOrder";
+
+import { radialTargets, hitRadialAction, type Point, type Bounds } from "./threadRadialGeometry";
 
 export type ThreadListDragSource = Extract<HomeThreadListItem, { type: "v2-thread" }>;
 type DragSource = ThreadListDragSource | ThreadListFolderListItem;
@@ -40,35 +41,35 @@ export type ThreadListDrop = {
   placement: "before" | "after";
 };
 
-const DOCK_SECTIONS: readonly ThreadListDockSection[] = PERSONAL_SHELL
-  ? ["pinned", "active", "snoozed", "archive"]
-  : ["pinned", "active", "snoozed", "settled"];
+export type RadialAction = { key: string; label: string; run: () => void };
+export const RadialActionsContext = createContext<{
+  current: readonly RadialAction[];
+} | null>(null);
 
-const sectionLabels: Record<ThreadListDockSection, string | Msg> = {
-  pinned: msg({ context: "thread list section" })`Pinned`,
-  active: msg({ context: "thread list section" })`Active`,
-  snoozed: msg({ context: "thread list section" })`Snoozed`,
-  settled: msg({ context: "thread list section" })`Settled`,
-  archive: msg({ context: "verb, thread action" })`Archive`,
-};
-
-const REMOVE_FROM_FOLDER_LABEL = msg("Remove from folder");
-
-const STRIP_HEIGHT = 44;
-const STRIP_MARGIN = 12;
 const EDGE = 64;
 const LIFT_SPRING = { damping: 20, stiffness: 320, mass: 0.7 };
 
-type Point = { x: number; y: number };
-type Bounds = Point & { width: number; height: number };
 type Target = { drop: ThreadListDrop; top: number; height: number; key: string };
 type Drag = {
   source: DragSource;
   origin: Point;
   point: Point;
   bounds?: Bounds;
-  sections: ThreadListDockSection[];
+  actions: readonly RadialAction[];
+  insets: { top: number; bottom: number };
 };
+
+function radialTarget(current: Drag): RadialAction | null {
+  return current.bounds
+    ? hitRadialAction(
+        current.origin,
+        current.point,
+        current.bounds,
+        current.actions,
+        current.insets,
+      )
+    : null;
+}
 
 export interface TargetKeyStore {
   readonly get: () => string | null;
@@ -186,6 +187,12 @@ export function useThreadListDrag(input: {
     if (!input.enabled || !bounds || !list) return null;
     const x = current.point.x - bounds.x;
     const y = current.point.y - bounds.y;
+    if (radialTarget(current)) return null;
+    if (
+      current.actions.length &&
+      Math.hypot(current.point.x - current.origin.x, current.point.y - current.origin.y) < 112
+    )
+      return null;
     if (
       x < 0 ||
       x >= bounds.width ||
@@ -209,21 +216,6 @@ export function useThreadListDrag(input: {
     )
       return null;
 
-    if (source.type === "v2-thread" && current.sections.length > 0) {
-      const stripTop = bounds.height - input.bottomInset - STRIP_HEIGHT;
-      if (y >= stripTop) {
-        if (y >= stripTop + STRIP_HEIGHT || x < STRIP_MARGIN || x >= bounds.width - STRIP_MARGIN)
-          return null;
-        const segmentWidth = (bounds.width - 2 * STRIP_MARGIN) / current.sections.length;
-        const section = current.sections[Math.floor((x - STRIP_MARGIN) / segmentWidth)];
-        if (!section) return null;
-        const drop: ThreadListDrop = { section, placement: "before" };
-        return input.canDrop(source, drop)
-          ? { drop, key: section, top: stripTop, height: STRIP_HEIGHT }
-          : null;
-      }
-    }
-
     const contentY = y + list.scroll - headerHeight.current;
     for (let index = Math.max(0, list.startBuffered); index <= list.endBuffered; index++) {
       const row: HomeThreadListItem | undefined = list.data[index];
@@ -233,6 +225,13 @@ export function useThreadListDrag(input: {
       if (!(contentY >= top && contentY < top + height)) continue;
       const section = rowSection(row);
       if (row.key === source.key || !section) return null;
+      if (
+        current.actions.length &&
+        section !== "folder" &&
+        section !== "active" &&
+        section !== "pinned"
+      )
+        return null;
       const placement = contentY < top + height / 2 ? "before" : "after";
       const drop = { section, row, placement } as const;
       const canDrop =
@@ -249,7 +248,7 @@ export function useThreadListDrag(input: {
   const paint = (current: Drag) => {
     if (!current.bounds) return;
     const target = resolveTarget(current);
-    const key = target?.key ?? null;
+    const key = radialTarget(current)?.key ?? target?.key ?? null;
     publishTargetKey(key);
 
     let insertion = false;
@@ -266,7 +265,7 @@ export function useThreadListDrag(input: {
       ? insertion
         ? `${target.key}:${target.drop.placement}`
         : target.key
-      : null;
+      : key;
     if (signature !== lastTargetSignature.current) {
       lastTargetSignature.current = signature;
       if (signature !== null) void Haptics.selectionAsync();
@@ -285,17 +284,24 @@ export function useThreadListDrag(input: {
   };
 
   const edgeSpeed = (current: Drag) => {
-    if (!current.bounds || !input.enabled) return 0;
+    if (
+      !current.bounds ||
+      !input.enabled ||
+      radialTarget(current) ||
+      (current.actions.length &&
+        Math.hypot(current.point.x - current.origin.x, current.point.y - current.origin.y) < 112)
+    )
+      return 0;
     const { x, y, width, height } = current.bounds;
     if (current.point.x < x || current.point.x > x + width) return 0;
-    const stripOffset = current.sections.length > 0 ? STRIP_HEIGHT : 0;
+
     const top = current.point.y - y - input.topInset;
-    const bottom = y + height - input.bottomInset - stripOffset - current.point.y;
+    const bottom = y + height - input.bottomInset - current.point.y;
     if (top < EDGE) {
       const n = top <= 0 ? 1 : (EDGE - top) / EDGE;
       return -(n * n);
     }
-    if (bottom < EDGE && (bottom >= 0 || current.sections.length === 0)) {
+    if (bottom < EDGE && (bottom >= 0 || current.actions.length === 0)) {
       const n = bottom <= 0 ? 1 : (EDGE - bottom) / EDGE;
       return n * n;
     }
@@ -326,47 +332,44 @@ export function useThreadListDrag(input: {
     frame.current = requestAnimationFrame(tick);
   };
 
-  const start = useStableCallback((source: DragSource, point: Point) => {
-    if (drag.current || saving.current || !input.enabled) return;
-    const sections =
-      source.type === "personal-folder"
-        ? []
-        : DOCK_SECTIONS.filter((section) =>
-            input.canDrop(source, { section, placement: "before" }),
-          );
-    const cached = cachedBounds.current;
-    const current: Drag = {
-      source,
-      origin: point,
-      point,
-      ...(cached ? { bounds: cached } : {}),
-      sections,
-    };
-    drag.current = current;
-    let didActivate = false;
-    const activate = (bounds: Bounds) => {
-      current.bounds = bounds;
-      viewportY.set(bounds.y);
-      if (!didActivate) {
-        didActivate = true;
-        input.onLift();
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        paint(current);
-        setLifted(current);
-      } else {
-        paint(current);
-      }
-      if (current.point !== current.origin) scrollEdge(current);
-    };
-    if (cached) activate(cached);
-    viewport.current?.measureInWindow((x, y, width, height) => {
-      if (width <= 0 || height <= 0) return;
-      const measured = { x, y, width, height };
-      cachedBounds.current = measured;
-      if (drag.current !== current) return;
-      activate(measured);
-    });
-  });
+  const start = useStableCallback(
+    (source: DragSource, point: Point, actions: readonly RadialAction[] = []) => {
+      if (drag.current || saving.current || !input.enabled) return;
+      const cached = cachedBounds.current;
+      const current: Drag = {
+        source,
+        origin: point,
+        point,
+        ...(cached ? { bounds: cached } : {}),
+        actions,
+        insets: { top: input.topInset, bottom: input.bottomInset },
+      };
+      drag.current = current;
+      let didActivate = false;
+      const activate = (bounds: Bounds) => {
+        current.bounds = bounds;
+        viewportY.set(bounds.y);
+        if (!didActivate) {
+          didActivate = true;
+          input.onLift();
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          paint(current);
+          setLifted(current);
+        } else {
+          paint(current);
+        }
+        if (current.point !== current.origin) scrollEdge(current);
+      };
+      if (cached) activate(cached);
+      viewport.current?.measureInWindow((x, y, width, height) => {
+        if (width <= 0 || height <= 0) return;
+        const measured = { x, y, width, height };
+        cachedBounds.current = measured;
+        if (drag.current !== current) return;
+        activate(measured);
+      });
+    },
+  );
 
   const refresh = useStableCallback(() => {
     if (!drag.current || hitTestFrame.current !== null) return;
@@ -388,14 +391,18 @@ export function useThreadListDrag(input: {
     const current = drag.current;
     if (current?.source.key !== key) return;
     current.point = point;
-    const target = canceled ? null : resolveTarget(current);
+    const action = canceled || !input.enabled ? null : radialTarget(current);
+    const target = canceled || action ? null : resolveTarget(current);
     drag.current = null;
     cancelFrame();
     setLifted(null);
     lastTargetSignature.current = null;
     publishTargetKey(null);
     outlineVisible.set(false);
-    if (target) {
+    if (action) {
+      void Haptics.selectionAsync();
+      action.run();
+    } else if (target) {
       const { source } = current;
       const { drop } = target;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Soft);
@@ -436,13 +443,16 @@ export function ThreadListDragRow(props: {
   scrollGesture: NativeGesture;
   lifted: boolean;
   fingerY: SharedValue<number>;
-  onStart: (item: DragSource, point: Point) => void;
+  onStart: (item: DragSource, point: Point, actions: readonly RadialAction[]) => void;
   onUpdate: (key: string, point: Point) => void;
   onFinish: (key: string, point: Point, canceled: boolean) => void;
   children: ReactNode;
 }) {
   const { fingerY, onStart, onUpdate, onFinish, item } = props;
-  const start = useStableCallback((x: number, y: number) => onStart(item, { x, y }));
+  const actions = useRef<readonly RadialAction[]>([]);
+  const start = useStableCallback((x: number, y: number) =>
+    onStart(item, { x, y }, actions.current),
+  );
   const update = useStableCallback((x: number, y: number) => onUpdate(item.key, { x, y }));
   const finish = useStableCallback((x: number, y: number, canceled: boolean) =>
     onFinish(item.key, { x, y }, canceled),
@@ -469,7 +479,9 @@ export function ThreadListDragRow(props: {
   return (
     <GestureDetector gesture={gesture}>
       <View collapsable={false} style={{ opacity: props.lifted ? 0.25 : 1 }}>
-        {props.children}
+        <RadialActionsContext.Provider value={actions}>
+          {props.children}
+        </RadialActionsContext.Provider>
       </View>
     </GestureDetector>
   );
@@ -477,16 +489,16 @@ export function ThreadListDragRow(props: {
 
 export function ThreadListDragOverlay(props: {
   title: string;
-  sections: readonly ThreadListDockSection[];
-  fromFolder?: boolean;
+  actions: readonly RadialAction[];
   bottomInset: number;
   targetKeyStore: TargetKeyStore;
   fingerY: SharedValue<number>;
   viewportY: SharedValue<number>;
   topInset: number;
   outline: DragOutlineSharedValues;
+  origin: Point;
+  bounds?: Bounds;
 }) {
-  const m = useMessages();
   const targetKey = useSyncExternalStore(props.targetKeyStore.subscribe, props.targetKeyStore.get);
   const { fingerY, viewportY, topInset, outline } = props;
   const liftScale = useSharedValue(1);
@@ -526,57 +538,56 @@ export function ThreadListDragOverlay(props: {
         className="absolute left-3 right-3 top-0 h-0.5 rounded-full bg-primary"
         style={insertionStyle}
       />
-      {props.sections.length ? (
-        <View
-          className="absolute flex-row rounded-xl border border-border bg-screen"
-          style={{
-            left: STRIP_MARGIN,
-            right: STRIP_MARGIN,
+      {props.bounds && props.actions.length
+        ? radialTargets(props.origin, props.bounds, props.actions, {
+            top: props.topInset,
             bottom: props.bottomInset,
-            height: STRIP_HEIGHT,
-          }}
-        >
-          {props.sections.map((section) => (
+          }).map((target) => (
             <View
-              key={section}
+              key={target.action.key}
               className={cn(
-                "flex-1 items-center justify-center rounded-xl px-1",
-                targetKey === section && "bg-primary",
+                "absolute items-center justify-center rounded-xl border border-border bg-screen px-1",
+                targetKey === target.action.key && "bg-primary",
               )}
+              style={{
+                left: target.x - target.width / 2,
+                top: target.y - target.height / 2,
+                width: target.width,
+                height: target.height,
+              }}
             >
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 className={cn(
                   "text-xs font-t3-semibold",
-                  targetKey === section ? "text-primary-foreground" : "text-foreground",
+                  targetKey === target.action.key ? "text-primary-foreground" : "text-foreground",
                 )}
               >
-                {section === "active" && props.fromFolder
-                  ? m(REMOVE_FROM_FOLDER_LABEL)
-                  : m(sectionLabels[section])}
+                {target.action.label}
               </Text>
             </View>
-          ))}
-        </View>
+          ))
+        : null}
+      {props.actions.length === 0 ? (
+        <Animated.View
+          className="absolute left-6 right-6 top-0 min-h-11 justify-center rounded-xl border border-border bg-screen px-3"
+          style={[
+            previewStyle,
+            {
+              shadowColor: "#000",
+              shadowOpacity: 0.16,
+              shadowRadius: 14,
+              shadowOffset: { width: 0, height: 8 },
+              elevation: 8,
+            },
+          ]}
+        >
+          <Text numberOfLines={1} className="text-sm font-t3-medium">
+            {props.title}
+          </Text>
+        </Animated.View>
       ) : null}
-      <Animated.View
-        className="absolute left-6 right-6 top-0 min-h-11 justify-center rounded-xl border border-border bg-screen px-3"
-        style={[
-          previewStyle,
-          {
-            shadowColor: "#000",
-            shadowOpacity: 0.16,
-            shadowRadius: 14,
-            shadowOffset: { width: 0, height: 8 },
-            elevation: 8,
-          },
-        ]}
-      >
-        <Text numberOfLines={1} className="text-sm font-t3-medium">
-          {props.title}
-        </Text>
-      </Animated.View>
     </View>
   );
 }
