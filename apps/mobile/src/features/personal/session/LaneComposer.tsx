@@ -92,6 +92,7 @@ export function LaneComposer({
 
   const voiceInput = useVoiceInputController({
     ownerKey: draftKey,
+    prewarmOnFocus: PERSONAL_SHELL,
     label: destination,
     readDraftMessage: () => getComposerDraftSnapshot(draftKey).text,
     selection,

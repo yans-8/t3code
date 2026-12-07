@@ -4,9 +4,21 @@ import { expect, it, vi } from "vite-plus/test";
 vi.mock("../threads/personal/readAloudPlayer", () => ({ stopReading: vi.fn() }));
 import { stopReading } from "../threads/personal/readAloudPlayer";
 
+const lifecycle = vi.hoisted(() => ({
+  state: "active",
+  listeners: new Set<(state: string) => void>(),
+}));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
-  AppState: { addEventListener: () => ({ remove() {} }) },
+  AppState: {
+    get currentState() {
+      return lifecycle.state;
+    },
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      lifecycle.listeners.add(listener);
+      return { remove: () => lifecycle.listeners.delete(listener) };
+    },
+  },
 }));
 vi.mock("react-native-reanimated", () => ({ makeMutable: () => ({ set() {} }) }));
 vi.mock("../showcase/nativeShowcaseScene", () => ({ getNativeShowcaseScene: () => null }));
@@ -179,6 +191,7 @@ it("keeps an opted-in Bluetooth session warm between dictations and releases it 
     },
   });
   const { session } = registry.get(voiceInputAtom);
+  session.setOwnerFocused("draft", true, true);
   const start = () =>
     session.start(createVoiceInputTarget("draft", () => "", vi.fn(), { start: 0, end: 0 }));
   try {
@@ -203,5 +216,80 @@ it("keeps an opted-in Bluetooth session warm between dictations and releases it 
       isReady: () => false,
       stop: async () => {},
     });
+  }
+});
+
+it("prewarms only a focused conversation, releases on blur and app switch, and reopens on return", async () => {
+  const registry = AtomRegistry.make();
+  const preferences = mobilePreferencesAtom as Atom.Writable<
+    AsyncResult.AsyncResult<{
+      warmBluetoothDictation: boolean;
+      microphones: ReadonlyArray<MicrophoneEntry>;
+    }>,
+    AsyncResult.AsyncResult<{
+      warmBluetoothDictation: boolean;
+      microphones: ReadonlyArray<MicrophoneEntry>;
+    }>
+  >;
+  let ready = false;
+  const mode = vi.mocked(setAudioModeAsync);
+  mode.mockClear();
+  const prewarm = vi.fn(async () => {
+    ready = true;
+    return true;
+  });
+  const stop = vi.fn(async () => {
+    ready = false;
+  });
+  registerWarmBluetoothController({
+    setEnabled: async (enabled) => {
+      if (!enabled) ready = false;
+    },
+    isReady: () => ready,
+    stop,
+    canPrewarm: () => true,
+    prewarm,
+  });
+  lifecycle.state = "active";
+  registry.set(
+    preferences,
+    AsyncResult.success({
+      warmBluetoothDictation: true,
+      microphones: [{ kind: "bluetooth" }, { kind: "builtIn" }],
+    }),
+  );
+  const { session } = registry.get(voiceInputAtom);
+  function changeAppState(state: string) {
+    lifecycle.state = state;
+    for (const listener of lifecycle.listeners) listener(state);
+  }
+  try {
+    session.setOwnerFocused("new-task", true);
+    await Promise.resolve();
+    expect(prewarm).not.toHaveBeenCalled();
+    session.setOwnerFocused("thread", true, true);
+    await vi.waitFor(() => expect(ready).toBe(true));
+    expect(prewarm).toHaveBeenCalledTimes(1);
+    expect(session.controller.currentState.phase).toBe("idle");
+    session.setOwnerFocused("thread", false);
+    await vi.waitFor(() => expect(mode).toHaveBeenCalledWith({ allowsRecording: false }));
+    expect(ready).toBe(false);
+    session.setOwnerFocused("thread", true, true);
+    await vi.waitFor(() => expect(prewarm).toHaveBeenCalledTimes(2));
+    changeAppState("inactive");
+    await vi.waitFor(() => expect(ready).toBe(false));
+    expect(stop).toHaveBeenCalled();
+    changeAppState("active");
+    await vi.waitFor(() => expect(prewarm).toHaveBeenCalledTimes(3));
+    session.setOwnerFocused("thread", false);
+    await vi.waitFor(() => expect(ready).toBe(false));
+  } finally {
+    registry.dispose();
+    registerWarmBluetoothController({
+      setEnabled: async () => {},
+      isReady: () => false,
+      stop: async () => {},
+    });
+    lifecycle.state = "active";
   }
 });

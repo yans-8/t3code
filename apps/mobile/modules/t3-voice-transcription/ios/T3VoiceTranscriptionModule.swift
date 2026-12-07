@@ -13,6 +13,8 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private var warmEnabled = false
   @MainActor private var captureHapticsBefore: Bool?
   @MainActor private var warmObservers: [NSObjectProtocol] = []
+  @MainActor private var warmGeneration = 0
+  @MainActor private var pendingWarmTask: Task<Bool, Never>?
   private let warmReady = OSAllocatedUnfairLock<Bool>(initialState: false)
   private let liveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
   private static let captionCaptureId = -1
@@ -50,13 +52,16 @@ public class T3VoiceTranscriptionModule: Module {
 
   @available(iOS 26, *)
   @MainActor private func dropWarmQueue(notify: Bool = true, nativeTakeover: Bool = false) {
+    warmGeneration += 1
     clearWarmObservers()
     let queue = warmQueue as? LivePCMInputQueue
     warmQueue = nil
     warmReady.withLock { $0 = false }
     queue?.stop()
     if queue != nil { restoreCaptureHaptics() }
-    if queue != nil && notify { sendEvent("warmBluetoothLost", ["nativeTakeover": nativeTakeover]) }
+    if notify && (queue != nil || (nativeTakeover && pendingWarmTask != nil)) {
+      sendEvent("warmBluetoothLost", ["nativeTakeover": nativeTakeover])
+    }
   }
 
   @available(iOS 26, *)
@@ -87,6 +92,58 @@ public class T3VoiceTranscriptionModule: Module {
       },
     ]
     return true
+  }
+
+  @available(iOS 26, *)
+  @MainActor private func stopWarmAudio(nativeTakeover: Bool = false) async {
+    dropWarmQueue(nativeTakeover: nativeTakeover)
+    // Explicit playback or navigation waits for an in-flight hardware open to unwind.
+    _ = await pendingWarmTask?.value
+  }
+
+  @available(iOS 26, *)
+  @MainActor private func prewarmBluetoothAudio(preferredInputUid: String?) async -> Bool {
+    if warmQueue != nil { return true }
+    if let pendingWarmTask { return await pendingWarmTask.value }
+    guard warmEnabled, activeCapture == nil, UIApplication.shared.applicationState == .active,
+      AVAudioApplication.shared.recordPermission == .granted else { return false }
+    let generation = warmGeneration
+    let task = Task { @MainActor [weak self] () -> Bool in
+      guard let self else { return false }
+      let observer = NotificationCenter.default.addObserver(
+        forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        MainActor.assumeIsolated { self?.warmGeneration += 1 }
+      }
+      defer { NotificationCenter.default.removeObserver(observer) }
+      let capture = LiveAppleSpeechCapture(
+        id: -2, allowBluetoothRecording: true, preferredInputUid: preferredInputUid,
+        liveLevel: self.liveLevel, deactivatesAudio: false)
+      do {
+        guard let queue = try capture.makeIdleBluetoothQueue() else { return false }
+        // Hardware activation can take a second. Never block the conversation's UI.
+        try await Task.detached(priority: .userInitiated) {
+          do {
+            try queue.prepare()
+            try queue.start()
+          } catch {
+            queue.stop()
+            throw error
+          }
+        }.value
+        guard self.warmGeneration == generation, self.warmEnabled,
+          self.activeCapture == nil, UIApplication.shared.applicationState == .active,
+          self.retainWarmQueue(queue) else {
+          queue.stop()
+          return false
+        }
+        return true
+      } catch { return false }
+    }
+    pendingWarmTask = task
+    let result = await task.value
+    pendingWarmTask = nil
+    return result
   }
 
   @available(iOS 26, *)
@@ -220,6 +277,8 @@ public class T3VoiceTranscriptionModule: Module {
   ) async throws {
     let supported = try await AppleSpeechEngine.prepare(locale.identifier(.bcp47))
     try Task.checkCancellation()
+    await stopWarmAudio(nativeTakeover: true)
+    try Task.checkCancellation()
     try await beginCapture(
       id: Self.captionCaptureId,
       locale: supported,
@@ -247,17 +306,30 @@ public class T3VoiceTranscriptionModule: Module {
 
     Function("hasWarmBluetoothAudio") { self.warmReady.withLock { $0 } }
 
+    Function("canPrewarmBluetoothAudio") {
+      guard #available(iOS 26, *) else { return false }
+      let session = AVAudioSession.sharedInstance()
+      // Do not prompt for permission or interrupt outside media merely by opening a chat.
+      return AVAudioApplication.shared.recordPermission == .granted && !session.isOtherAudioPlaying &&
+        session.currentRoute.outputs.contains { port in
+          port.portType == .bluetoothA2DP || port.portType == .bluetoothHFP || port.portType == .bluetoothLE
+        }
+    }
+
+    AsyncFunction("prewarmBluetoothAudio") { (preferredInputUid: String?) async -> Bool in
+      guard #available(iOS 26, *) else { return false }
+      return await self.prewarmBluetoothAudio(preferredInputUid: preferredInputUid)
+    }
+
     AsyncFunction("setWarmBluetoothEnabled") { (enabled: Bool) async in
       if #available(iOS 26, *) {
-        await MainActor.run {
-          self.warmEnabled = enabled
-          if !enabled { self.dropWarmQueue() }
-        }
+        await MainActor.run { self.warmEnabled = enabled }
+        if !enabled { await self.stopWarmAudio() }
       }
     }
 
     AsyncFunction("stopWarmBluetoothAudio") { () async in
-      if #available(iOS 26, *) { await self.dropWarmQueue() }
+      if #available(iOS 26, *) { await self.stopWarmAudio() }
     }
 
     Function("getLiveSpeechLevel") { () -> Double? in
@@ -651,13 +723,13 @@ private final class LivePCMInputQueue: @unchecked Sendable {
   private let callbacks = DispatchQueue(label: "com.t3.voice.pcm-input", qos: .userInitiated)
   private var queue: AudioQueueRef?
 
-  init(sampleRate: Double, bridge: LiveAudioTapBridge) throws {
+  init(sampleRate: Double, bridge: LiveAudioTapBridge?) throws {
     guard sampleRate > 0,
       let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate,
         channels: 1, interleaved: true)
     else { throw CocoaError(.featureUnsupported) }
     self.format = format
-    target.withLock { $0 = Target(bridge: bridge, sampleFloor: nil, hostFloor: nil) }
+    if let bridge { target.withLock { $0 = Target(bridge: bridge, sampleFloor: nil, hostFloor: nil) } }
   }
 
   // A new utterance may only contain samples captured after this attach boundary.
@@ -840,6 +912,13 @@ private final class LiveAppleSpeechCapture {
     startupTiming["inputIsBluetooth"] = session.currentRoute.inputs.first?.portType == .bluetoothHFP ? 1 : 0
     startupTiming["sampleRate"] = session.sampleRate
     startupTiming["ioBufferMs"] = session.ioBufferDuration * 1000
+  }
+
+  func makeIdleBluetoothQueue() throws -> LivePCMInputQueue? {
+    try configureAudioSession()
+    let session = AVAudioSession.sharedInstance()
+    guard session.currentRoute.inputs.first?.portType == .bluetoothHFP else { return nil }
+    return try LivePCMInputQueue(sampleRate: session.sampleRate, bridge: nil)
   }
 
   private func recordActiveRoute() {

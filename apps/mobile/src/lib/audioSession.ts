@@ -75,6 +75,14 @@ export function isAudioSessionOwner(token: AudioSessionToken): boolean {
   return owner === token && !token.released;
 }
 
+/** Idle warm-up must not interrupt existing playback or active recording. */
+export function tryAcquireWarmAudioSession(cleanup: () => Promise<void>): AudioSessionToken | null {
+  if (owner && !owner.released) return null;
+  const token = acquireAudioSession("recording");
+  token.warmCleanup = cleanup;
+  return token;
+}
+
 export function markWarmAudioSession(
   token: AudioSessionToken,
   cleanup: () => Promise<void>,

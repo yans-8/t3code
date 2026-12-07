@@ -40,6 +40,8 @@ interface AppleSpeechModule {
   };
   getLiveSpeechLevel?: () => number | null;
   hasWarmBluetoothAudio?: () => boolean;
+  canPrewarmBluetoothAudio?: () => boolean;
+  prewarmBluetoothAudio?: (preferredInputUid: string | null) => Promise<boolean>;
   setWarmBluetoothEnabled?: (enabled: boolean) => Promise<void>;
   stopWarmBluetoothAudio?: () => Promise<void>;
   getAvailableAudioInputs?: () => ReadonlyArray<AppleAudioInput>;
@@ -76,6 +78,8 @@ if (
     setEnabled: native.setWarmBluetoothEnabled.bind(native),
     isReady: native.hasWarmBluetoothAudio.bind(native),
     stop: native.stopWarmBluetoothAudio.bind(native),
+    canPrewarm: native.canPrewarmBluetoothAudio?.bind(native),
+    prewarm: native.prewarmBluetoothAudio?.bind(native),
   });
   native.addListener?.("warmBluetoothLost", (event) =>
     emitWarmBluetoothLoss(event.nativeTakeover === true),
