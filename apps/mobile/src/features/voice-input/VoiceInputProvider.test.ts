@@ -45,7 +45,11 @@ import type { MicrophoneEntry } from "../../lib/microphonePriority";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { localVoiceTranscriberAtom, voiceInputAtom } from "./VoiceInputProvider";
-import { getLiveSpeechAudioConfig } from "./appleSpeechLiveState";
+import {
+  getLiveSpeechAudioConfig,
+  registerWarmBluetoothController,
+  emitWarmBluetoothLoss,
+} from "./appleSpeechLiveState";
 import { createVoiceInputTarget } from "./voiceInputSession";
 
 it("uses the loaded microphone order when recording starts before preferences hydrate", async () => {
@@ -116,5 +120,88 @@ it("uses the loaded microphone order when recording starts before preferences hy
   } finally {
     await session.controller.cancel();
     registry.dispose();
+  }
+});
+
+it("keeps an opted-in Bluetooth session warm between dictations and releases it on native loss", async () => {
+  const registry = AtomRegistry.make();
+  const preferences = mobilePreferencesAtom as Atom.Writable<
+    AsyncResult.AsyncResult<{
+      warmBluetoothDictation: boolean;
+      microphones: ReadonlyArray<MicrophoneEntry>;
+    }>,
+    AsyncResult.AsyncResult<{
+      warmBluetoothDictation: boolean;
+      microphones: ReadonlyArray<MicrophoneEntry>;
+    }>
+  >;
+  let ready = false;
+  const mode = vi.mocked(setAudioModeAsync);
+  mode.mockClear();
+  const warmStop = vi.fn(async () => {
+    ready = false;
+  });
+  registerWarmBluetoothController({
+    setEnabled: async (enabled) => {
+      if (!enabled) ready = false;
+    },
+    isReady: () => ready,
+    stop: warmStop,
+  });
+  registry.set(
+    preferences,
+    AsyncResult.success({
+      warmBluetoothDictation: true,
+      microphones: [{ kind: "bluetooth" }, { kind: "builtIn" }],
+    }),
+  );
+  registry.set(localVoiceTranscriberAtom, {
+    prepare: async () => {
+      let finished = false;
+      return {
+        locale: "en-US",
+        transcribe: async () => "",
+        streaming: {
+          start: async () => {
+            ready = false;
+          },
+          finish: async () => {
+            finished = true;
+            ready = true;
+            return "test";
+          },
+          // The native transcriber's post-finish cancelCapture is a no-op.
+          cancelCapture: async () => {
+            if (!finished) ready = false;
+          },
+        },
+      };
+    },
+  });
+  const { session } = registry.get(voiceInputAtom);
+  const start = () =>
+    session.start(createVoiceInputTarget("draft", () => "", vi.fn(), { start: 0, end: 0 }));
+  try {
+    await start();
+    expect(session.controller.currentState.phase).toBe("recording");
+    await session.controller.stop();
+    expect(ready).toBe(true);
+    expect(mode).toHaveBeenCalledTimes(1);
+    await start();
+    expect(mode).toHaveBeenCalledTimes(1);
+    await session.controller.stop();
+    expect(ready).toBe(true);
+    ready = false;
+    emitWarmBluetoothLoss(false);
+    await vi.waitFor(() => expect(mode).toHaveBeenCalledWith({ allowsRecording: false }));
+    expect(warmStop).toHaveBeenCalled();
+  } finally {
+    await session.controller.cancel();
+    registry.dispose();
+    registerWarmBluetoothController({
+      setEnabled: async () => {},
+      isReady: () => false,
+      stop: async () => {},
+    });
   }
 });

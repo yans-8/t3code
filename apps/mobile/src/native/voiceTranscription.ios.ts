@@ -5,6 +5,8 @@ import { AppState, Settings } from "react-native";
 import { m } from "../i18n/messages";
 import {
   emitLiveSpeechError,
+  emitWarmBluetoothLoss,
+  registerWarmBluetoothController,
   getLiveSpeechAudioConfig,
   registerAvailableAppleInputsReader,
   registerLiveSpeechLevelReader,
@@ -28,11 +30,18 @@ interface AppleSpeechModule {
       listener: (value: { id: number; text: string }) => void,
     ): { remove(): void };
     (
+      event: "warmBluetoothLost",
+      listener: (value: { nativeTakeover?: boolean }) => void,
+    ): { remove(): void };
+    (
       event: "appleSpeechError",
       listener: (value: { id: number; code: string; message: string }) => void,
     ): { remove(): void };
   };
   getLiveSpeechLevel?: () => number | null;
+  hasWarmBluetoothAudio?: () => boolean;
+  setWarmBluetoothEnabled?: (enabled: boolean) => Promise<void>;
+  stopWarmBluetoothAudio?: () => Promise<void>;
   getAvailableAudioInputs?: () => ReadonlyArray<AppleAudioInput>;
   beginAppleLiveAudio?: (
     id: number,
@@ -57,6 +66,21 @@ const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 let captureId = 0;
 let invalidateCachedLocale: (() => void) | null = null;
 let appStateSubscribed = false;
+
+if (
+  native?.hasWarmBluetoothAudio &&
+  native.setWarmBluetoothEnabled &&
+  native.stopWarmBluetoothAudio
+) {
+  registerWarmBluetoothController({
+    setEnabled: native.setWarmBluetoothEnabled.bind(native),
+    isReady: native.hasWarmBluetoothAudio.bind(native),
+    stop: native.stopWarmBluetoothAudio.bind(native),
+  });
+  native.addListener?.("warmBluetoothLost", (event) =>
+    emitWarmBluetoothLoss(event.nativeTakeover === true),
+  );
+}
 
 if (native?.getLiveSpeechLevel) {
   const readLevel = native.getLiveSpeechLevel.bind(native);

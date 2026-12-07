@@ -5,6 +5,7 @@ type AudioSessionToken = {
   readonly onCancel?: () => void;
   readonly onRelease?: () => void;
   released: boolean;
+  warmCleanup?: () => Promise<void>;
 };
 
 let owner: AudioSessionToken | null = null;
@@ -47,22 +48,50 @@ export function acquireAudioSession(
   onRelease?: () => void,
 ) {
   const token: AudioSessionToken = { kind, onCancel, onRelease, released: false };
-  if (kind === "playback" && owner?.kind === "recording" && !owner.released) return token;
+  if (kind === "playback" && owner?.kind === "recording" && !owner.released && !owner.warmCleanup)
+    return token;
   const previous = owner;
   // Publish before cancelling the old player, including callbacks already queued by Expo.
   AudioModule.setAudioSessionOwner?.(true);
   owner = token;
-  if (previous && !previous.released) previous.onCancel?.();
+  if (previous && !previous.released) {
+    if (previous.warmCleanup) {
+      const cleanup = previous.warmCleanup;
+      previous.warmCleanup = undefined;
+      previous.released = true;
+      // Stop the warm mic before the new playback/recording owner configures the session.
+      void enqueue(cleanup).catch(() => {});
+    } else previous.onCancel?.();
+  }
   return token;
 }
 
 /** True while dictation holds the microphone, so nothing else should make a sound. */
 export function isRecordingAudio(): boolean {
-  return owner?.kind === "recording" && !owner.released;
+  return owner?.kind === "recording" && !owner.released && !owner.warmCleanup;
 }
 
 export function isAudioSessionOwner(token: AudioSessionToken): boolean {
   return owner === token && !token.released;
+}
+
+export function markWarmAudioSession(
+  token: AudioSessionToken,
+  cleanup: () => Promise<void>,
+): boolean {
+  if (!isAudioSessionOwner(token) || token.kind !== "recording") return false;
+  token.warmCleanup = cleanup;
+  return true;
+}
+
+export function isWarmAudioSession(token: AudioSessionToken): boolean {
+  return isAudioSessionOwner(token) && token.warmCleanup !== undefined;
+}
+
+export function resumeWarmAudioSession(token: AudioSessionToken): boolean {
+  if (!isWarmAudioSession(token)) return false;
+  token.warmCleanup = undefined;
+  return true;
 }
 
 export function activateAudioSession(
@@ -92,15 +121,19 @@ export function activateAudioSession(
   });
 }
 
-export function releaseAudioSession(token: AudioSessionToken): Promise<void> {
+export function releaseAudioSession(
+  token: AudioSessionToken,
+  nativeTakeover = false,
+): Promise<void> {
   token.released = true;
   return enqueue(async () => {
     if (owner !== token) return;
     try {
-      if (token.kind === "recording") await setAudioModeAsync({ allowsRecording: false });
+      if (token.kind === "recording" && !nativeTakeover)
+        await setAudioModeAsync({ allowsRecording: false });
     } finally {
       if (owner === token) {
-        if (token.kind === "recording") await setIsAudioActiveAsync(false);
+        if (token.kind === "recording" && !nativeTakeover) await setIsAudioActiveAsync(false);
         // Expo pause releases the native session without disabling its global playback gate.
         // Repeat it after any pending activation, even if playback never started.
         token.onRelease?.();
