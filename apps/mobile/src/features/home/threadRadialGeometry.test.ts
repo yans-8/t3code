@@ -17,6 +17,7 @@ describe("phone radial menu", () => {
       const bounds = { x: 80, y: 30, width, height: 350 };
       expect(hitRadialAction(origin, origin, bounds, actions, insets)).toBeNull();
       const targets = radialTargets(origin, bounds, actions, insets);
+      expect(targets).toHaveLength(4);
       for (const target of targets) {
         expect(target.x - target.width / 2).toBeGreaterThanOrEqual(0);
         expect(target.x + target.width / 2).toBeLessThanOrEqual(width);
@@ -32,4 +33,26 @@ describe("phone radial menu", () => {
       }
     },
   );
+  it.each([360, 380, 430])("uses large tiles on ordinary phone widths of %d", (width) => {
+    const bounds = { x: 0, y: 0, width, height: 620 };
+    const origin = { x: width / 2, y: 320 };
+    const targets = radialTargets(origin, bounds, actions, insets);
+    expect(targets).toHaveLength(4);
+    for (const target of targets) {
+      expect(target.width).toBe(112);
+      expect(target.height).toBe(76);
+      expect(hitRadialAction(origin, { x: target.x, y: target.y }, bounds, actions, insets)).toBe(
+        target.action,
+      );
+      expect(
+        hitRadialAction(
+          origin,
+          { x: target.x + target.width / 2 - 2, y: target.y + target.height / 2 - 2 },
+          bounds,
+          actions,
+          insets,
+        ),
+      ).toBe(target.action);
+    }
+  });
 });

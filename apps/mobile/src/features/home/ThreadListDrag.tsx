@@ -21,6 +21,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -48,6 +49,13 @@ export type ThreadListDrop = {
 };
 
 export type RadialAction = { key: string; label: string; run: () => void };
+const radialIcons: Record<string, AppSymbolName> = {
+  pin: "pin",
+  unpin: "pin.slash",
+  move: "folder",
+  rename: "square.and.pencil",
+  more: "ellipsis",
+};
 export const RadialActionsContext = createContext<{
   current: readonly RadialAction[];
 } | null>(null);
@@ -562,21 +570,39 @@ export function ThreadListDragOverlay(props: {
             <View
               key={target.action.key}
               className={cn(
-                "absolute items-center justify-center rounded-xl border border-border bg-screen px-1",
-                targetKey === target.action.key && "bg-primary",
+                "absolute items-center justify-center rounded-2xl border border-border bg-screen px-2",
+                targetKey === target.action.key && "bg-primary border-primary",
               )}
               style={{
                 left: target.x - target.width / 2,
                 top: target.y - target.height / 2,
                 width: target.width,
                 height: target.height,
+                shadowColor: "#000",
+                shadowOpacity: 0.18,
+                shadowRadius: 10,
+                shadowOffset: { width: 0, height: 4 },
+                elevation: 5,
               }}
             >
+              {target.height >= 60 ? (
+                <SymbolView
+                  name={radialIcons[target.action.key] ?? "ellipsis"}
+                  size={23}
+                  weight="semibold"
+                  tintColorClassName={
+                    targetKey === target.action.key
+                      ? "accent-primary-foreground"
+                      : "accent-foreground"
+                  }
+                  style={{ marginBottom: 5 }}
+                />
+              ) : null}
               <Text
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 className={cn(
-                  "text-xs font-t3-semibold",
+                  "text-sm font-t3-semibold",
                   targetKey === target.action.key ? "text-primary-foreground" : "text-foreground",
                 )}
               >

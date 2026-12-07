@@ -1964,7 +1964,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(!snoozedRow && pinMenuItems.length
         ? [
             {
-              key: "pin",
+              key: pinMenuItems[0]!.id!,
               label: pinMenuItems[0]!.title,
               run: () => handleMenuAction({ nativeEvent: { event: pinMenuItems[0]!.id! } }),
             },

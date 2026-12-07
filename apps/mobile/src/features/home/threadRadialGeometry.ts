@@ -4,7 +4,7 @@ type Insets = { top: number; bottom: number };
 
 // Keep the labels outside the finger's footprint. A centered cross is preferred;
 // near an edge, rotate it or fan the choices into the available space instead.
-export const RADIAL_DRAG_CLEARANCE = 170;
+export const RADIAL_DRAG_CLEARANCE = 190;
 const MIN_FINGER_CLEARANCE = 76;
 
 export function radialTargets<T>(
@@ -15,10 +15,57 @@ export function radialTargets<T>(
 ) {
   const count = Math.min(4, actions.length);
   if (!count) return [];
-  const width = Math.min(76, Math.max(24, Math.floor((bounds.width - 24) / 3)));
   const usableHeight = bounds.height - insets.top - insets.bottom;
-  const height = Math.min(44, Math.max(24, Math.floor((usableHeight - 16) / 3)));
   const touch = { x: origin.x - bounds.x, y: origin.y - bounds.y };
+  // Use visibly larger tiles by default; only step down when a constrained viewport
+  // cannot fit all choices with the same finger clearance.
+  const sizes = [
+    [112, 76],
+    [104, 68],
+    [92, 60],
+    [76, 44],
+    [
+      Math.min(76, Math.max(24, Math.floor((bounds.width - 24) / 3))),
+      Math.min(44, Math.max(24, Math.floor((usableHeight - 16) / 3))),
+    ],
+  ] as const;
+  let fallback: ReturnType<typeof layoutForSize<T>> | undefined;
+  for (const [width, height] of sizes) {
+    if (width > bounds.width || height > usableHeight) continue;
+    const layout = layoutForSize(touch, bounds, actions, insets, width, height);
+    if (layout.clearance >= MIN_FINGER_CLEARANCE) return layout.targets;
+    if (!fallback || layout.clearance > fallback.clearance) fallback = layout;
+  }
+  if (fallback?.targets.length) return fallback.targets;
+  // Extremely short/narrow panes retain the original compact cross rather than losing actions.
+  const width = Math.min(76, Math.max(24, Math.floor((bounds.width - 24) / 3)));
+  const height = Math.min(44, Math.max(24, Math.floor((usableHeight - 16) / 3)));
+  const dx = width + 6;
+  const dy = height + 8;
+  const x = Math.max(dx + width / 2, Math.min(bounds.width - dx - width / 2, touch.x));
+  const y = Math.max(
+    insets.top + dy + height / 2,
+    Math.min(bounds.height - insets.bottom - dy - height / 2, touch.y),
+  );
+  return [
+    { x, y: y - dy },
+    { x: x + dx, y },
+    { x, y: y + dy },
+    { x: x - dx, y },
+  ]
+    .slice(0, count)
+    .map((point, index) => ({ action: actions[index]!, ...point, width, height }));
+}
+
+function layoutForSize<T>(
+  touch: Point,
+  bounds: Bounds,
+  actions: readonly T[],
+  insets: Insets,
+  width: number,
+  height: number,
+) {
+  const count = Math.min(4, actions.length);
   const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
   const clearance = (point: Point) =>
     Math.hypot(
@@ -45,8 +92,10 @@ export function radialTargets<T>(
     }
     return distance >= MIN_FINGER_CLEARANCE;
   };
-  // Prefer a 132pt radius; try a larger ring or an inward fan on constrained screens.
-  search: for (const radius of [132, 160, 196, 232, 268]) {
+  // Bigger tiles need a larger radius to keep their near edge clear of the finger.
+  search: for (const radius of width <= 76
+    ? [132, 160, 196, 232, 268]
+    : [152, 176, 208, 244, 280, 320]) {
     for (const step of [90, 60, 40, 30, 22.5]) {
       for (let rotation = 0; rotation < 360; rotation += 22.5) {
         const points = Array.from({ length: count }, (_, index) => {
@@ -68,26 +117,10 @@ export function radialTargets<T>(
       }
     }
   }
-  // A tiny viewport may not fit an arc. Retain every action in a compact cross.
-  if (!best.length) {
-    const dx = width + 6;
-    const dy = height + 8;
-    const x = clamp(touch.x, dx + width / 2, bounds.width - dx - width / 2);
-    const y = clamp(
-      touch.y,
-      insets.top + dy + height / 2,
-      bounds.height - insets.bottom - dy - height / 2,
-    );
-    best = [
-      { x, y: y - dy },
-      { x: x + dx, y },
-      { x, y: y + dy },
-      { x: x - dx, y },
-    ].slice(0, count);
-  }
-  return actions
-    .slice(0, count)
-    .map((action, index) => ({ action, ...best[index]!, width, height }));
+  return {
+    clearance: bestClearance,
+    targets: best.map((point, index) => ({ action: actions[index]!, ...point, width, height })),
+  };
 }
 
 export function hitRadialAction<T>(
