@@ -87,6 +87,7 @@ function makeLayer(input: {
           getThreadRecords: (id: ThreadId) =>
             Effect.succeed({
               thread: {
+                activeProviderThreadId: providerThreadId,
                 lineage:
                   deepParent(id) !== null
                     ? {
@@ -131,6 +132,62 @@ const reason = <A, R>(effect: Effect.Effect<A, McpAppRequestError, R>) =>
     Effect.flip,
     Effect.map((error) => error.reason),
   );
+
+describe("direct work email", () => {
+  it.effect("checks the named work account without starting a model or sending mail", () =>
+    Effect.gen(function* () {
+      const requests = yield* McpAppRequests.McpAppRequests;
+      const result = yield* requests.directEmailSend({
+        threadId,
+        thread: null,
+        operation: "check",
+        to: ["buyer@example.com"],
+        cc: ["xun@operatingcrew.com"],
+        bcc: [],
+        subject: "Capacity",
+        body: "Can you support 12,000 items?",
+      });
+      assert.equal(result.state, "uncertain");
+    }).pipe(
+      Effect.provide(
+        makeLayer({
+          item: null,
+          mcpApps: {
+            listTools: ({ server }) =>
+              Effect.sync(() => {
+                assert.equal(server, "codex_apps");
+                return ["list_drafts", "list_threads"].map((name) => ({
+                  name: "superhuman_mail." + name,
+                  inputSchema: { type: "object" },
+                  _meta: {
+                    link_accounts: [
+                      { profile_email: "simyanliang@gmail.com", link_id: "personal" },
+                      { profile_email: "yan@operatingcrew.com", link_id: "work" },
+                    ],
+                  },
+                }));
+              }),
+            callTool: ({ tool, arguments: args }) =>
+              Effect.sync(() => {
+                assert.equal(args.link_id, "work");
+                assert.equal(args.acting_email, "yan@operatingcrew.com");
+                assert.isTrue(
+                  tool === "superhuman_mail.list_drafts" || tool === "superhuman_mail.list_threads",
+                );
+                return {
+                  content: [],
+                  structuredContent: tool.endsWith("list_drafts")
+                    ? { drafts: [] }
+                    : { threads: [] },
+                };
+              }),
+            readResource: () => Effect.die("unexpected resource call"),
+          },
+        }),
+      ),
+    ),
+  );
+});
 
 describe("McpAppRequests", () => {
   const calls: Array<{ server: string; tool: string }> = [];

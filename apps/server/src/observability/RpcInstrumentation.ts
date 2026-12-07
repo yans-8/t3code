@@ -240,6 +240,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.attachmentsDelete]: "workspace",
   [WS_METHODS.providerUploadFeedback]: "provider",
   [WS_METHODS.mcpAppsCallTool]: "provider",
+  [WS_METHODS.directEmailSend]: "provider",
   [WS_METHODS.mcpAppsToolInfo]: "provider",
   [WS_METHODS.mcpAppsUpdateModelContext]: "provider",
   [WS_METHODS.mcpAppsReadResource]: "provider",

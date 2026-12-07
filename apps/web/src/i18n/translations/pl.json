@@ -25508,5 +25508,9 @@
   "92d7c96b7779ee58": [["percent"], "% ponad rezerwę"],
   "d2a0f32cc1232e3c": [["percent"], "% ponad tempo"],
   "2af0e975de362980": [["pace"], " · ", ["deadline"], " ET"],
-  "b4bdf88d37a6ad16": [["percent"], "% poniżej tempa"]
+  "b4bdf88d37a6ad16": [["percent"], "% poniżej tempa"],
+  "1a2ab2e9f9939e1d": ["Wysłano o ", ["time"], " ET"],
+  "1c7084dfc0ad92a5": "Żądanie zostało przerwane. Sprawdź Superhuman przed ponowną próbą.",
+  "d841e644b34681a7": "Sprawdź stan wysyłki",
+  "d45dbf67f44082c4": "Użyj przepływu agenta"
 }

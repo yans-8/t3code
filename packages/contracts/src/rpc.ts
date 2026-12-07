@@ -13,6 +13,8 @@ import {
   AgentToolsListInput,
 } from "./agentTools.ts";
 import {
+  DirectEmailSendInput,
+  DirectEmailSendResult,
   McpAppCallToolInput,
   McpAppCallToolResult,
   McpAppReadResourceInput,
@@ -575,6 +577,7 @@ export const WS_METHODS = {
   attachmentsDelete: "attachments.delete",
 
   mcpAppsCallTool: "mcpApps.callTool",
+  directEmailSend: "mcpApps.directEmailSend",
   mcpAppsToolInfo: "mcpApps.toolInfo",
   mcpAppsReadResource: "mcpApps.readResource",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
@@ -2033,6 +2036,12 @@ const WsAttachmentsDeleteRpc = Rpc.make(WS_METHODS.attachmentsDelete, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsDirectEmailSendRpc = Rpc.make(WS_METHODS.directEmailSend, {
+  payload: DirectEmailSendInput,
+  success: DirectEmailSendResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsMcpAppsCallToolRpc = Rpc.make(WS_METHODS.mcpAppsCallTool, {
   payload: McpAppCallToolInput,
   success: McpAppCallToolResult,
@@ -2995,6 +3004,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
   WsMcpAppsCallToolRpc,
+  WsDirectEmailSendRpc,
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,

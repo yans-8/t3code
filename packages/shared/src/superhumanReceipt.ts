@@ -197,3 +197,46 @@ export function superhumanEvidence(
   }
   return undefined;
 }
+
+/** Work email cards whose reviewed envelope is sufficient for the direct sender. */
+export function directEmailEnvelope(draft: {
+  readonly subject: string;
+  readonly body: string;
+  readonly to: readonly string[];
+  readonly cc: readonly string[];
+  readonly bcc: readonly string[];
+  readonly attachments: readonly string[];
+  readonly thread: string | null;
+  readonly threadUrl: string | null;
+  readonly taskId: string | null;
+  readonly code: string | null;
+}) {
+  if (
+    draft.taskId !== null ||
+    draft.code !== null ||
+    draft.attachments.length ||
+    draft.bcc.length ||
+    !draft.cc.includes("xun@operatingcrew.com") ||
+    /\b(?:attached|attaching|enclosed|attachment)\b/i.test(draft.body) ||
+    !emailEnvelopeFingerprint(draft)
+  )
+    return null;
+  let thread = draft.thread;
+  if (draft.threadUrl !== null) {
+    const match =
+      /^https:\/\/mail\.superhuman\.com\/(?:[^/?#]+\/)?thread\/([a-zA-Z0-9_-]+)\/?(?:[?#].*)?$/.exec(
+        draft.threadUrl,
+      );
+    if (!match || (thread !== null && thread !== match[1])) return null;
+    thread = match[1]!;
+  }
+  if (thread !== null && !/^[a-zA-Z0-9_-]{1,128}$/.test(thread)) return null;
+  return {
+    thread,
+    subject: draft.subject,
+    body: draft.body,
+    to: draft.to,
+    cc: draft.cc,
+    bcc: draft.bcc,
+  };
+}

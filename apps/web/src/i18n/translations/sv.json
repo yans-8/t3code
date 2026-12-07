@@ -23718,5 +23718,9 @@
   "92d7c96b7779ee58": [["percent"], "% över reserven"],
   "d2a0f32cc1232e3c": [["percent"], "% över veckotakten"],
   "2af0e975de362980": [["pace"], " · ", ["deadline"], " ET"],
-  "b4bdf88d37a6ad16": [["percent"], "% under veckotakten"]
+  "b4bdf88d37a6ad16": [["percent"], "% under veckotakten"],
+  "1a2ab2e9f9939e1d": ["Skickat kl. ", ["time"], " ET"],
+  "1c7084dfc0ad92a5": "Begäran avbröts. Kontrollera Superhuman innan du försöker igen.",
+  "d841e644b34681a7": "Kontrollera sändningsstatus",
+  "d45dbf67f44082c4": "Använd agentflödet"
 }

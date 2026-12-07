@@ -5,6 +5,101 @@ import { EmailCard } from "./EmailCard";
 import { parseEmailBlock } from "./EmailCard.logic";
 import { collectSuperhumanReceipts, SuperhumanReceipts } from "./EmailSendOutcome";
 import { EmailRevisions } from "./EmailRevisions";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+
+const direct = vi.hoisted(() => vi.fn());
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => direct }));
+
+describe("direct email approval", () => {
+  it("sends the exact reviewed envelope without posting to the agent and only confirms a receipt", async () => {
+    const draft = parseEmailBlock(
+      JSON.stringify({
+        to: "keith@example.com",
+        cc: "xun@operatingcrew.com",
+        subject: "Capacity",
+        thread_url: "https://mail.superhuman.com/deeplink/thread/abcd",
+        body: "Can you support 12,000 items?",
+      }),
+    )!;
+    const onSend = vi.fn();
+    let complete!: (value: unknown) => void;
+    direct.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    await using screen = await render(
+      <EmailCard
+        storageKey="fixture:direct"
+        draft={draft}
+        threadRef={{ environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") }}
+        onSend={onSend}
+        onOpenLink={vi.fn()}
+        approveAllDrafts={null}
+      />,
+    );
+    await screen.getByRole("button", { name: "Send in Superhuman" }).click();
+    await expect.element(screen.getByText("Sending…")).toBeVisible();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(direct).toHaveBeenCalledWith({
+      environmentId: "env",
+      input: {
+        threadId: "thread",
+        thread: "abcd",
+        subject: "Capacity",
+        body: draft.body,
+        to: draft.to,
+        cc: draft.cc,
+        bcc: draft.bcc,
+        operation: "send",
+      },
+    });
+    complete({
+      _tag: "Success",
+      value: { state: "sent", sentAt: "2026-12-07T21:24:36Z", threadId: "abcd" },
+    });
+    await expect.element(screen.getByRole("button", { name: "View receipt" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Send in Superhuman" }))
+      .not.toBeInTheDocument();
+  });
+});
+
+describe("uncertain direct send", () => {
+  it("offers a read-only check instead of another send after an interrupted request", async () => {
+    const draft = parseEmailBlock(
+      JSON.stringify({
+        to: "ed@example.com",
+        cc: "xun@operatingcrew.com",
+        subject: "Capacity",
+        body: "Can we chat?",
+        thread_url: "https://mail.superhuman.com/deeplink/thread/123",
+      }),
+    )!;
+    const onSend = vi.fn();
+    direct.mockResolvedValueOnce({ _tag: "Success", value: { state: "uncertain" } });
+    direct.mockResolvedValueOnce({ _tag: "Success", value: { state: "sent", threadId: "123" } });
+    await using screen = await render(
+      <EmailCard
+        storageKey="fixture:direct-uncertain"
+        draft={draft}
+        threadRef={{ environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") }}
+        onSend={onSend}
+        onOpenLink={vi.fn()}
+        approveAllDrafts={null}
+      />,
+    );
+    await screen.getByRole("button", { name: "Send in Superhuman" }).click();
+    await expect.element(screen.getByRole("button", { name: "Send in Superhuman" })).toBeDisabled();
+    await screen.getByRole("button", { name: "Check send status" }).click();
+    await expect.element(screen.getByRole("button", { name: "View receipt" })).toBeVisible();
+    expect(direct).toHaveBeenLastCalledWith(
+      expect.objectContaining({ input: expect.objectContaining({ operation: "check" }) }),
+    );
+    expect(onSend).not.toHaveBeenCalled();
+  });
+});
 
 describe("email approval across clients", () => {
   const draft = parseEmailBlock(

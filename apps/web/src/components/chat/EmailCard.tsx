@@ -10,7 +10,10 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { use, useId, useState, Fragment, type ReactNode } from "react";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { DirectEmailSendResult, type ScopedThreadRef } from "@t3tools/contracts";
+import { directEmailEnvelope } from "@t3tools/shared/superhumanReceipt";
+import { mcpAppEnvironment } from "../../state/mcpApps";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "../../state/queries";
 import {
@@ -54,6 +57,8 @@ const EmailCardStates = Schema.Record(
   Schema.String,
   Schema.Literals(["approved", "skipped", "edit-sent", "sent"]),
 );
+const DirectEmailStates = Schema.Record(Schema.String, DirectEmailSendResult);
+const NO_DIRECT_STATES: Readonly<Record<string, DirectEmailSendResult>> = {};
 const NO_STATES: Readonly<Record<string, EmailCardState>> = {};
 
 /** Per device: which email cards in a thread were already answered. */
@@ -150,6 +155,12 @@ export function EmailCard({
 }) {
   const gt = useGT();
   const [states, setStates] = useLocalStorage(storageKey, NO_STATES, EmailCardStates);
+  const [directStates, setDirectStates] = useLocalStorage(
+    storageKey + ":direct",
+    NO_DIRECT_STATES,
+    DirectEmailStates,
+  );
+  const directSend = useAtomCommand(mcpAppEnvironment.directEmailSend, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ subject: string; body: string } | null>(null);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
@@ -159,6 +170,8 @@ export function EmailCard({
   const { threadUrl, sourceUrl } = draft;
   const key = emailCardKey(draft);
   const state = states[key];
+  const direct = directEmailEnvelope(draft);
+  const directState = directStates[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
   const revisions = use(EmailRevisions);
   const { previous, superseded, ambiguousCode } = emailRevision(revisions, draft);
@@ -183,13 +196,20 @@ export function EmailCard({
       : null,
   );
   const fetched = detail.data?.item;
-  const outcome =
+  const evidenceOutcome =
     atlas === null
       ? receiptForEmail(receipts, draft)
       : readEmailSendOutcome(
           fetched?.type === "command_execution" ? fetched.output : command?.output,
           atlas,
         );
+  const directOutcome =
+    directState?.state === "sent"
+      ? { state: "sent" as const }
+      : directState?.state === "scheduled" && directState.scheduledFor
+        ? { state: "scheduled" as const, date: new Date(directState.scheduledFor) }
+        : null;
+  const outcome = evidenceOutcome ?? directOutcome;
   const pendingSend = atlas === null && hasPendingEmailSend(receipts, draft);
   const confirmed = outcome?.state === "sent" || outcome?.state === "scheduled";
   const receiptItem = confirmed
@@ -214,28 +234,60 @@ export function EmailCard({
     ambiguousCode ||
     pendingSend ||
     state !== undefined ||
-    execution !== undefined;
+    execution !== undefined ||
+    directState !== undefined;
   const stateLabel = busy
-    ? gt`Submitting`
+    ? gt`Sending…`
     : outcome?.state === "scheduled"
       ? gt`Scheduled for ${{ time: formatEmailReceiptTime(outcome.date) }} ET`
       : outcome?.state === "sent"
-        ? gt`Sent`
+        ? directState?.sentAt
+          ? gt`Sent at ${{ time: formatEmailReceiptTime(new Date(directState.sentAt)) }} ET`
+          : gt`Sent`
         : outcome?.state === "held"
           ? gt`Send held`
           : outcome?.state === "uncertain"
             ? gt`Check Superhuman`
-            : superseded
-              ? gt`Superseded`
-              : ambiguousCode
-                ? gt`A new approval code is required`
-                : pendingSend || state === "approved" || state === "sent" || execution !== undefined
-                  ? gt`Awaiting send confirmation`
-                  : state === "skipped"
-                    ? gt({ context: "email draft state" })`Skipped`
-                    : state === "edit-sent"
-                      ? gt({ context: "email draft state" })`Edit sent`
-                      : null;
+            : directState?.state === "held"
+              ? gt`Send held`
+              : directState?.state === "pending" || directState?.state === "uncertain"
+                ? gt`Check Superhuman`
+                : superseded
+                  ? gt`Superseded`
+                  : ambiguousCode
+                    ? gt`A new approval code is required`
+                    : pendingSend ||
+                        state === "approved" ||
+                        state === "sent" ||
+                        execution !== undefined
+                      ? gt`Awaiting send confirmation`
+                      : state === "skipped"
+                        ? gt({ context: "email draft state" })`Skipped`
+                        : state === "edit-sent"
+                          ? gt({ context: "email draft state" })`Edit sent`
+                          : null;
+
+  const sendDirect = async (operation: "send" | "check") => {
+    if (!threadRef || !direct || busy || !onSend) return;
+    setBusy(true);
+    setDirectStates((current) => ({ ...current, [key]: { state: "pending" } }));
+    const result = await directSend({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, ...direct, operation },
+    });
+    setDirectStates((current) => ({
+      ...current,
+      [key]:
+        result._tag === "Success"
+          ? result.value
+          : {
+              state: "uncertain",
+              message: gt`The request was interrupted. Check Superhuman before retrying.`,
+            },
+    }));
+    setBusy(false);
+    setEditing(null);
+  };
 
   const send = (prompt: string, next: EmailCardState, keys: ReadonlyArray<string>) => {
     if (!onSend || busy) return;
@@ -355,6 +407,19 @@ export function EmailCard({
                 {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
               </SharedTooltipTrigger>
             ) : null}
+            {confirmed && directState?.threadId ? (
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="xs"
+                onClick={() =>
+                  onOpenLink(`https://mail.superhuman.com/deeplink/thread/${directState.threadId}`)
+                }
+              >
+                <ExternalLinkIcon aria-hidden="true" />
+                {gt`Open thread`}
+              </Button>
+            ) : null}
             {confirmed ? (
               <Button
                 type="button"
@@ -452,6 +517,9 @@ export function EmailCard({
               ))}
             </ul>
           ) : null}
+          {directState?.message && !confirmed ? (
+            <p className="px-3 pb-2 text-xs text-muted-foreground">{directState.message}</p>
+          ) : null}
           {outcome && "reason" in outcome && outcome.reason ? (
             <p className="px-3 pb-2 text-xs text-muted-foreground">{outcome.reason}</p>
           ) : null}
@@ -488,7 +556,11 @@ export function EmailCard({
                   <Button
                     size="xs"
                     disabled={disabled}
-                    onClick={() => send(sendPrompt(draft), "sent", [key])}
+                    onClick={() =>
+                      direct !== null
+                        ? void sendDirect("send")
+                        : send(sendPrompt(draft), "sent", [key])
+                    }
                   >
                     {quietHours ? gt`Schedule for 8:00 AM ET` : gt`Send in Superhuman`}
                   </Button>
@@ -509,6 +581,20 @@ export function EmailCard({
                     onClick={() => send(skipPrompt(atlas), "skipped", [key])}
                   >
                     {gt({ context: "verb, skips an email draft for now" })`Skip`}
+                  </Button>
+                ) : null}
+                {directState && !confirmed && direct !== null && !busy ? (
+                  <Button size="xs" variant="outline" onClick={() => void sendDirect("check")}>
+                    {gt`Check send status`}
+                  </Button>
+                ) : null}
+                {directState?.state === "held" && direct !== null && !busy ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => send(sendPrompt(draft), "sent", [key])}
+                  >
+                    {gt`Use agent workflow`}
                   </Button>
                 ) : null}
                 {outcome?.state === "held" && atlas ? (

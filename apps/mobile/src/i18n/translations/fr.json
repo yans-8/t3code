@@ -14723,5 +14723,9 @@
   "2ea243edf5692867": "Rythme non vérifié",
   "92d7c96b7779ee58": [["percent"], "% au-dessus de la réserve"],
   "d2a0f32cc1232e3c": [["percent"], "% au-dessus du rythme"],
-  "b4bdf88d37a6ad16": [["percent"], "% en dessous du rythme"]
+  "b4bdf88d37a6ad16": [["percent"], "% en dessous du rythme"],
+  "1a2ab2e9f9939e1d": ["Envoyé à ", ["time"], " ET"],
+  "1c7084dfc0ad92a5": "La demande a été interrompue. Vérifiez Superhuman avant de réessayer.",
+  "d841e644b34681a7": "Vérifier le statut de l’envoi",
+  "d45dbf67f44082c4": "Utiliser le flux de l’agent"
 }

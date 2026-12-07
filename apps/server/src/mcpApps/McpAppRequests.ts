@@ -1,5 +1,7 @@
 import {
   McpAppRequestError,
+  type DirectEmailSendInput,
+  type DirectEmailSendResult,
   type McpAppCallToolInput,
   type McpAppCallToolResult,
   type McpAppReadResourceInput,
@@ -11,6 +13,8 @@ import {
   type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { emailEnvelopeFingerprint } from "@t3tools/shared/superhumanReceipt";
+import { sendDirectEmail, checkDirectEmailStatus } from "./DirectEmailSend.ts";
 import { mcpAppToolCallableByApp, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { mcpAppFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
@@ -30,6 +34,7 @@ import * as McpAppModelContext from "./McpAppModelContext.ts";
 export class McpAppRequests extends Context.Service<
   McpAppRequests,
   {
+    readonly directEmailSend: (input: DirectEmailSendInput) => Effect.Effect<DirectEmailSendResult>;
     readonly callTool: (
       input: McpAppCallToolInput,
     ) => Effect.Effect<McpAppCallToolResult, McpAppRequestError>;
@@ -61,6 +66,7 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const modelContext = yield* McpAppModelContext.McpAppModelContext;
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
 
   const fail = (threadId: ThreadId, reason: McpAppRequestError["reason"], cause?: unknown) =>
     new McpAppRequestError({ threadId, reason, ...(cause === undefined ? {} : { cause }) });
@@ -151,6 +157,127 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(adapterFailure(input.threadId)));
   });
 
+  const inFlightEmails = new Map<string, Promise<DirectEmailSendResult>>();
+  const sendingMailThreads = new Set<string>();
+  const emailReceipts = new Map<string, DirectEmailSendResult>();
+  const account = "yan@operatingcrew.com";
+  const workCopy = "xun@operatingcrew.com";
+  const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const directEmailSend = Effect.fn("McpAppRequests.directEmailSend")(function* (
+    input: DirectEmailSendInput,
+  ) {
+    const fingerprint = emailEnvelopeFingerprint(input);
+    if (
+      !fingerprint ||
+      !input.cc.includes(workCopy) ||
+      input.to.includes(account) ||
+      input.bcc.length ||
+      /\b(?:attached|attaching|enclosed|attachment)\b/i.test(input.body) ||
+      (input.thread !== null && !/^[a-zA-Z0-9_-]{1,128}$/.test(input.thread))
+    ) {
+      return {
+        state: "held",
+        message: "This email needs the existing review/send workflow.",
+      } satisfies DirectEmailSendResult;
+    }
+    const key = `${account}:${input.thread ?? ""}:${fingerprint}`;
+    const prior = emailReceipts.get(key);
+    if (prior?.state === "sent" || prior?.state === "scheduled") return prior;
+    const existing = inFlightEmails.get(key);
+    if (existing) return yield* Effect.promise(() => existing);
+    if (input.operation === "send" && input.thread && sendingMailThreads.has(input.thread)) {
+      return {
+        state: "held",
+        message: "Another email on this conversation is being sent. Check its status first.",
+      } satisfies DirectEmailSendResult;
+    }
+    const execute = Effect.gen(function* () {
+      const projection = yield* threadManagement.getThreadRecords(input.threadId, [
+        "providerThreads",
+      ]);
+      const providerThread = projection.providerThreads.find(
+        (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+      );
+      if (!providerThread?.providerSessionId) {
+        return {
+          state: "held",
+          message: "The thread's connected mail account is unavailable.",
+        } satisfies DirectEmailSendResult;
+      }
+      const runtime = Option.getOrUndefined(
+        yield* providerSessions.get(providerThread.providerSessionId),
+      );
+      const mcpApps = runtime?.mcpApps;
+      if (!mcpApps)
+        return {
+          state: "held",
+          message: "This provider does not support direct Superhuman actions.",
+        } satisfies DirectEmailSendResult;
+      const server = "codex_apps";
+      const tools = yield* mcpApps.listTools({ providerThread, server });
+      const inventory = tools.find((tool) => tool.name === "superhuman_mail.list_drafts");
+      const links = asRecord(inventory?._meta)?.link_accounts;
+      const link = Array.isArray(links)
+        ? links.map(asRecord).find((entry) => entry?.profile_email === account)
+        : undefined;
+      const linkId = link?.link_id;
+      if (typeof linkId !== "string" || !linkId) {
+        return {
+          state: "held",
+          message: "Yan's Operating Crew Superhuman connection is unavailable in this thread.",
+        } satisfies DirectEmailSendResult;
+      }
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const tool = "superhuman_mail." + name;
+        if (!tools.some((entry) => entry.name === tool))
+          throw new Error("Mail capability unavailable.");
+        const response = await runPromise(
+          mcpApps.callTool({
+            providerThread,
+            server,
+            tool,
+            arguments: { ...args, link_id: linkId, acting_email: account },
+          }),
+        );
+        if (response.isError) throw new Error("Superhuman request failed.");
+        if (response.structuredContent !== undefined) return response.structuredContent;
+        const content = response.content.map(asRecord).find((entry) => entry?.type === "text");
+        if (typeof content?.text !== "string") throw new Error("Missing mail response.");
+        return JSON.parse(content.text) as unknown;
+      };
+      return yield* Effect.promise(() =>
+        input.operation === "check" || prior?.state === "uncertain" || prior?.state === "pending"
+          ? checkDirectEmailStatus(input, call, {
+              ...(prior?.draftId ? { draftId: prior.draftId } : {}),
+              ...(prior?.threadId ? { threadId: prior.threadId } : {}),
+            })
+          : sendDirectEmail(input, call),
+      );
+    }).pipe(
+      Effect.orElseSucceed(
+        () =>
+          ({
+            state: "uncertain",
+            message: "Unable to verify the send. Check Superhuman before retrying.",
+          }) satisfies DirectEmailSendResult,
+      ),
+    );
+    // Keep the one approved send running if a client disconnects; a second click joins it.
+    const promise = runPromise(execute);
+    inFlightEmails.set(key, promise);
+    if (input.operation === "send" && input.thread) sendingMailThreads.add(input.thread);
+    void promise.then((result) => {
+      inFlightEmails.delete(key);
+      if (input.operation === "send" && input.thread) sendingMailThreads.delete(input.thread);
+      if (result.state !== "held") emailReceipts.set(key, result);
+      if (emailReceipts.size > 500) emailReceipts.delete(emailReceipts.keys().next().value!);
+    });
+    return yield* Effect.promise(() => promise);
+  });
+
   const readResource = Effect.fn("McpAppRequests.readResource")(function* (
     input: McpAppReadResourceInput,
   ) {
@@ -219,7 +346,13 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => fail(input.threadId, "request-failed", cause)));
   });
 
-  return McpAppRequests.of({ callTool, toolInfo, readResource, updateModelContext });
+  return McpAppRequests.of({
+    directEmailSend,
+    callTool,
+    toolInfo,
+    readResource,
+    updateModelContext,
+  });
 });
 
 export const layer = Layer.effect(McpAppRequests, make);

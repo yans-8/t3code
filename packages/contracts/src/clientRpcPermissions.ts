@@ -39,6 +39,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Runs the command chosen in settings as the server's OS user.
   [WS_METHODS.serverSearchConversations]: AuthOrchestrationOperateScope,
   [WS_METHODS.linkPreviewFetch]: AuthOrchestrationOperateScope,
+  [WS_METHODS.directEmailSend]: AuthOrchestrationOperateScope,
   [WS_METHODS.voiceReadingSynthesize]: AuthOrchestrationOperateScope,
   // Spends the host's OpenAI API key per minute of conversation.
   [WS_METHODS.voiceLiveStart]: AuthOrchestrationOperateScope,

@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { DirectEmailSendResult, type EnvironmentId } from "@t3tools/contracts";
+import { directEmailEnvelope } from "@t3tools/shared/superhumanReceipt";
+import * as Schema from "effect/Schema";
+import * as DateTime from "effect/DateTime";
+import { mcpAppEnvironment } from "../../../state/mcpApps";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import { diffWordsWithSpace } from "diff";
 import { formatEmailReceiptTime } from "@t3tools/client-runtime/personal/email-send-outcome";
 import {
@@ -28,13 +33,20 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
-import { updateEmailCardStates, useEmailCardStates } from "./deviceMarks";
+import {
+  updateEmailCardStates,
+  useEmailCardStates,
+  useStoredValue,
+  writeDeviceMark,
+} from "./deviceMarks";
 import { recordEmailHold } from "../../personal/email-review-holds";
 import { environmentConnectedAtom } from "../../../state/use-remote-environment-registry";
 import { useEmailSendEvidence } from "./EmailSendEvidence";
 import { usePersonalThreadActions } from "./PersonalThreadContext";
 
 const QUIET_HOURS_REFRESH_MS = 60_000;
+const isDirectResult = Schema.is(DirectEmailSendResult);
+const decodeDirectResult = (raw: unknown) => (isDirectResult(raw) ? raw : null);
 
 // Shared per-thread send lock so Approve all disables every earlier card while in flight.
 const inFlightThreads = new Map<string, number>();
@@ -166,10 +178,28 @@ export function EmailCard(props: {
   const [expandedReceipt, setExpandedReceipt] = useState(false);
   const [flash, setFlash] = useState(false);
   const key = emailCardKey(draft);
+  const direct = directEmailEnvelope(draft);
+  const directKey = `t3code:email-direct:v1:${threadKey}:${key}`;
+  const directState = useStoredValue(directKey, decodeDirectResult, null);
+  const directSend = useAtomCommand(mcpAppEnvironment.directEmailSend, { reportFailure: false });
   const state = states[key];
   const atlas = isAtlasDraft(draft) ? draft : null;
-  const { outcome, hasExecution, findExecution, previous, superseded, requiresReview, reusedCode } =
-    useEmailSendEvidence(draft, atlas);
+  const {
+    outcome: evidenceOutcome,
+    hasExecution,
+    findExecution,
+    previous,
+    superseded,
+    requiresReview,
+    reusedCode,
+  } = useEmailSendEvidence(draft, atlas);
+  const directOutcome =
+    directState?.state === "sent"
+      ? { state: "sent" as const }
+      : directState?.state === "scheduled" && directState.scheduledFor
+        ? { state: "scheduled" as const, date: DateTime.makeUnsafe(directState.scheduledFor) }
+        : null;
+  const outcome = evidenceOutcome ?? directOutcome;
   const outdated = superseded(draft);
   const confirmed = outcome?.state === "sent" || outcome?.state === "scheduled";
   const { onConfirmed } = props;
@@ -198,7 +228,13 @@ export function EmailCard(props: {
   const canSend = !outdated && actions !== null && actions.canOperate;
   const busy = busyAction !== null || threadBusy;
   const disabled =
-    reusedCode || busy || state !== undefined || hasExecution || confirmed || !canSend;
+    reusedCode ||
+    busy ||
+    state !== undefined ||
+    directState !== null ||
+    hasExecution ||
+    confirmed ||
+    !canSend;
 
   const [now, setNow] = useState(() => Date.now());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the quiet-hours badge accurate across 10pm/8am ET boundaries while visible
@@ -217,20 +253,49 @@ export function EmailCard(props: {
     outcome?.state === "scheduled"
       ? gt`Scheduled for ${{ time: formatEmailReceiptTime(outcome.date) }} ET`
       : outcome?.state === "sent"
-        ? gt`Sent`
+        ? directState?.sentAt
+          ? gt`Sent at ${{ time: formatEmailReceiptTime(DateTime.makeUnsafe(directState.sentAt)) }} ET`
+          : gt`Sent`
         : outcome?.state === "held"
           ? gt`Send held`
           : outcome?.state === "uncertain"
             ? gt`Check Superhuman`
             : busyAction === "approve" || busyAction === "approve-all"
-              ? gt`Sending approval…`
-              : state === "approved" || state === "sent" || hasExecution
-                ? gt`Awaiting send confirmation`
-                : state === "skipped"
-                  ? gt({ context: "email draft state" })`Skipped`
-                  : state === "edit-sent"
-                    ? gt({ context: "email draft state" })`Edit sent`
-                    : null;
+              ? gt`Sending…`
+              : directState?.state === "held"
+                ? gt`Send held`
+                : directState?.state === "pending" || directState?.state === "uncertain"
+                  ? gt`Check Superhuman`
+                  : state === "approved" || state === "sent" || hasExecution
+                    ? gt`Awaiting send confirmation`
+                    : state === "skipped"
+                      ? gt({ context: "email draft state" })`Skipped`
+                      : state === "edit-sent"
+                        ? gt({ context: "email draft state" })`Edit sent`
+                        : null;
+
+  const runDirect = async (operation: "send" | "check") => {
+    if (!actions || !direct || busy || !canSend) return;
+    if (!acquireThreadEmailLock(threadKey)) return;
+    setBusyAction("approve");
+    writeDeviceMark(directKey, { state: "pending" });
+    const response = await directSend({
+      environmentId: actions.environmentId,
+      input: { threadId: actions.threadId, ...direct, operation },
+    });
+    writeDeviceMark(
+      directKey,
+      response._tag === "Success"
+        ? response.value
+        : {
+            state: "uncertain",
+            message: gt`The request was interrupted. Check Superhuman before retrying.`,
+          },
+    );
+    setBusyAction(null);
+    releaseThreadEmailLock(threadKey);
+    setEditing(null);
+  };
 
   const send = (action: EmailCardAction, kind: BusyAction) => {
     if (actions === null || busy || !canSend) return;
@@ -421,8 +486,24 @@ export function EmailCard(props: {
           tone="primary"
           disabled={outcome?.state === "held" ? busy || !canSend : disabled}
           loading={busyAction === "approve"}
-          onPress={() => send(approveAction(draft), "approve")}
+          onPress={() =>
+            direct !== null ? void runDirect("send") : send(approveAction(draft), "approve")
+          }
         />
+        {directState && !confirmed && direct !== null && !busy ? (
+          <CardButton
+            label={gt`Check send status`}
+            tone="secondary"
+            onPress={() => void runDirect("check")}
+          />
+        ) : null}
+        {directState?.state === "held" && direct !== null && !busy ? (
+          <CardButton
+            label={gt`Use agent workflow`}
+            tone="quiet"
+            onPress={() => send(approveAction(draft), "approve")}
+          />
+        ) : null}
         <CardButton
           label={gt({ context: "verb, edits an email draft" })`Edit`}
           tone="secondary"
@@ -529,6 +610,9 @@ export function EmailCard(props: {
           <Text selectable className="px-3 py-2 text-sm text-warning-foreground">
             {outcome.reason}
           </Text>
+        ) : null}
+        {directState?.message && !confirmed ? (
+          <Text className="px-3 py-2 text-sm text-warning-foreground">{directState.message}</Text>
         ) : null}
         {!collapsible && stateLabel ? (
           <Text

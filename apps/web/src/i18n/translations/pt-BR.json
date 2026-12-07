@@ -23885,5 +23885,9 @@
   "92d7c96b7779ee58": [["percent"], "% acima da reserva"],
   "d2a0f32cc1232e3c": [["percent"], "% acima do ritmo"],
   "2af0e975de362980": [["pace"], " · ", ["deadline"], " ET"],
-  "b4bdf88d37a6ad16": [["percent"], "% abaixo do ritmo"]
+  "b4bdf88d37a6ad16": [["percent"], "% abaixo do ritmo"],
+  "1a2ab2e9f9939e1d": ["Enviado às ", ["time"], " ET"],
+  "1c7084dfc0ad92a5": "A solicitação foi interrompida. Verifique o Superhuman antes de tentar novamente.",
+  "d841e644b34681a7": "Verificar status do envio",
+  "d45dbf67f44082c4": "Usar fluxo do agente"
 }

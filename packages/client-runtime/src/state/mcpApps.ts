@@ -8,6 +8,10 @@ export function createMcpAppEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   return {
+    directEmailSend: createEnvironmentRpcCommand(runtime, {
+      label: "environment-command:mcp-apps:direct-email-send",
+      tag: WS_METHODS.directEmailSend,
+    }),
     callTool: createEnvironmentRpcCommand(runtime, {
       label: "environment-command:mcp-apps:call-tool",
       tag: WS_METHODS.mcpAppsCallTool,

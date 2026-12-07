@@ -48,6 +48,29 @@ export const McpAppReadResourceResult = Schema.Struct({
 });
 export type McpAppReadResourceResult = typeof McpAppReadResourceResult.Type;
 
+/** Exact reviewed work-email envelope. Never runs a model or executes a prompt. */
+export const DirectEmailSendInput = Schema.Struct({
+  threadId: ThreadId,
+  thread: Schema.NullOr(Schema.String),
+  subject: Schema.String,
+  body: Schema.String,
+  to: Schema.Array(Schema.String),
+  cc: Schema.Array(Schema.String),
+  bcc: Schema.Array(Schema.String),
+  operation: Schema.Literals(["send", "check"]),
+});
+export type DirectEmailSendInput = typeof DirectEmailSendInput.Type;
+
+export const DirectEmailSendResult = Schema.Struct({
+  state: Schema.Literals(["sent", "scheduled", "pending", "held", "uncertain"]),
+  message: Schema.optional(Schema.String),
+  sentAt: Schema.optional(Schema.String),
+  scheduledFor: Schema.optional(Schema.String),
+  threadId: Schema.optional(Schema.String),
+  draftId: Schema.optional(Schema.String),
+});
+export type DirectEmailSendResult = typeof DirectEmailSendResult.Type;
+
 /** Replaces prior context; no content clears it. */
 export const McpAppUpdateModelContextInput = Schema.Struct({
   ...McpAppTarget,
