@@ -392,36 +392,41 @@ struct T3DraftPhotoPicker: View {
   private var footerContent: some View {
     VStack(spacing: 10) {
       if showsCaption {
+        if micTouch != nil && dictationPhase != .idle {
+          Text(micCancelArmed ? "Release to cancel" : holdHint)
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(micCancelArmed ? Color.red : Color.secondary)
+        }
         if dictationPhase == .idle || micTouch != nil {
-          HStack(alignment: .bottom, spacing: 0) {
+          // The controls are an overlay so only the bottom corner costs transcript width.
+          ZStack(alignment: .bottomTrailing) {
             if dictationPhase == .idle {
               TextField("Message", text: $caption, axis: .vertical)
                 .focused($captionFocused)
                 .lineLimit(1...3)
-                .padding(.horizontal, 16)
+                .padding(.leading, 16)
+                .padding(.trailing, captionControlsWidth + 8)
                 .padding(.top, 12)
-                .padding(.bottom, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .disabled(exporting)
             } else {
-              liveTranscript()
+              liveTranscript(clearing: CGSize(width: 56, height: 44))
             }
             if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
-              // The mic keeps the corner. Send sits beside it, over the wide hold target, and
-              // hides during a hold, when releasing is what sends.
               dictationZone(speech)
                 .overlay(alignment: .trailing) {
                   if let sendLabel {
                     sendButton(sendLabel)
                       .padding(.trailing, 48)
                       .opacity(micTouch == nil ? 1 : 0)
+                      .allowsHitTesting(micTouch == nil)
                       .accessibilityHidden(micTouch != nil)
                   }
                 }
             } else if let sendLabel {
               sendButton(sendLabel)
-            } else {
-              Spacer(minLength: 4).frame(height: 4)
             }
           }
           .background(.background, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -451,12 +456,6 @@ struct T3DraftPhotoPicker: View {
             .disabled(dictationPhase != .recording)
             if let sendLabel { sendButton(sendLabel) }
           }
-        }
-        if micTouch != nil && dictationPhase != .idle {
-          Text(micCancelArmed ? "Release to cancel" : holdHint)
-            .font(.footnote)
-            .multilineTextAlignment(.center)
-            .foregroundStyle(micCancelArmed ? Color.red : Color.secondary)
         }
         if let dictationError {
           Text(dictationError).font(.footnote).foregroundStyle(.secondary)
@@ -552,7 +551,14 @@ struct T3DraftPhotoPicker: View {
     }
   }
 
-  /// The 36-point mic sits inside a wider hold target below the caption.
+  private var captionControlsWidth: CGFloat {
+    if #available(iOS 26, *), let speech, speech.supportsCaptionDictation {
+      return sendLabel == nil ? 52 : 100
+    }
+    return sendLabel == nil ? 0 : 48
+  }
+
+  /// The 36-point mic sits inside a comfortable hit target at the caption's bottom-right.
   @available(iOS 26, *)
   private func dictationZone(_ speech: T3VoiceTranscriptionModule) -> some View {
     let pressed = micTouch != nil
@@ -570,7 +576,7 @@ struct T3DraftPhotoPicker: View {
         .scaleEffect(pressed ? 1.18 : 1)
         .padding(.trailing, 8)
     }
-    .frame(width: 132, height: 44)
+    .frame(width: captionControlsWidth, height: 44)
     .animation(.spring(duration: 0.18, bounce: 0.3), value: pressed)
     .contentShape(Rectangle())
     .gesture(
@@ -819,9 +825,7 @@ private struct T3DictationText: UIViewRepresentable {
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView: T3CornerWrappingTextView, context: Context) -> CGSize? {
     guard let width = proposal.width, width > 0 else { return nil }
-    uiView.text = text
-    let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-    return CGSize(width: width, height: min(128, max(44, height)))
+    return CGSize(width: width, height: uiView.transcriptHeight(text, width: width, corner: corner))
   }
 
   func updateUIView(_ view: T3CornerWrappingTextView, context: Context) {
@@ -846,7 +850,8 @@ private final class T3CornerWrappingTextView: UITextView {
     // Scrolling stays enabled so lines past the box are still laid out and counted.
     defer { contentOffset = .zero }
     text = transcript
-    let overflow = wrap() - bounds.height
+    applyCorner(to: textContainer, width: bounds.width, height: bounds.height, corner: corner)
+    let overflow = fittedHeight() - bounds.height
     guard overflow > 0.5 else { return }
     // Drop the lines that do not fit rather than scroll, which would cut one in half. Lines
     // break the same way when the text starts at a former line start.
@@ -860,27 +865,48 @@ private final class T3CornerWrappingTextView: UITextView {
     }
     guard let start else { return }
     text = (transcript as NSString).substring(from: start)
-    _ = wrap()
+    // The exclusion remains anchored to the visible corner even while old text is trimmed.
+    layoutManager.ensureLayout(for: textContainer)
   }
 
-  /// Wraps the current text around the bottom corner and returns the height it needs.
-  private func wrap() -> CGFloat {
-    textContainer.exclusionPaths = []
-    var height = bounds.height
-    var needed = fittedHeight()
-    // The corner sits at the end of the content, which wrapping around it can push down.
-    for _ in 0..<4 {
-      height = max(height, needed)
-      guard corner != .zero else { break }
-      let width = bounds.width - textContainerInset.left - textContainerInset.right
-      let reserved = corner.width - textContainerInset.right
-      textContainer.exclusionPaths = [UIBezierPath(rect: CGRect(
-        x: width - reserved, y: height - corner.height - textContainerInset.top,
-        width: reserved, height: corner.height))]
-      needed = fittedHeight()
-      if needed <= height + 0.5 { break }
+  func transcriptHeight(_ text: String, width: CGFloat, corner: CGSize) -> CGFloat {
+    let font = self.font ?? .preferredFont(forTextStyle: .body)
+    let storage = NSTextStorage(string: text, attributes: [.font: font])
+    let manager = NSLayoutManager()
+    let container = NSTextContainer(size: CGSize(
+      width: max(1, width - textContainerInset.left - textContainerInset.right),
+      height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = textContainer.lineFragmentPadding
+    storage.addLayoutManager(manager)
+    manager.addTextContainer(container)
+    let padding = textContainerInset.top + textContainerInset.bottom
+    func neededHeight() -> CGFloat {
+      manager.ensureLayout(for: container)
+      return ceil(manager.usedRect(for: container).maxY + padding)
     }
-    return needed
+    let maximum = max(128, ceil(font.lineHeight + padding))
+    var height = min(maximum, max(44, neededHeight()))
+    // Try the smallest height first: wrapping at a fixed bottom corner may require another line.
+    while height < maximum {
+      applyCorner(to: container, width: width, height: height, corner: corner)
+      let needed = neededHeight()
+      if needed <= height { break }
+      height = min(maximum, height + ceil(font.lineHeight))
+    }
+    return height
+  }
+
+  private func applyCorner(to container: NSTextContainer, width: CGFloat, height: CGFloat, corner: CGSize) {
+    guard corner != .zero else {
+      container.exclusionPaths = []
+      return
+    }
+    let contentWidth = width - textContainerInset.left - textContainerInset.right
+    let reserved = max(0, corner.width - textContainerInset.right)
+    container.exclusionPaths = [UIBezierPath(rect: CGRect(
+      x: max(0, contentWidth - reserved),
+      y: max(0, height - corner.height - textContainerInset.top),
+      width: reserved, height: corner.height))]
   }
 
   private func fittedHeight() -> CGFloat {
