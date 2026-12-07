@@ -5,19 +5,21 @@ import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 
 type GestureCallbacks = {
   onBegin?: () => void;
-  onTouchesDown?: () => void;
+  onTouchesDown?: (event: { handlerTag: number }) => void;
   onTouchesUp?: () => void;
   onUpdate?: (event: { translationX: number; translationY: number }) => void;
   onFinalize?: (event: { canceled: boolean }) => void;
 };
 
-const gesture = vi.hoisted(() => ({ callbacks: null as GestureCallbacks | null }));
+const gesture = vi.hoisted(() => ({
+  callbacks: null as GestureCallbacks | null,
+  activate: vi.fn(),
+}));
 
 vi.mock("react-native", () => ({
   AccessibilityInfo: { sendAccessibilityEvent: vi.fn() },
   Linking: {},
   Platform: { OS: "ios" },
-  Vibration: { vibrate: vi.fn() },
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   Pressable: ({
@@ -38,6 +40,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("react-native-gesture-handler", () => ({
   GestureDetector: ({ children }: { children?: ReactNode }) => children,
+  GestureStateManager: { activate: gesture.activate },
   usePanGesture: (callbacks: GestureCallbacks) => {
     gesture.callbacks = callbacks;
     return callbacks;
@@ -70,7 +73,7 @@ import {
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
 } from "./ComposerDictationControl";
-import { Vibration } from "react-native";
+import { installStrongPressHaptic } from "../../lib/appHaptics";
 import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
 
 const idle: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -90,8 +93,9 @@ it("starts on raw touch-down, without waiting for pan recognition or duplicating
         />,
       ),
     );
-    act(() => gesture.callbacks?.onTouchesDown?.());
+    act(() => gesture.callbacks?.onTouchesDown?.({ handlerTag: 12 }));
     expect(start).toHaveBeenCalledOnce();
+    expect(gesture.activate).toHaveBeenCalledWith(12);
     act(() => gesture.callbacks?.onBegin?.());
     expect(start).toHaveBeenCalledOnce();
     act(() => {
@@ -105,8 +109,8 @@ it("starts on raw touch-down, without waiting for pan recognition or duplicating
 
 it("gives strong feedback on touch-down before requesting recording", () => {
   const root = createRoot(document.createElement("div"));
-  const impact = vi.mocked(Vibration.vibrate);
-  impact.mockClear();
+  const impact = vi.fn(async () => {});
+  const dispose = installStrongPressHaptic(impact);
   const start = vi.fn(() => expect(impact).toHaveBeenCalledOnce());
   try {
     act(() =>
@@ -121,12 +125,13 @@ it("gives strong feedback on touch-down before requesting recording", () => {
         />,
       ),
     );
-    act(() => gesture.callbacks?.onTouchesDown?.());
+    act(() => gesture.callbacks?.onTouchesDown?.({ handlerTag: 12 }));
     act(() => gesture.callbacks?.onBegin?.());
     expect(start).toHaveBeenCalledOnce();
     expect(impact).toHaveBeenCalledOnce();
   } finally {
     act(() => root.unmount());
+    dispose();
   }
 });
 

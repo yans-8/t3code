@@ -680,6 +680,10 @@ private final class LiveAppleSpeechCapture {
     // Only caption dictation owns native session activation.
     if deactivatesAudio { try session.setActive(true) }
     markStartup("activated")
+    startupTiming["inputIsBuiltIn"] = session.currentRoute.inputs.first?.portType == .builtInMic ? 1 : 0
+    startupTiming["inputIsBluetooth"] = session.currentRoute.inputs.first?.portType == .bluetoothHFP ? 1 : 0
+    startupTiming["sampleRate"] = session.sampleRate
+    startupTiming["ioBufferMs"] = session.ioBufferDuration * 1000
   }
 
   func startAudio(

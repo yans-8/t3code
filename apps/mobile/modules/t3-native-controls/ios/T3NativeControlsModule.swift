@@ -1,5 +1,6 @@
 import T3VoiceTranscription
 import AVFoundation
+import CoreHaptics
 import ExpoModulesCore
 import Photos
 import Security
@@ -13,6 +14,37 @@ enum T3AppHaptics {
   static var enabled: Bool {
     get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
     set { UserDefaults.standard.set(newValue, forKey: key) }
+  }
+
+  @MainActor private static var pressEngine: CHHapticEngine?
+
+  @MainActor static func strongPress() {
+    guard enabled else { return }
+    do {
+      guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else {
+        throw CocoaError(.featureUnsupported)
+      }
+      let engine: CHHapticEngine
+      if let existing = pressEngine {
+        engine = existing
+      } else {
+        engine = try CHHapticEngine()
+        engine.playsHapticsOnly = true
+        engine.isAutoShutdownEnabled = true
+        pressEngine = engine
+      }
+      try engine.start()
+      let event = CHHapticEvent(eventType: .hapticTransient, parameters: [
+        CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
+        CHHapticEventParameter(parameterID: .hapticSharpness, value: 1),
+      ], relativeTime: 0)
+      let pattern = try CHHapticPattern(events: [event], parameters: [])
+      let player = try engine.makePlayer(with: pattern)
+      try player.start(atTime: CHHapticTimeImmediate)
+    } catch {
+      pressEngine = nil
+      UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 1)
+    }
   }
 }
 
@@ -31,6 +63,9 @@ public final class T3NativeControlsModule: Module {
   public func definition() -> ModuleDefinition {
     Events("videoPlaybackChange")
     Function("setHapticsEnabled") { (enabled: Bool) in T3AppHaptics.enabled = enabled }
+    AsyncFunction("strongPressHaptic") { () async in
+      await T3AppHaptics.strongPress()
+    }
     Constants {
       if #available(iOS 26.0, *) {
         return [

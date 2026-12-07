@@ -7,7 +7,11 @@ import type { NavigationState } from "@react-navigation/native";
 import { requireOptionalNativeModule } from "expo";
 import { AppState } from "react-native";
 import { installHapticAcknowledgment } from "../../lib/appHapticAcknowledgment";
-import { acknowledgeAsync, setHapticsEnabled } from "../../lib/appHaptics";
+import {
+  acknowledgeAsync,
+  installStrongPressHaptic,
+  setHapticsEnabled,
+} from "../../lib/appHaptics";
 import { AsyncResult } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -23,8 +27,12 @@ import { PERSONAL_SHELL } from "./personal-shell";
 /** Starts the personal shell's services: the settings import, the stuck watch and Next. */
 export function installPersonalServices(): () => void {
   if (!PERSONAL_SHELL) return () => {};
-  const native = requireOptionalNativeModule<{ setHapticsEnabled?: (enabled: boolean) => void }>(
-    "T3NativeControls",
+  const native = requireOptionalNativeModule<{
+    setHapticsEnabled?: (enabled: boolean) => void;
+    strongPressHaptic?: () => Promise<void>;
+  }>("T3NativeControls");
+  const disposeStrongPress = installStrongPressHaptic(
+    native?.strongPressHaptic ? () => native.strongPressHaptic!() : undefined,
   );
   let appliedHaptics: boolean | undefined;
   const disposeHaptics = appAtomRegistry.subscribe(
@@ -46,6 +54,7 @@ export function installPersonalServices(): () => void {
     installHostClientSettingsImport(),
     installNeedsYou(),
     disposeHaptics,
+    disposeStrongPress,
     disposeAcknowledgment,
   ];
   return () => {
