@@ -1,3 +1,4 @@
+import { AutomaticRepositoryWorkEnabled } from "../background/RepositoryBackgroundPolicy.ts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest of the ref snapshot already in memory.
 import * as NodeCrypto from "node:crypto";
 
@@ -311,6 +312,7 @@ const normalizeCwd = (cwd: string) =>
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const automaticRepositoryWorkEnabled = yield* AutomaticRepositoryWorkEnabled;
   const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
   const autoPullPolicy = yield* VcsAutoPullPolicy;
   const workflow = yield* GitWorkflowService.GitWorkflowService;
@@ -1443,7 +1445,8 @@ export const make = Effect.gen(function* () {
               else detailedSubscribers.set(cwd, remaining);
             }).pipe(Effect.andThen(trimCachedStatuses)),
         );
-        if (input.includeRemote !== false) yield* acquireBranchChangesDemand(cwd);
+        if (automaticRepositoryWorkEnabled && input.includeRemote !== false)
+          yield* acquireBranchChangesDemand(cwd);
         const subscription = yield* PubSub.subscribe(changesPubSub);
         // Watch before reading so a checkout in between still publishes.
         yield* Effect.acquireRelease(retainHeadWatcher(cwd), () => releaseHeadWatcher(cwd));
@@ -1461,7 +1464,7 @@ export const make = Effect.gen(function* () {
         });
         const initialLocal = cachedStatus?.local?.value ?? loadedLocal;
         const initialRemote = cachedStatus?.remote?.value ?? null;
-        if (input.includeRemote !== false) {
+        if (automaticRepositoryWorkEnabled && input.includeRemote !== false) {
           yield* retainRemotePoller(
             cwd,
             input.cwd,
@@ -1469,7 +1472,7 @@ export const make = Effect.gen(function* () {
           );
         }
         const release =
-          input.includeRemote === false
+          !automaticRepositoryWorkEnabled || input.includeRemote === false
             ? Effect.void
             : releaseRemotePoller(cwd, input.cwd).pipe(Effect.ignore, Effect.asVoid);
 

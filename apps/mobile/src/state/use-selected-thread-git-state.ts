@@ -13,7 +13,7 @@ import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
 
 /** Git state for the selected thread's own folder, or for `repository` when given. */
-export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
+export function useSelectedThreadGitState(repository?: GitRepositoryTarget, loadDetails = true) {
   const messages = useMessages();
   const { selectedThread } = useThreadSelection();
   const threadWorktree = useSelectedThreadWorktree();
@@ -25,7 +25,7 @@ export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
   };
   const gitActionState = useVcsActionState(selectedThreadGitTarget);
   const sourceControlDiscovery = useEnvironmentQuery(
-    selectedThread === null
+    !loadDetails || selectedThread === null
       ? null
       : sourceControlEnvironment.discovery({
           environmentId: selectedThread.environmentId,
@@ -34,8 +34,8 @@ export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
   );
 
   const selectedThreadBranchTarget = {
-    environmentId: selectedThread?.environmentId ?? null,
-    cwd: selectedThreadCwd,
+    environmentId: loadDetails ? (selectedThread?.environmentId ?? null) : null,
+    cwd: loadDetails ? selectedThreadCwd : null,
     query: null,
   };
   const selectedThreadBranchState = useBranches(selectedThreadBranchTarget);

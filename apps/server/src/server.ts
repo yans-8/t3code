@@ -1,3 +1,4 @@
+import { AutomaticRepositoryWorkEnabled } from "./background/RepositoryBackgroundPolicy.ts";
 import { GitCheckpointsEnabled } from "./orchestration-v2/GitCheckpointPolicy.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
@@ -714,7 +715,11 @@ const layerIdleCompactionWorker = Layer.effectDiscard(
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
 const layerThreadPullRequestWorker = Layer.effectDiscard(
-  ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
+  Effect.gen(function* () {
+    if (!(yield* AutomaticRepositoryWorkEnabled)) return;
+    const service = yield* ThreadPullRequestService.make;
+    yield* service.start();
+  }),
 ).pipe(Layer.provide(layerPullRequestService));
 
 const layerProviderInstallationRefresh = Layer.effectDiscard(
@@ -779,6 +784,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
+      if (!(yield* AutomaticRepositoryWorkEnabled)) return;
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       yield* service.start();
     }),
@@ -789,6 +795,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   Layer.effectDiscard(
     Effect.gen(function* () {
+      if (!(yield* AutomaticRepositoryWorkEnabled)) return;
       const service = yield* PullRequestWatchReactor.PullRequestWatchReactor;
       yield* service.start();
     }),
@@ -1438,6 +1445,7 @@ const layerMakeServer = Layer.unwrap(
 export const runServer = Layer.launch(
   // For the layers above whose spawner requirement is not met by one of them.
   layerMakeServer.pipe(
+    Layer.provide(Layer.succeed(AutomaticRepositoryWorkEnabled, false)),
     Layer.provide(ProcessLauncher.layerServer.pipe(Layer.provide(layerSpawner))),
   ),
 );

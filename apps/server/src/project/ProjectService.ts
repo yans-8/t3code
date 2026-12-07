@@ -1,3 +1,4 @@
+import { AutomaticRepositoryWorkEnabled } from "../background/RepositoryBackgroundPolicy.ts";
 import {
   CommandId,
   type OrchestrationProjectShell,
@@ -197,6 +198,7 @@ export class ProjectService extends Context.Service<
 const FOLDER_SYNC_INTERVAL_MS = 30_000;
 
 export const make = Effect.gen(function* () {
+  const automaticRepositoryWorkEnabled = yield* AutomaticRepositoryWorkEnabled;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -281,7 +283,7 @@ export const make = Effect.gen(function* () {
   });
 
   const hydrate = Effect.fn("ProjectService.hydrate")(function* (row: ProjectStore.ProjectRow) {
-    if (row.deletedAt === null) {
+    if (automaticRepositoryWorkEnabled && row.deletedAt === null) {
       yield* syncFolders(row).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(scope));
     }
     const enrichment =

@@ -86,10 +86,12 @@ const RepositorySection = memo(function RepositorySection(props: {
   // Local status only: a remote read for every listed repository would fetch on a timer. The
   // expanded section's actions hold the full subscription, and its remote updates land here too.
   const status = useEnvironmentQuery(
-    vcsEnvironment.status({
-      environmentId: props.threadRef.environmentId,
-      input: { cwd: props.cwd, includeRemote: false },
-    }),
+    props.expanded
+      ? vcsEnvironment.status({
+          environmentId: props.threadRef.environmentId,
+          input: { cwd: props.cwd, includeRemote: false },
+        })
+      : null,
   );
   const summary = repositorySectionSummary(status.data);
   const Chevron = props.expanded ? ChevronDownIcon : ChevronRightIcon;

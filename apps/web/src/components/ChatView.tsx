@@ -1987,8 +1987,14 @@ export default function ChatView(props: ChatViewProps) {
   );
 
   const gitStatusCwd = activeThread?.worktreePath ?? gitCwd;
+  // Hidden source-control controls must not retain a Git subscription in every chat.
+  // Explicit diff and worktree views still require live checkout state.
+  const needsGitStatus =
+    (clientSettingsHydrated && settings.showSourceControlControls) ||
+    diffOpen ||
+    activeThread?.worktreePath != null;
   const gitStatusAtom =
-    gitStatusCwd === null
+    !needsGitStatus || gitStatusCwd === null
       ? null
       : vcsEnvironment.status({
           environmentId,

@@ -372,9 +372,13 @@ export const make = Effect.gen(function* () {
   );
 
   const interval = settingsService.getSettings.pipe(
-    Effect.map(
-      (settings) => resolveServerBackgroundActivitySettings(settings).providerHealthRefreshInterval,
-    ),
+    Effect.map((settings) => {
+      const configured =
+        resolveServerBackgroundActivitySettings(settings).providerHealthRefreshInterval;
+      return Duration.isPositive(configured)
+        ? Duration.min(configured, Duration.minutes(5))
+        : configured;
+    }),
     Effect.orElseSucceed(() => DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL),
   );
   yield* Effect.forever(

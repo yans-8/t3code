@@ -1,3 +1,4 @@
+import { AutomaticRepositoryWorkEnabled } from "../background/RepositoryBackgroundPolicy.ts";
 import { CheckpointScopeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -113,6 +114,7 @@ export const layer = Layer.effect(RunFinalizationService, make);
 export const layerObserver = Layer.effect(
   RunFinalizationObserver,
   Effect.gen(function* () {
+    const automaticRepositoryWorkEnabled = yield* AutomaticRepositoryWorkEnabled;
     const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
     const vcsStatus = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -145,13 +147,16 @@ export const layerObserver = Layer.effect(
         ),
     );
     return {
-      refreshAfterTurn: pullRequests.refreshAfterTurn,
+      refreshAfterTurn: automaticRepositoryWorkEnabled
+        ? pullRequests.refreshAfterTurn
+        : () => Effect.void,
       // A project can track dozens of repositories, so the next turn must not wait for them all.
       // A newer turn's refresh replaces a running one.
       refreshRepositories: Effect.fn("RunFinalizationService.refreshRepositories")(function* ({
         threadId,
         cwds,
       }) {
+        if (!automaticRepositoryWorkEnabled) return;
         yield* Effect.forEach(
           cwds,
           (cwd) =>
@@ -169,6 +174,10 @@ export const layerObserver = Layer.effect(
       }),
       refresh: Effect.fn("RunFinalizationService.refresh")(
         function* ({ cwd, threadId, runId }) {
+          if (!automaticRepositoryWorkEnabled) {
+            yield* workspaceEntries.refresh(cwd, "passive");
+            return;
+          }
           const [, local] = yield* Effect.all(
             [workspaceEntries.refresh(cwd, "passive"), vcsStatus.refreshLocalStatus(cwd)],
             { concurrency: "unbounded" },

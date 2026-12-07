@@ -1,3 +1,4 @@
+import { AutomaticRepositoryWorkEnabled } from "../background/RepositoryBackgroundPolicy.ts";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
@@ -330,6 +331,7 @@ function autoSettlementSettingsKey(settings: import("@t3tools/contracts").Server
 }
 
 export const make = Effect.gen(function* () {
+  const automaticRepositoryWorkEnabled = yield* AutomaticRepositoryWorkEnabled;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -417,7 +419,8 @@ export const make = Effect.gen(function* () {
           pullRequest,
           nowMs: DateTime.toEpochMillis(decisionNow),
           autoSettleAfterDays: currentSettings.sidebarAutoSettleAfterDays,
-          autoSettleOnMerge: currentSettings.sidebarAutoSettleOnMerge,
+          autoSettleOnMerge:
+            automaticRepositoryWorkEnabled && currentSettings.sidebarAutoSettleOnMerge,
           autoSettleKeepPullRequests: currentSettings.sidebarAutoSettleKeepPullRequests,
         });
         if (settledAt === null) return thread;
@@ -445,6 +448,14 @@ export const make = Effect.gen(function* () {
           ),
         ),
     );
+
+    if (!automaticRepositoryWorkEnabled) {
+      yield* Effect.forEach(candidates, (thread) => settleThread(thread, null), {
+        concurrency: 8,
+        discard: true,
+      });
+      return;
+    }
 
     const deferred = new Set<ThreadId>();
     const lookupCandidates = (yield* Effect.forEach(

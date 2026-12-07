@@ -1,3 +1,4 @@
+import { AutomaticRepositoryWorkEnabled } from "../background/RepositoryBackgroundPolicy.ts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -15,6 +16,7 @@ export class VcsAutomaticFetchInterval extends Context.Reference<Effect.Effect<D
 export const layer = Layer.effect(
   VcsAutomaticFetchInterval,
   Effect.gen(function* () {
+    if (!(yield* AutomaticRepositoryWorkEnabled)) return Effect.succeed(Duration.zero);
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     return serverSettings.getSettings.pipe(
       Effect.map(

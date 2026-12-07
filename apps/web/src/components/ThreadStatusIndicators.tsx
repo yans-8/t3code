@@ -1,3 +1,4 @@
+import { useClientSettings } from "../hooks/useSettings";
 import { changeRequestTermKind, type ChangeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import {
   scopeProjectRef,
@@ -107,7 +108,11 @@ export function useLinkedThreadPullRequestWithSupport(
   supportsLinks: boolean,
 ): LinkedThreadPullRequestStatus | null {
   const current = supportsLinks ? resolveThreadCurrentPullRequestLink(pullRequests ?? []) : null;
-  const currentStatus = useLinkedPullRequestStatus(environmentId, projectId ?? null, current);
+  const currentStatus = useLinkedPullRequestStatus(
+    enabled ? environmentId : null,
+    projectId ?? null,
+    current,
+  );
   const fallback =
     current === null ? ((!supportsLinks ? linkedPullRequest : null) ?? branchPullRequest) : null;
   // Preserve reference identity so sidebar renders do not touch the summary cache.
@@ -118,7 +123,7 @@ export function useLinkedThreadPullRequestWithSupport(
       ? null
       : linkedPullRequestDetailAtom({ environmentId, input: reference }),
   );
-  const detail = useSharedPullRequestSummary(environmentId, reference);
+  const detail = useSharedPullRequestSummary(enabled ? environmentId : null, reference);
   return currentStatus ?? (detail === null ? null : summaryStatus(detail));
 }
 
@@ -1096,6 +1101,10 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
   const gt = useGT();
   const m = useMessages();
   const { leaseLiveStatus, rowRef } = useSidebarRowSubscriptionLease(false);
+  const showSourceControlControls = useClientSettings(
+    (settings) => settings.showSourceControlControls,
+  );
+  const gitLiveStatus = leaseLiveStatus && showSourceControlControls;
   // A new ref callback would detach and reattach the row, and each reattach sets lease state.
   const statusRef = useStableCallback((node: HTMLSpanElement | null) =>
     rowRef(node?.parentElement ?? null),
@@ -1111,13 +1120,13 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
   const linkedPullRequest = useLinkedThreadPullRequest(
     thread.environmentId,
     thread.linkedPullRequest,
-    leaseLiveStatus,
+    gitLiveStatus,
     thread.pullRequests,
     thread.branchPullRequest,
     thread.projectId,
   );
   const gitStatus = useEnvironmentQuery(
-    leaseLiveStatus &&
+    gitLiveStatus &&
       thread.linkedPullRequest == null &&
       (thread.branch != null || thread.worktreePath !== null) &&
       gitCwd !== null
@@ -1298,7 +1307,7 @@ export function ThreadSearchPullRequestNumber({
   const badge = useSharedThreadPullRequestBadge(
     thread.environmentId,
     thread.projectId,
-    matched && supportsMultiplePullRequests ? thread.pullRequests : undefined,
+    enabled && matched && supportsMultiplePullRequests ? thread.pullRequests : undefined,
   );
   if (!matched) return null;
   const current = supportsMultiplePullRequests

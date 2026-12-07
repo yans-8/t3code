@@ -1,3 +1,4 @@
+import { useClientSettings } from "../../hooks/useSettings";
 import "./SidebarThreadRow.css";
 import { ThreadActivityIndicators } from "./ThreadActivityIndicators";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
@@ -902,18 +903,22 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     discardComposerDraft(threadRef);
   };
 
+  const showSourceControlControls = useClientSettings(
+    (settings) => settings.showSourceControlControls,
+  );
+  const gitLiveStatus = leaseLiveStatus && showSourceControlControls;
   const gitCwd = thread.worktreePath ?? props.project?.workspaceRoot ?? null;
   const linkedPullRequestStatus = useLinkedThreadPullRequestWithSupport(
     thread.environmentId,
     thread.linkedPullRequest,
-    leaseLiveStatus,
+    gitLiveStatus,
     thread.pullRequests,
     thread.branchPullRequest,
     thread.projectId,
     props.multiplePullRequestsSupported,
   );
   const branchTarget =
-    leaseLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
+    gitLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
       ? { environmentId: thread.environmentId, cwd: gitCwd }
       : null;
   const gitStatus = useEnvironmentQuery(
@@ -1513,7 +1518,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
     thread.projectId,
-    supportsMultiplePullRequests ? thread.pullRequests : undefined,
+    gitLiveStatus && supportsMultiplePullRequests ? thread.pullRequests : undefined,
   );
   const openLinkedItems = () => {
     useRightPanelStore.getState().open(threadRef, "pull-requests");
@@ -2566,9 +2571,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     setDragNodeRef(row);
     return leaseRowRef(row);
   };
+  const showSourceControlControls = useClientSettings(
+    (settings) => settings.showSourceControlControls,
+  );
+  const gitLiveStatus = leaseLiveStatus && showSourceControlControls;
   const gitCwd = thread.worktreePath ?? props.project?.workspaceRoot ?? null;
   const branchTarget =
-    leaseLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
+    gitLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
       ? { environmentId: thread.environmentId, cwd: gitCwd }
       : null;
   const gitStatus = useEnvironmentQuery(
@@ -2726,7 +2735,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               <ThreadSearchPullRequestNumber
                 thread={thread}
                 query={props.searchQuery}
-                enabled={leaseLiveStatus}
+                enabled={gitLiveStatus}
                 settled={props.isSettled}
               />
             </span>

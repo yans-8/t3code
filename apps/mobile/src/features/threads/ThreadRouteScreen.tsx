@@ -141,7 +141,7 @@ import {
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
 import { openThreadTabsFrame } from "../personal/OpenThreadTabs";
-import { PERSONAL_SHELL } from "../personal/personal-shell";
+import { hidesEntryPoint, PERSONAL_SHELL } from "../personal/personal-shell";
 import { useStarredJumpTargets } from "./personal/starredMessages";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import {
@@ -724,7 +724,8 @@ function ThreadRouteContent(
     startSideChat,
     workspaceMissing: missingWorkspace !== null,
   });
-  const gitState = useSelectedThreadGitState();
+  const showGitControls = !hidesEntryPoint("git");
+  const gitState = useSelectedThreadGitState(undefined, showGitControls);
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
   const params = props.route.params ?? {};
@@ -904,7 +905,7 @@ function ThreadRouteContent(
         ? gt`From ${{ origin: selectedThread.linkOrigin.label }}`
         : null;
   const gitStatus = useEnvironmentQuery(
-    selectedThread !== null && selectedThreadCwd !== null
+    showGitControls && selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd },

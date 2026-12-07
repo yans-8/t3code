@@ -1,6 +1,8 @@
+import { AutomaticRepositoryWorkEnabled } from "../background/RepositoryBackgroundPolicy.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
+  ProjectId,
   RunId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -173,3 +175,40 @@ it.effect.each(
     assert.deepEqual(refreshed, [...scenario.expected]);
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "does not inspect repositories or pull requests on ordinary turn completion in on-demand mode",
+  () => {
+    const refreshed: string[] = [];
+    const layer = RunFinalization.layerObserver.pipe(
+      Layer.provide(Layer.succeed(AutomaticRepositoryWorkEnabled, false)),
+      Layer.provide(
+        Layer.mergeAll(
+          layerNoProject,
+          Layer.mock(WorkspaceEntries.WorkspaceEntries)({
+            refresh: (cwd) =>
+              Effect.sync(() => {
+                refreshed.push(cwd);
+              }),
+          }),
+          Layer.mock(PullRequestService.PullRequestService)({
+            refreshAfterTurn: () => Effect.die("background PR refresh must not run"),
+          }),
+          Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+            refreshLocalStatus: () => Effect.die("background Git status must not run"),
+            refreshPullRequestStatus: () => Effect.die("background PR inspection must not run"),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const observer = yield* RunFinalization.RunFinalizationObserver;
+      const threadId = ThreadId.make("thread-on-demand");
+      yield* observer.refreshAfterTurn(ProjectId.make("project-on-demand"));
+      yield* observer.refreshRepositories({ threadId, cwds: ["/unrelated"] });
+      yield* observer.refresh({ cwd: "/repo", threadId, runId: RunId.make("completed-run") });
+      assert.deepEqual(refreshed, ["/repo"]);
+    }).pipe(Effect.provide(layer));
+  },
+);

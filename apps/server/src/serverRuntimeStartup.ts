@@ -1,3 +1,4 @@
+import { AutomaticRepositoryWorkEnabled } from "./background/RepositoryBackgroundPolicy.ts";
 import {
   CommandId,
   DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL,
@@ -579,6 +580,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     // Runs after activation: the status check fetches every enabled project's
     // remote, and awaiting it here held command readiness for that long.
     const projectStore = yield* ProjectStore.ProjectStoreV2;
+    const automaticRepositoryWorkEnabled = yield* AutomaticRepositoryWorkEnabled;
     const automaticFetchInterval = yield* VcsAutomaticFetchInterval;
     const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
     const autoPullEnabledProjects = Effect.gen(function* () {
@@ -600,10 +602,12 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         yield* autoPullEnabledProjects;
       }
     }).pipe(Effect.forever);
-    yield* runStartupPhase("projects.auto-pull", autoPullEnabledProjects).pipe(
-      Effect.andThen(autoPullOnFetchInterval),
-      forkParked,
-    );
+    if (automaticRepositoryWorkEnabled) {
+      yield* runStartupPhase("projects.auto-pull", autoPullEnabledProjects).pipe(
+        Effect.andThen(autoPullOnFetchInterval),
+        forkParked,
+      );
+    }
 
     const importPendingTranscripts = legacyV1ThreadImporter.importPendingTranscripts.pipe(
       Effect.tap((summary) =>
