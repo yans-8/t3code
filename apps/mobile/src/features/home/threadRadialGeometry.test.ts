@@ -23,8 +23,12 @@ describe("phone radial menu", () => {
         expect(target.y - target.height / 2).toBeGreaterThanOrEqual(insets.top);
         expect(target.y + target.height / 2).toBeLessThanOrEqual(bounds.height - insets.bottom);
         const point = { x: target.x + bounds.x, y: target.y + bounds.y };
-        if (Math.hypot(point.x - origin.x, point.y - origin.y) >= 24)
-          expect(hitRadialAction(origin, point, bounds, actions, insets)).toBe(target.action);
+        expect(hitRadialAction(origin, point, bounds, actions, insets)).toBe(target.action);
+        const clearance = Math.hypot(
+          Math.max(0, Math.abs(point.x - origin.x) - target.width / 2),
+          Math.max(0, Math.abs(point.y - origin.y) - target.height / 2),
+        );
+        expect(clearance).toBeGreaterThanOrEqual(76);
       }
     },
   );

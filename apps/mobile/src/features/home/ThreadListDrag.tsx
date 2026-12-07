@@ -30,7 +30,13 @@ import type {
 } from "../personal/folders/threadListFolders";
 import type { ThreadDragSection } from "../threads/threadOrder";
 
-import { radialTargets, hitRadialAction, type Point, type Bounds } from "./threadRadialGeometry";
+import {
+  radialTargets,
+  hitRadialAction,
+  RADIAL_DRAG_CLEARANCE,
+  type Point,
+  type Bounds,
+} from "./threadRadialGeometry";
 
 export type ThreadListDragSource = Extract<HomeThreadListItem, { type: "v2-thread" }>;
 type DragSource = ThreadListDragSource | ThreadListFolderListItem;
@@ -57,6 +63,7 @@ type Drag = {
   bounds?: Bounds;
   actions: readonly RadialAction[];
   insets: { top: number; bottom: number };
+  radialLayout?: ReturnType<typeof radialTargets<RadialAction>>;
 };
 
 function radialTarget(current: Drag): RadialAction | null {
@@ -67,6 +74,7 @@ function radialTarget(current: Drag): RadialAction | null {
         current.bounds,
         current.actions,
         current.insets,
+        current.radialLayout,
       )
     : null;
 }
@@ -190,7 +198,8 @@ export function useThreadListDrag(input: {
     if (radialTarget(current)) return null;
     if (
       current.actions.length &&
-      Math.hypot(current.point.x - current.origin.x, current.point.y - current.origin.y) < 112
+      Math.hypot(current.point.x - current.origin.x, current.point.y - current.origin.y) <
+        RADIAL_DRAG_CLEARANCE
     )
       return null;
     if (
@@ -289,7 +298,8 @@ export function useThreadListDrag(input: {
       !input.enabled ||
       radialTarget(current) ||
       (current.actions.length &&
-        Math.hypot(current.point.x - current.origin.x, current.point.y - current.origin.y) < 112)
+        Math.hypot(current.point.x - current.origin.x, current.point.y - current.origin.y) <
+          RADIAL_DRAG_CLEARANCE)
     )
       return 0;
     const { x, y, width, height } = current.bounds;
@@ -348,6 +358,12 @@ export function useThreadListDrag(input: {
       let didActivate = false;
       const activate = (bounds: Bounds) => {
         current.bounds = bounds;
+        current.radialLayout = radialTargets(
+          current.origin,
+          bounds,
+          current.actions,
+          current.insets,
+        );
         viewportY.set(bounds.y);
         if (!didActivate) {
           didActivate = true;
