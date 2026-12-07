@@ -1573,7 +1573,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   <ComposerDictationStartAction
                     size={PERSONAL_SHELL ? "regular" : usesLargeControls ? "large" : "regular"}
                     ref={dictationStartRef}
-                    hapticOnCapture={PERSONAL_SHELL && Platform.OS === "ios"}
+                    strongStartHaptic={PERSONAL_SHELL && Platform.OS === "ios"}
                     variant={
                       (voicePrimary && !isVoiceInputPresented) || touchingVoice || heldVoice
                         ? "primary"

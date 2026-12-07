@@ -289,7 +289,7 @@ export function LaneComposer({
             />
             {!liveDictation && (
               <ComposerDictationStartAction
-                hapticOnCapture={PERSONAL_SHELL && Platform.OS === "ios"}
+                strongStartHaptic={PERSONAL_SHELL && Platform.OS === "ios"}
                 variant={voicePrimary ? "primary" : "plain"}
                 prominent={voicePrimary}
                 active={touchingVoice || heldVoice}
@@ -306,7 +306,7 @@ export function LaneComposer({
                         setVoiceHoldStartedAsPrimary(baseVoicePrimary);
                         setTouchingVoice(true);
                         setHoldCancelArmed(false);
-                        voiceInput.start(Platform.OS === "ios", touchAt);
+                        voiceInput.start(touchAt);
                       }
                     : undefined
                 }

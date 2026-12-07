@@ -535,7 +535,6 @@ private final class LiveAppleSpeechCapture {
   private var tapBridge: LiveAudioTapBridge?
   private var tapInstalled = false
   private var audioStopped = false
-  private var previousRecordingHaptics: Bool?
   private let startupAt = ProcessInfo.processInfo.systemUptime
   private var startupTiming: [String: Double] = [:]
   private var observers: [NSObjectProtocol] = []
@@ -579,7 +578,10 @@ private final class LiveAppleSpeechCapture {
       mode = .default
     } else {
       options.insert(.allowBluetoothA2DP)
-      mode = .measurement
+      // The Expo composer already activated playAndRecord in its default mode.
+      // Switching an active hardware route to measurement just before engine.start
+      // creates a second route transition. Preserve the caption-specific mode.
+      mode = deactivatesAudio ? .measurement : .default
     }
     if session.category != .playAndRecord || session.mode != mode || session.categoryOptions != options {
       try session.setCategory(.playAndRecord, mode: mode, options: options)
@@ -588,22 +590,22 @@ private final class LiveAppleSpeechCapture {
     if let uid = preferredInputUid,
       let preferred = session.availableInputs?.first(where: { $0.uid == uid })
     {
-      if session.preferredInput?.uid != preferred.uid { try? session.setPreferredInput(preferred) }
+      if session.preferredInput?.uid != preferred.uid && session.currentRoute.inputs.first?.uid != preferred.uid {
+        try? session.setPreferredInput(preferred)
+      }
     } else if !allowBluetoothRecording,
       let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic })
     {
-      if session.preferredInput?.uid != builtIn.uid { try? session.setPreferredInput(builtIn) }
+      if session.preferredInput?.uid != builtIn.uid && session.currentRoute.inputs.first?.uid != builtIn.uid {
+        try? session.setPreferredInput(builtIn)
+      }
     } else {
       if session.preferredInput != nil { try? session.setPreferredInput(nil) }
     }
     markStartup("input")
-    if !deactivatesAudio {
-      // iOS suppresses Taptic Engine feedback during microphone capture by default.
-      previousRecordingHaptics = session.allowHapticsAndSystemSoundsDuringRecording
-      try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-    }
-    markStartup("haptics")
-    try session.setActive(true)
+    // The React Native voice controller owns and has already activated its session.
+    // Only caption dictation owns native session activation.
+    if deactivatesAudio { try session.setActive(true) }
     markStartup("activated")
   }
 
@@ -773,10 +775,6 @@ private final class LiveAppleSpeechCapture {
     }
     tapBridge?.stop()
     tapBridge = nil
-    if let previousRecordingHaptics {
-      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(previousRecordingHaptics)
-      self.previousRecordingHaptics = nil
-    }
     if deactivatesAudio {
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

@@ -53,7 +53,7 @@ vi.mock("react-native-reanimated", () => ({
 }));
 vi.mock("react-native-worklets", () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 vi.mock("expo-haptics", () => ({
-  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Rigid: "rigid" },
+  ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy", Rigid: "rigid" },
   NotificationFeedbackType: { Warning: "warning" },
   impactAsync: vi.fn(),
   notificationAsync: vi.fn(),
@@ -69,6 +69,7 @@ import {
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
 } from "./ComposerDictationControl";
+import { impactAsync } from "expo-haptics";
 import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
 
 const idle: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -96,6 +97,33 @@ it("starts on raw touch-down, without waiting for pan recognition or duplicating
       gesture.callbacks?.onTouchesUp?.();
       gesture.callbacks?.onFinalize?.({ canceled: false });
     });
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("gives strong feedback on touch-down before requesting recording", () => {
+  const root = createRoot(document.createElement("div"));
+  const impact = vi.mocked(impactAsync);
+  impact.mockClear();
+  const start = vi.fn(() => expect(impact).toHaveBeenCalledWith("heavy"));
+  try {
+    act(() =>
+      root.render(
+        <ComposerDictationStartAction
+          isAvailable
+          strongStartHaptic
+          state={idle}
+          onStart={start}
+          onTouchRecordingStart={start}
+          onCancel={() => {}}
+        />,
+      ),
+    );
+    act(() => gesture.callbacks?.onTouchesDown?.());
+    act(() => gesture.callbacks?.onBegin?.());
+    expect(start).toHaveBeenCalledOnce();
+    expect(impact).toHaveBeenCalledOnce();
   } finally {
     act(() => root.unmount());
   }

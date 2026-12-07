@@ -681,7 +681,7 @@ export function ComposerDictationStartAction({
   readonly onStart: () => void;
   readonly onTouchRecordingStart?: (touchAt: number) => void;
   readonly onStop?: () => void;
-  readonly hapticOnCapture?: boolean;
+  readonly strongStartHaptic?: boolean;
   readonly stopping?: boolean;
   readonly onHoldActive?: () => void;
   readonly onTapRelease?: () => void;
@@ -729,7 +729,11 @@ export function ComposerDictationStartAction({
       timer: null,
     };
     gestureRef.current = session;
-    if (!props.hapticOnCapture) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    void Haptics.impactAsync(
+      props.strongStartHaptic
+        ? Haptics.ImpactFeedbackStyle.Heavy
+        : Haptics.ImpactFeedbackStyle.Light,
+    );
     props.onTouchRecordingStart(touchAt);
     session.timer = setTimeout(() => {
       session.timer = null;
@@ -874,7 +878,11 @@ export function ComposerDictationStartAction({
             return;
           }
         }
-        if (!props.hapticOnCapture) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        void Haptics.impactAsync(
+          props.strongStartHaptic
+            ? Haptics.ImpactFeedbackStyle.Heavy
+            : Haptics.ImpactFeedbackStyle.Light,
+        );
         props.onStart();
       }}
     />

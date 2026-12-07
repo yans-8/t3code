@@ -1,5 +1,3 @@
-import { Platform } from "react-native";
-import * as Haptics from "../../lib/appHaptics";
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -89,7 +87,7 @@ export function useVoiceInputController(input: {
   );
 
   const start = useCallback(
-    (hapticOnCapture = false, touchAt?: number) => {
+    (touchAt?: number) => {
       const captured = latestInput.current;
       if (
         !captured.ownerKey ||
@@ -185,13 +183,6 @@ export function useVoiceInputController(input: {
         },
         label: captured.label,
         ...(touchAt !== undefined ? { touchAt } : {}),
-        ...(hapticOnCapture
-          ? {
-              onCaptureStarted: () => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-              },
-            }
-          : {}),
         recoverPartial: () => recording.editor?.speechOnly() ?? recording.transcript,
         onPartial: (text) => {
           recording.transcript = text;
@@ -326,7 +317,7 @@ export function useVoiceInputController(input: {
     blocksSubmission: isBusy,
     start,
     startLive: (touchAt?: number) => {
-      start(Platform.OS === "ios", touchAt);
+      start(touchAt);
       enableLiveEditing();
     },
     liveDraft: isBusy && liveDraft?.owner === owner ? liveDraft : null,
