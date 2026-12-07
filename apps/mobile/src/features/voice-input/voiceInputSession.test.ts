@@ -197,6 +197,43 @@ describe("global voice input", () => {
     expect(session.controller.currentState.phase).toBe("idle");
   });
 
+  it("shows audio levels while the native microphone captures before transcription is ready", async () => {
+    vi.useFakeTimers();
+    try {
+      const ready = Promise.withResolvers<void>();
+      let sample: VoiceRecordingSample | null = null;
+      const { session, prepare, publishAudioLevels, releaseKeepAwake } = createSession({
+        sampleRecording: () => sample,
+      });
+      prepare.mockResolvedValue({
+        locale: "en-US",
+        streaming: {
+          start: () => ready.promise,
+          finish: async () => "spoken text",
+        },
+        transcribe: async () => "spoken text",
+      });
+      const starting = session.start(
+        createVoiceInputTarget("first", () => "", vi.fn(), { start: 0, end: 0 }),
+      );
+      await vi.waitFor(() => expect(session.getSnapshot().state.phase).toBe("preparing"));
+      sample = { metering: -3 };
+      vi.advanceTimersByTime(80);
+      expect(publishAudioLevels).toHaveBeenCalled();
+      expect(session.getSnapshot().elapsedSeconds).toBe(0);
+      ready.resolve();
+      await starting;
+      expect(session.getSnapshot().state.phase).toBe("recording");
+      await session.controller.stop();
+      expect(releaseKeepAwake).toHaveBeenCalledOnce();
+      const count = publishAudioLevels.mock.calls.length;
+      vi.advanceTimersByTime(800);
+      expect(publishAudioLevels).toHaveBeenCalledTimes(count);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("holds the screen awake and meters only while recording", async () => {
     vi.useFakeTimers();
     try {

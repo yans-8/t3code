@@ -126,6 +126,7 @@ import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import {
+  CompactVoiceWaveform,
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,
   ComposerDictationError,
@@ -1308,6 +1309,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     presentation={voicePresentation}
                     onCancel={voiceInput.cancel}
                   />
+                  {(voicePhase === "preparing" || voicePhase === "recording") && (
+                    <View className="mr-2 shrink-0">
+                      <CompactVoiceWaveform audioLevels={voiceInput.audioLevels} />
+                    </View>
+                  )}
                   <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
                     {holdCancelArmed
                       ? gt`Release to cancel`

@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   transcribe: vi.fn<(uri: string, locale: string) => Promise<string>>(),
   preferredLanguages: [] as unknown,
   supportsLiveCapture: false,
+  supportsEarlyCapture: false,
+  beginAudioCapture: vi.fn(async (_id: number, _bluetooth?: boolean, _uid?: string | null) => {}),
+  cancelAudioCapture: vi.fn(async () => {}),
   startLiveCapture: vi.fn(async () => {}),
 }));
 
@@ -23,11 +26,14 @@ vi.mock("expo", () => ({
     isAppleSpeechAvailable: mocks.isAvailable,
     prepareAppleSpeech: mocks.prepare,
     transcribeWithAppleSpeech: mocks.transcribe,
+    get beginAppleLiveAudio() {
+      return mocks.supportsEarlyCapture ? mocks.beginAudioCapture : undefined;
+    },
     get startAppleLiveSpeech() {
       return mocks.supportsLiveCapture ? mocks.startLiveCapture : undefined;
     },
     finishAppleLiveSpeech: async () => "",
-    cancelAppleLiveSpeech: async () => {},
+    cancelAppleLiveSpeech: mocks.cancelAudioCapture,
     addListener: () => ({ remove() {} }),
   }),
 }));
@@ -97,6 +103,7 @@ beforeEach(() => {
   mocks.prepare.mockResolvedValue("sv-SE");
   mocks.transcribe.mockResolvedValue("Hej världen.");
   mocks.supportsLiveCapture = false;
+  mocks.supportsEarlyCapture = false;
   setLiveSpeechAudioConfig({ allowBluetoothRecording: false, preferredInputUid: null });
 });
 
@@ -105,6 +112,43 @@ afterEach(() => {
 });
 
 describe("getLocalVoiceTranscriber", () => {
+  it("opens the microphone before the speech locale/model is ready", async () => {
+    mocks.supportsLiveCapture = true;
+    mocks.supportsEarlyCapture = true;
+    const model = Promise.withResolvers<string | null>();
+    mocks.prepare.mockReturnValue(model.promise);
+    const transcriber = (await getLocalVoiceTranscriber())!;
+    const signal = new AbortController().signal;
+    const prepared = await transcriber.prepare({ signal });
+    const starting = prepared.streaming!.start!({ signal, onPartial: () => {} });
+
+    await vi.waitFor(() => expect(mocks.beginAudioCapture).toHaveBeenCalledOnce());
+    expect(mocks.startLiveCapture).not.toHaveBeenCalled();
+    const captureId = mocks.beginAudioCapture.mock.calls[0]?.[0];
+    model.resolve("sv-SE");
+    await starting;
+    expect(mocks.startLiveCapture).toHaveBeenCalledWith(captureId, "sv-SE", false, null, [], true);
+    await prepared.streaming!.finish({ signal });
+  });
+
+  it("releases the early microphone even if the user cancels before model readiness", async () => {
+    mocks.supportsLiveCapture = true;
+    mocks.supportsEarlyCapture = true;
+    const model = Promise.withResolvers<string | null>();
+    mocks.prepare.mockReturnValue(model.promise);
+    const transcriber = (await getLocalVoiceTranscriber())!;
+    const abort = new AbortController();
+    const prepared = await transcriber.prepare({ signal: abort.signal });
+    const starting = prepared.streaming!.start!({ signal: abort.signal, onPartial: () => {} });
+    const ended = expect(starting).rejects.toThrow();
+    await vi.waitFor(() => expect(mocks.beginAudioCapture).toHaveBeenCalledOnce());
+    abort.abort();
+    model.resolve("sv-SE");
+    await ended;
+    expect(mocks.startLiveCapture).not.toHaveBeenCalled();
+    expect(mocks.cancelAudioCapture).toHaveBeenCalled();
+  });
+
   it("uses confirmed vocabulary for live capture and drops it when disabled", async () => {
     mocks.supportsLiveCapture = true;
     const transcriber = (await getLocalVoiceTranscriber())!;

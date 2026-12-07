@@ -180,8 +180,8 @@ export class VoiceInputSession {
         ? this.snapshot.partialText
         : "";
     if (state.phase !== previousPhase) {
-      if (previousPhase === "recording") this.stopRecordingActivity();
-      if (capturesAudio(state.phase)) {
+      if (capturesAudio(previousPhase) && !capturesAudio(state.phase)) this.stopRecordingActivity();
+      if (!capturesAudio(previousPhase) && capturesAudio(state.phase)) {
         if (this.audioLevels.some((level) => level !== 0)) this.setAudioLevels(SILENT_LEVELS);
         elapsedSeconds = 0;
       }
@@ -194,13 +194,17 @@ export class VoiceInputSession {
       elapsedSeconds,
       partialText,
     });
-    if (state.phase === "recording" && previousPhase !== "recording") {
+    if (capturesAudio(state.phase) && !capturesAudio(previousPhase)) {
       this.startRecordingActivity();
+    }
+    if (state.phase === "recording" && previousPhase !== "recording") {
+      if (this.recordingStartedAt === 0) this.recordingStartedAt = Date.now();
+      this.sampleRecording();
     }
   }
 
   private startRecordingActivity(): void {
-    this.recordingStartedAt = Date.now();
+    this.recordingStartedAt = 0;
     this.releaseKeepAwake = this.dependencies.keepAwake();
     this.sampleRecording();
     this.meteringInterval = setInterval(() => this.sampleRecording(), VOICE_METERING_INTERVAL_MS);
@@ -214,13 +218,18 @@ export class VoiceInputSession {
   }
 
   private sampleRecording(): void {
-    if (this.controller.currentState.phase !== "recording") return;
+    const phase = this.controller.currentState.phase;
+    if (!capturesAudio(phase)) return;
     const sample = this.dependencies.sampleRecording();
+    if (phase === "preparing" && sample === null) return;
+    if (this.recordingStartedAt === 0 && sample !== null) this.recordingStartedAt = Date.now();
     const level = normalizeVoiceInputDecibels(sample?.metering);
     if (level !== 0 || this.audioLevels.some((sample) => sample !== 0)) {
       this.setAudioLevels([...this.audioLevels.slice(1), level]);
     }
     for (const listener of this.levelListeners) listener(level);
+    // The native tap can already be capturing while speech-model setup is pending.
+    if (phase === "preparing") return;
 
     const elapsedSeconds = Math.min(
       VOICE_RECORDING_LIMIT_SECONDS,

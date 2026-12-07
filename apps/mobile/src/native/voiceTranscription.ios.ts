@@ -34,12 +34,18 @@ interface AppleSpeechModule {
   };
   getLiveSpeechLevel?: () => number | null;
   getAvailableAudioInputs?: () => ReadonlyArray<AppleAudioInput>;
+  beginAppleLiveAudio?: (
+    id: number,
+    allowBluetoothRecording?: boolean,
+    preferredInputUid?: string | null,
+  ) => Promise<void>;
   startAppleLiveSpeech?: (
     id: number,
     locale: string,
     allowBluetoothRecording?: boolean,
     preferredInputUid?: string | null,
     vocabulary?: readonly string[],
+    requireExistingAudio?: boolean,
   ) => Promise<void>;
   finishAppleLiveSpeech?: (id: number) => Promise<string>;
   cancelAppleLiveSpeech?: (id: number) => Promise<void>;
@@ -273,7 +279,7 @@ async function prepareVoiceTranscription(
       },
       streaming: {
         start: async ({ signal, onPartial }) => {
-          await ready(signal);
+          throwIfVoiceTranscriptionAborted(signal);
           subscription = native.addListener?.("appleSpeechPartial", (event) => {
             if (event.id === id && !signal.aborted) onPartial(event.text);
           });
@@ -285,16 +291,36 @@ async function prepareVoiceTranscription(
           signal.addEventListener("abort", abort, { once: true });
           removeAbortListener = () => signal.removeEventListener("abort", abort);
           const audioConfig = getLiveSpeechAudioConfig();
-          const args = [
-            id,
-            locale,
-            audioConfig.allowBluetoothRecording,
-            audioConfig.preferredInputUid,
-          ] as const;
-          await (audioConfig.vocabulary?.length
-            ? native.startAppleLiveSpeech!(...args, audioConfig.vocabulary)
-            : native.startAppleLiveSpeech!(...args));
-          throwIfVoiceTranscriptionAborted(signal);
+          try {
+            // Capture immediately even if locale/model preparation is still in flight.
+            // Older native clients keep the original single-stage start.
+            if (native.beginAppleLiveAudio) {
+              await native.beginAppleLiveAudio(
+                id,
+                audioConfig.allowBluetoothRecording,
+                audioConfig.preferredInputUid,
+              );
+            }
+            await ready(signal);
+            const args = [
+              id,
+              locale,
+              audioConfig.allowBluetoothRecording,
+              audioConfig.preferredInputUid,
+            ] as const;
+            await (native.beginAppleLiveAudio
+              ? native.startAppleLiveSpeech!(...args, audioConfig.vocabulary ?? [], true)
+              : audioConfig.vocabulary?.length
+                ? native.startAppleLiveSpeech!(...args, audioConfig.vocabulary)
+                : native.startAppleLiveSpeech!(...args));
+            throwIfVoiceTranscriptionAborted(signal);
+          } catch (error) {
+            // Cancel by capture id after any late native start; never leave the mic active
+            // when preparation is rejected or the user cancels while it is pending.
+            cleanupListeners();
+            await native.cancelAppleLiveSpeech!(id).catch(() => {});
+            throw error;
+          }
         },
         finish: async () => {
           try {

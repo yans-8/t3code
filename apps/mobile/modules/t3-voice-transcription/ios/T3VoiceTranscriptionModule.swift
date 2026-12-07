@@ -19,6 +19,35 @@ public class T3VoiceTranscriptionModule: Module {
     preparedSpeech = LiveAppleSpeechAnalyzer(locale: locale, prewarm: true)
   }
 
+  // Open the hardware tap before the language model is ready. The same capture is
+  // later connected to SpeechAnalyzer; queued PCM is replayed in order.
+  @available(iOS 26, *)
+  @MainActor private func beginAudio(
+    id: Int,
+    allowBluetoothRecording: Bool,
+    preferredInputUid: String?,
+    onError: @escaping @MainActor (String, String) -> Void
+  ) throws -> LiveAppleSpeechCapture {
+    guard activeCapture == nil else { throw CocoaError(.featureUnsupported) }
+    let capture = LiveAppleSpeechCapture(
+      id: id,
+      allowBluetoothRecording: allowBluetoothRecording,
+      preferredInputUid: preferredInputUid,
+      liveLevel: liveLevel,
+      deactivatesAudio: id == Self.captionCaptureId
+    )
+    activeCapture = capture
+    do {
+      try capture.startAudio(onError: onError)
+      return capture
+    } catch {
+      capture.discardAudio()
+      activeCapture = nil
+      liveLevel.withLock { $0 = nil }
+      throw error
+    }
+  }
+
   @available(iOS 26, *)
   @MainActor private func beginCapture(
     id: Int,
@@ -26,10 +55,22 @@ public class T3VoiceTranscriptionModule: Module {
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
     vocabulary: [String] = [],
+    requireExistingAudio: Bool = false,
     onText: @escaping @MainActor (String) -> Void,
     onError: @escaping @MainActor (String, String) -> Void
   ) async throws {
-    guard activeCapture == nil else { throw CocoaError(.featureUnsupported) }
+    let capture: LiveAppleSpeechCapture
+    if let active = activeCapture as? LiveAppleSpeechCapture, active.id == id {
+      capture = active
+    } else {
+      guard !requireExistingAudio else { throw CancellationError() }
+      capture = try beginAudio(
+        id: id,
+        allowBluetoothRecording: allowBluetoothRecording,
+        preferredInputUid: preferredInputUid,
+        onError: onError
+      )
+    }
     let prepared = preparedSpeech as? LiveAppleSpeechAnalyzer
     let speech: LiveAppleSpeechAnalyzer
     if let prepared, prepared.locale == locale {
@@ -38,18 +79,8 @@ public class T3VoiceTranscriptionModule: Module {
     } else {
       speech = LiveAppleSpeechAnalyzer(locale: locale, prewarm: false)
     }
-    let capture = LiveAppleSpeechCapture(
-      id: id,
-      speech: speech,
-      vocabulary: vocabulary,
-      allowBluetoothRecording: allowBluetoothRecording,
-      preferredInputUid: preferredInputUid,
-      liveLevel: liveLevel,
-      deactivatesAudio: id == Self.captionCaptureId
-    )
-    activeCapture = capture
     do {
-      try await capture.start(onText: onText, onError: onError)
+      try await capture.attachSpeech(speech, vocabulary: vocabulary, onText: onText)
     } catch {
       await capture.cancel()
       if activeCapture === capture { activeCapture = nil }
@@ -124,9 +155,22 @@ public class T3VoiceTranscriptionModule: Module {
       }
     }
 
+    AsyncFunction("beginAppleLiveAudio") {
+      (id: Int, allowBluetoothRecording: Bool?, preferredInputUid: String?) async throws in
+      guard #available(iOS 26, *) else { throw CocoaError(.featureUnsupported) }
+      _ = try await self.beginAudio(
+        id: id,
+        allowBluetoothRecording: allowBluetoothRecording ?? false,
+        preferredInputUid: preferredInputUid,
+        onError: { [weak self] code, message in
+          self?.sendEvent("appleSpeechError", ["id": id, "code": code, "message": message])
+        }
+      )
+    }
+
     AsyncFunction("startAppleLiveSpeech") {
       (id: Int, locale: String, allowBluetoothRecording: Bool?, preferredInputUid: String?,
-      vocabulary: [String]?) async throws in
+      vocabulary: [String]?, requireExistingAudio: Bool?) async throws in
       guard #available(iOS 26, *) else { throw CocoaError(.featureUnsupported) }
       try await self.beginCapture(
         id: id,
@@ -134,6 +178,7 @@ public class T3VoiceTranscriptionModule: Module {
         allowBluetoothRecording: allowBluetoothRecording ?? false,
         preferredInputUid: preferredInputUid,
         vocabulary: vocabulary ?? [],
+        requireExistingAudio: requireExistingAudio ?? false,
         onText: { [weak self] text in
           self?.sendEvent("appleSpeechPartial", ["id": id, "text": text])
         },
@@ -309,7 +354,9 @@ private final class LiveAudioTapBridge: @unchecked Sendable {
     case stopped
   }
 
-  private static let maxBufferedChunks = 64
+  // A cold locale may take several seconds. Keep the beginning, never evict it silently.
+  private static let maxBufferedChunks = 512
+  private var overflowed = false
   private let lock = NSLock()
   private let liveLevel: OSAllocatedUnfairLock<Double?>
   private var state: State = .buffering([])
@@ -327,10 +374,11 @@ private final class LiveAudioTapBridge: @unchecked Sendable {
     case .buffering(var queued):
       if let copy = copyPCMBuffer(buffer) {
         if queued.count >= Self.maxBufferedChunks {
-          queued.removeFirst()
+          overflowed = true
+        } else {
+          queued.append(copy)
+          state = .buffering(queued)
         }
-        queued.append(copy)
-        state = .buffering(queued)
       }
       lock.unlock()
     case .streaming(let format, let converter, let continuation):
@@ -348,13 +396,13 @@ private final class LiveAudioTapBridge: @unchecked Sendable {
     format: AVAudioFormat,
     converter: AVAudioConverter?,
     continuation: AsyncStream<AnalyzerInput>.Continuation
-  ) {
+  ) -> Bool {
     // Yield queued pre-roll buffers under the lock so live tap buffers cannot overtake them.
     lock.lock()
-    guard case .buffering(let queued) = state else {
+    guard case .buffering(let queued) = state, !overflowed else {
       lock.unlock()
       continuation.finish()
-      return
+      return false
     }
     for raw in queued {
       if let converted = convertPCMBuffer(raw, to: format, converter: converter) {
@@ -363,6 +411,7 @@ private final class LiveAudioTapBridge: @unchecked Sendable {
     }
     state = .streaming(format: format, converter: converter, continuation: continuation)
     lock.unlock()
+    return true
   }
 
   func stop() {
@@ -479,8 +528,8 @@ private final class LiveAppleSpeechCapture {
   private let allowBluetoothRecording: Bool
   private let preferredInputUid: String?
   private let liveLevel: OSAllocatedUnfairLock<Double?>
-  private var speech: LiveAppleSpeechAnalyzer
-  private let vocabulary: [String]
+  private var speech: LiveAppleSpeechAnalyzer?
+  private var sourceFormat: AVAudioFormat?
   private let engine = AVAudioEngine()
   private let deactivatesAudio: Bool
   private var tapBridge: LiveAudioTapBridge?
@@ -493,8 +542,6 @@ private final class LiveAppleSpeechCapture {
 
   init(
     id: Int,
-    speech: LiveAppleSpeechAnalyzer,
-    vocabulary: [String],
     allowBluetoothRecording: Bool,
     preferredInputUid: String?,
     liveLevel: OSAllocatedUnfairLock<Double?>,
@@ -505,8 +552,6 @@ private final class LiveAppleSpeechCapture {
     self.allowBluetoothRecording = allowBluetoothRecording
     self.preferredInputUid = preferredInputUid
     self.liveLevel = liveLevel
-    self.speech = speech
-    self.vocabulary = vocabulary
   }
 
   private func configureAudioSession() throws {
@@ -536,10 +581,9 @@ private final class LiveAppleSpeechCapture {
     try session.setActive(true)
   }
 
-  func start(
-    onText: @escaping @MainActor (String) -> Void,
+  func startAudio(
     onError: @escaping @MainActor (String, String) -> Void
-  ) async throws {
+  ) throws {
     try configureAudioSession()
     let node = engine.inputNode
     let source = node.outputFormat(forBus: 0)
@@ -549,6 +593,7 @@ private final class LiveAppleSpeechCapture {
 
     // Start capturing raw PCM before awaiting SpeechAnalyzer format negotiation so speech
     // spoken immediately on touch-down is never clipped.
+    sourceFormat = source
     let bridge = LiveAudioTapBridge(liveLevel: liveLevel)
     tapBridge = bridge
     node.installTap(onBus: 0, bufferSize: 1024, format: source) { buffer, _ in
@@ -558,11 +603,23 @@ private final class LiveAppleSpeechCapture {
     engine.prepare()
     try engine.start()
     observeAudioInterruptions(onError: onError)
+  }
 
+  func attachSpeech(
+    _ initialSpeech: LiveAppleSpeechAnalyzer,
+    vocabulary: [String],
+    onText: @escaping @MainActor (String) -> Void
+  ) async throws {
+    guard !cancelled, !audioStopped, let source = sourceFormat, let bridge = tapBridge else {
+      throw CancellationError()
+    }
+    var speech = initialSpeech
+    self.speech = speech
     if let hinted = await LiveAppleSpeechAnalyzer.withVocabulary(locale: speech.locale, terms: vocabulary) {
-      guard !cancelled else { throw CancellationError() }
+      guard !cancelled, !audioStopped else { throw CancellationError() }
       speech.preparation?.cancel()
       speech = hinted
+      self.speech = speech
     }
     let transcriber = speech.transcriber
     guard
@@ -573,7 +630,7 @@ private final class LiveAppleSpeechCapture {
     else {
       throw CocoaError(.featureUnsupported)
     }
-    guard !cancelled else { throw CancellationError() }
+    guard !cancelled, !audioStopped else { throw CancellationError() }
 
     let converter: AVAudioConverter?
     if source == format {
@@ -586,7 +643,7 @@ private final class LiveAppleSpeechCapture {
     }
 
     let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(
-      bufferingPolicy: .bufferingNewest(500)
+      bufferingPolicy: .bufferingNewest(1024)
     )
     results = Task { [speech] in try await speech.collect(onText) }
     analysis = Task { [speech] in
@@ -603,7 +660,11 @@ private final class LiveAppleSpeechCapture {
         await analyzer.cancelAndFinishNow()
       }
     }
-    bridge.attachStream(format: format, converter: converter, continuation: continuation)
+    guard bridge.attachStream(format: format, converter: converter, continuation: continuation) else {
+      throw NSError(domain: "T3VoiceTranscription", code: 1, userInfo: [
+        NSLocalizedDescriptionKey: "Speech model preparation took too long. Try recording again."
+      ])
+    }
   }
 
   func finish() async throws -> String {
@@ -625,8 +686,13 @@ private final class LiveAppleSpeechCapture {
     stopAudio()
     analysis?.cancel()
     results?.cancel()
-    speech.preparation?.cancel()
-    await speech.analyzer.cancelAndFinishNow()
+    speech?.preparation?.cancel()
+    await speech?.analyzer.cancelAndFinishNow()
+  }
+
+  func discardAudio() {
+    cancelled = true
+    stopAudio()
   }
 
   private func observeAudioInterruptions(
