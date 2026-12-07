@@ -97,7 +97,7 @@ export type VoiceInputControllerDependencies = {
     readonly granted: boolean;
     readonly canAskAgain: boolean;
   }>;
-  readonly configureRecording: () => Promise<void>;
+  readonly configureRecording: (transcription: PreparedVoiceTranscription) => Promise<void>;
   readonly releaseRecording: () => Promise<void>;
   readonly deleteRecording: (uri: string) => void;
   /** Keep a recording whose transcription failed so the next start retries it without recording again. */
@@ -421,7 +421,7 @@ export class VoiceInputController {
       }
       if (!this.isCurrent(operationToken)) return;
 
-      await this.dependencies.configureRecording();
+      await this.dependencies.configureRecording(this.transcription);
       this.recordingConfigured = true;
       if (!this.isCurrent(operationToken)) return;
       const streaming = this.transcription.streaming;

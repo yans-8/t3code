@@ -7,6 +7,7 @@ export type AppleAudioInput = {
 export type LiveSpeechAudioConfig = {
   readonly allowBluetoothRecording: boolean;
   readonly preferredInputUid: string | null;
+  readonly microphoneOrder?: readonly string[];
   readonly vocabulary?: readonly string[];
 };
 

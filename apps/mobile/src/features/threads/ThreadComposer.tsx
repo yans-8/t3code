@@ -648,13 +648,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
+  // Seven 44pt targets leave essentially no typing target on a folded Duo.
+  // Start expanded until the first width measurement proves the inline editor can fit.
+  const needsTextRow = PERSONAL_SHELL && (compactRowWidth === 0 || compactRowWidth < 430);
   // Animate only while typing; a thread switch or restored draft lands in place.
   const liveDictation = voiceInput.liveDraft;
   const compactEditor = useCompactComposerEditor(
     bodyText,
     liveDictation?.text ?? draftMessage,
     Platform.OS === "ios" && isFocused && !isVoiceInputPresented,
-    PERSONAL_SHELL && isVoiceInputPresented,
+    (PERSONAL_SHELL && isVoiceInputPresented) || needsTextRow,
   );
   const isToolbarVisible = !PERSONAL_SHELL && isVoiceInputPresented && !heldVoice && !touchingVoice;
   const showsCompactDictation = isToolbarVisible && liveDictation === null;
@@ -1051,7 +1054,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
-    <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
+    <View className={compactEditor.isExpanded && !needsTextRow ? "min-w-0 shrink" : "shrink-0"}>
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
         modelOption={currentModelOption}
@@ -1060,7 +1063,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         reportedSelection={props.reportedModelSelection}
         prompt={draftMessage}
         surfaceColor={composerPanel}
-        iconOnly={!compactEditor.isExpanded}
+        iconOnly={!compactEditor.isExpanded || needsTextRow}
         speedDisabled={!props.canOperateThread || isSubmissionLocked || modelUnavailable}
         holdPresets={
           !props.canOperateThread || isSubmissionLocked
@@ -1570,6 +1573,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   <ComposerDictationStartAction
                     size={PERSONAL_SHELL ? "regular" : usesLargeControls ? "large" : "regular"}
                     ref={dictationStartRef}
+                    hapticOnCapture={PERSONAL_SHELL && Platform.OS === "ios"}
                     variant={
                       (voicePrimary && !isVoiceInputPresented) || touchingVoice || heldVoice
                         ? "primary"

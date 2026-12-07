@@ -4,7 +4,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
-import { type TextInputInstance, View } from "react-native";
+import { type TextInputInstance, View, Platform } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
 import { ComposerActionButton, ComposerRunStatus } from "../../../components/ComposerToolbar";
@@ -289,6 +289,7 @@ export function LaneComposer({
             />
             {!liveDictation && (
               <ComposerDictationStartAction
+                hapticOnCapture={PERSONAL_SHELL && Platform.OS === "ios"}
                 variant={voicePrimary ? "primary" : "plain"}
                 prominent={voicePrimary}
                 active={touchingVoice || heldVoice}

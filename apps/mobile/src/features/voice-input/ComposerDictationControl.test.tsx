@@ -5,6 +5,7 @@ import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 
 type GestureCallbacks = {
   onBegin?: () => void;
+  onTouchesDown?: () => void;
   onTouchesUp?: () => void;
   onUpdate?: (event: { translationX: number; translationY: number }) => void;
   onFinalize?: (event: { canceled: boolean }) => void;
@@ -71,6 +72,34 @@ import {
 import { resolveVoiceComposerPresentation } from "./voiceInputPresentation";
 
 const idle: VoiceInputState = { phase: "idle", error: null, errorAction: null };
+
+it("starts on raw touch-down, without waiting for pan recognition or duplicating the start", () => {
+  const root = createRoot(document.createElement("div"));
+  const start = vi.fn();
+  try {
+    act(() =>
+      root.render(
+        <ComposerDictationStartAction
+          isAvailable
+          state={idle}
+          onStart={start}
+          onTouchRecordingStart={start}
+          onCancel={() => {}}
+        />,
+      ),
+    );
+    act(() => gesture.callbacks?.onTouchesDown?.());
+    expect(start).toHaveBeenCalledOnce();
+    act(() => gesture.callbacks?.onBegin?.());
+    expect(start).toHaveBeenCalledOnce();
+    act(() => {
+      gesture.callbacks?.onTouchesUp?.();
+      gesture.callbacks?.onFinalize?.({ canceled: false });
+    });
+  } finally {
+    act(() => root.unmount());
+  }
+});
 
 it("finishes a tap before pan activation and accepts a second tap while the recorder prepares", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

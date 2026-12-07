@@ -681,6 +681,7 @@ export function ComposerDictationStartAction({
   readonly onStart: () => void;
   readonly onTouchRecordingStart?: () => void;
   readonly onStop?: () => void;
+  readonly hapticOnCapture?: boolean;
   readonly stopping?: boolean;
   readonly onHoldActive?: () => void;
   readonly onTapRelease?: () => void;
@@ -728,7 +729,7 @@ export function ComposerDictationStartAction({
       timer: null,
     };
     gestureRef.current = session;
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (!props.hapticOnCapture) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     props.onTouchRecordingStart();
     session.timer = setTimeout(() => {
       session.timer = null;
@@ -805,6 +806,12 @@ export function ComposerDictationStartAction({
     minDistance: 0,
     shouldCancelWhenOutside: false,
     enabled: panEnabled,
+    // Raw touch-down arrives before the pan recognizer changes state.
+    // The guarded handler also accepts onBegin for compatibility.
+    onTouchesDown: () => {
+      "worklet";
+      runOnJS(handleTouchDown)();
+    },
     onBegin: () => {
       "worklet";
       runOnJS(handleTouchDown)();
@@ -867,7 +874,7 @@ export function ComposerDictationStartAction({
             return;
           }
         }
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        if (!props.hapticOnCapture) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         props.onStart();
       }}
     />

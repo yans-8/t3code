@@ -8,6 +8,8 @@ export type VoiceTranscriptionOptions = {
 };
 
 export type VoiceStreamingSession = {
+  /** Native capture configures and activates its own platform audio session. */
+  readonly nativeAudioSession?: boolean;
   /** If present, the transcriber owns microphone capture instead of the file recorder. */
   readonly start?: (
     options: VoiceTranscriptionOptions & { readonly onPartial: (text: string) => void },

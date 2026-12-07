@@ -22,6 +22,7 @@ export type VoiceInputTarget = {
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
   readonly onPartial?: (text: string) => void;
+  readonly onCaptureStarted?: () => void;
   readonly recoverPartial?: () => string;
   readonly commitLiveTranscript?: (transcript: string) => boolean;
 };
@@ -90,6 +91,7 @@ export class VoiceInputSession {
   private audioLevels = SILENT_LEVELS;
   private releaseKeepAwake: (() => void) | null = null;
   private recordingStartedAt = 0;
+  private hasCaptureSample = false;
   private meteringInterval: ReturnType<typeof setInterval> | null = null;
 
   constructor(dependencies: VoiceInputSessionDependencies) {
@@ -205,6 +207,7 @@ export class VoiceInputSession {
 
   private startRecordingActivity(): void {
     this.recordingStartedAt = 0;
+    this.hasCaptureSample = false;
     this.releaseKeepAwake = this.dependencies.keepAwake();
     this.sampleRecording();
     this.meteringInterval = setInterval(() => this.sampleRecording(), VOICE_METERING_INTERVAL_MS);
@@ -222,7 +225,11 @@ export class VoiceInputSession {
     if (!capturesAudio(phase)) return;
     const sample = this.dependencies.sampleRecording();
     if (phase === "preparing" && sample === null) return;
-    if (this.recordingStartedAt === 0 && sample !== null) this.recordingStartedAt = Date.now();
+    if (sample !== null && !this.hasCaptureSample) {
+      this.hasCaptureSample = true;
+      if (this.recordingStartedAt === 0) this.recordingStartedAt = Date.now();
+      this.target?.onCaptureStarted?.();
+    }
     const level = normalizeVoiceInputDecibels(sample?.metering);
     if (level !== 0 || this.audioLevels.some((sample) => sample !== 0)) {
       this.setAudioLevels([...this.audioLevels.slice(1), level]);

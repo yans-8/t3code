@@ -59,7 +59,10 @@ export function useCompactComposerEditor(
   const editorWidth = useSharedValue(0);
   const inset =
     Platform.OS === "android" ? COLLAPSED_EDITOR_DEFAULT_INSET : collapsedEditorInset(text);
-  const minimum = Math.max(INLINE_EDITOR_HEIGHT, Math.ceil(text.lineHeight) + 2 * inset);
+  const minimum = Math.max(
+    forceExpanded ? 44 : INLINE_EDITOR_HEIGHT,
+    Math.ceil(text.lineHeight) + 2 * inset,
+  );
   const height = Math.max(
     minimum,
     Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),

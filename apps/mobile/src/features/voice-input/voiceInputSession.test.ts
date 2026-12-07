@@ -197,6 +197,20 @@ describe("global voice input", () => {
     expect(session.controller.currentState.phase).toBe("idle");
   });
 
+  it("reserves the native recording owner without a duplicate Expo activation", async () => {
+    audio.setMode.mockClear();
+    audio.setActive.mockClear();
+    const recording = acquireAudioSession("recording");
+    try {
+      expect(await activateAudioSession(recording, { nativeRecording: true })).toBe(true);
+      expect(isAudioSessionOwner(recording)).toBe(true);
+      expect(audio.setMode).not.toHaveBeenCalled();
+      expect(audio.setActive).not.toHaveBeenCalled();
+    } finally {
+      await releaseAudioSession(recording);
+    }
+  });
+
   it("shows audio levels while the native microphone captures before transcription is ready", async () => {
     vi.useFakeTimers();
     try {
@@ -213,17 +227,22 @@ describe("global voice input", () => {
         },
         transcribe: async () => "spoken text",
       });
-      const starting = session.start(
-        createVoiceInputTarget("first", () => "", vi.fn(), { start: 0, end: 0 }),
-      );
+      const captureStarted = vi.fn();
+      const starting = session.start({
+        ...createVoiceInputTarget("first", () => "", vi.fn(), { start: 0, end: 0 }),
+        onCaptureStarted: captureStarted,
+      });
       await vi.waitFor(() => expect(session.getSnapshot().state.phase).toBe("preparing"));
+      expect(captureStarted).not.toHaveBeenCalled();
       sample = { metering: -3 };
       vi.advanceTimersByTime(80);
       expect(publishAudioLevels).toHaveBeenCalled();
+      expect(captureStarted).toHaveBeenCalledOnce();
       expect(session.getSnapshot().elapsedSeconds).toBe(0);
       ready.resolve();
       await starting;
       expect(session.getSnapshot().state.phase).toBe("recording");
+      expect(captureStarted).toHaveBeenCalledOnce();
       await session.controller.stop();
       expect(releaseKeepAwake).toHaveBeenCalledOnce();
       const count = publishAudioLevels.mock.calls.length;

@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+import * as Haptics from "../../lib/appHaptics";
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -86,109 +88,120 @@ export function useVoiceInputController(input: {
     }, [input.hidden, input.ownerKey, session]),
   );
 
-  const start = useCallback(() => {
-    const captured = latestInput.current;
-    if (
-      !captured.ownerKey ||
-      captured.disabled ||
-      voiceInputBlocksSubmission(session.controller.currentState)
-    )
-      return;
-    const owner = captured.ownerKey;
-    const original = captured.readDraftMessage();
-    setLiveDraft(null);
-    const recording = {
-      input: captured,
-      transcript: "",
-      editor: null as LiveDictationDraft | null,
-    };
-    recordingRef.current = recording;
-    // The raw words are already in the draft; cleanup replaces them only if nothing touched
-    // the draft since and no new dictation owns it, so a slow or failed cleanup loses nothing.
-    const cleanUpCommitted = (text: string, selection: ComposerEditorSelection) => {
-      if (!dictationCleanupEnabled()) return;
-      const span = locateDictation(
-        text,
-        recording.editor?.speechOnly() ?? text.slice(captured.selection.start, selection.end),
-        selection.end,
-      );
-      if (!span) return;
-      void cleanUpDictation(text, span).then((cleaned) => {
-        if (
-          cleaned === null ||
-          cleaned === text.slice(span.start, span.end) ||
-          captured.readDraftMessage() !== text ||
-          voiceInputBlocksSubmission(session.controller.currentState)
-        )
-          return;
-        const delta = cleaned.length - (span.end - span.start);
-        const shift = (offset: number) => (offset >= span.end ? offset + delta : offset);
-        captured.onChangeDraftMessage(text.slice(0, span.start) + cleaned + text.slice(span.end));
-        if (mounted.current && latestInput.current.ownerKey === owner) {
-          latestInput.current.onChangeSelection({
-            start: shift(selection.start),
-            end: shift(selection.end),
-          });
-        }
-      });
-    };
-    const commitDraft = (text: string, selection: ComposerEditorSelection) => {
-      const keep = () => {
-        captured.onChangeDraftMessage(text);
-        if (mounted.current && latestInput.current.ownerKey === owner) {
-          latestInput.current.onChangeSelection(selection);
-          acknowledgeHaptic();
-        }
-        cleanUpCommitted(text, selection);
+  const start = useCallback(
+    (hapticOnCapture = false) => {
+      const captured = latestInput.current;
+      if (
+        !captured.ownerKey ||
+        captured.disabled ||
+        voiceInputBlocksSubmission(session.controller.currentState)
+      )
+        return;
+      const owner = captured.ownerKey;
+      const original = captured.readDraftMessage();
+      setLiveDraft(null);
+      const recording = {
+        input: captured,
+        transcript: "",
+        editor: null as LiveDictationDraft | null,
       };
-      const request = pendingSend.current;
-      const previousText = captured.readDraftMessage();
-      if (previousText !== null && request !== null && request.owner === owner) {
-        request.capture({
+      recordingRef.current = recording;
+      // The raw words are already in the draft; cleanup replaces them only if nothing touched
+      // the draft since and no new dictation owns it, so a slow or failed cleanup loses nothing.
+      const cleanUpCommitted = (text: string, selection: ComposerEditorSelection) => {
+        if (!dictationCleanupEnabled()) return;
+        const span = locateDictation(
           text,
-          previousText,
-          restore: () => {
-            const currentText = captured.readDraftMessage();
-            if (currentText === previousText) keep();
-            else if (currentText !== text) {
-              saveInterruptedWords(
-                owner,
-                recording.editor?.speechOnly() ??
-                  text.slice(captured.selection.start, selection.end),
-              );
-            }
-          },
+          recording.editor?.speechOnly() ?? text.slice(captured.selection.start, selection.end),
+          selection.end,
+        );
+        if (!span) return;
+        void cleanUpDictation(text, span).then((cleaned) => {
+          if (
+            cleaned === null ||
+            cleaned === text.slice(span.start, span.end) ||
+            captured.readDraftMessage() !== text ||
+            voiceInputBlocksSubmission(session.controller.currentState)
+          )
+            return;
+          const delta = cleaned.length - (span.end - span.start);
+          const shift = (offset: number) => (offset >= span.end ? offset + delta : offset);
+          captured.onChangeDraftMessage(text.slice(0, span.start) + cleaned + text.slice(span.end));
+          if (mounted.current && latestInput.current.ownerKey === owner) {
+            latestInput.current.onChangeSelection({
+              start: shift(selection.start),
+              end: shift(selection.end),
+            });
+          }
         });
-      } else {
-        keep();
-      }
-    };
-    void session.start({
-      ...createVoiceInputTarget(
-        owner,
-        () => (recording.editor ? original : captured.readDraftMessage()),
-        commitDraft,
-        captured.selection,
-      ),
-      commitLiveTranscript: (transcript) => {
-        const editor = recording.editor;
-        if (!editor) return false;
-        const manual = editor.withoutSpeech();
-        editor.receive(transcript);
-        if (captured.readDraftMessage() === manual.text) commitDraft(editor.text, editor.selection);
-        else saveInterruptedWords(owner, editor.speechOnly());
-        return true;
-      },
-      label: captured.label,
-      recoverPartial: () => recording.editor?.speechOnly() ?? recording.transcript,
-      onPartial: (text) => {
-        recording.transcript = text;
-        if (recording.editor && recordingRef.current === recording && mounted.current) {
-          if (recording.editor.receive(text)) publishLiveEditor();
+      };
+      const commitDraft = (text: string, selection: ComposerEditorSelection) => {
+        const keep = () => {
+          captured.onChangeDraftMessage(text);
+          if (mounted.current && latestInput.current.ownerKey === owner) {
+            latestInput.current.onChangeSelection(selection);
+            acknowledgeHaptic();
+          }
+          cleanUpCommitted(text, selection);
+        };
+        const request = pendingSend.current;
+        const previousText = captured.readDraftMessage();
+        if (previousText !== null && request !== null && request.owner === owner) {
+          request.capture({
+            text,
+            previousText,
+            restore: () => {
+              const currentText = captured.readDraftMessage();
+              if (currentText === previousText) keep();
+              else if (currentText !== text) {
+                saveInterruptedWords(
+                  owner,
+                  recording.editor?.speechOnly() ??
+                    text.slice(captured.selection.start, selection.end),
+                );
+              }
+            },
+          });
+        } else {
+          keep();
         }
-      },
-    });
-  }, [publishLiveEditor, session]);
+      };
+      void session.start({
+        ...createVoiceInputTarget(
+          owner,
+          () => (recording.editor ? original : captured.readDraftMessage()),
+          commitDraft,
+          captured.selection,
+        ),
+        commitLiveTranscript: (transcript) => {
+          const editor = recording.editor;
+          if (!editor) return false;
+          const manual = editor.withoutSpeech();
+          editor.receive(transcript);
+          if (captured.readDraftMessage() === manual.text)
+            commitDraft(editor.text, editor.selection);
+          else saveInterruptedWords(owner, editor.speechOnly());
+          return true;
+        },
+        label: captured.label,
+        ...(hapticOnCapture
+          ? {
+              onCaptureStarted: () => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              },
+            }
+          : {}),
+        recoverPartial: () => recording.editor?.speechOnly() ?? recording.transcript,
+        onPartial: (text) => {
+          recording.transcript = text;
+          if (recording.editor && recordingRef.current === recording && mounted.current) {
+            if (recording.editor.receive(text)) publishLiveEditor();
+          }
+        },
+      });
+    },
+    [publishLiveEditor, session],
+  );
 
   const enableLiveEditing = () => {
     const captured = latestInput.current;
@@ -312,7 +325,7 @@ export function useVoiceInputController(input: {
     blocksSubmission: isBusy,
     start,
     startLive: () => {
-      start();
+      start(Platform.OS === "ios");
       enableLiveEditing();
     },
     liveDraft: isBusy && liveDraft?.owner === owner ? liveDraft : null,
