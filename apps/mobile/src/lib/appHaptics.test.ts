@@ -8,7 +8,7 @@ const system = vi.hoisted(() => ({
 
 vi.mock("expo-haptics", () => ({
   ...system,
-  ImpactFeedbackStyle: { Light: "light" },
+  ImpactFeedbackStyle: { Light: "light", Rigid: "rigid" },
   NotificationFeedbackType: { Success: "success" },
 }));
 
@@ -17,7 +17,8 @@ import {
   impactAsync,
   ImpactFeedbackStyle,
   notificationAsync,
-  recordingPressVibration,
+  installStrongPressHaptic,
+  strongRecordingPress,
   NotificationFeedbackType,
   selectionAsync,
   setHapticsEnabled,
@@ -49,16 +50,18 @@ it("mutes app feedback and coalesces fast dictation and queue acknowledgments", 
   }
 });
 
-it("respects the user's haptics setting for recording vibration", () => {
-  const vibrate = vi.fn();
+it("respects the user's haptics setting for the single strong press", async () => {
+  const press = vi.fn(async () => {});
+  const dispose = installStrongPressHaptic(press);
   try {
     setHapticsEnabled(false);
-    recordingPressVibration(vibrate);
-    expect(vibrate).not.toHaveBeenCalled();
+    await strongRecordingPress();
+    expect(press).not.toHaveBeenCalled();
     setHapticsEnabled(true);
-    recordingPressVibration(vibrate);
-    expect(vibrate).toHaveBeenCalledOnce();
+    await strongRecordingPress();
+    expect(press).toHaveBeenCalledOnce();
   } finally {
+    dispose();
     setHapticsEnabled(true);
   }
 });

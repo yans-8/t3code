@@ -27,7 +27,12 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
-import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
+import {
+  StackActions,
+  useFocusEffect,
+  useNavigation,
+  usePreventRemove,
+} from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentRef, ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
@@ -588,6 +593,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   });
   const [touchingVoice, setTouchingVoice] = useState(false);
   const [heldVoice, setHeldVoice] = useState(false);
+  // A microphone-originated swipe is a dictation gesture, never a native screen dismissal.
+  usePreventRemove(PERSONAL_SHELL && (touchingVoice || heldVoice), () => undefined);
   const [holdCancelArmed, setHoldCancelArmed] = useState(false);
   const holdTranslationX = useSharedValue(0);
   const dictationPreview = useRef<ComponentRef<typeof ScrollView>>(null);

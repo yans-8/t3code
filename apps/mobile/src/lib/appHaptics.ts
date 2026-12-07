@@ -3,6 +3,7 @@ export { ImpactFeedbackStyle, NotificationFeedbackType } from "expo-haptics";
 
 let enabled = true;
 let lastAcknowledgment = -Infinity;
+let nativeStrongPress: (() => Promise<void>) | undefined;
 
 export function setHapticsEnabled(value: boolean): void {
   enabled = value;
@@ -29,7 +30,23 @@ export async function notificationAsync(
   if (enabled) await SystemHaptics.notificationAsync(type);
 }
 
-/** A longer, platform vibration for the user's recording press acknowledgment. */
-export function recordingPressVibration(vibrate: () => void): void {
-  if (enabled) vibrate();
+/** One crisp impulse, with a native full-intensity transient on supported iPhones. */
+export function installStrongPressHaptic(callback: (() => Promise<void>) | undefined): () => void {
+  nativeStrongPress = callback;
+  return () => {
+    if (nativeStrongPress === callback) nativeStrongPress = undefined;
+  };
+}
+
+export async function strongRecordingPress(): Promise<void> {
+  if (!enabled) return;
+  if (nativeStrongPress) {
+    try {
+      await nativeStrongPress();
+      return;
+    } catch {
+      // Older or unsupported native builds still supply the standard rigid tap.
+    }
+  }
+  await SystemHaptics.impactAsync(SystemHaptics.ImpactFeedbackStyle.Rigid);
 }

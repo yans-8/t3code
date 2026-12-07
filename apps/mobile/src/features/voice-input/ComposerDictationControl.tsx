@@ -9,12 +9,11 @@ import {
   Pressable,
   Text as SystemText,
   View,
-  Vibration,
   type LayoutChangeEvent,
   type PressableProps,
   type ViewInstance,
 } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { GestureDetector, GestureStateManager, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Easing,
   ReduceMotion,
@@ -730,7 +729,7 @@ export function ComposerDictationStartAction({
       timer: null,
     };
     gestureRef.current = session;
-    if (props.strongStartHaptic) Haptics.recordingPressVibration(() => Vibration.vibrate());
+    if (props.strongStartHaptic) void Haptics.strongRecordingPress();
     else void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     props.onTouchRecordingStart(touchAt);
     session.timer = setTimeout(() => {
@@ -806,12 +805,15 @@ export function ComposerDictationStartAction({
 
   const panGesture = usePanGesture({
     minDistance: 0,
+    manualActivation: true,
     shouldCancelWhenOutside: false,
     enabled: panEnabled,
     // Raw touch-down arrives before the pan recognizer changes state.
     // The guarded handler also accepts onBegin for compatibility.
-    onTouchesDown: () => {
+    onTouchesDown: (event) => {
       "worklet";
+      // Claim this touch before the enclosing UIKit/RN screen can begin a sideways swipe.
+      GestureStateManager.activate(event.handlerTag);
       runOnJS(handleTouchDown)(Date.now());
     },
     onBegin: () => {
@@ -876,7 +878,7 @@ export function ComposerDictationStartAction({
             return;
           }
         }
-        if (props.strongStartHaptic) Haptics.recordingPressVibration(() => Vibration.vibrate());
+        if (props.strongStartHaptic) void Haptics.strongRecordingPress();
         else void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         props.onStart();
       }}

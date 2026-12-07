@@ -1,3 +1,4 @@
+import { usePreventRemove } from "@react-navigation/native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts";
@@ -65,6 +66,8 @@ export function LaneComposer({
   const [sending, setSending] = useState(false);
   const [touchingVoice, setTouchingVoice] = useState(false);
   const [heldVoice, setHeldVoice] = useState(false);
+  // A microphone-originated swipe is a dictation gesture, never a native screen dismissal.
+  usePreventRemove(PERSONAL_SHELL && (touchingVoice || heldVoice), () => undefined);
   const [holdCancelArmed, setHoldCancelArmed] = useState(false);
   const [voiceHoldStartedAsPrimary, setVoiceHoldStartedAsPrimary] = useState(false);
   const holdTranslationX = useSharedValue(0);
