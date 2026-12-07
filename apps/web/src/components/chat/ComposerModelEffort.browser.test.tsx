@@ -269,6 +269,8 @@ it.each(["codex", "claudeAgent"] as const)(
     const glyph = () => toggle.element().querySelector("svg");
     expect(glyph()?.getAttribute("stroke-linejoin")).toBe("round");
     expect(glyph()?.getAttribute("fill")).toBe("currentColor");
+    expect(getComputedStyle(toggle.element()).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(getComputedStyle(glyph()!).color).toBe("rgb(239, 186, 0)");
     await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
     await toggle.click();
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");

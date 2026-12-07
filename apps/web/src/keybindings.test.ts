@@ -197,6 +197,34 @@ const DEFAULT_BINDINGS = compile([
   },
 ]);
 
+describe("scroll-position lock shortcut", () => {
+  it("toggles the chat lock with Cmd+L without taking the preview URL or terminal shortcut", () => {
+    const key = event({ key: "l", metaKey: true });
+    const mac = { platform: "MacIntel" };
+    assert.equal(
+      resolveShortcutCommand(key, DEFAULT_RESOLVED_KEYBINDINGS, mac),
+      "chat.toggleScrollLock",
+    );
+    assert.equal(
+      resolveShortcutCommand(key, DEFAULT_RESOLVED_KEYBINDINGS, {
+        ...mac,
+        context: { previewFocus: true },
+      }),
+      "preview.focusUrl",
+    );
+    assert.isNull(
+      resolveShortcutCommand(key, DEFAULT_RESOLVED_KEYBINDINGS, {
+        ...mac,
+        context: { terminalFocus: true },
+      }),
+    );
+    assert.equal(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "chat.toggleScrollLock", mac),
+      "⌘L",
+    );
+  });
+});
+
 describe("archive thread shortcut", () => {
   it("archives with Ctrl+Cmd+A on macOS and leaves Cmd+Shift+A to the composer mode", () => {
     const mac = { platform: "MacIntel", context: { terminalFocus: false } };

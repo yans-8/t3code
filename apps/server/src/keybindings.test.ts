@@ -257,6 +257,36 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       }).pipe(Effect.provide(layerKeybindings())),
   );
 
+  it.effect(
+    "backfills Cmd+L for the existing scroll lock without replacing the preview binding",
+    () =>
+      Effect.gen(function* () {
+        const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+        const legacy = {
+          key: "mod+alt+l",
+          command: "chat.toggleScrollLock",
+          when: "!terminalFocus",
+        } as const;
+        const preview = {
+          key: "mod+l",
+          command: "preview.focusUrl",
+          when: "previewFocus",
+        } as const;
+        const added = {
+          key: "mod+l",
+          command: "chat.toggleScrollLock",
+          when: "!terminalFocus && !previewFocus",
+        } as const;
+        yield* writeKeybindingsConfig(keybindingsConfigPath, [legacy, preview]);
+        const keybindings = yield* Keybindings.Keybindings;
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+        const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+        assert.includeDeepMembers([...persisted], [legacy, preview, added]);
+        yield* keybindings.syncDefaultKeybindingsOnStartup;
+        assert.deepEqual(yield* readKeybindingsConfig(keybindingsConfigPath), persisted);
+      }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("skips conflicting default keybindings on startup and logs a detailed warning", () => {
     const messages: string[] = [];
     const logger = Logger.make(({ message }) => {

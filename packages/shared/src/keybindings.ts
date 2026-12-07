@@ -132,6 +132,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
   { key: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
   { key: "mod+alt+l", command: "chat.toggleScrollLock", when: "!terminalFocus" },
+  { key: "mod+l", command: "chat.toggleScrollLock", when: "!terminalFocus && !previewFocus" },
   // Not ctrl+shift+up/down: macOS maps those to slow-motion Mission Control and App Exposé.
   { key: "mod+alt+arrowup", command: "chat.previousMessage", when: "!terminalFocus" },
   { key: "mod+alt+arrowdown", command: "chat.nextMessage", when: "!terminalFocus" },

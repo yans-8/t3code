@@ -108,5 +108,10 @@ function RoundedBolt(props: { filled?: boolean; className?: string }) {
 }
 
 export function ComposerSpeedGlyph(props: { active: boolean }) {
-  return <RoundedBolt filled={props.active} className="size-3 shrink-0" />;
+  return (
+    <RoundedBolt
+      filled={props.active}
+      className={props.active ? "size-3 shrink-0 text-fast-speed" : "size-3 shrink-0"}
+    />
+  );
 }

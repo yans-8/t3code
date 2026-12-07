@@ -115,6 +115,11 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     rule: defaultKeybinding("composer.sendBackground", "mod+enter"),
   },
   {
+    id: "chat.toggleScrollLock:mod+l",
+    alongside: defaultKeybinding("chat.toggleScrollLock", "mod+alt+l"),
+    rule: defaultKeybinding("chat.toggleScrollLock", "mod+l"),
+  },
+  {
     id: "thread.steerQueuedMessage:ctrl+enter",
     alongside: defaultKeybinding("thread.steerQueuedMessage", "mod+shift+enter"),
     rule: defaultKeybinding("thread.steerQueuedMessage", "ctrl+enter"),

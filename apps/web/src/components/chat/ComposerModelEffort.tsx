@@ -614,7 +614,11 @@ export function ComposerSpeedButton(props: {
   const label = gt({ context: "response speed" })`Fast`;
   const speed = current?.label ?? (active ? label : gt({ context: "response speed" })`Standard`);
   const tooltip = gt`Speed: ${{ speed }}`;
-  const controlProps = { size: props.size, disabled: props.disabled };
+  const controlProps = {
+    size: props.size,
+    disabled: props.disabled,
+    className: "aria-pressed:bg-transparent aria-pressed:hover:bg-accent",
+  };
 
   const next = active ? standard : fast;
   if (speedSelect && choices.length === 2 && standard && fast && next) {
