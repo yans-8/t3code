@@ -176,7 +176,6 @@ export function usePersonalThread(input: {
         ready={canOperate && !input.editingQueuedRun}
         running={input.busy}
         queuedRuns={input.queuedRuns}
-        contextContinue={contextContinue}
         compactSuggestions={input.keyboardVisible}
         hideSuggestions={input.shortTyping}
         pendingRequest={input.approvals > 0 || input.questions > 0}
@@ -189,7 +188,12 @@ export function usePersonalThread(input: {
     );
 
   const sendAccessory: ReactNode =
-    input.draft || !contextContinue ? null : <ContextRing continuation={contextContinue} />;
+    input.draft || !contextContinue ? null : (
+      <ContextRing
+        continuation={contextContinue}
+        suggestionThresholdPercent={settings.contextContinueSuggestionPercent}
+      />
+    );
 
   const onPastedText = (pastedText: string, draftBefore: string) => {
     if (

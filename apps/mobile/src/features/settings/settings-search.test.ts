@@ -37,6 +37,28 @@ function visible(query: string) {
 }
 
 describe("filterSettingsSections", () => {
+  it("finds Advanced options through their page keywords and group name", () => {
+    const advanced = {
+      title: "Advanced",
+      advanced: true,
+      rows: [
+        { id: "SettingsProviderAccounts", label: "Providers" },
+        { id: "SettingsEnvironmentMaintenance", label: "Maintenance" },
+        { id: "SettingsLabs", label: "Labs" },
+      ],
+    };
+    expect(filterSettingsSections([advanced], "advanced")).toEqual([advanced]);
+    expect(filterSettingsSections([advanced], "codex")).toEqual([
+      { ...advanced, rows: [advanced.rows[0]] },
+    ]);
+    expect(filterSettingsSections([advanced], "restart")).toEqual([
+      { ...advanced, rows: [advanced.rows[1]] },
+    ]);
+    expect(filterSettingsSections([advanced], "beta")).toEqual([
+      { ...advanced, rows: [advanced.rows[2]] },
+    ]);
+  });
+
   it.each([
     {
       query: "",

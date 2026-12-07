@@ -33,12 +33,17 @@ function renderMenuItems(items: ReadonlyArray<AppBarMenuItem>) {
   );
 }
 
-export function createNativeHeaderMenu(menu: AppBarMenu) {
+export function createNativeHeaderMenuWithPrimary(
+  menu: AppBarMenu,
+  primary?: { readonly onPress: () => void; readonly identifier?: string; readonly label?: string },
+) {
   return (
     <Toolbar.Menu
       key={menu.title}
       title={menu.title}
-      accessibilityLabel={menu.title}
+      accessibilityLabel={primary?.label ?? menu.title}
+      identifier={primary?.identifier}
+      onPress={primary?.onPress}
       icon={typeof menu.icon === "string" ? menu.icon : menu.icon.ios}
       separateBackground={menu.separateBackground ?? true}
     >
@@ -46,4 +51,8 @@ export function createNativeHeaderMenu(menu: AppBarMenu) {
       {renderMenuItems(menu.items)}
     </Toolbar.Menu>
   );
+}
+
+export function createNativeHeaderMenu(menu: AppBarMenu) {
+  return createNativeHeaderMenuWithPrimary(menu);
 }

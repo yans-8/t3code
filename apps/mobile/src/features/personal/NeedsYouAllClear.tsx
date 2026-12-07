@@ -12,6 +12,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useNavigationThreadShells, useProject } from "../../state/entities";
 import { deriveAllClearActivity } from "./needs-you-all-clear";
 import { openThreadDetail } from "./needs-you-state";
+import { PERSONAL_SHELL } from "./personal-shell";
 
 function ActivityRow(props: {
   readonly thread: EnvironmentThreadShell;
@@ -32,9 +33,17 @@ function ActivityRow(props: {
         style={{ minHeight: 60 }}
         onPress={() => openThreadDetail(scopeThreadRef(thread.environmentId, thread.id))}
       >
-        <ThreadTitleMark mark={mark} />
+        {!PERSONAL_SHELL ? <ThreadTitleMark mark={mark} /> : null}
         <View className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-t3-medium text-base text-foreground" numberOfLines={1}>
+          <Text
+            className="font-t3-medium text-base text-foreground"
+            numberOfLines={PERSONAL_SHELL ? 2 : 1}
+          >
+            {PERSONAL_SHELL ? (
+              <>
+                <ThreadTitleMark mark={mark} />{" "}
+              </>
+            ) : null}
             {displayTitle}
           </Text>
           <Text className="text-sm text-foreground-muted" numberOfLines={1}>

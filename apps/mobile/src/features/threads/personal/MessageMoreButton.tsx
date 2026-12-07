@@ -13,12 +13,7 @@ import { Menu } from "../../../components/ui/Menu";
 import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { environmentServerConfigsAtom } from "../../../state/server";
 import { readEnvironmentScope } from "../../../state/session";
-import {
-  setPinnedReply,
-  toggleStarredMessage,
-  usePinnedReply,
-  useStarredMessages,
-} from "./deviceMarks";
+import { setPinnedReply, usePinnedReply, useStarredMessages } from "./deviceMarks";
 import { type MessageActionTarget, usePersonalThreadActions } from "./PersonalThreadContext";
 import { readingKeyFor } from "./readingKey";
 import { toggleReadAloud, useReadingKey } from "./readAloudPlayer";
@@ -41,23 +36,25 @@ export function MessageMoreButton(props: {
   const registry = useContext(RegistryContext);
   const thread = usePersonalThreadActions();
   const pinnedItemId = usePinnedReply(thread?.threadKey ?? "");
-  const starred = useStarredMessages(thread?.environmentId ?? "", thread?.threadId ?? "").has(
-    props.target.messageId,
-  );
+  const starred = useStarredMessages(
+    Platform.OS === "ios" ? "" : (thread?.environmentId ?? ""),
+    Platform.OS === "ios" ? "" : (thread?.threadId ?? ""),
+  ).has(props.target.messageId);
   const readingKey = useReadingKey();
   if (thread === null) return null;
 
   const { target } = props;
   const pinned = pinnedItemId === target.itemId;
   const reading = readingKey === readingKeyFor(thread.threadKey, target.messageId);
-  const starIndicator = starred ? (
-    <SymbolView
-      name="star.fill"
-      size={props.iconSize - 2}
-      tintColorClassName="accent-warning-foreground"
-      accessibilityLabel={gt`Starred`}
-    />
-  ) : null;
+  const starIndicator =
+    Platform.OS !== "ios" && starred ? (
+      <SymbolView
+        name="star.fill"
+        size={props.iconSize - 2}
+        tintColorClassName="accent-warning-foreground"
+        accessibilityLabel={gt`Starred`}
+      />
+    ) : null;
 
   if (Platform.OS !== "ios") {
     const open = () => {
@@ -93,7 +90,7 @@ export function MessageMoreButton(props: {
     canReplyToResponse: thread.canOperate,
     assistantMessageItem: target.role === "assistant",
     canSpeak: true,
-    canStar: true,
+    canStar: false,
     onTableRow: false,
   });
 
@@ -126,15 +123,6 @@ export function MessageMoreButton(props: {
           },
         ]
       : []),
-    ...(actions.includes("star")
-      ? [
-          {
-            id: "star",
-            title: starred ? gt`Unstar` : gt({ context: "verb, mark a message" })`Star`,
-            image: starred ? "star.slash" : "star",
-          },
-        ]
-      : []),
   ];
 
   if (menuActions.length === 0) return starIndicator;
@@ -148,8 +136,6 @@ export function MessageMoreButton(props: {
       if (quote !== null) thread.quoteIntoComposer(quote);
     } else if (eventId === "pin") {
       setPinnedReply(thread.threadKey, pinned ? null : target.itemId);
-    } else if (eventId === "star") {
-      toggleStarredMessage(thread.environmentId, thread.threadId, target.messageId);
     } else if (eventId === "read-aloud") {
       const config = registry.get(environmentServerConfigsAtom).get(thread.environmentId) ?? null;
       const withCommand =

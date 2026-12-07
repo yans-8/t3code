@@ -39,6 +39,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import { AppText as Text } from "../../components/ui/AppText";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { RowPressable } from "../../components/ui/RowPressable";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { cn } from "../../lib/cn";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -362,6 +365,7 @@ function UsageScreen(props: {
                   failedLabels={limits.failedLabels}
                   selectedEnvironmentIds={selectedEnvironmentIds}
                   customizeOpen={customizeLimitsOpen}
+                  showCustomizeInline={!showCustomizeLimits}
                   onOpenCustomize={() => setCustomizeLimitsOpen(true)}
                   onCloseCustomize={() => setCustomizeLimitsOpen(false)}
                 />
@@ -431,14 +435,19 @@ function UsageScreen(props: {
                             <ChartCard {...chart} height={CHART_HEIGHT} title={chartTitle} />
                           </>
                         )}
-                        <TotalsSection merged={merged} columns={width >= 900 ? 5 : wide ? 3 : 2} />
-                        <CostSection merged={merged} metric={metric} wide={wide} />
-                        <BreakdownSection
-                          merged={merged}
-                          metric={metric}
-                          hourly={isPast24Hours}
-                          timeZone={window.timeZone}
-                        />
+                        <DetailedUsageSection>
+                          <TotalsSection
+                            merged={merged}
+                            columns={width >= 900 ? 5 : wide ? 3 : 2}
+                          />
+                          <CostSection merged={merged} metric={metric} wide={wide} />
+                          <BreakdownSection
+                            merged={merged}
+                            metric={metric}
+                            hourly={isPast24Hours}
+                            timeZone={window.timeZone}
+                          />
+                        </DetailedUsageSection>
                       </UsageUpdating>
                     </>
                   )}
@@ -449,6 +458,39 @@ function UsageScreen(props: {
         </ScrollView>
       )}
     </SettingsScreen>
+  );
+}
+
+function DetailedUsageSection({ children }: { readonly children: ReactNode }) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  if (!PERSONAL_SHELL) return <>{children}</>;
+  return (
+    <View className="gap-4">
+      <SettingsSection>
+        <RowPressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Detailed statistics`}
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((current) => !current)}
+          className="bg-grouped-card"
+        >
+          <ListRowLayout
+            label={gt`Detailed statistics`}
+            accessory={
+              <SymbolView
+                name={expanded ? "chevron.up" : "chevron.down"}
+                size={16}
+                tintColorClassName="accent-chevron"
+                type="monochrome"
+                weight="semibold"
+              />
+            }
+          />
+        </RowPressable>
+      </SettingsSection>
+      {expanded ? <View className="gap-6">{children}</View> : null}
+    </View>
   );
 }
 

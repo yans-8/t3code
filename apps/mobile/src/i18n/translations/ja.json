@@ -13718,5 +13718,12 @@
     ]
   ],
   "172bd168010e1783": "一致する音声モデルはありません。",
-  "15cf1e5f6faf65ee": "一致する音声はありません。"
+  "15cf1e5f6faf65ee": "一致する音声はありません。",
+  "a81555178f1875db": "Opens the thread. Swipe right to mark read.",
+  "2a8a775041a05483": "Mark read",
+  "caba0d2991f8a230": "Advanced",
+  "942669b7c258adde": "Detailed statistics",
+  "b72e8f72cbb9e9b3": "Start",
+  "7ded434b43134127": [["used"], "% context · Continue in new thread"],
+  "2f4389b6704643bc": "Where this thread stands"
 }

@@ -41,6 +41,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { FocusedApprovalSheet } from "./FocusedApprovalEntry";
 import { useQueueMailApprovals, type FocusedApprovalTarget } from "./focused-approval-target";
 import { useRestartStuckThread } from "./useRestartStuckThread";
+import { PERSONAL_SHELL } from "./personal-shell";
 
 /** Finger-sized, like every control on the phone layout. */
 const TOUCH_TARGET = 44;
@@ -447,13 +448,15 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         accessibilityRole="button"
         accessibilityLabel={`${thread.title}, ${reasonText}`}
         accessibilityHint={
-          canArchive
-            ? snoozable
-              ? gt`Opens the thread. Swipe left to archive or snooze.`
-              : gt`Opens the thread. Swipe left to archive.`
-            : snoozable
-              ? gt`Opens the thread. Swipe left to snooze.`
-              : gt`Opens the thread.`
+          PERSONAL_SHELL && isCompletion
+            ? gt`Opens the thread. Swipe right to mark read.`
+            : canArchive
+              ? snoozable
+                ? gt`Opens the thread. Swipe left to archive or snooze.`
+                : gt`Opens the thread. Swipe left to archive.`
+              : snoozable
+                ? gt`Opens the thread. Swipe left to snooze.`
+                : gt`Opens the thread.`
         }
         className="min-w-0 flex-1 flex-row items-center gap-3 py-1 active:opacity-70"
         style={{ minHeight: TOUCH_TARGET }}
@@ -461,6 +464,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
         accessibilityActions={[
           { name: "longpress", label: gt`Preview thread` },
           ...(canArchive ? [{ name: "archive", label: archiveAction.label }] : []),
+          ...(PERSONAL_SHELL && isCompletion ? [{ name: "markRead", label: gt`Mark read` }] : []),
           ...(snoozable ? [{ name: "snooze", label: snoozeAction.label }] : []),
         ]}
         onAccessibilityAction={(event) => {
@@ -468,16 +472,32 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
           if (action === "longpress") props.onPeek(props.entry);
           if (action === "archive" && canArchive) archiveAction.onPress();
           if (action === "snooze" && snoozable) snoozeAction.onPress();
+          if (action === "markRead" && PERSONAL_SHELL && isCompletion)
+            props.onMarkRead(thread, props.entry.sinceMs);
         }}
         onPress={() => props.onOpen(props.entry)}
       >
-        <ThreadTitleMark mark={mark} />
-        {narrow ? <View className="w-3 shrink-0 items-center">{statusIndicator}</View> : null}
+        {!PERSONAL_SHELL ? <ThreadTitleMark mark={mark} /> : null}
+        {narrow && !PERSONAL_SHELL ? (
+          <View className="w-3 shrink-0 items-center">{statusIndicator}</View>
+        ) : null}
         <View className="min-w-0 flex-1 gap-0.5">
-          <Text className="font-t3-medium text-base text-foreground" numberOfLines={narrow ? 1 : 2}>
+          <Text
+            className="font-t3-medium text-base text-foreground"
+            numberOfLines={PERSONAL_SHELL ? 2 : narrow ? 1 : 2}
+          >
+            {PERSONAL_SHELL ? (
+              <>
+                <ThreadTitleMark mark={mark} />{" "}
+              </>
+            ) : null}
             {displayTitle}
           </Text>
-          {narrow ? null : (
+          {narrow ? (
+            PERSONAL_SHELL ? (
+              <View className="items-start">{statusIndicator}</View>
+            ) : null
+          ) : (
             <View className="flex-row items-center gap-1.5">
               <View className="w-3 shrink-0 items-center justify-center">{statusIndicator}</View>
               <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
@@ -533,7 +553,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
             <SymbolView name="xmark" size={13} tintColorClassName="accent-foreground-muted" />
           </Pressable>
         </View>
-      ) : isCompletion && !narrow ? (
+      ) : isCompletion && !narrow && !PERSONAL_SHELL ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Mark ${{ title: thread.title }} as read`}

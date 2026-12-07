@@ -6,7 +6,7 @@ import type { HeaderBarButtonMailSearchToolbarItem, SearchBarCommands } from "re
 import { NavigationContext, NavigationRouteContext } from "@react-navigation/native";
 import { use, useId, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { createNativeHeaderMenu } from "./nativeHeaderMenu.ios";
+import { createNativeHeaderMenu, createNativeHeaderMenuWithPrimary } from "./nativeHeaderMenu.ios";
 import { ScreenHeaderButton } from "./ScreenHeaderButton";
 import { NativeStackScreenOptions, useScreenOptionsWriter } from "../../native/StackHeader";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
@@ -24,6 +24,8 @@ import type { AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
 import type { AppSymbolName } from "./AppSymbol";
 import { useNativeMailSearchToolbar } from "../../native/use-native-mail-search-toolbar";
 import { useControlTheme } from "./useControlTheme";
+import { useWorkspaceStartMenu } from "../../features/personal/playbooks/StartMenuChip";
+import { PERSONAL_SHELL } from "../../features/personal/personal-shell";
 
 function iosIcon(icon: AppSymbolName) {
   return typeof icon === "string" ? icon : icon.ios;
@@ -89,6 +91,7 @@ export function AppBar(props: AppBarProps) {
     layout.usesSplitView && !(usesNativeWorkspaceColumns && isDuoDevice(deviceType))
       ? props.onCompose
       : undefined;
+  const start = useWorkspaceStartMenu();
   const { themeVariables } = useAppearancePreferences();
   const { colors } = useControlTheme();
   const usesNativeMailSearchToolbar = useNativeMailSearchToolbar();
@@ -245,7 +248,13 @@ export function AppBar(props: AppBarProps) {
               separateBackground={splitBack ? splitBack.separateBackground : true}
             />
           ) : null}
-          {compose ? (
+          {compose && PERSONAL_SHELL && start ? (
+            createNativeHeaderMenuWithPrimary(start.menu, {
+              onPress: compose,
+              label: gt`New chat`,
+              identifier: "workspace-compose",
+            })
+          ) : compose ? (
             <ScreenHeaderButton
               accessibilityLabel={gt`New task`}
               label={gt`New task`}

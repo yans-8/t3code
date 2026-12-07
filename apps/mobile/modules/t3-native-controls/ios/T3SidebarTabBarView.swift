@@ -36,6 +36,7 @@ private final class WorkspaceTabBar: UITabBar {
 final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   let onSelectionChange = EventDispatcher()
   let onCompose = EventDispatcher()
+  let onComposeMenuAction = EventDispatcher()
   private let tabBar = WorkspaceTabBar()
   private let composeButton = UIButton(type: .system)
   private let composeFeedback = UIImpactFeedbackGenerator(style: .light)
@@ -65,6 +66,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       tabBar.setNeedsLayout()
     }
   }
+  var composeMenu = "" { didSet { updateComposeMenu() } }
   var appearance = "light" {
     didSet { overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light }
   }
@@ -101,6 +103,33 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     configureCompose()
     prepareItems()
     updateItems()
+  }
+
+  private func menuElements(_ entries: [[String: Any]]) -> [UIMenuElement] {
+    entries.compactMap { entry in
+      guard let id = entry["id"] as? String, let title = entry["title"] as? String else { return nil }
+      let image = (entry["image"] as? String).flatMap { UIImage(systemName: $0) }
+      if let children = entry["subactions"] as? [[String: Any]], !children.isEmpty {
+        return UIMenu(title: title, image: image, options: entry["displayInline"] as? Bool == true ? .displayInline : [], children: menuElements(children))
+      }
+      let disabled = (entry["attributes"] as? [String: Any])?["disabled"] as? Bool == true
+      let action = UIAction(title: title, image: image, attributes: disabled ? .disabled : []) { [weak self] _ in
+        self?.onComposeMenuAction(["id": id])
+      }
+      if #available(iOS 15.0, *) { action.subtitle = entry["subtitle"] as? String }
+      return action
+    }
+  }
+
+  private func updateComposeMenu() {
+    guard let data = composeMenu.data(using: .utf8),
+          let entries = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
+          !entries.isEmpty else {
+      composeButton.menu = nil
+      return
+    }
+    composeButton.menu = UIMenu(children: menuElements(entries))
+    composeButton.showsMenuAsPrimaryAction = false
   }
 
   private func configureCompose() {

@@ -20,6 +20,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../../components/ui/AppText";
 import { GlassSurface } from "../../../components/ui/GlassSurface";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { Menu } from "../../../components/ui/Menu";
+import type { MenuAction } from "@react-native-menu/menu";
 import type { NavigationTab } from "./navigation-tab-order";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
 import { usePersonalTabBadges } from "../../personal/personal-tab-badges";
@@ -41,6 +43,8 @@ const NativeSidebarTabBar = requireNativeView<
     compact?: boolean;
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
     onCompose: () => void;
+    composeMenu: string;
+    onComposeMenuAction: (event: NativeSyntheticEvent<{ id: string }>) => void;
   }
 >("T3NativeControls", "SidebarTabBar");
 
@@ -64,6 +68,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const workspace = useWorkspaceTabs();
   const compact = useFloatingWorkspaceTabs();
   const onCompose = compact ? compose?.onPress : undefined;
+  const start = onCompose ? compose?.start : null;
   if (PERSONAL_SHELL && deviceType === "phone" && props.placement === "window") {
     const showSearch =
       workspace !== null &&
@@ -85,6 +90,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         badges={badges}
         onSelect={selectTab}
         onCompose={onCompose}
+        startActions={start?.actions}
+        onStartAction={start?.select}
         onSearch={showSearch ? openSearch : undefined}
       />
     );
@@ -120,6 +127,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         showsCompose={onCompose !== undefined}
         compact={compact}
         onCompose={() => onCompose?.()}
+        composeMenu={JSON.stringify(start?.actions ?? [])}
+        onComposeMenuAction={({ nativeEvent }) => start?.select(nativeEvent.id)}
         onSelectionChange={({ nativeEvent }) => {
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);
           if (tab) selectTab(tab);
@@ -144,6 +153,8 @@ function PersonalPhoneDock(props: {
   readonly badges: Readonly<Record<string, string>>;
   readonly onSelect: (tab: NavigationTab) => void;
   readonly onCompose?: (() => void) | undefined;
+  readonly startActions?: MenuAction[];
+  readonly onStartAction?: (id: string) => void;
   readonly onSearch?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -282,20 +293,26 @@ function PersonalPhoneDock(props: {
             </View>
           </GestureDetector>
           {props.onCompose ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`New chat`}
-              className="items-center justify-center active:opacity-70"
-              style={{ width: composeWidth, height: PHONE_DOCK_HEIGHT }}
-              onPress={props.onCompose}
+            <Menu
+              actions={props.startActions ?? []}
+              shouldOpenOnLongPress
+              onPressAction={({ nativeEvent }) => props.onStartAction?.(nativeEvent.event)}
             >
-              <View pointerEvents="none" className="absolute left-0 h-5 w-px bg-border" />
-              <SymbolView
-                name="square.and.pencil"
-                size={22}
-                tintColorClassName="accent-foreground"
-              />
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`New chat`}
+                className="items-center justify-center active:opacity-70"
+                style={{ width: composeWidth, height: PHONE_DOCK_HEIGHT }}
+                onPress={props.onCompose}
+              >
+                <View pointerEvents="none" className="absolute left-0 h-5 w-px bg-border" />
+                <SymbolView
+                  name="square.and.pencil"
+                  size={22}
+                  tintColorClassName="accent-foreground"
+                />
+              </Pressable>
+            </Menu>
           ) : null}
         </GlassSurface>
       </View>

@@ -5,6 +5,8 @@ import "vite-plus/test/config";
 
 const reactTests = [
   "src/features/threads/personal/ThreadFindBar.test.tsx",
+  "src/features/threads/personal/ThreadReopenCard.test.tsx",
+
   "src/features/personal/search/ConversationSearchPanel.test.tsx",
   "src/features/personal/session/SessionPlateViewport.test.tsx",
   "src/features/browser/LocalPreviewRouteScreen.test.tsx",

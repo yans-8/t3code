@@ -1,3 +1,4 @@
+import { contextRingPresentation } from "./contextRingPresentation";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { withContinuationShell } from "./continuationNavigation";
@@ -9,10 +10,7 @@ import { useSelectWorkspaceTab } from "../../layout/workspace/useSelectWorkspace
 import { useWorkspaceTabs } from "../../layout/workspace/WorkspaceTabsContext";
 import { sessionCoordinatorAtom, setSessionCoordinator } from "../../personal/session/sessionState";
 import { readJob, saveContinuationContext } from "./continuationContext";
-import {
-  contextMeterTone,
-  contextUsedPercent,
-} from "@t3tools/client-runtime/personal/context-meter";
+import { contextUsedPercent } from "@t3tools/client-runtime/personal/context-meter";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -352,6 +350,7 @@ export const ContinuationContext = createContext<ReturnType<
 
 export function ContextRing(props: {
   readonly continuation: ReturnType<typeof useContextWindowContinue>;
+  readonly suggestionThresholdPercent?: number;
 }) {
   const gt = useGT();
   const dangerColor = useResolveClassNames("bg-danger-foreground").backgroundColor;
@@ -370,13 +369,26 @@ export function ContextRing(props: {
   } = props.continuation;
 
   if (used === null || maxTokens === null) return null;
-  if (used < 70 && !continuing) return null;
-  const tone = contextMeterTone(used);
+  const {
+    visible,
+    suggest: shouldContinue,
+    tone,
+  } = contextRingPresentation({
+    used,
+    continuing,
+    supported,
+    canReview: reviewDisabledReason === null,
+    stoppingPoint: disabledReason === null,
+    suggestionThresholdPercent: props.suggestionThresholdPercent ?? 0,
+  });
+  if (!visible) return null;
   const color = String(
     (tone === "error" ? dangerColor : tone === "warning" ? warningColor : mutedColor) ?? "gray",
   );
 
-  const label = gt`Context: ${{ used }}% used`;
+  const label = shouldContinue
+    ? gt`${{ used }}% context · Continue in new thread`
+    : gt`Context: ${{ used }}% used`;
   const ring = (
     <View
       accessible

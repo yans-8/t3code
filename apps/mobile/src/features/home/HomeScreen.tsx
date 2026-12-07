@@ -157,7 +157,6 @@ import {
 import { resolveThreadListV2RowStatus } from "../threads/threadListV2";
 import { threadCanArchive } from "./threadArchive";
 import { ConversationSearchPanel } from "../personal/search/ConversationSearchPanel";
-import { StartMenuChip } from "../personal/playbooks/StartMenuChip";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -1151,30 +1150,6 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
-  const filteredStartProject = useMemo(() => {
-    const refs = v2ScopedProjectGroup?.projectRefs;
-    if (!refs || refs.length === 0) return null;
-    const connectedIds = new Set(
-      props.environments
-        .filter((environment) => environment.connectionState === "connected")
-        .map((environment) => environment.environmentId),
-    );
-    const isUnarchived = (ref: (typeof refs)[number]) =>
-      projectByKey.get(scopedProjectKey(ref.environmentId, ref.projectId))?.archivedAt == null;
-    if (props.selectedEnvironmentId !== null) {
-      const onSelectedEnv = refs.find(
-        (ref) => ref.environmentId === props.selectedEnvironmentId && isUnarchived(ref),
-      );
-      if (onSelectedEnv) return onSelectedEnv;
-    }
-    return (
-      refs.find((ref) => connectedIds.has(ref.environmentId) && isUnarchived(ref)) ??
-      refs.find(isUnarchived) ??
-      refs[0] ??
-      null
-    );
-  }, [projectByKey, props.environments, props.selectedEnvironmentId, v2ScopedProjectGroup]);
-
   const { viewport, measureViewport, measureHeader } = drag;
   const narrowSidebar = use(SidebarDensityContext) === "narrow";
   const v2ListHeader = (
@@ -1200,12 +1175,6 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
-          leading={
-            <StartMenuChip
-              filteredProject={filteredStartProject}
-              onNewThread={props.onStartNewTask}
-            />
-          }
         />
       ) : null}
       {props.listTop}

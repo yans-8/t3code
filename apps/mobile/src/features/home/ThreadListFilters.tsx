@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type {
   HomeListFilterMenuEnvironment,
@@ -28,6 +29,85 @@ export function ThreadListFilters(props: {
   const selectedProject = props.projects.find(
     (project) => project.key === props.selectedProjectKey,
   );
+  const active = selectedEnvironment !== undefined || selectedProject !== undefined;
+  if (PERSONAL_SHELL) {
+    const filters = [selectedEnvironment?.label, selectedProject?.label].filter(Boolean);
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
+      >
+        {props.leading}
+        <ListFilterMenu
+          label={active ? filters.join(" · ") : gt`Filter threads`}
+          accessibilityLabel={[gt`Filter threads`, ...filters].join(", ")}
+          active={active}
+          icon
+          actions={[
+            {
+              id: "environment",
+              title: gt`Filter threads by environment`,
+              subactions: [
+                {
+                  id: "environment:all",
+                  title: gt`All environments`,
+                  state: props.selectedEnvironmentId === null ? "on" : "off",
+                },
+                ...props.environments.map((env) => ({
+                  id: "environment:" + JSON.stringify(env.environmentId),
+                  title: env.label,
+                  state:
+                    env.environmentId === props.selectedEnvironmentId
+                      ? ("on" as const)
+                      : ("off" as const),
+                })),
+              ],
+            },
+            {
+              id: "project",
+              title: gt`Filter threads by project`,
+              subactions: [
+                {
+                  id: "project:all",
+                  title: gt`All projects`,
+                  state: props.selectedProjectKey === null ? "on" : "off",
+                },
+                ...props.projects.map((project) => ({
+                  id: "project:" + JSON.stringify(project.key),
+                  title: project.label,
+                  state:
+                    project.key === props.selectedProjectKey ? ("on" as const) : ("off" as const),
+                })),
+              ],
+            },
+            ...(props.selectedEnvironmentId !== null || props.selectedProjectKey !== null
+              ? [{ id: "reset", title: gt`Reset thread filters`, image: "xmark.circle" }]
+              : []),
+          ]}
+          onSelect={(id) => {
+            if (id === "reset") {
+              props.onEnvironmentChange(null);
+              props.onProjectChange(null);
+            } else if (id === "environment:all") props.onEnvironmentChange(null);
+            else if (id === "project:all") props.onProjectChange(null);
+            else if (id.startsWith("environment:")) {
+              const env = props.environments.find(
+                (candidate) => "environment:" + JSON.stringify(candidate.environmentId) === id,
+              );
+              if (env) props.onEnvironmentChange(env.environmentId);
+            } else if (id.startsWith("project:")) {
+              const project = props.projects.find(
+                (candidate) => "project:" + JSON.stringify(candidate.key) === id,
+              );
+              if (project) props.onProjectChange(project.key);
+            }
+          }}
+        />
+      </ScrollView>
+    );
+  }
   return (
     <ScrollView
       horizontal

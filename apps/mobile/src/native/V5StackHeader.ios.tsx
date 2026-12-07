@@ -4,6 +4,8 @@ import type {
   NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
 import { useGT } from "gt-react-native";
+import type { AppBarMenu } from "../components/ui/AppBar.types";
+import { nativeStartMenu } from "../features/personal/playbooks/nativeStartMenu";
 import { isValidElement, useEffect, useRef } from "react";
 import { StyleSheet } from "react-native";
 import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
@@ -125,6 +127,10 @@ function convertItems(items: NativeStackHeaderItem[], prefix: string): HeaderIte
           axisBehavior: item.axisBehavior,
           icon: convertIcon(item.icon),
           menu: item.disabled ? undefined : convertMenu(item.menu, `${id}:menu`),
+          onPress:
+            !item.disabled && "onPress" in item && typeof item.onPress === "function"
+              ? (item.onPress as () => void)
+              : undefined,
           disabled: item.disabled,
           variant: item.variant,
           tintColor: item.tintColor,
@@ -157,6 +163,7 @@ export function V5StackHeader(props: {
   readonly column?: "primary" | "detail";
   /** The workspace's compose action, shown as its own group in this column's bar. */
   readonly onCompose?: () => void;
+  readonly composeMenu?: AppBarMenu;
   /** UIKit morphs search items that share an identifier between bars as columns change. */
   readonly searchIdentifier?: string;
 }) {
@@ -251,6 +258,9 @@ export function V5StackHeader(props: {
       title: gt`New task`,
       icon: { type: "sfSymbol", name: "square.and.pencil" },
       onPress: props.onCompose,
+      menu: props.composeMenu
+        ? nativeStartMenu(props.composeMenu, "workspace-compose:menu")
+        : undefined,
     };
     if (trailing.length)
       trailing.push({ type: "spacer", id: "compose-group", sizing: "fixed", width: 8 });

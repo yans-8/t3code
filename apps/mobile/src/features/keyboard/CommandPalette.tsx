@@ -81,6 +81,7 @@ import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { openSettings } from "../settings/settings-navigation";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { useProjectsInSidebarOrder } from "../home/projects-in-sidebar-order";
 
@@ -343,22 +344,26 @@ export function CommandPalette(props: {
         searchTerms: ["theme", "colors", "dark", "light"],
         run: () => openSettings(navigation, "SettingsAppearance"),
       },
-      {
-        key: "threadRows",
-        kind: "action",
-        title: gt`Thread rows`,
-        searchTerms: [
-          "customize",
-          "layout",
-          "sidebar",
-          "card",
-          "branch",
-          "worktree",
-          "environment",
-          "row height",
-        ],
-        run: () => openSettings(navigation, "SettingsThreadRows"),
-      },
+      ...(!PERSONAL_SHELL
+        ? [
+            {
+              key: "threadRows",
+              kind: "action" as const,
+              title: gt`Thread rows`,
+              searchTerms: [
+                "customize",
+                "layout",
+                "sidebar",
+                "card",
+                "branch",
+                "worktree",
+                "environment",
+                "row height",
+              ],
+              run: () => openSettings(navigation, "SettingsThreadRows"),
+            },
+          ]
+        : []),
       {
         key: "environments",
         kind: "action",
@@ -378,7 +383,8 @@ export function CommandPalette(props: {
         kind: "action",
         title: gt({ context: "command, opens usage settings" })`Usage`,
         searchTerms: ["limits", "accounts", "quota"],
-        run: () => openSettings(navigation, "SettingsUsage"),
+        run: () =>
+          PERSONAL_SHELL ? selectTab("usage") : openSettings(navigation, "SettingsUsage"),
       },
       {
         key: "archive",

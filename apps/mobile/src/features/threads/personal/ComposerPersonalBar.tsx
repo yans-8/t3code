@@ -1,5 +1,4 @@
 import { Menu } from "../../../components/ui/Menu";
-import { shouldSuggestContinue } from "@t3tools/client-runtime/personal/context-meter";
 import {
   AUTO_CONTINUE_DELAY_SECONDS,
   asksBeforeOutwardAction,
@@ -31,7 +30,6 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 import { Pressable, ScrollView, View } from "react-native";
 import Animated, { FadeInDown, FadeOut } from "react-native-reanimated";
 
-import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useAppActive } from "../../../lib/appState";
@@ -44,7 +42,6 @@ import {
 import { useThreadSelection } from "../../../state/use-thread-selection";
 import { orchestrationEnvironment } from "../../../state/orchestration";
 import { useEnvironmentQuery } from "../../../state/query";
-import type { useContextWindowContinue } from "./ContextRing";
 import { LinkPreviewCard } from "./LinkPreviewCard";
 import { dismissLinkPreview, useDraftLinkPreviews } from "./linkPreviewDrafts";
 import { usePersonalThreadSettings } from "./useHostClientSettings";
@@ -188,7 +185,6 @@ export function ComposerPersonalBar(props: {
   readonly ready: boolean;
   readonly running: boolean;
   readonly queuedRuns: number;
-  readonly contextContinue: ReturnType<typeof useContextWindowContinue>;
   readonly pendingRequest: boolean;
   readonly compactSuggestions?: boolean;
   /** Short screens with the keyboard up keep quick replies out of the way until it closes. */
@@ -211,7 +207,6 @@ export function ComposerPersonalBar(props: {
   const previews = useDraftLinkPreviews(props.draftKey, draft.text);
   const sendingRef = useRef(false);
   const [sending, setSending] = useState(false);
-  const [dismissedContextAt, setDismissedContextAt] = useState<number | null>(null);
 
   const runs =
     projection?.projection.thread.id === props.threadId ? projection.projection.runs : NO_RUNS;
@@ -240,19 +235,6 @@ export function ComposerPersonalBar(props: {
     latestRun?.status === "completed" &&
     !props.running &&
     !props.pendingRequest;
-  const contextContinue = props.contextContinue;
-  const showContextBanner =
-    draftEmpty &&
-    contextContinue.supported &&
-    contextContinue.reviewDisabledReason === null &&
-    contextContinue.used !== null &&
-    shouldSuggestContinue({
-      usedPercent: contextContinue.used,
-      thresholdPercent: settings.contextContinueSuggestionPercent,
-      atStoppingPoint: contextContinue.disabledReason === null,
-      dismissedAtPercent: dismissedContextAt,
-    });
-
   const offered = offeredPromptSuggestion(suggestion, latestRun, runs);
   const predicted =
     ready &&
@@ -340,7 +322,7 @@ export function ComposerPersonalBar(props: {
     settleOffer();
     dismissPromptSuggestion(props.environmentId, predicted.runId);
   };
-  if (previews.length === 0 && !showContextBanner && autoContinueOffer === null && !showChips) {
+  if (previews.length === 0 && autoContinueOffer === null && !showChips) {
     return null;
   }
   return (
@@ -367,51 +349,6 @@ export function ComposerPersonalBar(props: {
               </View>
             </ScrollView>
           )}
-        </Animated.View>
-      ) : null}
-      {showContextBanner && contextContinue.used !== null ? (
-        <Animated.View
-          entering={FadeInDown.duration(160)}
-          exiting={FadeOut.duration(100)}
-          className="min-h-11 flex-row items-center rounded-2xl border border-border bg-card pl-3 pr-1"
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`${{ used: contextContinue.used }}% context · Continue in new thread`}
-            disabled={contextContinue.continuing}
-            onPress={() => void contextContinue.onContinue()}
-            className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
-          >
-            {contextContinue.continuing ? (
-              <AppActivityIndicator size="small" />
-            ) : (
-              <SymbolView
-                name="plus.bubble"
-                size={14}
-                tintColorClassName="accent-foreground-secondary"
-              />
-            )}
-            <Text
-              numberOfLines={1}
-              className="min-w-0 flex-1 font-t3-medium text-xs text-foreground"
-            >
-              {contextContinue.continuing
-                ? gt`Continuing in new thread…`
-                : gt`${{ used: contextContinue.used }}% context · Continue in new thread`}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Dismiss`}
-            disabled={contextContinue.continuing}
-            className="size-11 items-center justify-center"
-            onPress={() => {
-              void Haptics.selectionAsync();
-              setDismissedContextAt(contextContinue.used);
-            }}
-          >
-            <SymbolView name="xmark" size={12} tintColorClassName="accent-foreground-muted" />
-          </Pressable>
         </Animated.View>
       ) : null}
       {autoContinueOffer !== null ? (

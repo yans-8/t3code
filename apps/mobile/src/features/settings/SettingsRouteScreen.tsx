@@ -13,9 +13,12 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { RowPressable } from "../../components/ui/RowPressable";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { useAuth, useUser } from "@clerk/expo";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { use, type ComponentProps } from "react";
+import { use, useState, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
@@ -106,6 +109,7 @@ type SettingsListRow = ComponentProps<typeof SettingsRow> & { readonly id: strin
 
 interface SettingsListSection {
   readonly title?: string;
+  readonly advanced?: boolean;
   readonly rows: readonly SettingsListRow[];
 }
 
@@ -179,6 +183,8 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
+  const sidebar = use(SettingsSidebarContext);
+  const [advancedExpanded, setAdvancedExpanded] = useState<boolean | null>(null);
   const sections = filterSettingsSections(
     [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
     query,
@@ -203,13 +209,46 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
         }}
       >
         {sections.length ? (
-          sections.map((section, index) => (
-            <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
-              {section.rows.map(({ id, ...row }) => (
-                <SettingsRow key={id} {...row} />
-              ))}
-            </SettingsSection>
-          ))
+          sections.map((section, index) => {
+            const key = section.title ?? `untitled-${index}`;
+            const rows = section.rows.map(({ id, ...row }) => <SettingsRow key={id} {...row} />);
+            // Search still indexes the complete Advanced group and surfaces matching child rows.
+            if (section.advanced && !query.trim()) {
+              const expanded =
+                advancedExpanded ?? section.rows.some((row) => row.target === sidebar?.selected);
+              return (
+                <SettingsSection key={key}>
+                  <RowPressable
+                    accessibilityRole="button"
+                    accessibilityLabel={section.title}
+                    accessibilityState={{ expanded }}
+                    onPress={() => setAdvancedExpanded(!expanded)}
+                    className={sidebar ? "rounded-2xl" : "bg-grouped-card"}
+                  >
+                    <ListRowLayout
+                      icon="slider.horizontal.3"
+                      label={section.title ?? gt`Advanced`}
+                      accessory={
+                        <SymbolView
+                          name={expanded ? "chevron.up" : "chevron.down"}
+                          size={16}
+                          tintColorClassName="accent-chevron"
+                          type="monochrome"
+                          weight="semibold"
+                        />
+                      }
+                    />
+                  </RowPressable>
+                  {expanded ? rows : null}
+                </SettingsSection>
+              );
+            }
+            return (
+              <SettingsSection key={key} title={section.title}>
+                {rows}
+              </SettingsSection>
+            );
+          })
         ) : (
           <EmptyState
             variant="plain"
@@ -255,10 +294,12 @@ function useSettingsIndexSections(): SettingsListSection[] {
       rows: [
         page("SettingsOrganization", "gearshape", gt`General`),
         page("SettingsAppearance", "paintbrush", gt`Appearance`),
-        page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
+        ...(!PERSONAL_SHELL ? [page("SettingsThreadRows", "text.alignleft", gt`Thread rows`)] : []),
         page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
         page("SettingsPersonal", "person.crop.circle", gt`Personal`),
-        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+        ...(!PERSONAL_SHELL
+          ? [page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`)]
+          : []),
         page("SettingsKeyboard", "keyboard", gt`Keyboard`),
         page("SettingsVoice", "mic", gt`Voice`),
       ],
@@ -266,10 +307,11 @@ function useSettingsIndexSections(): SettingsListSection[] {
     {
       title: gt`Agents`,
       rows: [
-        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        ...(!PERSONAL_SHELL
+          ? [serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`)]
+          : []),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
-        ...(PERSONAL_SHELL ? [page("SettingsUsage", "chart.bar.xaxis", gt`Usage`)] : []),
       ],
     },
     {
@@ -295,13 +337,30 @@ function useSettingsIndexSections(): SettingsListSection[] {
     },
     {
       rows: [
-        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
-        page("SettingsLabs", "flask", gt`Labs`),
+        ...(!PERSONAL_SHELL
+          ? [
+              serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+              page("SettingsLabs", "flask", gt`Labs`),
+            ]
+          : []),
         page("SettingsAbout", "info.circle", gt`About`),
         page("SettingsArchive", "archivebox", gt`Archive`),
         page("SettingsClientStorage", "arrow.down.circle", gt`Subway Mode`),
       ],
     },
+    ...(PERSONAL_SHELL
+      ? [
+          {
+            title: gt`Advanced`,
+            advanced: true,
+            rows: [
+              serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+              serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+              page("SettingsLabs", "flask", gt`Labs`),
+            ],
+          },
+        ]
+      : []),
   ];
 }
 

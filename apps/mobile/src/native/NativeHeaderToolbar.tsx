@@ -173,7 +173,13 @@ function convertToolbarChild(
   if (typeName === "NativeHeaderToolbarMenu") {
     return {
       type: "menu",
-      label: typeof child.props.title === "string" ? child.props.title : "",
+      label:
+        typeof child.props.onPress === "function" &&
+        typeof child.props.accessibilityLabel === "string"
+          ? child.props.accessibilityLabel
+          : typeof child.props.title === "string"
+            ? child.props.title
+            : "",
       accessibilityLabel:
         typeof child.props.accessibilityLabel === "string"
           ? child.props.accessibilityLabel
@@ -181,6 +187,9 @@ function convertToolbarChild(
       disabled: Boolean(child.props.disabled),
       axisBehavior: child.props.axisBehavior as NativeStackHeaderAxisBehavior,
       icon: iconFromProp(child.props.icon),
+      ...(typeof child.props.onPress === "function"
+        ? { onPress: register(child.props.onPress) }
+        : {}),
       menu: {
         title: typeof child.props.title === "string" ? child.props.title : undefined,
         items: collectMenuItems(child.props.children, register),
@@ -309,6 +318,7 @@ function NativeHeaderToolbarMenu(_props: {
   readonly icon?: string;
   readonly identifier?: string;
   readonly inline?: boolean;
+  readonly onPress?: () => void;
   readonly separateBackground?: boolean;
   readonly tintColor?: ColorValue;
   readonly title?: string;

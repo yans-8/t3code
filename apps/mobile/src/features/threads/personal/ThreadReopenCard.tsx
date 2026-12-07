@@ -62,6 +62,10 @@ export function ThreadReopenCard(props: {
 }) {
   const gt = useGT();
   const { handoff, onDismiss } = props;
+  const [userExpanded, setUserExpanded] = useState(false);
+  const hasAttention =
+    handoff.approvals > 0 || handoff.questions > 0 || props.waitingTitle !== null;
+  const expanded = hasAttention || userExpanded;
   const { width } = useWindowDimensions();
   const offsetX = useSharedValue(0);
   const offsetY = useSharedValue(0);
@@ -150,35 +154,74 @@ export function ThreadReopenCard(props: {
       <Animated.View
         accessibilityLabel={gt`Where this thread stands`}
         accessibilityHint={gt`Swipe sideways to dismiss`}
-        className="mx-1 mb-2 mt-1 flex-row items-start gap-2 rounded-2xl border border-border bg-subtle py-2 pl-3"
+        className={
+          expanded
+            ? "mx-1 mb-2 mt-1 flex-row items-start gap-2 rounded-2xl border border-border bg-subtle py-2 pl-3"
+            : "mx-1 mb-1 flex-row items-center gap-2 rounded-xl border border-border bg-subtle pl-3"
+        }
         style={swipeStyle}
       >
-        <View className="min-w-0 flex-1 gap-1">
-          {handoff.done !== null ? (
-            <Row
-              label={gt({ context: "work finished" })`Done`}
-              value={handoff.done}
-              {...(props.onDone && { onPress: props.onDone })}
+        {expanded ? (
+          <View className="min-w-0 flex-1 gap-1">
+            {!hasAttention ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Where this thread stands`}
+                accessibilityState={{ expanded: true }}
+                onPress={() => setUserExpanded(false)}
+                className="min-h-11 flex-row items-center gap-2 active:opacity-70"
+              >
+                <SymbolView
+                  name="chevron.up"
+                  size={12}
+                  tintColorClassName="accent-foreground-muted"
+                />
+                <Text className="text-xs text-foreground-muted">{gt`Where this thread stands`}</Text>
+              </Pressable>
+            ) : null}
+            {handoff.done !== null ? (
+              <Row
+                label={gt({ context: "work finished" })`Done`}
+                value={handoff.done}
+                {...(props.onDone && { onPress: props.onDone })}
+              />
+            ) : null}
+            {waiting.length > 0 ? (
+              <Row
+                label={gt({ context: "work waiting on the user" })`Waiting`}
+                value={props.waitingTitle || waiting.join(" · ")}
+                onPress={props.onWaiting}
+              />
+            ) : null}
+            {handoff.next !== null ? (
+              <Row label={gt({ context: "next step" })`Next`} value={handoff.next} />
+            ) : null}
+            {running.length > 0 ? (
+              <Row
+                label={gt({ context: "work still in progress" })`Running`}
+                value={running.join(" · ")}
+                muted
+              />
+            ) : null}
+          </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={gt`Where this thread stands`}
+            accessibilityState={{ expanded: false }}
+            onPress={() => setUserExpanded(true)}
+            className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2 active:opacity-70"
+          >
+            <SymbolView
+              name="chevron.down"
+              size={12}
+              tintColorClassName="accent-foreground-muted"
             />
-          ) : null}
-          {waiting.length > 0 ? (
-            <Row
-              label={gt({ context: "work waiting on the user" })`Waiting`}
-              value={props.waitingTitle || waiting.join(" · ")}
-              onPress={props.onWaiting}
-            />
-          ) : null}
-          {handoff.next !== null ? (
-            <Row label={gt({ context: "next step" })`Next`} value={handoff.next} />
-          ) : null}
-          {running.length > 0 ? (
-            <Row
-              label={gt({ context: "work still in progress" })`Running`}
-              value={running.join(" · ")}
-              muted
-            />
-          ) : null}
-        </View>
+            <Text numberOfLines={1} className="min-w-0 flex-1 text-xs text-foreground-muted">
+              {gt`Where this thread stands`}
+            </Text>
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Dismiss`}

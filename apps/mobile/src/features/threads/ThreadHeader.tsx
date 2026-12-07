@@ -2,7 +2,6 @@ import { useNavigation } from "@react-navigation/native";
 import { resolveNextNeedsYou } from "@t3tools/client-runtime/personal/needs-you";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { StarredJumpTarget } from "./personal/starredMessages";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
@@ -63,7 +62,6 @@ export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
   readonly canOperateThread?: boolean;
   readonly onFind?: (() => void) | undefined;
-  readonly starred?: ReadonlyArray<StarredJumpTarget> | undefined;
   readonly capabilities?: ExecutionEnvironmentCapabilities | undefined;
   readonly title: string;
   readonly subtitle: string;

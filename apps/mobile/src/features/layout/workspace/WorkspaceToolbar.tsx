@@ -7,7 +7,10 @@ import { use, useCallback, useEffect, useRef } from "react";
 import { isDuoDevice } from "../../../lib/device-type";
 import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
 import { duoSidebarWidthApplies, useDuoSidebarWidthPreference } from "../duo-sidebar-width";
-import { createNativeHeaderMenu } from "../../../components/ui/nativeHeaderMenu.ios";
+import {
+  createNativeHeaderMenu,
+  createNativeHeaderMenuWithPrimary,
+} from "../../../components/ui/nativeHeaderMenu.ios";
 import { useSettingsEnvironmentMenu } from "../../settings/components/SettingsEnvironmentFilterHeader";
 import type { SearchBarCommands } from "react-native-screens";
 
@@ -220,12 +223,18 @@ export function WorkspaceToolbar(props: {
     return () => cancelAnimationFrame(frame);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Moving the search bar to the bottom toolbar restores its focus and query.
   }, [restoreSearch, tabActive, bottomSearch]);
-  const composeButton = nativeToolbarCompose ? (
+  const composeButton = compose?.menu ? (
+    createNativeHeaderMenuWithPrimary(compose.menu, {
+      onPress: compose.onPress,
+      identifier: "workspace-compose",
+      label: compose.label,
+    })
+  ) : compose ? (
     <Toolbar.Button
       identifier="workspace-compose"
-      accessibilityLabel={compose?.label}
+      accessibilityLabel={compose.label}
       icon="square.and.pencil"
-      onPress={compose?.onPress}
+      onPress={compose.onPress}
       separateBackground
     />
   ) : null;
@@ -311,18 +320,14 @@ export function WorkspaceToolbar(props: {
           {selectedTab === "threads" && searchHistory.menu
             ? createNativeHeaderMenu(searchHistory.menu)
             : null}
-          {composeButton}
+          {nativeToolbarCompose ? composeButton : null}
           {compose === null ||
           isDuoDevice(deviceType) ||
           (deviceType === "pad" && layout.usesSplitView) ||
           sidebarTabs === "picker" ||
-          floatingTabs ? null : (
-            <Toolbar.Button
-              accessibilityLabel={compose.label}
-              icon="square.and.pencil"
-              onPress={compose.onPress}
-            />
-          )}
+          floatingTabs
+            ? null
+            : composeButton}
           {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
             <Toolbar.Button
               accessibilityLabel={searchLabel}

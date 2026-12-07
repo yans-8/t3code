@@ -1,3 +1,4 @@
+import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { useGT } from "gt-react-native";
 import {
   createNavigatorFactory,
@@ -118,6 +119,7 @@ function ColumnScreen(props: {
     key: string,
   ) => void;
   readonly onCompose?: () => void;
+  readonly composeMenu?: AppBarMenu;
   readonly navigation: ViewProps["navigation"];
   readonly footer?: ReactNode;
 }) {
@@ -177,6 +179,7 @@ function ColumnScreen(props: {
               canGoBack={!props.primary}
               column={props.primary ? "primary" : "detail"}
               onCompose={isNewTaskRoute(descriptor.route) ? undefined : props.onCompose}
+              composeMenu={props.composeMenu}
             />
             <ColumnContent
               primary={sidebar}
@@ -206,7 +209,10 @@ function ColumnScreen(props: {
   );
 }
 
-function EmptyDetailHeader(props: { readonly onCompose: (() => void) | undefined }) {
+function EmptyDetailHeader(props: {
+  readonly onCompose: (() => void) | undefined;
+  readonly composeMenu?: AppBarMenu;
+}) {
   const sidebarItem = useWorkspaceSidebarHeaderItem();
   return (
     <V5StackHeader
@@ -218,6 +224,7 @@ function EmptyDetailHeader(props: { readonly onCompose: (() => void) | undefined
       canGoBack={false}
       column="detail"
       onCompose={props.onCompose}
+      composeMenu={props.composeMenu}
     />
   );
 }
@@ -431,7 +438,7 @@ function WorkspaceColumns(
             activityMode={layout.usesSplitView && !activeDetailKey ? "attached" : "detached"}
           >
             <PaneContext value="content">
-              <EmptyDetailHeader onCompose={detailCompose} />
+              <EmptyDetailHeader onCompose={detailCompose} composeMenu={compose?.menu} />
             </PaneContext>
             <ColumnContent column="empty-detail">
               <WorkspaceEmptyDetail
@@ -457,6 +464,7 @@ function WorkspaceColumns(
                 onDismiss={handleNativeDismiss}
                 onAppearance={followAppearance}
                 onCompose={isPullRequestRoute(route) ? undefined : detailCompose}
+                composeMenu={compose?.menu}
                 navigation={props.navigation}
               />
             ) : null;

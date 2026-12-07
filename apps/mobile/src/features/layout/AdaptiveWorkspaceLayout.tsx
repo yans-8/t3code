@@ -1,3 +1,4 @@
+import { WorkspaceStartMenuProvider } from "../personal/playbooks/StartMenuChip";
 import { useGT } from "gt-react-native";
 import { hidesEntryPoint } from "../personal/personal-shell";
 import {
@@ -1055,8 +1056,10 @@ function AdaptiveWorkspaceLayoutContent(
                 visible: inspectorColumnTargetWidth > 0,
               }}
             >
-              {props.children}
-              {inspectorSheet}
+              <WorkspaceStartMenuProvider>
+                {props.children}
+                {inspectorSheet}
+              </WorkspaceStartMenuProvider>
             </NativeWorkspaceInspectorContext>
           </WorkspacePaneStateContext>
         </AdaptiveWorkspaceContext>
@@ -1244,15 +1247,17 @@ function AdaptiveWorkspaceLayoutContent(
     >
       <AdaptiveWorkspaceContext value={contextValue}>
         <WorkspacePaneStateContext value={paneState}>
-          <WindowHingeContext value={windowHinge}>
-            {usesPresentationHost ? (
-              <WorkspaceColumnsRendererContext value={renderColumns}>
-                {props.children}
-              </WorkspaceColumnsRendererContext>
-            ) : (
-              renderColumns(props.children)
-            )}
-          </WindowHingeContext>
+          <WorkspaceStartMenuProvider>
+            <WindowHingeContext value={windowHinge}>
+              {usesPresentationHost ? (
+                <WorkspaceColumnsRendererContext value={renderColumns}>
+                  {props.children}
+                </WorkspaceColumnsRendererContext>
+              ) : (
+                renderColumns(props.children)
+              )}
+            </WindowHingeContext>
+          </WorkspaceStartMenuProvider>
         </WorkspacePaneStateContext>
       </AdaptiveWorkspaceContext>
     </HomeListOptionsProvider>

@@ -1,7 +1,7 @@
 import { resolveMessageActions } from "@t3tools/client-runtime/personal/message-actions";
 import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-reply";
 import { useGT } from "gt-react-native";
-import { ScrollView } from "react-native";
+import { Platform, ScrollView } from "react-native";
 
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -30,7 +30,10 @@ export function MessageActionSheet(props: {
   const gt = useGT();
   const { target, thread } = props;
   const pinnedItemId = usePinnedReply(thread.threadKey);
-  const starred = useStarredMessages(thread.environmentId, thread.threadId).has(target.messageId);
+  const starred = useStarredMessages(
+    Platform.OS === "ios" ? "" : thread.environmentId,
+    Platform.OS === "ios" ? "" : thread.threadId,
+  ).has(target.messageId);
   const pinned = pinnedItemId === target.itemId;
   const actions = resolveMessageActions({
     role: target.role,
@@ -39,7 +42,7 @@ export function MessageActionSheet(props: {
     canReplyToResponse: thread.canOperate,
     assistantMessageItem: target.role === "assistant",
     canSpeak: true,
-    canStar: true,
+    canStar: Platform.OS !== "ios",
     onTableRow: false,
   });
   const run = (action: () => void) => {

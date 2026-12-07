@@ -166,3 +166,39 @@ it("isolates toolbar handlers and ignores retained actions after their toolbar u
   second.onPress?.();
   expect(onPress).not.toHaveBeenCalled();
 });
+
+it("registers both the New Chat tap and separate held Start actions", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  root = createRoot(document.createElement("div"));
+  const newChat = vi.fn();
+  const newFolder = vi.fn();
+  act(() =>
+    root!.render(
+      <NativeHeaderToolbar placement="right">
+        <NativeHeaderToolbar.Menu
+          title="Start"
+          accessibilityLabel="New chat"
+          icon="square.and.pencil"
+          onPress={newChat}
+        >
+          <NativeHeaderToolbar.MenuAction onPress={newFolder}>
+            New folder
+          </NativeHeaderToolbar.MenuAction>
+        </NativeHeaderToolbar.Menu>
+      </NativeHeaderToolbar>,
+    ),
+  );
+  expect(harness.renderedItems).toHaveLength(1);
+  const menu = harness.renderedItems[0];
+  if (menu?.type !== "menu" || !("onPress" in menu) || typeof menu.onPress !== "function")
+    throw new Error("Expected primary action and menu");
+  expect(menu.label).toBe("New chat");
+  menu.onPress();
+  expect(newChat).toHaveBeenCalledOnce();
+  expect(newFolder).not.toHaveBeenCalled();
+  const choice = menu.menu.items[0];
+  if (choice?.type !== "action") throw new Error("Expected Start choice");
+  choice.onPress();
+  expect(newFolder).toHaveBeenCalledOnce();
+  expect(newChat).toHaveBeenCalledOnce();
+});

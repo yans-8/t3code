@@ -2,16 +2,18 @@ import { useAtomValue } from "@effect/atom-react";
 import { TIDY_REVIEW_PLAYBOOK } from "@t3tools/client-runtime/personal/playbooks";
 import type { EnvironmentId, ModelPreset, Playbook, ScopedProjectRef } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { useGT } from "gt-react-native";
-import { useMemo } from "react";
-import { Pressable } from "react-native";
+import { useGT, useMessages } from "gt-react-native";
+import { createContext, use, useMemo, type ReactNode } from "react";
+import { useAdaptiveWorkspaceLayout } from "../../layout/adaptive-workspace-context";
 
-import { Chip } from "../../../components/ui/Chip";
-import { Menu } from "../../../components/ui/Menu";
+import type { AppBarMenu } from "../../../components/ui/AppBar.types";
+import { appBarMenuItemsFromActions } from "../../../components/ui/menuActionItems";
+import { useProjects } from "../../../state/entities";
+import { buildHomeProjectScopes, resolveHomeProjectFilterScope } from "../../home/homeThreadList";
+import { useHomeListOptions } from "../../home/home-list-options";
 import { environmentServerConfigsAtom } from "../../../state/server";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
-import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { createThreadFolder } from "../folders/threadFolderActions";
 import { PERSONAL_SHELL } from "../personal-shell";
 import { launchModelPreset, launchPlaybook, modelPresetReadiness } from "./playbookLaunch";
@@ -55,12 +57,11 @@ function useStartChoices() {
  * preset and first message), or a new thread on a model preset. Outside the personal shell it is
  * hidden until there is a playbook or a preset.
  */
-export function StartMenuChip(props: {
+export function useStartMenu(props: {
   readonly filteredProject: ScopedProjectRef | null;
   readonly onNewThread: () => void;
 }) {
   const gt = useGT();
-  const { themeAppearance } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
   const { playbooks, presets, configs } = useStartChoices();
   const environmentCount = new Set(presets.map((entry) => entry.environmentId)).size;
@@ -148,25 +149,94 @@ export function StartMenuChip(props: {
     }
   };
 
-  return (
-    <Menu
-      title={gt`Start`}
-      actions={actions}
-      onPressAction={({ nativeEvent }) => select(nativeEvent.event)}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt`Start a thread, a playbook or a preset`}
-        hitSlop={6}
-      >
-        <Chip
-          label={gt`Start`}
-          icon="plus"
-          trailingIcon="chevron.down"
-          glass
-          colorScheme={themeAppearance}
-        />
-      </Pressable>
-    </Menu>
+  return {
+    actions,
+    select,
+    menu: {
+      title: gt`Start`,
+      icon: "square.and.pencil",
+      items: appBarMenuItemsFromActions(actions, select).map((item, index) =>
+        "items" in item ? { ...item, inline: actions[index]?.displayInline } : item,
+      ),
+    } satisfies AppBarMenu,
+  } as const;
+}
+
+/** Uses the live list filters and the same project selection as the old Start chip. */
+function useResolvedStartMenu(onNewThread: () => void) {
+  const m = useMessages();
+  const projects = useProjects();
+  const environments = useWorkspaceEnvironments();
+  const { options } = useHomeListOptions(
+    new Set(environments.filter((env) => env.isEnabled).map((env) => env.environmentId)),
   );
+  const scope = useMemo(
+    () =>
+      options.selectedProjectKey === null
+        ? null
+        : resolveHomeProjectFilterScope(
+            buildHomeProjectScopes(
+              {
+                projects,
+                environmentId: options.selectedEnvironmentId,
+                projectGroupingMode: options.projectGroupingMode,
+              },
+              m,
+            ),
+            projects,
+            {
+              selectedProjectKey: options.selectedProjectKey,
+              projectGroupingMode: options.projectGroupingMode,
+            },
+          ),
+    [
+      options.selectedProjectKey,
+      options.selectedEnvironmentId,
+      options.projectGroupingMode,
+      projects,
+      m,
+    ],
+  );
+  const filteredProject = useMemo(() => {
+    const refs = scope?.projectRefs ?? [];
+    const connected = new Set(
+      environments
+        .filter((env) => env.connectionState === "connected")
+        .map((env) => env.environmentId),
+    );
+    const isUnarchived = (ref: ScopedProjectRef) =>
+      projects.find(
+        (project) => project.environmentId === ref.environmentId && project.id === ref.projectId,
+      )?.archivedAt == null;
+    return (
+      refs.find(
+        (ref) => ref.environmentId === options.selectedEnvironmentId && isUnarchived(ref),
+      ) ??
+      refs.find((ref) => connected.has(ref.environmentId) && isUnarchived(ref)) ??
+      refs.find(isUnarchived) ??
+      refs[0] ??
+      null
+    );
+  }, [scope, environments, projects, options.selectedEnvironmentId]);
+  return useStartMenu({ filteredProject, onNewThread });
+}
+
+const WorkspaceStartMenuContext = createContext<ReturnType<typeof useResolvedStartMenu>>(null);
+
+function PersonalWorkspaceStartMenuProvider({ children }: { readonly children: ReactNode }) {
+  const { startNewTask } = useAdaptiveWorkspaceLayout();
+  const start = useResolvedStartMenu(startNewTask);
+  return <WorkspaceStartMenuContext value={start}>{children}</WorkspaceStartMenuContext>;
+}
+
+export function WorkspaceStartMenuProvider({ children }: { readonly children: ReactNode }) {
+  return PERSONAL_SHELL ? (
+    <PersonalWorkspaceStartMenuProvider>{children}</PersonalWorkspaceStartMenuProvider>
+  ) : (
+    children
+  );
+}
+
+export function useWorkspaceStartMenu() {
+  return use(WorkspaceStartMenuContext);
 }

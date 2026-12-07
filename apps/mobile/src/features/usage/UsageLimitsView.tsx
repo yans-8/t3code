@@ -1251,6 +1251,7 @@ export function UsageLimitsSection({
   failedLabels,
   selectedEnvironmentIds,
   customizeOpen,
+  showCustomizeInline,
   onOpenCustomize,
   onCloseCustomize,
 }: {
@@ -1258,6 +1259,7 @@ export function UsageLimitsSection({
   readonly failedLabels: readonly string[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly customizeOpen: boolean;
+  readonly showCustomizeInline: boolean;
   readonly onOpenCustomize: () => void;
   readonly onCloseCustomize: () => void;
 }) {
@@ -1634,7 +1636,7 @@ export function UsageLimitsSection({
           ].join("\n")}
         />
       ) : null}
-      {options.size > 0 ? (
+      {showCustomizeInline && options.size > 0 ? (
         <View className="flex-row justify-end">
           <Pressable
             accessibilityRole="button"
