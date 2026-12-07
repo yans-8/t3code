@@ -68,6 +68,8 @@ type WarmBluetoothController = {
   readonly setEnabled: (enabled: boolean) => Promise<void>;
   readonly isReady: () => boolean;
   readonly stop: () => Promise<void>;
+  readonly canPrewarm?: () => boolean;
+  readonly prewarm?: (preferredInputUid: string | null) => Promise<boolean>;
 };
 let warmController: WarmBluetoothController | null = null;
 const warmLossListeners = new Set<(nativeTakeover: boolean) => void>();
@@ -94,4 +96,11 @@ export function subscribeWarmBluetoothLoss(
 }
 export function emitWarmBluetoothLoss(nativeTakeover: boolean): void {
   for (const listener of warmLossListeners) listener(nativeTakeover);
+}
+
+export function canPrewarmBluetoothAudio(): boolean {
+  return warmController?.canPrewarm?.() ?? false;
+}
+export function prewarmBluetoothAudio(preferredInputUid: string | null): Promise<boolean> {
+  return warmController?.prewarm?.(preferredInputUid) ?? Promise.resolve(false);
 }

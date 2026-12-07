@@ -20,6 +20,7 @@ import {
   markWarmAudioSession,
   releaseAudioSession,
   resumeWarmAudioSession,
+  tryAcquireWarmAudioSession,
 } from "./audioSession";
 
 it("retains a warm session, but explicit playback closes it before taking the audio route", async () => {
@@ -54,4 +55,14 @@ it("resumes the recording token without reopening the device or running idle cle
   expect(cleanup).not.toHaveBeenCalled();
   await releaseAudioSession(recording);
   expect(calls).toEqual(["mode", "activate", "mode", "deactivate"]);
+});
+
+it("does not prewarm over an existing playback session", async () => {
+  const playback = acquireAudioSession("playback");
+  await activateAudioSession(playback);
+  const cleanup = vi.fn(async () => {});
+  expect(tryAcquireWarmAudioSession(cleanup)).toBeNull();
+  expect(isAudioSessionOwner(playback)).toBe(true);
+  expect(cleanup).not.toHaveBeenCalled();
+  await releaseAudioSession(playback);
 });

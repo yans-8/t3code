@@ -35,6 +35,7 @@ export type VoiceInputSnapshot = {
   readonly elapsedSeconds: number;
   readonly partialText: string;
   readonly focusedOwners: ReadonlySet<string>;
+  readonly warmFocusedOwners: ReadonlySet<string>;
 };
 
 export type VoiceRecordingSample = {
@@ -87,6 +88,7 @@ export class VoiceInputSession {
     elapsedSeconds: 0,
     partialText: "",
     focusedOwners: new Set(),
+    warmFocusedOwners: new Set(),
   };
   private readonly listeners = new Set<() => void>();
   private readonly levelListeners = new Set<(level: number) => void>();
@@ -152,12 +154,20 @@ export class VoiceInputSession {
     return () => this.levelListeners.delete(listener);
   };
 
-  setOwnerFocused(ownerKey: string, focused: boolean): void {
-    if (this.snapshot.focusedOwners.has(ownerKey) === focused) return;
+  setOwnerFocused(ownerKey: string, focused: boolean, prewarm = false): void {
+    const warmFocused = focused && prewarm;
+    if (
+      this.snapshot.focusedOwners.has(ownerKey) === focused &&
+      this.snapshot.warmFocusedOwners.has(ownerKey) === warmFocused
+    )
+      return;
     const focusedOwners = new Set(this.snapshot.focusedOwners);
+    const warmFocusedOwners = new Set(this.snapshot.warmFocusedOwners);
     if (focused) focusedOwners.add(ownerKey);
     else focusedOwners.delete(ownerKey);
-    this.publish({ ...this.snapshot, focusedOwners });
+    if (warmFocused) warmFocusedOwners.add(ownerKey);
+    else warmFocusedOwners.delete(ownerKey);
+    this.publish({ ...this.snapshot, focusedOwners, warmFocusedOwners });
   }
 
   cancel(ownerKey: string | null): void {

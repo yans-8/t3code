@@ -5,7 +5,7 @@ import { AudioModule, RecordingPresets, type RecordingStatus } from "expo-audio"
 import { File, Paths } from "expo-file-system";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useSyncExternalStore } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { Effect } from "effect";
 import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
 import { makeMutable } from "react-native-reanimated";
@@ -31,6 +31,8 @@ import {
   readAvailableAppleInputs,
   readLiveSpeechLevel,
   readWarmBluetoothReady,
+  canPrewarmBluetoothAudio,
+  prewarmBluetoothAudio,
   setWarmBluetoothEnabled,
   stopWarmBluetoothAudio,
   subscribeWarmBluetoothLoss,
@@ -48,6 +50,7 @@ import {
   isWarmAudioSession,
   markWarmAudioSession,
   resumeWarmAudioSession,
+  tryAcquireWarmAudioSession,
   releaseAudioSession,
 } from "../../lib/audioSession";
 
@@ -105,6 +108,11 @@ export const voiceInputAtom = Atom.make((get) => {
   let audioToken: ReturnType<typeof acquireAudioSession> | null = null;
   let recordingMicrophoneOrder: ReadonlyArray<MicrophoneEntry> | null = null;
   let warmPreference = false;
+  let warmFocused = false;
+  let appActive = AppState.currentState === "active";
+  let warmOpening: Promise<void> | null = null;
+  let disposed = false;
+  const warmAllowed = () => !disposed && warmPreference && warmFocused && appActive;
   let warmMicrophoneOrder: string | undefined;
   const releaseIdleWarm = async (nativeTakeover = false) => {
     const token = audioToken;
@@ -187,11 +195,13 @@ export const voiceInputAtom = Atom.make((get) => {
             ),
           );
       warmPreference = Platform.OS === "ios" && preferences?.warmBluetoothDictation === true;
-      if (!(warmPreference && readWarmBluetoothReady()))
-        await setWarmBluetoothEnabled(warmPreference);
+      // A press during the one-time route open joins that operation rather than opening twice.
+      await warmOpening;
+      if (!(warmAllowed() && readWarmBluetoothReady()))
+        await setWarmBluetoothEnabled(warmAllowed());
       const previous = audioToken;
       const reused =
-        warmPreference &&
+        warmAllowed() &&
         previous !== null &&
         readWarmBluetoothReady() &&
         resumeWarmAudioSession(previous);
@@ -247,7 +257,7 @@ export const voiceInputAtom = Atom.make((get) => {
       const token = audioToken;
       if (!token) return;
       if (
-        warmPreference &&
+        warmAllowed() &&
         readWarmBluetoothReady() &&
         markWarmAudioSession(token, async () => {
           if (audioToken === token) audioToken = null;
@@ -276,6 +286,87 @@ export const voiceInputAtom = Atom.make((get) => {
     publishAudioLevels: (levels) => audioLevels.set(levels),
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
+  function prepareFocusedBluetooth() {
+    if (
+      !warmAllowed() ||
+      warmOpening ||
+      audioToken ||
+      voiceInputBlocksSubmission(session.controller.currentState) ||
+      !canPrewarmBluetoothAudio()
+    )
+      return;
+    const preferences = registry.get(mobilePreferencesAtom);
+    if (!AsyncResult.isSuccess(preferences)) return;
+    const order = deviceMicrophoneOrder(preferences.value.microphones);
+    const builtIn = order.findIndex((entry) => entry.kind === "builtIn");
+    const bluetooth = order.findIndex((entry) => entry.kind === "bluetooth");
+    if (bluetooth === -1 || (builtIn !== -1 && builtIn < bluetooth)) return;
+    const voiceRoute = registry.get(voiceRouteAtom);
+    // The remote file recorder does not share the native streaming queue.
+    if (voiceRoute?.transcriber && !voiceRoute.disconnected) return;
+    const token = tryAcquireWarmAudioSession(async () => {
+      if (audioToken === token) audioToken = null;
+      await stopWarmBluetoothAudio();
+    });
+    if (!token) return;
+    audioToken = token;
+    warmOpening = (async () => {
+      try {
+        await setWarmBluetoothEnabled(true);
+        if (!warmAllowed() || !isWarmAudioSession(token)) return;
+        if (!(await activateAudioSession(token, { allowBluetoothRecording: true }))) return;
+        if (!warmAllowed() || !isWarmAudioSession(token)) return;
+        const inputs = readAvailableAppleInputs();
+        const preferred = preferredMicrophoneInput(inputs, order);
+        if (
+          preferred &&
+          preferred.type !== "BluetoothHFP" &&
+          preferred.type !== "BluetoothSCO" &&
+          preferred.type !== "BluetoothLE"
+        )
+          return;
+        await prewarmBluetoothAudio(preferred?.uid ?? null);
+      } catch {
+        // The user's next explicit press can still use the regular cold recorder.
+      } finally {
+        if (audioToken === token && (!warmAllowed() || !readWarmBluetoothReady()))
+          await releaseIdleWarm();
+        warmOpening = null;
+      }
+    })();
+  }
+  // Coalesce the old thread's focus cleanup and the next thread's focus on the same turn.
+  // It opens once on an actual thread/app transition, not on every transcript update.
+  let reconcileQueued = false;
+  function reconcileWarmFocus() {
+    if (reconcileQueued) return;
+    reconcileQueued = true;
+    void Promise.resolve().then(() => {
+      reconcileQueued = false;
+      if (!warmAllowed()) {
+        void setWarmBluetoothEnabled(false).catch(() => {});
+        void releaseIdleWarm();
+      } else prepareFocusedBluetooth();
+    });
+  }
+  const unsubscribeWarmFocus = session.subscribe(() => {
+    const focused = session.getSnapshot().warmFocusedOwners.size > 0;
+    if (focused === warmFocused) return;
+    warmFocused = focused;
+    reconcileWarmFocus();
+  });
+  const appStateSubscription = AppState.addEventListener("change", (state) => {
+    const active = state === "active";
+    if (active === appActive) return;
+    appActive = active;
+    reconcileWarmFocus();
+  });
+  const initialPreferences = registry.get(mobilePreferencesAtom);
+  warmPreference =
+    Platform.OS === "ios" &&
+    AsyncResult.isSuccess(initialPreferences) &&
+    initialPreferences.value.warmBluetoothDictation === true;
+
   const unsubscribeLiveSpeechError = subscribeLiveSpeechError((event) => {
     void session.controller.interruptRecording(
       event.message,
@@ -292,17 +383,19 @@ export const voiceInputAtom = Atom.make((get) => {
     const nextOrder = JSON.stringify(result.value.microphones ?? []);
     const orderChanged = warmMicrophoneOrder !== undefined && warmMicrophoneOrder !== nextOrder;
     warmMicrophoneOrder = nextOrder;
-    if (!enabled || orderChanged) void releaseIdleWarm();
-    if (enabled !== warmPreference) {
-      warmPreference = enabled;
-      void setWarmBluetoothEnabled(enabled).catch(() => {});
-    }
+    const changed = enabled !== warmPreference;
+    warmPreference = enabled;
+    if (orderChanged && enabled) void releaseIdleWarm().then(reconcileWarmFocus);
+    if (changed) reconcileWarmFocus();
   });
   get.subscribe(voiceGrantAtom, () => {
     session.controller.cancel();
     void releaseIdleWarm();
   });
   get.addFinalizer(() => {
+    disposed = true;
+    unsubscribeWarmFocus();
+    appStateSubscription.remove();
     unsubscribeLiveSpeechError();
     unsubscribeWarmLoss();
     void setWarmBluetoothEnabled(false).catch(() => {});

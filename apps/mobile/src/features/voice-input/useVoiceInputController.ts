@@ -35,6 +35,7 @@ export function useVoiceInputController(input: {
   readonly selection: ComposerEditorSelection;
   readonly disabled?: boolean;
   readonly hidden?: boolean;
+  readonly prewarmOnFocus?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onEditDraftMessage?: (value: string) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
@@ -81,9 +82,9 @@ export function useVoiceInputController(input: {
     useCallback(() => {
       const ownerKey = input.ownerKey;
       if (!ownerKey || input.hidden) return;
-      session.setOwnerFocused(ownerKey, true);
+      session.setOwnerFocused(ownerKey, true, input.prewarmOnFocus === true);
       return () => session.setOwnerFocused(ownerKey, false);
-    }, [input.hidden, input.ownerKey, session]),
+    }, [input.hidden, input.ownerKey, input.prewarmOnFocus, session]),
   );
 
   const start = useCallback(

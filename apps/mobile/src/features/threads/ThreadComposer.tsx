@@ -608,6 +608,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   } | null>(null);
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
+    prewarmOnFocus: PERSONAL_SHELL && !props.isDraft,
     label: props.selectedThread.title || gt`Untitled thread`,
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
     selection: isFocused
