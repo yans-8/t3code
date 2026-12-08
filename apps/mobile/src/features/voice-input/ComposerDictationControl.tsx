@@ -630,7 +630,7 @@ type HoldGestureSession = {
   cancelArmed: boolean;
   settled: boolean;
   fingerLifted: boolean;
-  lastTranslationY: number;
+  stopOnRelease: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 };
 
@@ -700,8 +700,7 @@ export function ComposerDictationStartAction({
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
   const showRetry = props.state.phase === "error" && props.state.errorAction === "retry";
   const hasHoldGesture = props.onTouchRecordingStart !== undefined;
-  const panEnabled =
-    hasHoldGesture && !openSettings && props.disabled !== true && props.onStop === undefined;
+  const panEnabled = hasHoldGesture && !openSettings && props.disabled !== true;
   const holdTranslationX = props.holdTranslationX;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears any pending hold-to-send timer when the dictation button unmounts
@@ -725,10 +724,13 @@ export function ComposerDictationStartAction({
       cancelArmed: false,
       settled: false,
       fingerLifted: false,
-      lastTranslationY: 0,
+      stopOnRelease: props.onStop !== undefined,
       timer: null,
     };
     gestureRef.current = session;
+    // The same recognizer owns the original lock swipe and each subsequent stop tap.
+    // Switching the icon must not disable the recognizer in the middle of a touch.
+    if (session.stopOnRelease) return;
     if (props.strongStartHaptic) void Haptics.strongRecordingPress();
     else void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     props.onTouchRecordingStart(touchAt);
@@ -736,13 +738,6 @@ export function ComposerDictationStartAction({
       session.timer = null;
       if (gestureRef.current !== session || session.settled) return;
       session.holdConfirmed = true;
-      if (!session.cancelArmed && session.lastTranslationY <= HOLD_LOCK_Y) {
-        session.settled = true;
-        if (holdTranslationX) holdTranslationX.set(0);
-        if (props.strongStartHaptic && props.onHoldLock) void Haptics.strongRecordingPress();
-        props.onHoldLock?.();
-        return;
-      }
       props.onHoldActive?.();
     }, HOLD_TO_SEND_MS);
   });
@@ -750,7 +745,11 @@ export function ComposerDictationStartAction({
   const handleTouchMove = useEffectEvent((translationX: number, translationY: number) => {
     const session = gestureRef.current;
     if (!session || session.settled) return;
-    session.lastTranslationY = translationY;
+    if (session.stopOnRelease) {
+      // Stop is a new tap, never a drag on the now-locked microphone.
+      if (Math.hypot(translationX, translationY) > 20) session.settled = true;
+      return;
+    }
 
     if (translationX <= HOLD_AUTO_CANCEL_X) {
       clearHoldGestureTimer(session);
@@ -772,7 +771,7 @@ export function ComposerDictationStartAction({
       return;
     }
 
-    if (session.holdConfirmed && !session.cancelArmed && translationY <= HOLD_LOCK_Y) {
+    if (!session.cancelArmed && translationY <= HOLD_LOCK_Y) {
       clearHoldGestureTimer(session);
       session.settled = true;
       if (holdTranslationX) holdTranslationX.set(0);
@@ -795,6 +794,11 @@ export function ComposerDictationStartAction({
     clearHoldGestureTimer(session);
     if (session.settled) return;
     session.settled = true;
+
+    if (session.stopOnRelease) {
+      if (!wasCancelled || session.fingerLifted) props.onStop?.();
+      return;
+    }
 
     if (session.cancelArmed || (wasCancelled && !session.fingerLifted)) {
       props.onHoldCancel?.();
@@ -867,20 +871,20 @@ export function ComposerDictationStartAction({
       icon={props.onStop ? "stop.fill" : "mic"}
       loading={props.stopping}
       onPress={() => {
-        if (props.onStop) {
-          props.onStop();
-          return;
-        }
         if (openSettings) {
           props.onCancel();
           void Linking.openSettings();
           return;
         }
         if (hasHoldGesture) {
-          // Suppress Pressable's synthetic tap when Gesture.Pan already handled the touch.
+          // Suppress Pressable's synthetic tap even if the lock swipe changed the icon to Stop.
           if (gestureActiveRef.current || Date.now() - lastGestureEndedAtRef.current < 350) {
             return;
           }
+        }
+        if (props.onStop) {
+          props.onStop();
+          return;
         }
         if (props.strongStartHaptic) void Haptics.strongRecordingPress();
         else void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
