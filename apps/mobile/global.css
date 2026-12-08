@@ -5,6 +5,9 @@
 /* ─── Theme tokens ──────────────────────────────────────────────────── */
 @layer theme {
   :root {
+    @variant dark {
+      --color-fast-speed: #facc15;
+    }
     /* Native text takes one family name, not Tailwind's font stack. */
     @variant ios {
       --font-mono: "ui-monospace";
@@ -21,6 +24,7 @@
   --font-sans: "DMSans-Regular";
   --font-medium: "DMSans-Medium";
   --font-bold: "DMSans-Bold";
+  --color-fast-speed: #efba00;
 
   /* Keep this scale aligned with src/lib/typography.ts for native style props. */
   --text-3xs: 11px;

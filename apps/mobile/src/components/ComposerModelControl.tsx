@@ -207,6 +207,7 @@ function ComposerSpeedControl(props: {
           alternate ? gt`Switch to ${{ speed: labels[alternate.kind] }}` : undefined
         }
         selected={current.kind !== "standard"}
+        {...(current.kind !== "standard" ? { tone: "fast" as const } : {})}
         disabled={props.disabled}
         onPress={alternate ? () => props.onChange(alternate.id) : undefined}
       />
