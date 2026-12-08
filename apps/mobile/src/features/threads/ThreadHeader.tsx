@@ -1,6 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
 import { resolveNextNeedsYou } from "@t3tools/client-runtime/personal/needs-you";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
+import { useAskT3 } from "./useAskT3";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -80,6 +81,7 @@ export function ThreadHeader(props: {
   const gt = useGT();
   const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
+  const askT3 = useAskT3();
   const { toggleAuxiliaryPane, startNewTask } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
@@ -159,7 +161,7 @@ export function ThreadHeader(props: {
   // Compact count + chevron pill so it leaves room for the thread title on narrow phones.
   const nextButton =
     PERSONAL_SHELL && showNextButton && nextCount > 0 && props.threadKey !== undefined ? (
-      <Toolbar.Custom>
+      <Toolbar.Custom key="next-needs-you">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Next thread that needs you (${{ count: nextCount }})`}
@@ -231,7 +233,19 @@ export function ThreadHeader(props: {
         }
         actions={actions}
         menus={menus}
-        trailing={nextButton}
+        trailing={[
+          nextButton,
+          PERSONAL_SHELL && !props.draft ? (
+            <Toolbar.Button
+              key="ask-t3"
+              identifier="ask-t3"
+              icon="mic"
+              accessibilityLabel={gt`Ask T3`}
+              onPress={askT3}
+              separateBackground
+            />
+          ) : null,
+        ]}
         hideBottomBorder
       />
     </>

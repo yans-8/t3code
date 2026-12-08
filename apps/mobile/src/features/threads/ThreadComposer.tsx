@@ -144,6 +144,7 @@ import {
 } from "../voice-input/ComposerDictationControl";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { useColdDraftFocus } from "./personal/useColdDraftFocus";
+import { AskT3AutoDictation } from "../voice-input/AskT3AutoDictation";
 import { RecoveredDictation } from "../voice-input/RecoveredDictation";
 import {
   useVoiceInputController,
@@ -167,6 +168,7 @@ const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 
 export interface ThreadComposerProps {
   readonly isDraft?: boolean;
+  readonly autoDictation?: (() => void) | undefined;
   readonly canOperateThread: boolean;
   readonly placeholder: string;
   readonly contentMaxWidth?: number;
@@ -1187,6 +1189,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         className="relative w-full self-center"
         style={{ maxWidth: props.contentMaxWidth }}
       >
+        {props.autoDictation ? (
+          <AskT3AutoDictation
+            canStart={!props.hidden && !props.interactionLocked && voiceInput.isAvailable}
+            hasExistingContent={hasContent || isFocused || voiceInput.state.phase !== "idle"}
+            onConsume={props.autoDictation}
+            onStart={voiceInput.startLive}
+          />
+        ) : null}
         {props.draftControls}
         {props.topAccessory}
         <LiveVoicePill

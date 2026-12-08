@@ -22,6 +22,7 @@ export function DraftThreadHeader(props: {
   readonly thread: EnvironmentThreadShell;
   readonly project: EnvironmentProject;
   readonly cwd: string | null;
+  readonly voiceFirst?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -53,7 +54,7 @@ export function DraftThreadHeader(props: {
   return (
     <ThreadHeader
       draft
-      title={gt`New thread`}
+      title={props.voiceFirst ? gt`Ask T3` : gt`New thread`}
       subtitle=""
       hasThreadCwd={props.cwd !== null}
       cwd={props.cwd}

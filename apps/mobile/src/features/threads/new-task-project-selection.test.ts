@@ -226,3 +226,35 @@ describe("resolveNewTaskScratchOption", () => {
     ).toEqual({ environmentId, ready: true });
   });
 });
+
+describe("Ask T3 destination", () => {
+  it("uses the remembered project, not an unrelated first project; regular new drafts are unchanged", () => {
+    const first = makeProject("other");
+    const last = makeProject("remembered");
+    const draft = {
+      incomingShareId: undefined,
+      pickerClosed: false,
+      lastProject: { environmentId: "environment", projectId: "remembered" },
+    };
+    expect(
+      resolveDraftProjectSelection(null, [first, last], [makeScope([first]), makeScope([last])], {
+        ...draft,
+        voiceFirst: true,
+      }),
+    ).toEqual({ kind: "select", project: last });
+    expect(
+      resolveDraftProjectSelection(
+        null,
+        [first, last],
+        [makeScope([first]), makeScope([last])],
+        draft,
+      ),
+    ).toEqual({ kind: "pick" });
+    expect(
+      resolveDraftProjectSelection(null, [first], [makeScope([first]), makeScope([last])], {
+        ...draft,
+        voiceFirst: true,
+      }),
+    ).toEqual({ kind: "pick" });
+  });
+});

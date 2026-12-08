@@ -14721,5 +14721,6 @@
   "2ea243edf5692867": "Tempo nicht bestätigt",
   "92d7c96b7779ee58": [["percent"], "% über der Reserve"],
   "d2a0f32cc1232e3c": [["percent"], "% über dem Wochentempo"],
-  "b4bdf88d37a6ad16": [["percent"], "% unter dem Wochentempo"]
+  "b4bdf88d37a6ad16": [["percent"], "% unter dem Wochentempo"],
+  "cdf4e5480bbe46e0": "Ask T3"
 }

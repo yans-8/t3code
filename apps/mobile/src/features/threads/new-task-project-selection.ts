@@ -173,6 +173,7 @@ export function resolveDraftProjectSelection(
   projectScopes: ReadonlyArray<HomeProjectScope>,
   draft: {
     readonly incomingShareId: string | undefined;
+    readonly voiceFirst?: boolean;
     /** The draft's first project picker closed and the draft is showing again. */
     readonly pickerClosed: boolean;
     readonly useLastProject?: boolean | undefined;
@@ -192,7 +193,7 @@ export function resolveDraftProjectSelection(
     return { kind: "dismiss" };
   }
 
-  if (draft.incomingShareId === undefined) {
+  if (draft.incomingShareId === undefined && !draft.voiceFirst) {
     return { kind: "pick" };
   }
   const last =

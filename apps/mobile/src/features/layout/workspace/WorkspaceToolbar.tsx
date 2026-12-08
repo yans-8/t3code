@@ -28,6 +28,8 @@ import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWo
 import { WorkspaceTabToolbarButtons } from "./WorkspaceSectionToolbar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useSelectWorkspaceDetail } from "./useSelectWorkspaceDetail";
+import { useAskT3 } from "../../threads/useAskT3";
+import { PERSONAL_SHELL } from "../../personal/personal-shell";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import {
   activeComputerUseThreadsAtom,
@@ -89,6 +91,7 @@ export function WorkspaceToolbar(props: {
     ) : null;
   const settingsMenu = useSettingsEnvironmentMenu();
   const selectDetail = useSelectWorkspaceDetail();
+  const askT3 = useAskT3();
   const computerUseThreads = useAtomValue(activeComputerUseThreadsAtom);
   const computerUseTint = useControlTheme().colors["--color-primary"];
   const openComputerUseThread = (thread: (typeof computerUseThreads)[number]) =>
@@ -330,6 +333,15 @@ export function WorkspaceToolbar(props: {
             ? createNativeHeaderMenu(searchHistory.menu)
             : null}
           {nativeToolbarCompose || headerCompose ? composeButton : null}
+          {PERSONAL_SHELL && deviceType === "duo-folded" && activeNewTask === null ? (
+            <Toolbar.Button
+              identifier="ask-t3"
+              icon="mic"
+              accessibilityLabel={gt`Ask T3`}
+              onPress={askT3}
+              separateBackground
+            />
+          ) : null}
           {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (
             <Toolbar.Button
               accessibilityLabel={searchLabel}

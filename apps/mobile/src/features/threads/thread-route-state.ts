@@ -1,5 +1,6 @@
 export type NewTaskDraftRouteParams = {
   readonly requestId?: string;
+  readonly voiceFirst?: boolean;
   readonly environmentId?: string | string[];
   readonly projectId?: string | string[];
   readonly branch?: string | null;
@@ -9,6 +10,10 @@ export type NewTaskDraftRouteParams = {
   readonly draftId?: string | string[];
   readonly incomingShareId?: string | string[];
 };
+
+export function askT3DraftParams(requestId: string): { draft: NewTaskDraftRouteParams } {
+  return { draft: { requestId, voiceFirst: true } };
+}
 
 export function isDraftThreadRoute(
   route:

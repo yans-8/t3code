@@ -14533,5 +14533,6 @@
   "2ea243edf5692867": "Takt ej verifierad",
   "92d7c96b7779ee58": [["percent"], "% över reserven"],
   "d2a0f32cc1232e3c": [["percent"], "% över veckotakten"],
-  "b4bdf88d37a6ad16": [["percent"], "% under veckotakten"]
+  "b4bdf88d37a6ad16": [["percent"], "% under veckotakten"],
+  "cdf4e5480bbe46e0": "Ask T3"
 }
