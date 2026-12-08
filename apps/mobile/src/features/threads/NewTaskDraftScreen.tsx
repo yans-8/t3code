@@ -512,7 +512,8 @@ export function NewTaskDraftScreen(props: {
       props.voiceFirst &&
       (AsyncResult.isInitial(preferences) ||
         catalogState.isLoadingConnections ||
-        (!catalogState.hasLoadedShellSnapshot &&
+        (projects.length === 0 &&
+          !catalogState.hasLoadedShellSnapshot &&
           catalogState.hasConnectingEnvironment &&
           catalogState.connectionError === null))
     )
