@@ -1192,9 +1192,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         {props.autoDictation ? (
           <AskT3AutoDictation
             canStart={!props.hidden && !props.interactionLocked && voiceInput.isAvailable}
-            hasExistingContent={hasContent || isFocused || voiceInput.state.phase !== "idle"}
+            hasExistingContent={hasContent || voiceInput.state.phase !== "idle"}
             onConsume={props.autoDictation}
-            onStart={voiceInput.startLive}
+            onStart={() => {
+              Keyboard.dismiss();
+              voiceInput.startLive();
+            }}
           />
         ) : null}
         {props.draftControls}
