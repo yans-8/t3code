@@ -1386,6 +1386,9 @@ function FilePreviewPanelContent({
   const m = useMessages();
   const { resolvedTheme } = useTheme();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
+  const showSourceControlControls = useClientSettings(
+    (settings) => settings.showSourceControlControls,
+  );
   const math = useClientSettings((settings) => settings.mathRenderingEnabled);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
@@ -1455,7 +1458,7 @@ function FilePreviewPanelContent({
   const [documentActionsSlot, setDocumentActionsSlot] = useState<HTMLElement | null>(null);
   const showExplorer = shouldShowFileExplorer({
     relativePath: previewPath,
-    explorerOpen,
+    explorerOpen: showSourceControlControls && explorerOpen,
     attachmentOpen: attachment !== undefined,
   });
   const [markdownMode, setMarkdownMode] = useState<{
@@ -1856,7 +1859,10 @@ function FilePreviewPanelContent({
                 );
               })}
             </div>
-          ) : canToggleRendered && renderedMode !== null && renderedMode !== "markdown" ? (
+          ) : canToggleRendered &&
+            renderedMode !== null &&
+            renderedMode !== "markdown" &&
+            (!rendered || showSourceControlControls) ? (
             <FileSurfaceAction
               label={renderedToggleLabel(renderedMode, rendered, m)}
               pressed={rendered}
@@ -1921,7 +1927,7 @@ function FilePreviewPanelContent({
           ) : null}
           {/* Document previews render their actions here instead of a second header row. */}
           <div ref={setDocumentActionsSlot} className="contents" />
-          {!isHostFile && previewPath !== null ? (
+          {showSourceControlControls && !isHostFile && previewPath !== null ? (
             <FileSurfaceAction
               label={explorerOpen ? gt`Hide file explorer` : gt`Show file explorer`}
               pressed={explorerOpen}

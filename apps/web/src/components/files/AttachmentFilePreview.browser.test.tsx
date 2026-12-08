@@ -1,6 +1,6 @@
 import { sanitizeDocumentHtml } from "./DocumentPages";
 import { act, fakeTimers, render, stubGlobal, type Screen } from "../../../test/render";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
@@ -536,6 +536,26 @@ it("copies every indexed line rather than the mounted preview rows", async () =>
   expect(await first).toBe(text);
   expect(await copyContents.current!()).toBe(text);
   expect(screen.container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("hides rendered attachment source controls in the quiet toolbar", async () => {
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, showSourceControlControls: false });
+  using _settings = { [Symbol.dispose]: __resetClientSettingsPersistenceForTests };
+  const file = new Blob(["service,rate\nGround,4.12\n"], { type: "text/csv" });
+  await using screen = await render(
+    <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+      <AttachmentFilePreview
+        name="rates.csv"
+        mimeType="text/csv"
+        sizeBytes={file.size}
+        file={file}
+      />
+    </div>,
+  );
+  await expect.element(screen.getByText("Ground", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Copy contents" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Save file" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Show source" })).not.toBeInTheDocument();
 });
 
 it.each([["two.csv", "text/csv", "name,count\nAda,1\nGrace,2\n", "2 rows · 2 columns ·"]] as const)(

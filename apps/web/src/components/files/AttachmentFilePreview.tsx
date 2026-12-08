@@ -311,6 +311,9 @@ export function AttachmentFilePreview(props: {
   }, [url, needsText, streamsText, revision, props.sizeBytes, props.file, refresh]);
   const failure = error ?? (needsText ? contentError : null);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
+  const showSourceControlControls = useClientSettings(
+    (settings) => settings.showSourceControlControls,
+  );
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
   const visibleContent = needsText ? content : null;
@@ -522,7 +525,7 @@ export function AttachmentFilePreview(props: {
           <WrapTextIcon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}
-      {renderedMode ? (
+      {renderedMode && (!rendered || showSourceControlControls) ? (
         <FileSurfaceAction
           label={renderedToggleLabel(renderedMode, rendered, messages)}
           pressed={rendered}

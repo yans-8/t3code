@@ -1,5 +1,6 @@
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
 import {
+  DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   ThreadId,
   ProjectReadFileError,
@@ -185,7 +186,10 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   confirmProjectFileQueryData: () => true,
 }));
 
-import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+} from "~/hooks/useSettings";
 import FilePreviewPanel from "./FilePreviewPanel";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
@@ -276,6 +280,29 @@ function deepActiveElement() {
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active;
 }
+
+it("keeps a rendered file preview quiet when source controls are hidden", async () => {
+  using _storage = setup();
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, showSourceControlControls: false });
+  using _settings = { [Symbol.dispose]: __resetClientSettingsPersistenceForTests };
+  localStorage.setItem("t3code.fileExplorerOpen", "true");
+  const contents = "service,rate\nGround,4.12\n";
+  state.file = {
+    relativePath: "rates.csv",
+    contents,
+    byteLength: contents.length,
+    truncated: false,
+  };
+  await using screen = await render(filePreview("rates.csv"));
+  await expect.element(screen.getByText("Ground", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Copy contents" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Save file" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Show source" })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: /file explorer/i }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByRole("tree")).not.toBeInTheDocument();
+});
 
 describe("source file focus", () => {
   it("hands panel focus to the file's editor, which owns mod+f", async () => {
