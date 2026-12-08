@@ -24,12 +24,8 @@ import {
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
-  commandDisplayText,
-  commandProgramName,
-} from "@t3tools/client-runtime/work-log/command-label";
-import {
   commandlessCommandLabel,
-  genericCommandStatusLabel,
+  commandActivityLabel,
   liveActivityToolStatus,
   normalizeCompactToolLabel,
   resolveWorkEntryToolPresentation,
@@ -171,7 +167,12 @@ export function workEntryDisplayLabel(
   }
   const toolPresentation = resolveWorkEntryToolPresentation(entry, undefined, resolve);
   if (toolPresentation) return toolPresentation.displayName;
-  if (entry.command?.trim()) return commandDisplayText(entry.command);
+  if (entry.command?.trim())
+    return commandActivityLabel(
+      entry.command,
+      liveActivityToolStatus(entry.toolLifecycleStatus, false),
+      resolve,
+    );
   const commandless = commandlessCommandLabel(
     entry,
     liveActivityToolStatus(entry.toolLifecycleStatus, false),
@@ -277,21 +278,7 @@ export function liveWorkEntryLabel(
   if (toolPresentation) return toolPresentation.displayName;
   const command = entry.command?.trim();
   if (command) {
-    const program = commandProgramName(command, windowsHost);
-    if (program == null) {
-      return genericCommandStatusLabel(status, resolve);
-    }
-    return resolve(
-      status === "inProgress"
-        ? msg`Running ${{ program }}`
-        : status === "failed"
-          ? msg`Failed ${{ program }}`
-          : status === "declined"
-            ? msg`Declined ${{ program }}`
-            : status === "stopped"
-              ? msg`Stopped ${{ program }}`
-              : msg`Ran ${{ program }}`,
-    );
+    return commandActivityLabel(command, status, resolve, windowsHost);
   }
   return (
     commandlessCommandLabel(entry, status, resolve) ??

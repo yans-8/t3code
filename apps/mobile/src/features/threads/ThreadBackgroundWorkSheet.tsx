@@ -132,6 +132,11 @@ function BackgroundWorkRow(props: {
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm text-foreground">{item.label}</Text>
         <Text className="text-xs text-foreground-muted">{m(KIND_LABELS[item.kind])}</Text>
+        {item.command ? (
+          <Text selectable className="font-mono text-xs text-foreground-muted">
+            {item.command}
+          </Text>
+        ) : null}
       </View>
       {openTarget === null ? null : (
         <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-subtle" />

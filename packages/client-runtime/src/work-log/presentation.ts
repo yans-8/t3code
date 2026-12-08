@@ -35,6 +35,7 @@ import {
   type T3ToolSummaryCall,
 } from "@t3tools/client-runtime/t3ToolSummary";
 import { mFallback, msg, plural, part } from "gt-i18n";
+import { commandProgramName } from "./commandLabel.ts";
 import { t3ToolSentence } from "./t3ToolSentences.ts";
 import type { M } from "gt-i18n";
 
@@ -262,7 +263,7 @@ export function liveActivityToolStatus(status: string | undefined, presentTense:
   return "completed";
 }
 
-export function genericCommandStatusLabel(
+function genericCommandStatusLabel(
   status: ReturnType<typeof liveActivityToolStatus>,
   resolve: M = mFallback,
 ) {
@@ -276,6 +277,32 @@ export function genericCommandStatusLabel(
           : status === "stopped"
             ? msg("Stopped command")
             : msg("Ran command"),
+  );
+}
+
+/** A short activity label; the shell command belongs in the expanded details. */
+export function commandActivityLabel(
+  command: string,
+  status: ReturnType<typeof liveActivityToolStatus>,
+  resolve: M = mFallback,
+  windowsHost = false,
+): string {
+  const program = commandProgramName(command, windowsHost);
+  if (program === "rg" || program === "grep" || program === "find" || program === "fd") {
+    if (status === "inProgress") return resolve(msg("Searching files"));
+    if (status === "completed") return resolve(msg("Searched files"));
+  }
+  if (program === null) return genericCommandStatusLabel(status, resolve);
+  return resolve(
+    status === "inProgress"
+      ? msg`Running ${{ program }}`
+      : status === "failed"
+        ? msg`Failed ${{ program }}`
+        : status === "declined"
+          ? msg`Declined ${{ program }}`
+          : status === "stopped"
+            ? msg`Stopped ${{ program }}`
+            : msg`Ran ${{ program }}`,
   );
 }
 

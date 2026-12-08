@@ -52,7 +52,7 @@ import {
   type ThreadStructureRuntime,
   type ThreadStructureTurnItem,
 } from "./models.ts";
-import { commandDisplayText } from "../work-log/commandLabel.ts";
+import { commandActivityLabel } from "../work-log/presentation.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
 import { markedTextEnglish } from "../errors/translatable.ts";
@@ -803,6 +803,7 @@ export interface PendingBackgroundWorkItem {
   readonly taskId: string;
   readonly kind: BackgroundWorkKind;
   readonly label: string;
+  readonly command?: string;
   readonly childThreadId: ThreadId | undefined;
 }
 
@@ -846,17 +847,19 @@ export function presentPendingBackgroundWork(
   const items = tasks
     .map((task): PendingBackgroundWorkItem => {
       const description = task.description?.trim();
-      const label =
-        description === undefined
-          ? undefined
-          : task.kind === "subagent"
-            ? formatSubagentDisplayTitle(description).trim()
-            : task.kind === "command" || task.kind === "monitor"
-              ? commandDisplayText(description)
-              : description;
+      const command =
+        task.kind === "command" || task.kind === "monitor"
+          ? task.command?.trim() || description
+          : undefined;
+      const label = command
+        ? commandActivityLabel(command, "inProgress", resolve)
+        : task.kind === "subagent" && description
+          ? formatSubagentDisplayTitle(description).trim()
+          : description;
       return {
         taskId: task.taskId,
         kind: task.kind,
+        ...(command ? { command } : {}),
         label:
           label === undefined || label.length === 0
             ? resolve(BACKGROUND_WORK_KINDS[task.kind].singular)
@@ -873,11 +876,13 @@ export function presentPendingBackgroundWork(
   if (items.length === 1 && only !== undefined) {
     const noun = resolve(BACKGROUND_WORK_KINDS[only.kind].singular);
     const named = only.label !== noun;
-    const title = named
-      ? waiting
-        ? resolve(msg`Waiting · ${{ label: only.label }}`)
-        : resolve(msg`Running · ${{ label: only.label }}`)
-      : backgroundWorkSingleTitle(only.kind, waiting, resolve);
+    const title = only.command
+      ? only.label
+      : named
+        ? waiting
+          ? resolve(msg`Waiting · ${{ label: only.label }}`)
+          : resolve(msg`Running · ${{ label: only.label }}`)
+        : backgroundWorkSingleTitle(only.kind, waiting, resolve);
     return { title, items, waiting };
   }
   const counts = new Map<BackgroundWorkKind, number>();

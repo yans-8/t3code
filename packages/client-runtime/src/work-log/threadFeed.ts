@@ -17,8 +17,8 @@ import {
   turnItemHasDetail,
   turnItemNeedsDetailFetch,
 } from "./itemDetail.ts";
-import { commandDisplayText, commandProgramName } from "./commandLabel.ts";
 import {
+  commandActivityLabel,
   commandlessCommandLabel,
   contextCompactionLabel,
   liveThoughtLine,
@@ -311,7 +311,12 @@ export function workEntryRowLabel(
       : resolve(msg("Thought"));
   const presentation = resolveWorkEntryToolPresentation(entry, undefined, resolve);
   if (presentation) return presentation.displayName;
-  if (entry.command?.trim()) return compactWorkEntryText(commandDisplayText(entry.command));
+  if (entry.command?.trim())
+    return commandActivityLabel(
+      entry.command,
+      liveActivityToolStatus(entry.toolLifecycleStatus, false),
+      resolve,
+    );
   const commandless = commandlessCommandLabel(
     entry,
     liveActivityToolStatus(entry.toolLifecycleStatus, false),
@@ -2865,27 +2870,7 @@ function liveToolActivitySummary(
   if (presentation) return presentation.displayName;
   const command = activity.workEntry.command?.trim();
   if (command) {
-    const program = commandProgramName(command, windowsHost);
-    if (program === null || program === undefined) {
-      return status === "inProgress"
-        ? resolve(msg("Running command"))
-        : status === "failed"
-          ? resolve(msg("Failed command"))
-          : status === "declined"
-            ? resolve(msg("Declined command"))
-            : status === "stopped"
-              ? resolve(msg("Stopped command"))
-              : resolve(msg("Ran command"));
-    }
-    return status === "inProgress"
-      ? resolve(msg`Running ${{ program }}`)
-      : status === "failed"
-        ? resolve(msg`Failed ${{ program }}`)
-        : status === "declined"
-          ? resolve(msg`Declined ${{ program }}`)
-          : status === "stopped"
-            ? resolve(msg`Stopped ${{ program }}`)
-            : resolve(msg`Ran ${{ program }}`);
+    return commandActivityLabel(command, status, resolve, windowsHost);
   }
   return (
     commandlessCommandLabel(activity.workEntry, status, resolve) ??

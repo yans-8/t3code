@@ -88,7 +88,10 @@ export function BackgroundWorkDetails(props: {
         ? (candidate.nativeItemRef?.nativeId || candidate.id) === (task.nativeItemId ?? task.taskId)
         : candidate.id === task.itemId,
     );
-    const command = task.command ?? (item?.type === "command_execution" ? item.input : undefined);
+    const command =
+      task.command ??
+      (item?.type === "command_execution" ? item.input : undefined) ??
+      (task.kind === "command" || task.kind === "monitor" ? task.description : undefined);
     const description = task.description?.trim();
     const describedApart = !!description && description !== command?.trim();
     const title = describedApart
