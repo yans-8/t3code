@@ -25,6 +25,7 @@ import {
   packWindowsServerAsar,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
+  resolveDesktopWebAssetBrand,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
   resolveMergedStageDependencies,
@@ -50,6 +51,7 @@ import {
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import { resolveWebIconOverrides } from "./lib/brand-assets.ts";
 
 // Keeps pnpm from auto-installing TypeScript, a types-only peer, into the app.
 
@@ -1058,5 +1060,18 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.equal(hash, `${NodeCrypto.createHash("sha256").update(source).digest("hex")}\n`);
       }),
     ),
+  );
+});
+
+it("keeps the T3 Yan branding in desktop web output", () => {
+  const overrides = resolveWebIconOverrides(resolveDesktopWebAssetBrand(), "dist/client");
+  assert.equal(overrides.length, 6);
+  assert.isTrue(overrides.every((item) => item.sourceRelativePath.startsWith("apps/web/public/")));
+  assert.deepEqual(
+    overrides.find((item) => item.targetRelativePath.endsWith("/apple-touch-icon.png")),
+    {
+      sourceRelativePath: "apps/web/public/apple-touch-icon.png",
+      targetRelativePath: "dist/client/apple-touch-icon.png",
+    },
   );
 });

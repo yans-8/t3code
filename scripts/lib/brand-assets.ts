@@ -1,4 +1,5 @@
 export const BRAND_ASSET_PATHS = {
+  personalMacIconPng: "apps/mobile/assets/t3-yan-ios-icon.png",
   developmentIconComposerProject: "assets/dev/app-icon.icon",
   developmentIosIconPng: "assets/dev/blueprint-ios-1024.png",
   developmentUniversalIconPng: "assets/dev/blueprint-universal-1024.png",
@@ -37,7 +38,7 @@ export const BRAND_ASSET_PATHS = {
   developmentWebIcon512Png: "assets/dev/blueprint-web-icon-512x512.png",
 } as const;
 
-export type WebAssetBrand = "development" | "nightly" | "production";
+export type WebAssetBrand = "development" | "nightly" | "production" | "personal";
 
 export const WEB_ASSET_CHANNELS = ["latest", "nightly"] as const;
 
@@ -62,6 +63,14 @@ const WEB_ICON_TARGET_FILENAMES = {
 } as const;
 
 const WEB_ICON_SOURCE_PATHS_BY_BRAND = {
+  personal: {
+    faviconIco: "apps/web/public/favicon.ico",
+    favicon16Png: "apps/web/public/favicon-16x16.png",
+    favicon32Png: "apps/web/public/favicon-32x32.png",
+    appleTouchIconPng: "apps/web/public/apple-touch-icon.png",
+    icon192Png: "apps/web/public/icon-192x192.png",
+    icon512Png: "apps/web/public/icon-512x512.png",
+  },
   development: {
     faviconIco: BRAND_ASSET_PATHS.developmentWebFaviconIco,
     favicon16Png: BRAND_ASSET_PATHS.developmentWebFavicon16Png,

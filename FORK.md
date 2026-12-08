@@ -12,6 +12,8 @@ One branch serves Mac, web and iPhone. `yan/custom` and `yan/native-ios` point a
 - Hide what you don't want: remove the entry point (button, menu item, settings row, search entry) and switch off any background work. Code that never shows and never runs costs nothing.
 - When upstream ships something the fork built, keep the better one and delete the other.
 
+- Keep the T3 Yan navy-and-amber personal logo in the Mac/bundled web app: the favicon, app icon and in-app marks. Normal startup and Quick capture should be logo-free, with only the selected theme background until the UI is ready; keep exceptional upgrade/error information. Desktop packaging must use the personal web assets rather than replacing them with the stock channel art.
+
 ## Hidden upstream features
 
 Each catch-up checks these stay hidden.

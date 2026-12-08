@@ -430,29 +430,16 @@
         color: var(--boot-foreground);
       }
 
-      #boot-shell-card {
-        position: relative;
-        z-index: 1;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 96px;
-        height: 96px;
-      }
-
-      #boot-shell-logo {
-        width: 64px;
-        height: 64px;
-        object-fit: contain;
-      }
-
       #boot-shell-progress {
-        position: absolute;
-        top: 100%;
         width: min(360px, 80vw);
+        margin: 0;
         text-align: center;
         font: 13px system-ui;
         opacity: 0.7;
+      }
+
+      #boot-shell-progress:empty {
+        display: none;
       }
 
       /* App CSS locks body and #root scrolling once main loads, so the error screen scrolls itself. */
@@ -696,16 +683,16 @@
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
-          <p id="boot-shell-progress" role="status" aria-live="polite"></p>
-        </div>
+        <p id="boot-shell-progress" role="status" aria-live="polite"></p>
       </div>
     </div>
     <script>
       const migrationLabel = document.getElementById("boot-shell-progress");
       const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
-      if (readMigrationProgress && migrationLabel) {
+      // A capture opens beside a running server; there is no database upgrade to display.
+      const isCaptureWindow =
+        /^#\/capture(?:[?#]|$)/.test(location.hash) || location.pathname === "/capture";
+      if (readMigrationProgress && migrationLabel && !isCaptureWindow) {
         const updateMigrationProgress = async () => {
           if (!migrationLabel.isConnected) return;
           try {
