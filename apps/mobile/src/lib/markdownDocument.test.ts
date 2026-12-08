@@ -84,6 +84,19 @@ describe("iPhone chat tables", () => {
   it("leaves fenced examples and streaming headers without rows alone", () => {
     const header = "| App | Size |\n| --- | --- |";
     expect(splitChatTables(header)).toBeNull();
+    // An unfinished custom table is not laid out with an unstable grid; it
+    // appears once its block is complete, including at the end of a reply.
+    const grid = `${header}\n| VLC | 141 MB |`;
+    const intro = "Before\n\n";
+    expect(splitChatTables(intro + grid, true)).toEqual([
+      { kind: "markdown", offset: 0, markdown: intro },
+    ]);
+    expect(splitChatTables(grid, true)).toEqual([]);
+    expect(splitChatTables(grid + "\n", true)).toEqual([]);
+    expect(splitChatTables(grid.replaceAll("\n", "\r\n") + "\r\n", true)).toEqual([]);
+    expect(splitChatTables(grid + "\n\n", true)).toEqual(splitChatTables(grid + "\n\n"));
+    expect(splitChatTables(grid)).toHaveLength(1);
+    expect(splitChatTables(grid + "\n\nAfter", true)).toEqual(splitChatTables(grid + "\n\nAfter"));
     expect(splitChatTables(`~~~md\n${header}\n| VLC | 141 MB |\n~~~`)).toBeNull();
   });
 
