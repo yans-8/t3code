@@ -23,6 +23,7 @@ import { MessageCopyButton } from "./MessageCopyButton";
 import { PinToSideButton } from "./PinToSideButton";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useStreamingDisplayText } from "../../hooks/useStreamingDisplayText";
 import { readingKeyForReply, useIsReading } from "../../speech/readAloud";
 import { canSpeakReplies } from "../../speech/replySpeech";
 import { AssistantCitationSource } from "./AssistantCitationSource";
@@ -47,10 +48,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const displayText = useStreamingDisplayText(text, Boolean(row.message.streaming));
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
       ? gt`(empty response)`
-      : text;
+      : displayText;
 
   return (
     <>

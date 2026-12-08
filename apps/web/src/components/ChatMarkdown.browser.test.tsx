@@ -310,6 +310,34 @@ describe("ChatMarkdown details", () => {
 });
 
 describe("ChatMarkdown streaming", () => {
+  it("keeps earlier words and completed paragraphs mounted as a long reply settles", async () => {
+    setup();
+    const message = (text: string, isStreaming = true) => (
+      <ChatMarkdown
+        cwd="/tmp/project"
+        text={text}
+        isStreaming={isStreaming}
+        streamingId="long-proof"
+      />
+    );
+    const first = "The opening paragraph is already displayed.";
+    const second = "The live paragraph";
+    await using screen = await render(message(first + "\n\n" + second));
+    const opening = screen.container.querySelector("p")!;
+    const word = screen.container.querySelector("[data-stream-word]")!;
+    expect(word.textContent).toBe("The");
+    await screen.rerender(message(first + "\n\n" + second + " grows by several words."));
+    expect(screen.container.querySelector("p")).toBe(opening);
+    expect(screen.container.querySelector("[data-stream-word]")).toBe(word);
+    const final =
+      first + "\n\n" + second + " grows by several words.\n\n" + "More text. ".repeat(300);
+    await screen.rerender(message(final));
+    await screen.rerender(message(final, false));
+    expect(screen.container.querySelector("p")).toBe(opening);
+    expect(screen.container.querySelectorAll("[data-stream-word]")).toHaveLength(0);
+    expect(screen.container.querySelectorAll("p")).toHaveLength(3);
+  });
+
   it("runs only a complete single-line shell block after a click", async () => {
     setup();
     const onRunShellCommand = vi.fn();

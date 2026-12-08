@@ -12,6 +12,8 @@ export interface MarkdownIslandOptions {
   readonly staticElement: (node: Element) => Element;
   /** Separates static HTML that `staticElement` renders differently, such as a heading offset. */
   readonly variant: string;
+  /** Animate only the live, plain-prose paragraph, never completed blocks or rich islands. */
+  readonly streamingProse?: boolean;
 }
 
 const VOID_ELEMENTS = new Set(
@@ -136,6 +138,7 @@ interface Plan {
   readonly islands: Set<Element>;
   /** Elements with an island somewhere below them. */
   readonly ancestors: Set<Element>;
+  readonly streamingParagraph: RootContent | undefined;
 }
 
 function renderContent(
@@ -155,6 +158,22 @@ function renderContent(
   }
   const element = options.staticElement(node);
   const props: Record<string, unknown> = { ...shallowProps(element, options.components), key };
+  if (node === plan.streamingParagraph && !plan.ancestors.has(node)) {
+    const text = element.children
+      .map((child) => (child.type === "text" ? child.value : ""))
+      .join("");
+    return createElement(
+      element.tagName,
+      props,
+      ...text
+        .split(/(\s+)/)
+        .map((word, index) =>
+          !word || /^\s+$/.test(word)
+            ? word
+            : createElement("span", { key: index, "data-stream-word": "" }, word),
+        ),
+    );
+  }
   if (plan.ancestors.has(node)) {
     return createElement(
       element.tagName,
@@ -174,8 +193,16 @@ function renderContent(
  */
 export function renderHastWithIslands(tree: Root, options: MarkdownIslandOptions): ReactNode {
   // The same elements again let React skip the block; islands still follow their context.
-  let signature = options.variant;
-  const plan: Plan = { islands: new Set(), ancestors: new Set() };
+  let signature = `${options.variant}:${options.streamingProse ? "live" : "static"}`;
+  const tail = tree.children.findLast((child) => child.type === "element");
+  const streamingParagraph =
+    options.streamingProse &&
+    tail?.type === "element" &&
+    tail.tagName === "p" &&
+    tail.children.every((child) => child.type === "text")
+      ? tail
+      : undefined;
+  const plan: Plan = { islands: new Set(), ancestors: new Set(), streamingParagraph };
   const visit = (node: Root | Element): boolean => {
     let below = false;
     for (const child of node.children) {

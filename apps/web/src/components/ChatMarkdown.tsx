@@ -2295,11 +2295,13 @@ const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
+  streamingProse,
 }: {
   text: string;
   markdown: WordsHastOptions;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
+  streamingProse: boolean;
 }) {
   const render = markdownRenderer(markdown);
   const entry = render.parse(text);
@@ -2311,7 +2313,10 @@ const MarkdownSource = memo(function MarkdownSource({
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
-        ? renderHastWithIslands(entry.tree, markdownIslandOptions(islandState))
+        ? renderHastWithIslands(entry.tree, {
+            ...markdownIslandOptions(islandState),
+            streamingProse,
+          })
         : render.element(entry)}
     </ChatMarkdownTextContext>
   );
@@ -2336,10 +2341,16 @@ function ChatMarkdown({
   useEffect(() => {
     if (isStreaming && streamingId !== undefined) shownStreamingIds.add(streamingId);
   }, [isStreaming, streamingId]);
-  // Streaming re-renders only the last block; offsets for task edits, and extensions that read
-  // the whole message, need the whole text.
+  // Keep blocks mounted when a reply settles, except special context links and batch email cards
+  // that need whole-message context. Task edits and extensions need full offsets.
+  const keepProseBlocks =
+    streamingId !== undefined &&
+    !/(?:t3-(?:citation|context):|(?:`{3,}|~{3,})[ \t]*email\b)/i.test(text);
   const streamingBlocks =
-    props.isStreaming === true && !inline && extensions === NO_EXTENSIONS && !props.onTaskListChange
+    (props.isStreaming === true || keepProseBlocks) &&
+    !inline &&
+    extensions === NO_EXTENSIONS &&
+    !props.onTaskListChange
       ? (splitMarkdownBlocks(text) ?? [text])
       : null;
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
@@ -2378,6 +2389,7 @@ function ChatMarkdown({
             markdown={markdown}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}
+            streamingProse={Boolean(props.isStreaming && index === blocks.length - 1)}
           />
         ))}
       </ChatMarkdownRendererContext>
