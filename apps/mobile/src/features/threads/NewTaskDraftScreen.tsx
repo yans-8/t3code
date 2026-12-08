@@ -106,6 +106,7 @@ import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSym
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
+import { useWorkspaceState } from "../../state/workspace";
 
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 
@@ -169,11 +170,15 @@ export function NewTaskDraftScreen(props: {
   };
   readonly draftId?: string;
   readonly incomingShareId?: string;
+  readonly voiceFirst?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
+  const [voiceFirstPending, setVoiceFirstPending] = useState(props.voiceFirst === true);
   const projects = useProjects();
+  const { state: catalogState } = useWorkspaceState();
+  const preferences = useAtomValue(mobilePreferencesAtom);
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -503,7 +508,15 @@ export function NewTaskDraftScreen(props: {
       return;
     }
 
-    const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+    if (
+      props.voiceFirst &&
+      (AsyncResult.isInitial(preferences) ||
+        catalogState.isLoadingConnections ||
+        (!catalogState.hasLoadedShellSnapshot &&
+          catalogState.hasConnectingEnvironment &&
+          catalogState.connectionError === null))
+    )
+      return;
     const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
     const selection = resolveDraftProjectSelection(
       selectedProjectKey,
@@ -511,6 +524,7 @@ export function NewTaskDraftScreen(props: {
       pickableProjectGroups(projectScopes),
       {
         incomingShareId: props.incomingShareId,
+        voiceFirst: props.voiceFirst,
         pickerClosed: initialPickerRef.current === "open" && isFocused,
         useLastProject: saved?.useLastProjectForNewThreads,
         lastProject: saved?.lastThreadProject,
@@ -543,6 +557,9 @@ export function NewTaskDraftScreen(props: {
     flow.draftKey,
     props.initialProjectRef,
     props.incomingShareId,
+    props.voiceFirst,
+    preferences,
+    catalogState,
     props.draftId,
     navigation,
     selectedProject,
@@ -1121,7 +1138,12 @@ export function NewTaskDraftScreen(props: {
       <ThreadScreenBinding
         environmentId={selectedProject.environmentId}
         header={
-          <DraftThreadHeader thread={thread} project={selectedProject} cwd={flow.workspaceCwd} />
+          <DraftThreadHeader
+            thread={thread}
+            project={selectedProject}
+            cwd={flow.workspaceCwd}
+            voiceFirst={props.voiceFirst}
+          />
         }
         draftMode={{
           content: heroViewport,
@@ -1140,6 +1162,10 @@ export function NewTaskDraftScreen(props: {
           editorRef: promptInputRef,
           sendBlockedReason: setupBlockReason,
           interactionLocked: isComposerInteractionLocked,
+          autoDictation:
+            voiceFirstPending && flow.draftKey !== null && selectedProjectKey !== null
+              ? () => setVoiceFirstPending(false)
+              : undefined,
         }}
         canOperateThread={canOperate}
         selectedThread={thread}

@@ -8,6 +8,7 @@ import {
   findLinkedRoute,
   findStackRoute,
   restoreDraftLinkState,
+  restoreAskT3LinkState,
   shouldHandleAppLink,
   updateLinkedRoute,
 } from "./appLinking";
@@ -261,5 +262,22 @@ describe("findStackRoute", () => {
       routeKey: "new-task",
       focused: true,
     });
+  });
+});
+
+describe("Ask T3 deep link", () => {
+  it("creates a new voice-first draft for each invocation without trusting link parameters", () => {
+    const state = {
+      routes: [{ name: "Home" }, { name: "Thread", params: { projectId: "unexpected" } }],
+    };
+    const first = restoreAskT3LinkState(state, "/ask?projectId=unexpected", () => "one");
+    const second = restoreAskT3LinkState(state, "/ask", () => "two");
+    expect(first?.routes).toEqual([
+      { name: "Home" },
+      { name: "Thread", params: { draft: { requestId: "one", voiceFirst: true } } },
+    ]);
+    expect(second?.routes[1]?.params).toEqual({ draft: { requestId: "two", voiceFirst: true } });
+    expect(restoreAskT3LinkState(state, "/threads/env/thread", () => "three")).toBe(state);
+    expect(restoreAskT3LinkState(undefined, "/ask", () => "four")).toBeUndefined();
   });
 });

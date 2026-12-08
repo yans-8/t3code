@@ -2648,6 +2648,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 inFolder && "pl-7",
                 PERSONAL_SHELL && "px-3 py-1.5",
               )}
+              style={PERSONAL_SHELL && inFolder ? { paddingLeft: 28 } : undefined}
             >
               {fadedCardContent}
             </View>
@@ -2683,6 +2684,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             inFolder && (sidebarPane ? "pl-5" : "pl-7"),
             PERSONAL_SHELL && "px-3 py-1.5",
           )}
+          style={PERSONAL_SHELL && inFolder ? { paddingLeft: sidebarPane ? 20 : 28 } : undefined}
         >
           {folderAccentBar}
           {iconProject ? (

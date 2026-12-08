@@ -796,7 +796,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     Thread: createNativeStackScreen({
       screen: ThreadRouteScreen,
-      linking: { path: "threads/:environmentId?/:threadId?", alias: ["new/draft"] },
+      linking: { path: "threads/:environmentId?/:threadId?", alias: ["new/draft", "ask"] },
       options: pageRoute({ duoMinimize: "onScrollUp" }),
     }),
     // Session mode (personal): the plate and its lanes; the Session tab shows the same screen.

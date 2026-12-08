@@ -65,6 +65,7 @@ const reactTests = [
   "src/features/devices/device-stream.browser.test.ts",
   "src/features/personal/session/SessionPlateCard.test.tsx",
   "src/features/keyboard/keyboardControllerState.test.tsx",
+  "src/features/voice-input/AskT3AutoDictation.test.tsx",
   "src/features/voice-input/ComposerDictationControl.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
   "src/features/files/thread-file-navigator-pane.test.tsx",

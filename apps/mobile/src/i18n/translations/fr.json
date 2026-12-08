@@ -14732,5 +14732,6 @@
   "1a2ab2e9f9939e1d": ["Envoyé à ", ["time"], " ET"],
   "1c7084dfc0ad92a5": "La demande a été interrompue. Vérifiez Superhuman avant de réessayer.",
   "d841e644b34681a7": "Vérifier le statut de l’envoi",
-  "d45dbf67f44082c4": "Utiliser le flux de l’agent"
+  "d45dbf67f44082c4": "Utiliser le flux de l’agent",
+  "cdf4e5480bbe46e0": "Ask T3"
 }

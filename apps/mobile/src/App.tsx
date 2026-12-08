@@ -60,7 +60,13 @@ import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-
 import { environmentThreadShells, foregroundReturnsAtom, threadEnvironment } from "./state/threads";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
-import { consumeInitialAppURL, restoreDraftLinkState, shouldHandleAppLink } from "./lib/appLinking";
+import {
+  consumeInitialAppURL,
+  restoreAskT3LinkState,
+  restoreDraftLinkState,
+  shouldHandleAppLink,
+} from "./lib/appLinking";
+import { uuidv4 } from "./lib/uuid";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
@@ -139,7 +145,7 @@ const linkingConfig = {
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
   return pipe(
     getStateFromPath(path, options),
-    (state) => restoreDraftLinkState(state, path),
+    (state) => restoreAskT3LinkState(restoreDraftLinkState(state, path), path, uuidv4),
     (state) => restoreSettingsLinkState(state, settingsLinkPage()),
     takeThreadPromptLink,
     takeNewTaskPromptLink,
@@ -153,6 +159,7 @@ const appLinking = {
   prefixes: [
     Linking.createURL("/"),
     "t3code://",
+    "com.yansim.t3yan://",
     "t3code-dev://",
     "t3code-preview://",
     DEFAULT_HOSTED_APP_URL,

@@ -1,4 +1,5 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
+import { askT3DraftParams } from "../features/threads/thread-route-state";
 
 /**
  * The Expo dev client launches the app via
@@ -59,6 +60,20 @@ const CLOUD_ONLY_LINK_PATH =
  * wildcard; it reads that as a one-segment param named `path*`.
  */
 export const FILE_PATH_LINK_PARAM = ":path(.+)";
+
+/** An explicit Ask link creates a unique draft; incoming query parameters cannot retarget it. */
+export function restoreAskT3LinkState(
+  state: PartialState<NavigationState> | undefined,
+  path: string,
+  requestId: () => string,
+) {
+  if (path.split("?")[0]?.replace(/^\/+|\/+$/g, "") !== "ask" || !state) return state;
+  const routes = [
+    ...state.routes.slice(0, -1),
+    { name: "Thread", params: askT3DraftParams(requestId()) },
+  ];
+  return { ...state, index: routes.length - 1, routes };
+}
 
 /** Keep the published draft URLs while using the root thread screen. */
 export function restoreDraftLinkState(
