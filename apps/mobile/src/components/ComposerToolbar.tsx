@@ -31,8 +31,7 @@ export function ComposerInlineControl(props: {
   readonly accessibilityLabel?: string;
   readonly disabled?: boolean;
   readonly emphasized?: boolean;
-  /** The control asks for a decision; it stays usable. */
-  readonly tone?: "warning";
+  readonly tone?: "warning" | "fast";
   readonly icon?: ComponentProps<typeof SymbolView>["name"];
   readonly renderIcon?: (size: number) => ReactNode;
   readonly label: string;
@@ -90,11 +89,13 @@ export function ComposerInlineControl(props: {
             name={props.icon}
             size={iconSize}
             tintColorClassName={
-              props.tone === "warning"
-                ? "accent-warning-foreground"
-                : props.emphasized || props.selected
-                  ? "accent-icon"
-                  : "accent-icon-muted"
+              props.tone === "fast"
+                ? "accent-fast-speed"
+                : props.tone === "warning"
+                  ? "accent-warning-foreground"
+                  : props.emphasized || props.selected
+                    ? "accent-icon"
+                    : "accent-icon-muted"
             }
             type="monochrome"
           />
