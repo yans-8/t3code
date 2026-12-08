@@ -73,6 +73,11 @@ function BackgroundWorkRow(props: {
         <Text fontSize={12} color={theme.muted}>
           {m(KIND_LABELS[item.kind])}
         </Text>
+        {item.command ? (
+          <Text fontSize={12} color={theme.muted}>
+            {item.command}
+          </Text>
+        ) : null}
       </View>
       {item.childThreadId === undefined ? null : (
         <Icon name="chevron.right" size={12} color={theme.iconSubtle} />

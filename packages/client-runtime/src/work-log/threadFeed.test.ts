@@ -17,7 +17,8 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { summarizeToolGroup } from "./presentation.ts";
+import { commandActivityLabel, summarizeToolGroup } from "./presentation.ts";
+import { presentPendingBackgroundWork } from "../state/threadExecution.ts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -37,6 +38,32 @@ import {
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
 } from "./threadFeed.ts";
+
+it("keeps shell arguments behind details in live and settled activity", () => {
+  const command = `/bin/zsh -lc "rg -il --hidden ntfy ."`;
+  expect(commandActivityLabel(command, "inProgress")).toBe("Searching files");
+  expect(commandActivityLabel(command, "completed")).toBe("Searched files");
+  expect(commandActivityLabel("sleep 600 && echo done", "inProgress")).toBe("Running sleep");
+  expect(
+    presentPendingBackgroundWork([{ kind: "command", taskId: "search", description: command }]),
+  ).toMatchObject({
+    title: "Searching files",
+    items: [{ label: "Searching files", command }],
+  });
+  const item: OrchestrationV2TurnItem = {
+    ...base("command", "2026-06-20T00:00:02.000Z", 1),
+    type: "command_execution",
+    title: null,
+    status: "running",
+    completedAt: null,
+    input: command,
+  };
+  const activity = buildThreadFeed([projected(item, 0)]).flatMap((entry) =>
+    entry.type === "activity-group" ? entry.activities : [],
+  )[0]!;
+  expect(workEntryRowLabel(activity.workEntry)).toBe("Searching files");
+  expect(activity.workEntry.command).toBe(command);
+});
 
 const threadId = ThreadId.make("thread-1");
 const sourceThreadId = ThreadId.make("thread-source");
