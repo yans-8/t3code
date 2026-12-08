@@ -1723,6 +1723,52 @@ describe("buildThreadFeed", () => {
               : row.id,
       );
 
+    const focusedRows = (
+      items: ReadonlyArray<OrchestrationV2TurnItem>,
+      expanded = false,
+      active = false,
+    ) =>
+      deriveThreadFeedPresentation(
+        buildThreadFeed(items.map((item, index) => projected(item, index))),
+        active ? running : null,
+        expanded ? new Set([runId]) : new Set(),
+        new Set(),
+        active ? at(1) : null,
+        false,
+        undefined,
+        { toolCallVisibility: "focused", revealedMessageId: null },
+      );
+    const focused = focusedRows([user, step, passed, final]);
+    expect(focused.filter((row) => row.type === "message").map((row) => row.message.id)).toEqual([
+      "user",
+      "step",
+      "final",
+    ]);
+    expect(focused.find((row) => row.type === "run-fold")).toMatchObject({
+      label: expect.stringContaining("Ran"),
+    });
+    expect(
+      focusedRows([user, step, passed, final], true).some(
+        (row) =>
+          row.type === "activity-group" &&
+          row.activities.some((activity) => activity.projectedItem.item.id === passed.id),
+      ),
+    ).toBe(true);
+    const failedRows = focusedRows([user, step, passed, failed, final]);
+    expect(failedRows.some((row) => row.type === "work-toggle" && row.hasFailure)).toBe(true);
+    const thought: OrchestrationV2TurnItem = {
+      ...base("focus-thought", at(3), 3),
+      type: "reasoning",
+      status: "running",
+      completedAt: null,
+      streaming: true,
+      text: "Unfiltered internal note",
+    };
+    const live = focusedRows([user, step, thought], false, true).find(
+      (row) => row.type === "work-toggle",
+    );
+    expect(live).toMatchObject({ summary: "Thinking", live: true });
+    expect(live).not.toHaveProperty("thought");
     const turn = [user, step, passed, failed, final];
     expect(rows(turn, "hideSuccessful")).toEqual(["user", "fold", "step", "failed", "final"]);
     expect(rows(turn, "hideAll")).toEqual(["user", "fold", "step", "final"]);

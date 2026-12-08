@@ -1,3 +1,4 @@
+import { effectiveToolCallVisibility } from "@t3tools/contracts/settings";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   resolveThreadWorkingStartedAt,
@@ -417,7 +418,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     );
   };
 
-  const toolCallVisibility = useAtomValue(preferencesAtom, (p) => p.toolCallVisibility);
+  const toolCallVisibility = useAtomValue(preferencesAtom, (p) =>
+    effectiveToolCallVisibility(p.toolCallVisibility),
+  );
   const projectId = shell?.projectId ?? thread?.projection.thread.projectId ?? null;
   const project = useAtomValue(projectAtomOrNone(environmentId, projectId));
   const projectGroupingMode = useAtomValue(preferencesAtom, (p) => p.projectGroupingMode);

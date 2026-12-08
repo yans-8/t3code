@@ -1,6 +1,6 @@
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { effectiveToolCallVisibility, type ToolCallVisibility } from "@t3tools/contracts/settings";
 import { AsyncResult } from "effect/reactivity";
 import { View } from "react-native";
 
@@ -14,8 +14,8 @@ const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
   readonly value: ToolCallVisibility;
   readonly label: string | Msg;
 }> = [
-  { value: "showAll", label: msg("Show all") },
-  { value: "hideSuccessful", label: msg("Hide successful") },
+  { value: "focused", label: msg("Focused") },
+  { value: "showAll", label: msg("Full activity") },
   { value: "hideAll", label: msg("Hide all") },
   { value: "zen", label: msg({ context: "tool call visibility: only final answers" })`Zen` },
 ];
@@ -26,7 +26,7 @@ export function ToolCallsAppearanceSection() {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const selected = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.toolCallVisibility ?? "showAll")
+    ? effectiveToolCallVisibility(preferences.value.toolCallVisibility)
     : null;
 
   return (
@@ -47,8 +47,8 @@ export function ToolCallsAppearanceSection() {
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">
         <T>
-          Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen
-          shows only final answers. Approvals, questions, and errors always show.
+          Focused shows updates and groups routine work. Full activity shows more detail. Zen shows
+          final answers only. Approvals, questions, and errors always show.
         </T>
       </Text>
     </View>

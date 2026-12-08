@@ -451,8 +451,21 @@ export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
 export const EffortDisplay = Schema.Literals(["label", "bars"]);
 export type EffortDisplay = typeof EffortDisplay.Type;
 
-export const ToolCallVisibility = Schema.Literals(["showAll", "hideSuccessful", "hideAll", "zen"]);
+export const ToolCallVisibility = Schema.Literals([
+  "focused",
+  "showAll",
+  "hideSuccessful",
+  "hideAll",
+  "zen",
+]);
 export type ToolCallVisibility = typeof ToolCallVisibility.Type;
+
+/** Preserve saved Hide successful choices as the new focused experience. */
+export function effectiveToolCallVisibility(
+  visibility: ToolCallVisibility | undefined,
+): ToolCallVisibility {
+  return visibility === undefined || visibility === "hideSuccessful" ? "focused" : visibility;
+}
 
 /** Where a new reply leaves the timeline: following its end, or holding at its start. */
 export const ReplyScroll = Schema.Literals(["follow", "start"]);
@@ -733,7 +746,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   toolCallVisibility: ToolCallVisibility.pipe(
-    Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
+    Schema.withDecodingDefault(Effect.succeed("focused" as const)),
   ),
   replyScroll: ReplyScroll.pipe(Schema.withDecodingDefault(Effect.succeed("follow" as const))),
   chatJumpAcceleration: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),

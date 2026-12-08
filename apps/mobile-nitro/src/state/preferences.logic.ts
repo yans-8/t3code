@@ -299,7 +299,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   theme: "auto",
   lightThemeId: "t3-code",
   darkThemeId: "t3-code",
-  toolCallVisibility: "showAll",
+  toolCallVisibility: "focused",
   fontId: null,
   monoFontId: "system",
   baseFontSize: DEFAULT_BASE_FONT_SIZE,

@@ -1603,6 +1603,49 @@ describe("v2 run and attempt history", () => {
         toolCallVisibility,
       }).map((row) => row.id);
 
+    const focusedRows = (timelineEntries: ReadonlyArray<TimelineEntry>, expanded = false) =>
+      deriveMessagesTimelineRows({
+        timelineEntries,
+        expandedRunIds: expanded ? new Set([runId]) : new Set(),
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+        toolCallVisibility: "focused",
+      });
+    const focused = focusedRows([user, step, passed, final]);
+    expect(focused.map((row) => row.id)).toEqual(["user", "step", "turn-fold:turn-1", "final"]);
+    expect(focused.find((row) => row.kind === "turn-fold")).toMatchObject({
+      label: expect.stringContaining("Ran"),
+    });
+    expect(focusedRows([user, step, passed, final], true).map((row) => row.id)).toContain("passed");
+    expect(focusedRows([user, step, passed, failed, final]).map((row) => row.id)).toContain(
+      "failed",
+    );
+    const activeThought: TimelineEntry = {
+      id: "thought",
+      kind: "work",
+      createdAt: at(5),
+      entry: {
+        id: "thought",
+        createdAt: at(5),
+        runId,
+        tone: "thinking",
+        label: "Thinking",
+        detail: "Unfiltered internal note",
+        itemType: "reasoning",
+        toolLifecycleStatus: "inProgress",
+      },
+    };
+    const active = deriveMessagesTimelineRows({
+      timelineEntries: [user, step, activeThought],
+      isWorking: true,
+      latestRun: running,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+      toolCallVisibility: "focused",
+    });
+    expect(active.find((row) => row.kind === "work-live")).toMatchObject({ focused: true });
+    expect(active.find((row) => row.kind === "work-live")).not.toHaveProperty("thought");
     const turn = [user, step, passed, failed, final];
     expect(rows(turn, "hideSuccessful")).toEqual([
       "user",

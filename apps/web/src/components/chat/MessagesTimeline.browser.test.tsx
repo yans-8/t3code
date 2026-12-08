@@ -421,6 +421,95 @@ it("opens Edit on the first destination prompt and only offers a conversation re
 });
 
 describe("MessagesTimeline work rows", () => {
+  it("defaults to focused progress and reveals routine work only on demand", async () => {
+    setup();
+    const at = (second: number) => DateTime.makeUnsafe(`2026-09-20T12:00:0${second}.000Z`);
+    const make = (type: string, id: string, ordinal: number, fields: Record<string, unknown>) =>
+      v2Item(type, {
+        id,
+        ordinal,
+        startedAt: at(ordinal),
+        completedAt: at(ordinal),
+        updatedAt: at(ordinal),
+        ...fields,
+      });
+    const user = make("user_message", "focused-prompt", 0, {
+      messageId: "focused-prompt",
+      createdBy: "user",
+      creationSource: "web",
+      inputIntent: "turn_start",
+      text: "Check the files",
+      attachments: [],
+    });
+    const progress = make("assistant_message", "focused-progress", 1, {
+      messageId: "focused-progress",
+      phase: "commentary",
+      text: "I found the relevant files.",
+      streaming: false,
+    });
+    const command = make("command_execution", "focused-command", 2, {
+      input: "rg -il --hidden ntfy .",
+      output: "notes.md",
+      exitCode: 0,
+    });
+    const thought = make("reasoning", "focused-thought", 3, {
+      text: "Hidden reasoning detail",
+      status: "running",
+      completedAt: null,
+      streaming: true,
+    });
+    const final = make("assistant_message", "focused-final", 4, {
+      messageId: "focused-final",
+      phase: "final_answer",
+      text: "The check is complete.",
+      streaming: false,
+    });
+    const entries = (items: ReturnType<typeof make>[]) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items,
+        optimisticMessages: [],
+      });
+    const props = baseProps();
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={entries([user, progress, command, thought])}
+        isWorking
+        latestRun={{
+          runId: RunId.make("run-1"),
+          status: "running",
+          startedAt: DateTime.formatIso(at(0)),
+          completedAt: null,
+        }}
+      />,
+    );
+    await expect.element(screen.getByText("I found the relevant files.")).toBeVisible();
+    expect(screen.text()).not.toContain("Hidden reasoning detail");
+    expect(screen.text()).not.toContain("rg -il --hidden ntfy .");
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={entries([user, progress, command, final])}
+        isWorking={false}
+        latestRun={{
+          runId: RunId.make("run-1"),
+          status: "completed",
+          startedAt: DateTime.formatIso(at(0)),
+          completedAt: DateTime.formatIso(at(4)),
+        }}
+      />,
+    );
+    await expect.element(screen.getByText("I found the relevant files.")).toBeVisible();
+    await expect.element(screen.getByText("The check is complete.")).toBeVisible();
+    const fold = screen.button(/^Worked for/);
+    expect(fold.textContent).toContain("Ran");
+    await click(fold);
+    await expect.element(screen.getByText("Searched files")).toBeVisible();
+    expect(screen.text()).not.toContain("rg -il --hidden ntfy .");
+    await click(screen.button("Searched files"));
+    await expect.element(screen.getByText("rg -il --hidden ntfy .")).toBeVisible();
+  });
+
   it.each([
     { targetEnvironment: ENVIRONMENT_ID, href: `/${ENVIRONMENT_ID}/older-thread`, refresh: true },
     {
@@ -2721,6 +2810,11 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
   await vi.waitFor(() => {
     const row = screen.container.querySelector('[data-work-entry-id="cmd-trailing-running"]');
     expect(row).not.toBeNull();
-    expect(row?.textContent).toContain("git status");
+    expect(row?.textContent).toContain("Running git");
+    expect(row?.textContent).not.toContain("git status");
   });
+  await click(
+    screen.container.querySelector<HTMLElement>('[data-work-entry-id="cmd-trailing-running"]')!,
+  );
+  await expect.element(screen.getByText("git status")).toBeVisible();
 });

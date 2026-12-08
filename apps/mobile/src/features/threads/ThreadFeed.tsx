@@ -92,7 +92,7 @@ import {
   type ScheduledTaskId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { effectiveToolCallVisibility, type ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   hasThreadLinks,
@@ -3390,7 +3390,7 @@ function useThreadFeedPresentation(
       props.runlessWorkActive ?? false,
       feedCache,
       {
-        toolCallVisibility: props.toolCallVisibility ?? "showAll",
+        toolCallVisibility: effectiveToolCallVisibility(props.toolCallVisibility),
         revealedMessageId,
         windowsHost: props.windowsHost ?? false,
       },

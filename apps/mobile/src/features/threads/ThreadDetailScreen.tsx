@@ -1,3 +1,4 @@
+import { effectiveToolCallVisibility } from "@t3tools/contracts/settings";
 import { AppText } from "../../components/ui/AppText";
 import { ThreadFindBar } from "./personal/ThreadFindBar";
 import { ThreadTaskProgress } from "./personal/ThreadTaskProgress";
@@ -582,8 +583,8 @@ function ThreadDetailBody(
   const composerError = useAtomValue(threadComposerErrorsAtom)[selectedThreadKey]?.message ?? null;
   const preferences = useAtomValue(mobilePreferencesAtom);
   const toolCallVisibility = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.toolCallVisibility ?? "showAll")
-    : "showAll";
+    ? effectiveToolCallVisibility(preferences.value.toolCallVisibility)
+    : "focused";
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
   const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);

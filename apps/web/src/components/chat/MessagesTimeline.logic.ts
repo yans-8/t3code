@@ -683,6 +683,7 @@ type MessagesTimelineRowContent =
       expanded: boolean;
       active: boolean;
       thought?: WorkLogEntry;
+      focused?: true;
     }
   | {
       kind: "working";
@@ -1417,6 +1418,7 @@ function deriveTurnFolds(input: {
   runlessWorkActive: boolean;
   liveSubagentEntryIds: ReadonlySet<string>;
   retainedAssistantReplyEntryIds: ReadonlySet<string>;
+  focused?: boolean;
   resolve: MessageResolver;
 }): ReadonlyMap<string, TurnFold> {
   const interruptedRunIds = new Set<RunId>();
@@ -1448,6 +1450,14 @@ function deriveTurnFolds(input: {
       continue;
     }
     const hiddenEntryIds = new Set<string>();
+    const lastToolEntry = input.focused
+      ? group.entries.findLast(
+          (entry) =>
+            entry.kind === "work" &&
+            entry.entry.itemType !== "reasoning" &&
+            workLogEntryIsToolLike(entry.entry),
+        )
+      : undefined;
     const terminalEntry = group.entries.findLast(
       (entry): entry is Extract<TimelineEntry, { kind: "message" }> =>
         entry.kind === "message" && input.terminalAssistantMessageIds.has(entry.message.id),
@@ -1458,7 +1468,13 @@ function deriveTurnFolds(input: {
     // Folded dividers lose their place in the turn, so only the latest stays visible.
     const visibleCompactionId = group.entries.findLast(timelineEntryIsCompaction)?.id;
     for (const [index, entry] of group.entries.entries()) {
-      if (entry === terminalEntry) {
+      if (
+        entry === terminalEntry ||
+        (input.focused &&
+          entry.kind === "message" &&
+          entry.message.role === "assistant" &&
+          entry.message.text.trim() !== "")
+      ) {
         continue;
       }
       const isCompaction = timelineEntryIsCompaction(entry);
@@ -1476,6 +1492,12 @@ function deriveTurnFolds(input: {
         continue;
       }
       if (timelineEntryFailedItem(entry) !== null) continue;
+      if (
+        entry === lastToolEntry &&
+        entry.kind === "work" &&
+        workEntryDisplayIndicatesToolFailure(entry.entry)
+      )
+        continue;
       if (entry.kind === "work" && entry.entry.itemType === "notification") continue;
       if (entry.kind === "work" && entry.entry.questionAnswer !== undefined) continue;
       hiddenEntryIds.add(entry.id);
@@ -1536,14 +1558,28 @@ function deriveTurnFolds(input: {
     const segmentHiddenIds = (entries: ReadonlyArray<TimelineEntry>) =>
       new Set(entries.flatMap((entry) => (hiddenEntryIds.has(entry.id) ? [entry.id] : [])));
     const firstSegment = group.entries.slice(0, group.steerSegments[0]?.startIndex);
-    foldsByAnchorEntryId.set(group.anchorEntryId, {
-      runId,
-      anchorEntryId: group.anchorEntryId,
-      createdAt: group.startBoundary ?? firstEntry.createdAt,
-      hiddenEntryIds: segmentHiddenIds(firstSegment),
-      entryIds: new Set(firstSegment.map((entry) => entry.id)),
-      label,
-    });
+    const focusedLabel = (entries: ReadonlyArray<TimelineEntry>, baseLabel: string) => {
+      if (!input.focused || isStoppedTurn) return baseLabel;
+      const work = entries.flatMap((entry) =>
+        entry.kind === "work" && hiddenEntryIds.has(entry.id) ? [entry.entry] : [],
+      );
+      return work.length
+        ? `${baseLabel} · ${summarizeToolGroup(work, resolve).summary}`
+        : baseLabel;
+    };
+    const firstAnchorId = input.focused
+      ? firstSegment.find((entry) => hiddenEntryIds.has(entry.id))?.id
+      : group.anchorEntryId;
+    if (firstAnchorId !== undefined) {
+      foldsByAnchorEntryId.set(firstAnchorId, {
+        runId,
+        anchorEntryId: firstAnchorId,
+        createdAt: group.startBoundary ?? firstEntry.createdAt,
+        hiddenEntryIds: segmentHiddenIds(firstSegment),
+        entryIds: new Set(firstSegment.map((entry) => entry.id)),
+        label: focusedLabel(firstSegment, label),
+      });
+    }
     for (const [index, { startIndex, steer }] of group.steerSegments.entries()) {
       const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
       const anchorEntry = entries[0];
@@ -1561,10 +1597,12 @@ function deriveTurnFolds(input: {
         createdAt: steer.createdAt,
         hiddenEntryIds: segmentHiddenIds(entries),
         entryIds: new Set(entries.map((entry) => entry.id)),
-        label:
+        label: focusedLabel(
+          entries,
           segmentMs !== null
             ? resolve(msg`Continued for ${{ duration: formatDuration(segmentMs, resolve) }}`)
             : resolve(msg("Continued")),
+        ),
       });
     }
   }
@@ -1834,7 +1872,7 @@ function timelineRowEntries(
           (answeringRunId === null || message.runId !== answeringRunId))
       );
     });
-  } else if (visibility !== "showAll") {
+  } else if (visibility !== "showAll" && visibility !== "focused") {
     shown = entries.filter(
       (entry) =>
         entry.kind !== "work" ||
@@ -1868,6 +1906,7 @@ function deriveTimelineTurnFolds(
   });
   return deriveTurnFolds({
     timelineEntries,
+    focused: input.toolCallVisibility === "focused",
     terminalAssistantMessageIds: deriveTerminalAssistantMessageIds(timelineEntries),
     latestRun: input.latestRun ?? null,
     unfoldedRunIds: activeVisualResponseRunIds,
@@ -1957,6 +1996,7 @@ export function deriveMessagesTimelineRows(
       ? new Map<string, TurnFold>()
       : deriveTurnFolds({
           timelineEntries: timelineEntries,
+          focused: input.toolCallVisibility === "focused",
           turnGroups,
           terminalAssistantMessageIds,
           latestRun: input.latestRun ?? null,
@@ -2021,6 +2061,7 @@ export function deriveMessagesTimelineRows(
   const isHiddenDeferredTurnAnchor = (entry: WorkLogEntry) =>
     input.toolCallVisibility !== undefined &&
     input.toolCallVisibility !== "showAll" &&
+    input.toolCallVisibility !== "focused" &&
     input.toolCallVisibility !== "zen" &&
     workEntryHiddenByToolCallVisibility(entry, input.toolCallVisibility);
 
@@ -2095,7 +2136,11 @@ export function deriveMessagesTimelineRows(
             groupId,
             expanded: input.expandedWorkGroupIds?.has(groupId) ?? false,
             active: latestToolKeepsActivityLive,
-            ...(latestThoughtEntry ? { thought: latestThoughtEntry.entry } : {}),
+            ...(input.toolCallVisibility === "focused"
+              ? { focused: true as const }
+              : latestThoughtEntry
+                ? { thought: latestThoughtEntry.entry }
+                : {}),
           };
         })()
       : null;
@@ -2442,6 +2487,7 @@ export function deriveMessagesTimelineRows(
             groupId,
             expanded,
             active: true,
+            ...(input.toolCallVisibility === "focused" ? { focused: true as const } : {}),
           });
           hasActivityRow = true;
           if (expanded) {
@@ -2457,7 +2503,9 @@ export function deriveMessagesTimelineRows(
           const displayLabel =
             toolGroupAction(singleEntry) === "edit"
               ? summarizeToolGroup(visibleGroupedEntries, resolve).summary
-              : singleToolCallLabel(singleEntry, resolve);
+              : input.toolCallVisibility === "focused" && singleEntry.itemType === "reasoning"
+                ? resolve(msg("Thought"))
+                : singleToolCallLabel(singleEntry, resolve);
           nextRows.push({
             kind: "work",
             id: timelineEntry.id,
