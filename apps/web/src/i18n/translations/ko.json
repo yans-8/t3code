@@ -22709,5 +22709,10 @@
   "f71424d13b42476a": "When near empty, or before expiry if useful.",
   "1483f99522c2e43f": ["Later banked reset deadlines: ", ["dates"], "."],
   "a9a1a949bfc08361": "Only the redemption must happen before expiry, not consumption of the new quota. Refresh after each reset.",
-  "2167479974a1e405": "Some banked reset deadlines are unverified. Refresh Limits or check account details."
+  "2167479974a1e405": "Some banked reset deadlines are unverified. Refresh Limits or check account details.",
+  "effc0ec4a780b52a": "음성 캡처 단축키 선택",
+  "056fba2ebca9644a": "음성 캡처 끄기",
+  "3b499fb43bbdc933": "새 대화를 열고 음성 입력을 시작합니다. 초안을 검토한 후 Command+Enter로 전송하세요.",
+  "a730b81ebecadc76": "음성 캡처 단축키",
+  "5400d3aebd31dac0": "전역 단축키 음성 받아쓰기 새 대화"
 }

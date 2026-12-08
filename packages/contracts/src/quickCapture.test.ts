@@ -90,6 +90,7 @@ describe("quick capture settings", () => {
   it("defaults to off with no destination", () => {
     const settings = decodeClientSettings({});
     expect(settings.quickCaptureShortcut).toBe("");
+    expect(settings.quickCaptureVoiceShortcut).toBe("Control+Alt+Shift+Space");
     expect(settings.quickCaptureTarget).toBeNull();
   });
 });

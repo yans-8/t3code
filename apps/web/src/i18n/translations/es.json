@@ -23886,5 +23886,10 @@
   "f71424d13b42476a": "When near empty, or before expiry if useful.",
   "1483f99522c2e43f": ["Later banked reset deadlines: ", ["dates"], "."],
   "a9a1a949bfc08361": "Only the redemption must happen before expiry, not consumption of the new quota. Refresh after each reset.",
-  "2167479974a1e405": "Some banked reset deadlines are unverified. Refresh Limits or check account details."
+  "2167479974a1e405": "Some banked reset deadlines are unverified. Refresh Limits or check account details.",
+  "effc0ec4a780b52a": "Elegir un atajo de captura de voz",
+  "056fba2ebca9644a": "Desactivar la captura de voz",
+  "3b499fb43bbdc933": "Abre una conversación nueva e inicia el dictado. Revisa el borrador y pulsa Comando+Intro para enviarlo.",
+  "a730b81ebecadc76": "Atajo de captura de voz",
+  "5400d3aebd31dac0": "atajo global voz dictado nueva conversación"
 }

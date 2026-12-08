@@ -1212,6 +1212,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "quick-capture-voice",
+    title: msg("Voice capture shortcut"),
+    to: "/settings/general",
+    searchTerms: [msg("global shortcut voice dictation new conversation")],
+  },
+  {
     id: "quick-capture",
     title: msg("Quick capture"),
     to: "/settings/general",

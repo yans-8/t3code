@@ -10,6 +10,7 @@ export const DEVICE_LOCAL_CLIENT_SETTING_KEYS = [
   "voiceReplyVoice",
   "voiceShortcutMode",
   "quickCaptureShortcut",
+  "quickCaptureVoiceShortcut",
   "snapShotShortcut",
   "browserProfiles",
   "browserDefaultProfileId",

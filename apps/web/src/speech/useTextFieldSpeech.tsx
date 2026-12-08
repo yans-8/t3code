@@ -20,6 +20,7 @@ export function useTextFieldSpeech(input: {
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
   readonly onTextChange: (text: string) => void;
   readonly disabled?: boolean | undefined;
+  readonly autoStartRef?: RefObject<boolean>;
 }) {
   const latest = useRef(input);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed field callbacks to the asynchronous recording controller
@@ -51,6 +52,23 @@ export function useTextFieldSpeech(input: {
       });
     },
   });
+  // A native capture may load before the panel receives focus or the transcription grant is ready.
+  // Consume the request exactly once and leave the resulting draft for an explicit submit.
+  const { autoStartRef, disabled } = input;
+  const { available, start } = speech;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the native microphone session when the explicitly requested capture is focused and ready
+  useEffect(() => {
+    if (!autoStartRef?.current || !available || disabled) return;
+    const begin = () => {
+      if (!autoStartRef.current || !document.hasFocus()) return;
+      autoStartRef.current = false;
+      void start();
+    };
+    begin();
+    if (!autoStartRef.current) return;
+    window.addEventListener("focus", begin);
+    return () => window.removeEventListener("focus", begin);
+  }, [autoStartRef, available, disabled, start]);
   const shortcutLabel = useDictationShortcut({
     keybindings,
     speech,

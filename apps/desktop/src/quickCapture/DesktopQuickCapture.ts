@@ -44,9 +44,18 @@ const make = Effect.gen(function* () {
   const applicationUrl = getDesktopUrl(environment.isDevelopment);
   const darwin = environment.platform === "darwin";
 
-  let accelerator = "";
-  let registeredAccelerator: string | null = null;
-  let failure: DesktopQuickCaptureFailure | null = null;
+  const shortcuts = {
+    text: {
+      accelerator: "",
+      registered: false,
+      failure: null as DesktopQuickCaptureFailure | null,
+    },
+    voice: {
+      accelerator: "",
+      registered: false,
+      failure: null as DesktopQuickCaptureFailure | null,
+    },
+  };
   let suppressed = false;
   let captureWindow: Electron.BrowserWindow | null = null;
   let opening = false;
@@ -66,58 +75,66 @@ const make = Effect.gen(function* () {
     if (hide) Electron.app.hide();
   };
 
-  const openWindow = Effect.gen(function* () {
-    hideAppOnClose = darwin && Electron.BrowserWindow.getFocusedWindow() === null;
-    source = hideAppOnClose ? readCaptureSource() : null;
-    const display = Electron.screen.getDisplayNearestPoint(Electron.screen.getCursorScreenPoint());
-    const window = yield* electronWindow.create(
-      {
-        ...quickCaptureWindowBounds(display.workArea, WINDOW_SIZE),
-        show: false,
-        frame: false,
-        resizable: false,
-        minimizable: false,
-        maximizable: false,
-        fullscreenable: false,
-        skipTaskbar: true,
-        alwaysOnTop: true,
-        title: environment.displayName,
-        backgroundColor: Electron.nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
-        // A panel floats over fullscreen apps on every Space without reordering the app's windows.
-        ...(darwin ? { type: "panel" as const } : {}),
-        webPreferences: {
-          preload: environment.preloadPath,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
+  const openWindow = Effect.fn("DesktopQuickCapture.openWindow")(
+    function* (voice: boolean) {
+      hideAppOnClose = darwin && Electron.BrowserWindow.getFocusedWindow() === null;
+      source = !voice && hideAppOnClose ? readCaptureSource() : null;
+      const display = Electron.screen.getDisplayNearestPoint(
+        Electron.screen.getCursorScreenPoint(),
+      );
+      const window = yield* electronWindow.create(
+        {
+          ...quickCaptureWindowBounds(
+            display.workArea,
+            voice ? { ...WINDOW_SIZE, height: 250 } : WINDOW_SIZE,
+          ),
+          show: false,
+          frame: false,
+          resizable: false,
+          minimizable: false,
+          maximizable: false,
+          fullscreenable: false,
+          skipTaskbar: true,
+          alwaysOnTop: true,
+          title: environment.displayName,
+          backgroundColor: Electron.nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
+          // A panel floats over fullscreen apps on every Space without reordering the app's windows.
+          ...(darwin ? { type: "panel" as const } : {}),
+          webPreferences: {
+            preload: environment.preloadPath,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
         },
-      },
-      { auxiliary: true },
-    );
-    captureWindow = window;
-    const revoke = trustAppRenderer(window.webContents);
-    window.setAlwaysOnTop(true, darwin ? "floating" : "normal");
-    window.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true,
-      // Electron's temporary UIElement transformation would remove the app from the Dock.
-      skipTransformProcessType: true,
-    });
-    window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    window.webContents.on("will-navigate", (event) => event.preventDefault());
-    window.once("ready-to-show", () => {
-      if (window.isDestroyed()) return;
-      window.show();
-      window.focus();
-    });
-    window.once("closed", () => {
-      revoke();
-      if (captureWindow === window) {
-        captureWindow = null;
-        source = null;
-      }
-    });
-    void window.loadURL(`${applicationUrl}#${QUICK_CAPTURE_PATH}`).catch(() => undefined);
-  }).pipe(
+        { auxiliary: true },
+      );
+      captureWindow = window;
+      const revoke = trustAppRenderer(window.webContents);
+      window.setAlwaysOnTop(true, darwin ? "floating" : "normal");
+      window.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        // Electron's temporary UIElement transformation would remove the app from the Dock.
+        skipTransformProcessType: true,
+      });
+      window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      window.webContents.on("will-navigate", (event) => event.preventDefault());
+      window.once("ready-to-show", () => {
+        if (window.isDestroyed()) return;
+        window.show();
+        window.focus();
+      });
+      window.once("closed", () => {
+        revoke();
+        if (captureWindow === window) {
+          captureWindow = null;
+          source = null;
+        }
+      });
+      void window
+        .loadURL(`${applicationUrl}#${QUICK_CAPTURE_PATH}${voice ? "?voice=1" : ""}`)
+        .catch(() => undefined);
+    },
     Effect.catch((error) => Effect.logWarning("Could not open quick capture.", error)),
     Effect.ensuring(
       Effect.sync(() => {
@@ -126,7 +143,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const onShortcut = () => {
+  const onShortcut = (voice: boolean) => {
     const window = liveWindow();
     if (window) {
       if (window.isFocused()) {
@@ -139,40 +156,55 @@ const make = Effect.gen(function* () {
     }
     if (opening) return;
     opening = true;
-    runFork(openWindow);
+    runFork(openWindow(voice));
   };
 
   const unregister = () => {
-    if (registeredAccelerator === null) return;
-    Electron.globalShortcut.unregister(registeredAccelerator);
-    registeredAccelerator = null;
+    for (const shortcut of Object.values(shortcuts)) {
+      if (shortcut.registered) Electron.globalShortcut.unregister(shortcut.accelerator);
+      shortcut.registered = false;
+    }
   };
 
   const register = () => {
     unregister();
-    failure = null;
-    if (accelerator === "" || suppressed) return;
-    if (parseQuickCaptureAccelerator(accelerator) === null) {
-      failure = "invalid";
-      return;
-    }
-    try {
-      if (Electron.globalShortcut.register(accelerator, onShortcut)) {
-        registeredAccelerator = accelerator;
-      } else {
-        failure = "unavailable";
+    for (const mode of ["text", "voice"] as const) {
+      const shortcut = shortcuts[mode];
+      shortcut.failure = null;
+      if (shortcut.accelerator === "" || suppressed) continue;
+      if (parseQuickCaptureAccelerator(shortcut.accelerator) === null) {
+        shortcut.failure = "invalid";
+        continue;
       }
-    } catch {
-      failure = "unavailable";
+      try {
+        const duplicate =
+          mode === "voice" &&
+          shortcuts.text.registered &&
+          shortcuts.text.accelerator === shortcut.accelerator;
+        shortcut.registered =
+          !duplicate &&
+          Electron.globalShortcut.register(shortcut.accelerator, () =>
+            onShortcut(mode === "voice"),
+          );
+        if (!shortcut.registered) shortcut.failure = "unavailable";
+      } catch {
+        shortcut.failure = "unavailable";
+      }
     }
   };
 
   const configure = Effect.fn("desktop.quickCapture.configure")(function* (
     settings: ClientSettings,
   ) {
-    if (settings.quickCaptureShortcut === accelerator) return;
+    if (
+      settings.quickCaptureShortcut === shortcuts.text.accelerator &&
+      settings.quickCaptureVoiceShortcut === shortcuts.voice.accelerator
+    )
+      return;
     yield* Effect.sync(() => {
-      accelerator = settings.quickCaptureShortcut;
+      unregister();
+      shortcuts.text.accelerator = settings.quickCaptureShortcut;
+      shortcuts.voice.accelerator = settings.quickCaptureVoiceShortcut;
       register();
     });
   });
@@ -197,9 +229,8 @@ const make = Effect.gen(function* () {
       ),
     ),
     state: Effect.sync(() => ({
-      accelerator,
-      registered: registeredAccelerator !== null,
-      failure,
+      ...shortcuts.text,
+      voice: { ...shortcuts.voice },
     })),
     setShortcutSuppressed: Effect.fn("desktop.quickCapture.setShortcutSuppressed")(function* (
       next: boolean,

@@ -103,7 +103,11 @@ const layerTest = (platform: NodeJS.Platform, stored: Partial<ClientSettings> = 
         Layer.succeed(
           DesktopClientSettings.DesktopClientSettings,
           DesktopClientSettings.DesktopClientSettings.of({
-            get: Effect.succeedSome({ ...DEFAULT_CLIENT_SETTINGS, ...stored }),
+            get: Effect.succeedSome({
+              ...DEFAULT_CLIENT_SETTINGS,
+              quickCaptureVoiceShortcut: "",
+              ...stored,
+            }),
             set: () => Effect.void,
           }),
         ),
@@ -122,6 +126,7 @@ const layerTest = (platform: NodeJS.Platform, stored: Partial<ClientSettings> = 
 const settings = (quickCaptureShortcut: string): ClientSettings => ({
   ...DEFAULT_CLIENT_SETTINGS,
   quickCaptureShortcut,
+  quickCaptureVoiceShortcut: "",
 });
 
 it.effect("registers the stored shortcut and follows changes", () =>
@@ -136,6 +141,7 @@ it.effect("registers the stored shortcut and follows changes", () =>
       accelerator: "Alt+Space",
       registered: true,
       failure: null,
+      voice: { accelerator: "", registered: false, failure: null },
     });
 
     yield* capture.setShortcutSuppressed(true);
@@ -145,7 +151,12 @@ it.effect("registers the stored shortcut and follows changes", () =>
 
     yield* capture.configure(settings(""));
     assert.deepEqual([...registered.keys()], []);
-    assert.deepEqual(yield* capture.state, { accelerator: "", registered: false, failure: null });
+    assert.deepEqual(yield* capture.state, {
+      accelerator: "",
+      registered: false,
+      failure: null,
+      voice: { accelerator: "", registered: false, failure: null },
+    });
   }).pipe(
     Effect.provide(layerTest("darwin", { quickCaptureShortcut: "CommandOrControl+Shift+K" })),
   ),
@@ -209,5 +220,32 @@ it.effect("leaves the app frontmost when it was already active", () =>
     yield* capture.close;
     assert.equal(window.close.mock.calls.length, 1);
     assert.equal(hideMock.mock.calls.length, 0);
+  }).pipe(Effect.provide(layerTest("darwin"))),
+);
+
+it.effect("registers voice independently and opens a voice-first panel without a source link", () =>
+  Effect.gen(function* () {
+    const capture = yield* DesktopQuickCapture.DesktopQuickCapture;
+    yield* capture.configure({
+      ...settings("Control+Alt+Space"),
+      quickCaptureVoiceShortcut: "Control+Alt+Shift+Space",
+    });
+    assert.deepEqual([...registered.keys()], ["Control+Alt+Space", "Control+Alt+Shift+Space"]);
+    registered.get("Control+Alt+Shift+Space")!();
+    yield* Effect.yieldNow;
+    const window = windows[0]!;
+    assert.equal(window.loadedUrl, "t3code://app/#/capture?voice=1");
+    assert.equal(yield* capture.sourceFor(window.webContents.id), null);
+    assert.equal((yield* capture.state).voice?.registered, true);
+    yield* capture.setShortcutSuppressed(true);
+    assert.equal(registered.size, 0);
+    yield* capture.setShortcutSuppressed(false);
+    assert.equal(registered.size, 2);
+    yield* capture.configure({
+      ...settings("Control+Alt+Space"),
+      quickCaptureVoiceShortcut: "Control+Alt+Space",
+    });
+    assert.equal((yield* capture.state).voice?.failure, "unavailable");
+    assert.equal(registered.size, 1);
   }).pipe(Effect.provide(layerTest("darwin"))),
 );

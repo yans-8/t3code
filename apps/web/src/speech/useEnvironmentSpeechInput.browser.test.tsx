@@ -1,8 +1,9 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { Atom } from "effect/reactivity";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -21,6 +22,7 @@ import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { claimReading } from "./readingPlaybackStore";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
+import { useTextFieldSpeech } from "./useTextFieldSpeech";
 import {
   chooseAudioDestination,
   chooseTranscriptCleanup,
@@ -66,6 +68,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../components/sidebar/mainAppLocation", () => ({
   useCloseAppModal: () => () => Promise.resolve(),
 }));
+vi.mock("../state/server", () => ({ primaryServerKeybindingsAtom: Atom.make([]) }));
 vi.mock("../state/session", () => ({
   useEnvironmentScope: (id: string) => mocks.canDictate.has(id),
   usePreparedConnection: (environmentId: string | null) => {
@@ -672,4 +675,56 @@ it("delivers a queued submission for a persistent draft after switching owners",
   });
   await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("dictated"));
   expect(mocks.storedDraft).toBe("dictated");
+});
+
+it("starts a requested capture when focused once and leaves the transcript editable before submit", async () => {
+  setup({ destination: "env-a" });
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const submit = vi.fn();
+  function CaptureProbe() {
+    const [text, setText] = useState("");
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const autoStartRef = useRef(true);
+    const speech = useTextFieldSpeech({
+      environmentId: THREAD_ENV as EnvironmentId,
+      ownerKey: "voice-capture",
+      text,
+      textareaRef,
+      onTextChange: setText,
+      autoStartRef,
+    });
+    useLayoutEffect(() => {
+      mocks.voice = speech;
+    });
+    return (
+      <textarea
+        ref={textareaRef}
+        aria-label="Capture draft"
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+    );
+  }
+  try {
+    await using _screen = await render(<CaptureProbe />);
+    expect(mocks.microphoneRequests).toEqual([]);
+    await act(async () => {
+      focus.mockReturnValue(true);
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(mocks.voice.state.phase).toBe("recording");
+    await act(() => mocks.voice.stop());
+    expect(
+      (page.getByRole("textbox", { name: "Capture draft" }).element() as HTMLTextAreaElement).value,
+    ).toBe("dictated");
+    expect(submit).not.toHaveBeenCalled();
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(mocks.microphoneRequests).toEqual(["env-a"]);
+    await act(async () => mocks.voice.submitAfterDictation(submit));
+    expect(submit).toHaveBeenCalledExactlyOnceWith("dictated");
+  } finally {
+    focus.mockRestore();
+  }
 });

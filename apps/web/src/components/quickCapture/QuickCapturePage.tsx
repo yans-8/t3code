@@ -89,42 +89,63 @@ function saveDraft(key: string, value: string) {
   }
 }
 
-export function QuickCapturePage() {
+export function QuickCapturePage({ voice = false }: { readonly voice?: boolean }) {
+  const draftKey = voice ? DRAFT_KEY + ".voice" : DRAFT_KEY;
   const gt = useGT();
   const defaultTarget = useClientSettings((settings) => settings.quickCaptureTarget);
-  const [overrideKey, setOverrideKey] = useState(() => readDraft(DRAFT_KEY + ".target"));
+  const [overrideKey, setOverrideKey] = useState(() => readDraft(draftKey + ".target"));
   const projects = useProjects();
   const threads = useQuietThreadShells();
+  const selectedThread =
+    defaultTarget?.kind === "thread"
+      ? threads.find(
+          (thread) =>
+            thread.environmentId === defaultTarget.environmentId &&
+            thread.id === defaultTarget.threadId,
+        )
+      : undefined;
+  const voiceTarget =
+    defaultTarget?.kind === "project"
+      ? defaultTarget
+      : selectedThread
+        ? {
+            kind: "project" as const,
+            environmentId: selectedThread.environmentId,
+            projectId: selectedThread.projectId,
+          }
+        : null;
+  const configuredTarget = voice ? voiceTarget : defaultTarget;
   const options = quickCaptureTargetOptions({
     projects,
-    threads,
-    selected: defaultTarget,
+    threads: voice ? [] : threads,
+    selected: configuredTarget,
     selectedKey: overrideKey,
   });
   const allOptions = [...options.projects, ...options.threads];
   const target = overrideKey
     ? (allOptions.find((option) => option.key === overrideKey)?.target ?? null)
-    : defaultTarget;
-  const [text, setText] = useState(() => readDraft(DRAFT_KEY));
-  const [source, setSource] = useState(() => readDraft(DRAFT_KEY + ".source"));
+    : configuredTarget;
+  const [text, setText] = useState(() => readDraft(draftKey));
+  const [source, setSource] = useState(() => readDraft(draftKey + ".source"));
   const isResuming = useRef(Boolean(text));
+  const autoStartRef = useRef(voice && !text);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retrieves the source captured by the native global shortcut for this window
   useEffect(() => {
-    if (isResuming.current) return;
+    if (voice || isResuming.current) return;
     let current = true;
     void window.desktopBridge?.quickCapture
       ?.getSource?.()
       .then((url) => {
         if (current && url) {
           setSource(url);
-          if (readDraft(DRAFT_KEY)) saveDraft(DRAFT_KEY + ".source", url);
+          if (readDraft(draftKey)) saveDraft(draftKey + ".source", url);
         }
       })
       .catch(() => undefined);
     return () => {
       current = false;
     };
-  }, []);
+  }, [voice, draftKey]);
   const targetControl = (locked: boolean) => (
     <div className="flex min-w-0 items-center gap-2 text-xs">
       <select
@@ -138,7 +159,7 @@ export function QuickCapturePage() {
           );
           if (option) {
             setOverrideKey(option.key);
-            if (text) saveDraft(DRAFT_KEY + ".target", option.key);
+            if (text) saveDraft(draftKey + ".target", option.key);
           }
         }}
       >
@@ -168,7 +189,7 @@ export function QuickCapturePage() {
           className="min-w-0 truncate rounded bg-muted px-2 py-0.5"
           onClick={() => {
             setSource("");
-            saveDraft(DRAFT_KEY + ".source", "");
+            saveDraft(draftKey + ".source", "");
           }}
         >
           ↗ {source} ×
@@ -178,9 +199,9 @@ export function QuickCapturePage() {
   );
   const changeText = (value: string) => {
     setText(value);
-    saveDraft(DRAFT_KEY, value);
-    saveDraft(DRAFT_KEY + ".source", value ? source : "");
-    saveDraft(DRAFT_KEY + ".target", value ? overrideKey : "");
+    saveDraft(draftKey, value);
+    saveDraft(draftKey + ".source", value ? source : "");
+    saveDraft(draftKey + ".target", value ? overrideKey : "");
     if (!value) setSource("");
   };
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -209,6 +230,7 @@ export function QuickCapturePage() {
       text={text}
       onTextChange={changeText}
       textareaRef={textareaRef}
+      autoStartRef={autoStartRef}
     />
   );
 }
@@ -220,6 +242,7 @@ function QuickCaptureEditor({
   text,
   onTextChange,
   textareaRef,
+  autoStartRef,
 }: {
   readonly target: QuickCaptureTarget;
   readonly targetControl: (locked: boolean) => ReactNode;
@@ -227,6 +250,7 @@ function QuickCaptureEditor({
   readonly text: string;
   readonly onTextChange: (text: string) => void;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  readonly autoStartRef: RefObject<boolean>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -406,6 +430,7 @@ function QuickCaptureEditor({
       textareaRef={textareaRef}
       onTextChange={onTextChange}
       disabled={locked}
+      autoStartRef={autoStartRef}
     >
       {(speech) => (
         <QuickCaptureSurface
@@ -463,7 +488,12 @@ function QuickCaptureSurface({
   const dictating =
     speech !== null && speech.state.phase !== "idle" && speech.state.phase !== "error";
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      if (!event.repeat && canSend && !locked) onSubmit();
+      return;
+    }
     if (event.key === "Escape" && !event.defaultPrevented && !dictating) {
       event.preventDefault();
       closeCaptureWindow();
@@ -483,7 +513,13 @@ function QuickCaptureSurface({
         onChange={(event) => onTextChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
+          if (
+            event.key === "Enter" &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
             event.preventDefault();
             if (!event.repeat) onSubmit();
           }

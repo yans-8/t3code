@@ -8,10 +8,15 @@ export const QUICK_CAPTURE_PATH = "/capture";
 export const DesktopQuickCaptureFailure = Schema.Literals(["invalid", "unavailable"]);
 export type DesktopQuickCaptureFailure = typeof DesktopQuickCaptureFailure.Type;
 
-export const DesktopQuickCaptureState = Schema.Struct({
+export const QuickCaptureShortcutState = Schema.Struct({
   accelerator: Schema.String,
   registered: Schema.Boolean,
   failure: Schema.NullOr(DesktopQuickCaptureFailure),
+});
+export type QuickCaptureShortcutState = typeof QuickCaptureShortcutState.Type;
+export const DesktopQuickCaptureState = Schema.Struct({
+  ...QuickCaptureShortcutState.fields,
+  voice: Schema.optional(QuickCaptureShortcutState),
 });
 export type DesktopQuickCaptureState = typeof DesktopQuickCaptureState.Type;
 

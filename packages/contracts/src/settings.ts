@@ -843,6 +843,9 @@ export const ClientSettingsSchema = Schema.Struct({
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // An Electron accelerator; empty leaves the global shortcut off.
   quickCaptureShortcut: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  quickCaptureVoiceShortcut: Schema.String.pipe(
+    Schema.withDecodingDefault(Effect.succeed("Control+Alt+Shift+Space")),
+  ),
   quickCaptureTarget: Schema.NullOr(QuickCaptureTarget).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2895,6 +2898,7 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotFlash: Schema.optionalKey(Schema.Boolean),
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
   quickCaptureShortcut: Schema.optionalKey(Schema.String),
+  quickCaptureVoiceShortcut: Schema.optionalKey(Schema.String),
   quickCaptureTarget: Schema.optionalKey(Schema.NullOr(QuickCaptureTarget)),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
