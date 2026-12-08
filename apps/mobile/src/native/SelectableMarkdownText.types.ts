@@ -79,6 +79,8 @@ export interface SelectableMarkdownTextProps {
   readonly models?: ReadonlyArray<SelectableMarkdownModel>;
   readonly preserveSoftBreaks?: boolean;
   readonly chatTables?: boolean;
+  /** Only the growing tail participates in native pacing and Markdown repair. */
+  readonly streaming?: boolean;
   readonly chatTableCell?: "primary" | "value";
   readonly collapseLongCodeBlocks?: boolean;
   readonly onLinkPress?: (href: string) => void;

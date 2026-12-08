@@ -1539,7 +1539,8 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
     <>
       <AssistantMarkdownBlocks
         markdown={liveMarkdown}
-        collapseLongCodeBlocks={!props.streaming}
+        streaming={props.streaming}
+        collapseLongCodeBlocks
         renderCodeBlock={renderCodeBlock}
         onReplyText={
           personalActions?.canOperate
@@ -1623,6 +1624,7 @@ function AssistantMarkdownBlocks(props: {
   readonly models: ReturnType<typeof useModelMentions>;
   readonly renderCodeBlock?: SelectableMarkdownTextProps["renderCodeBlock"];
   readonly collapseLongCodeBlocks?: boolean;
+  readonly streaming?: boolean;
   readonly onReplyText?: ((text: string) => void) | undefined;
   readonly onReplyTableRow?: ((quote: string) => void) | undefined;
 }) {
@@ -1652,6 +1654,7 @@ function AssistantMarkdownBlocks(props: {
           <AssistantMarkdownBlocks
             {...props}
             markdown={block.body}
+            streaming={props.streaming && blockIndex === blocks.length - 1}
             definitions={definitions}
             citationPath={`${props.citationPath ?? ""}${blockIndex}/`}
           />
@@ -1673,6 +1676,11 @@ function AssistantMarkdownBlocks(props: {
       return (
         <SelectableMarkdownText
           chatTables
+          streaming={
+            props.streaming === true &&
+            blockIndex === blocks.length - 1 &&
+            segmentIndex === block.segments.length - 1
+          }
           key={`markdown:${offset}`}
           markdown={renderCodexInlineDirectivesAsMarkdown(
             withReferenceDefinitions(segment.markdown, definitions),
@@ -2158,16 +2166,18 @@ function RunFoldButton({
 }
 
 /**
- * The feed holds a streaming reply's row while only its text grows, so the thread does not
- * re-render per streamed line; the row reads that text here.
+ * The reply keeps the same component when streaming ends, so the native view can
+ * settle in place rather than remounting the completed text.
  */
-function StreamingAssistantFeedEntry(props: {
+function AssistantFeedEntry(props: {
   readonly info: { item: Extract<ThreadFeedRow, { type: "message" }>; index: number };
   readonly entryProps: Parameters<typeof renderFeedEntry>[1];
 }) {
   const { info, entryProps } = props;
   const text = useAssistantMessageText(
-    scopeThreadRef(entryProps.environmentId, entryProps.threadId),
+    info.item.message.streaming
+      ? scopeThreadRef(entryProps.environmentId, entryProps.threadId)
+      : null,
     info.item.message.projectedItem?.item.id,
   );
   return renderFeedEntry(
@@ -5237,11 +5247,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
                 iconColor={iconSubtleColor}
               />
             ) : null}
-            {info.item.type === "message" && info.item.message.streaming ? (
-              <StreamingAssistantFeedEntry
-                info={{ ...info, item: info.item }}
-                entryProps={entryProps}
-              />
+            {info.item.type === "message" && info.item.message.role === "assistant" ? (
+              <AssistantFeedEntry info={{ ...info, item: info.item }} entryProps={entryProps} />
             ) : (
               renderFeedEntry(info, entryProps)
             )}

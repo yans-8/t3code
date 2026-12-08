@@ -26,6 +26,7 @@ import {
   type MarkdownLinkOccurrence,
   type MarkdownStyle,
   type SelectionCopyEvent,
+  type StreamingConfig,
   type TextSelectionMenuConfig,
 } from "react-native-enriched-markdown";
 import { CODE_PREVIEW_LINES, codeFenceRenderer, oversizedCodePreview } from "./codeBlockMarkdown";
@@ -301,6 +302,14 @@ function codeBlockElement(
   return undefined;
 }
 
+const ASSISTANT_STREAMING_CONFIG = {
+  smooth: true,
+  animation: { type: "fade", duration: 150 },
+  tableMode: "hidden",
+  codeBlockMode: "progressive",
+  mediaMode: "progressive",
+} satisfies StreamingConfig;
+
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
@@ -572,6 +581,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       >
         <EnrichedMarkdownText
           markdown={markdown}
+          streaming={props.streaming}
+          streamingConfig={ASSISTANT_STREAMING_CONFIG}
           markdownStyle={markdownStyle}
           writingDirection={props.writingDirection}
           onLinksChange={onLinksChange}

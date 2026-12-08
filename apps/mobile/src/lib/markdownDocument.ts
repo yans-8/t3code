@@ -711,7 +711,10 @@ export function chatTableRowQuote(
   return row ? formatTableRowQuote(table.headers, row) : null;
 }
 
-export function splitChatTables(markdown: string): readonly ChatTableBlock[] | null {
+export function splitChatTables(
+  markdown: string,
+  streaming = false,
+): readonly ChatTableBlock[] | null {
   if (!markdown.includes("|")) return null;
   const [, source] = splitLeadingBom(markdown);
   const tables = parser.parse(markdown).children.filter((node) => node.type === "table");
@@ -723,7 +726,21 @@ export function splitChatTables(markdown: string): readonly ChatTableBlock[] | n
     const start = table.position?.start.offset;
     const end = table.position?.end.offset;
     const [header, ...rows] = table.children;
-    if (start === undefined || end === undefined || !header || rows.length === 0) continue;
+    if (start === undefined || end === undefined || !header) continue;
+    // A responsive table can change column widths on every row. Keep the
+    // unfinished tail out of the layout until a blank line or next block arrives.
+    const after = source.slice(end);
+    if (
+      streaming &&
+      !after.trim() &&
+      !/(?:\r\n|\r(?!\n)|\n)[ \t]*(?:\r\n|\r(?!\n)|\n)/.test(after)
+    ) {
+      if (source.slice(offset, start).trim()) {
+        blocks.push({ kind: "markdown", offset, markdown: source.slice(offset, start) });
+      }
+      return blocks;
+    }
+    if (rows.length === 0) continue;
     const cells = (row: typeof header) =>
       row.children.map((cell) => {
         const start = cell.children[0]?.position?.start.offset;

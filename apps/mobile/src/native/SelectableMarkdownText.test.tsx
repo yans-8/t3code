@@ -104,10 +104,16 @@ vi.mock("./EnrichedMarkdownText", () => ({
   MobileEnrichedMarkdownText: ({
     markdown,
     chatTableCell,
+    streaming,
   }: {
     markdown: string;
     chatTableCell?: string;
-  }) => <pre data-cell={chatTableCell}>{markdown}</pre>,
+    streaming?: boolean;
+  }) => (
+    <pre data-cell={chatTableCell} data-streaming={streaming}>
+      {markdown}
+    </pre>
+  ),
 }));
 
 vi.mock("../lib/appHaptics", () => ({ selectionAsync: vi.fn(async () => {}) }));
@@ -309,6 +315,47 @@ it("defaults to grid in wide panes and stacked in narrow panes, resetting manual
     expect(toggle().textContent).toBe("View stacked rows");
     width(400);
     expect(toggle().textContent).toBe("View grid");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("settles streamed responsive tables without replacing preceding prose or losing the final table", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const prose = "The summary is ready.\n\n";
+  const header = "| App | Status |\n| --- | --- |";
+  const table = header + "\n| VLC | Keep |";
+  const render = (markdown: string, streaming: boolean) =>
+    act(() =>
+      root.render(
+        <SelectableMarkdownText
+          chatTables
+          streaming={streaming}
+          markdown={markdown}
+          textStyle={
+            { linkColor: "#abc", fontSize: 14 } as Parameters<
+              typeof SelectableMarkdownText
+            >[0]["textStyle"]
+          }
+        />,
+      ),
+    );
+  try {
+    render(prose, true);
+    const first = container.querySelector("pre");
+    expect(first?.dataset.streaming).toBe("true");
+    render(prose + table, true);
+    expect(container.querySelector("pre")).toBe(first);
+    expect(first?.dataset.streaming).toBe("false");
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+    render(prose + table, false);
+    expect(container.querySelector("pre")).toBe(first);
+    expect(container.textContent).toContain("VLC");
+    expect(container.textContent).toContain("Keep");
+    expect(container.querySelectorAll("button")).toHaveLength(1);
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();

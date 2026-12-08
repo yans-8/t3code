@@ -96,9 +96,9 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
 function SelectableMarkdownBody(props: SelectableMarkdownTextProps) {
   const split = useMemo(() => {
     if (!props.chatTables || Platform.OS !== "ios") return null;
-    const blocks = splitChatTables(props.markdown);
+    const blocks = splitChatTables(props.markdown, props.streaming);
     return blocks ? { blocks, definitions: markdownReferenceDefinitions(props.markdown) } : null;
-  }, [props.chatTables, props.markdown]);
+  }, [props.chatTables, props.markdown, props.streaming]);
 
   const taskHandler = (markdown: string, offset: number, prefixLength: number) =>
     props.onTaskListMarkerPress
@@ -109,7 +109,7 @@ function SelectableMarkdownBody(props: SelectableMarkdownTextProps) {
           });
         }
       : props.onTaskListItemPress;
-  if (!split)
+  if (!props.chatTables || Platform.OS !== "ios")
     return (
       <MobileEnrichedMarkdownText
         {...props}
@@ -117,27 +117,37 @@ function SelectableMarkdownBody(props: SelectableMarkdownTextProps) {
       />
     );
   const { marginTop, marginBottom, onTaskListMarkerPress: _markerPress, ...bodyProps } = props;
+  const blocks = split?.blocks ?? [
+    { kind: "markdown" as const, offset: 0, markdown: props.markdown },
+  ];
+  const definitions = split?.definitions ?? [];
+  const bomLength = props.markdown.startsWith("\uFEFF") ? 1 : 0;
   return (
     <View style={{ flexShrink: 1, minWidth: 0, marginTop, marginBottom }}>
-      {split.blocks.map((block) =>
+      {blocks.map((block) =>
         block.kind === "table" ? (
           <ChatTable
-            key={block.offset}
+            key={`table:${block.offset}`}
             table={block}
-            definitions={split.definitions}
-            textProps={bodyProps}
+            definitions={definitions}
+            textProps={{ ...bodyProps, streaming: false }}
           />
         ) : (
           (() => {
-            const markdown = withReferenceDefinitions(block.markdown, split.definitions);
+            const markdown = withReferenceDefinitions(block.markdown, definitions);
             return (
               <MobileEnrichedMarkdownText
-                key={block.offset}
+                key={`markdown:${block.offset}`}
                 {...bodyProps}
+                streaming={
+                  props.streaming === true &&
+                  (split === null ||
+                    block.offset + block.markdown.length + bomLength === props.markdown.length)
+                }
                 markdown={markdown}
                 onTaskListItemPress={taskHandler(
                   markdown,
-                  block.offset + (props.markdown.startsWith("\uFEFF") ? 1 : 0),
+                  block.offset + (split ? bomLength : 0),
                   markdown.length - block.markdown.length,
                 )}
               />
