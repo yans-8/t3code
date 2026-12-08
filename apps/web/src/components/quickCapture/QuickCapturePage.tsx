@@ -6,17 +6,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { DEFAULT_SERVER_SETTINGS, type QuickCaptureTarget } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type QuickCaptureTarget,
+  type QuickCaptureThreadRef,
+} from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { msg, useGT, useMessages } from "gt-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import {
   getClientSettings,
@@ -27,11 +24,7 @@ import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { resolveEffectiveDefaultModelSelection } from "~/modelSelection";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
-import {
-  SpeechTextField,
-  TextFieldSpeechControls,
-  type TextFieldSpeech,
-} from "~/speech/useTextFieldSpeech";
+import { SpeechTextField } from "~/speech/useTextFieldSpeech";
 import {
   readProject,
   readThreadShell,
@@ -49,7 +42,8 @@ import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
-import { Button } from "../ui/button";
+import { ChevronDownIcon, FolderIcon, XIcon } from "lucide-react";
+import { QuickCaptureSurface } from "./QuickCaptureSurface";
 import {
   quickCaptureTargetKey,
   quickCaptureTargetOptions,
@@ -66,7 +60,7 @@ const MISSING_DESTINATION_MESSAGE = msg(
 type SendStatus =
   | { readonly kind: "idle" }
   | { readonly kind: "sending" }
-  | { readonly kind: "sent"; readonly name: string }
+  | { readonly kind: "sent"; readonly name: string; readonly retryOpen?: QuickCaptureThreadRef }
   | { readonly kind: "error"; readonly message: string };
 
 function closeCaptureWindow() {
@@ -148,51 +142,59 @@ export function QuickCapturePage({ voice = false }: { readonly voice?: boolean }
   }, [voice, draftKey]);
   const targetControl = (locked: boolean) => (
     <div className="flex min-w-0 items-center gap-2 text-xs">
-      <select
-        className="min-w-0 max-w-[55%] truncate bg-background"
-        disabled={locked}
-        aria-label={gt`Quick capture destination`}
-        value={target ? quickCaptureTargetKey(target) : ""}
-        onChange={(event) => {
-          const option = [...options.projects, ...options.threads].find(
-            (item) => item.key === event.target.value,
-          );
-          if (option) {
-            setOverrideKey(option.key);
-            if (text) saveDraft(draftKey + ".target", option.key);
-          }
-        }}
-      >
-        <option value="" disabled>
-          {gt`Choose destination`}
-        </option>
-        {target &&
-          ![...options.projects, ...options.threads].some(
-            (option) => option.key === quickCaptureTargetKey(target),
-          ) && <option value={quickCaptureTargetKey(target)}>{gt`Saved destination`}</option>}
-        {options.projects.map((option) => (
-          <option key={option.key} value={option.key}>
-            {gt`New thread in ${{ name: option.title }}`}
+      <div className="relative flex min-w-0 items-center rounded-md border border-border bg-muted/30 text-muted-foreground hover:bg-muted/70 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/40">
+        <FolderIcon
+          className="pointer-events-none absolute left-2.5 size-3.5 shrink-0"
+          aria-hidden
+        />
+        <select
+          className="h-7 min-w-0 max-w-52 appearance-none truncate bg-transparent pr-7 pl-8 text-xs font-medium outline-none"
+          disabled={locked}
+          aria-label={gt`Quick capture destination`}
+          value={target ? quickCaptureTargetKey(target) : ""}
+          onChange={(event) => {
+            const option = [...options.projects, ...options.threads].find(
+              (item) => item.key === event.target.value,
+            );
+            if (option) {
+              setOverrideKey(option.key);
+              if (text) saveDraft(draftKey + ".target", option.key);
+            }
+          }}
+        >
+          <option value="" disabled>
+            {gt`Choose destination`}
           </option>
-        ))}
-        {options.threads.map((option) => (
-          <option key={option.key} value={option.key}>
-            {option.projectTitle} · {option.title}
-          </option>
-        ))}
-      </select>
+          {target &&
+            ![...options.projects, ...options.threads].some(
+              (option) => option.key === quickCaptureTargetKey(target),
+            ) && <option value={quickCaptureTargetKey(target)}>{gt`Saved destination`}</option>}
+          {options.projects.map((option) => (
+            <option key={option.key} value={option.key}>
+              {voice ? option.title : gt`New thread in ${{ name: option.title }}`}
+            </option>
+          ))}
+          {options.threads.map((option) => (
+            <option key={option.key} value={option.key}>
+              {option.projectTitle} · {option.title}
+            </option>
+          ))}
+        </select>
+        <ChevronDownIcon className="pointer-events-none absolute right-2.5 size-3.5" aria-hidden />
+      </div>
       {source && (
         <button
           type="button"
           disabled={locked}
           aria-label={gt`Remove source link`}
-          className="min-w-0 truncate rounded bg-muted px-2 py-0.5"
+          className="flex max-w-32 min-w-0 items-center gap-1 truncate rounded-md bg-muted px-2 py-1"
           onClick={() => {
             setSource("");
             saveDraft(draftKey + ".source", "");
           }}
         >
-          ↗ {source} ×
+          <span className="truncate">{source}</span>
+          <XIcon aria-hidden className="size-3 shrink-0" />
         </button>
       )}
     </div>
@@ -208,6 +210,7 @@ export function QuickCapturePage({ voice = false }: { readonly voice?: boolean }
   if (target === null) {
     return (
       <QuickCaptureSurface
+        voice={voice}
         text={text}
         onTextChange={changeText}
         textareaRef={textareaRef}
@@ -215,6 +218,7 @@ export function QuickCapturePage({ voice = false }: { readonly voice?: boolean }
         locked={false}
         canSend={false}
         onSubmit={() => undefined}
+        onClose={closeCaptureWindow}
         destination={targetControl(false)}
         status={null}
         statusTone="muted"
@@ -224,6 +228,7 @@ export function QuickCapturePage({ voice = false }: { readonly voice?: boolean }
   return (
     <QuickCaptureEditor
       key={quickCaptureTargetKey(target)}
+      voice={voice}
       target={target}
       targetControl={targetControl}
       source={source}
@@ -236,6 +241,7 @@ export function QuickCapturePage({ voice = false }: { readonly voice?: boolean }
 }
 
 function QuickCaptureEditor({
+  voice,
   target,
   targetControl,
   source,
@@ -244,6 +250,7 @@ function QuickCaptureEditor({
   textareaRef,
   autoStartRef,
 }: {
+  readonly voice: boolean;
   readonly target: QuickCaptureTarget;
   readonly targetControl: (locked: boolean) => ReactNode;
   readonly source: string;
@@ -400,6 +407,17 @@ function QuickCaptureEditor({
     }
     onTextChange("");
     setStatus({ kind: "sent", name });
+    const capture = window.desktopBridge?.quickCapture;
+    if (voice && capture?.openThread) {
+      const ref = { environmentId, threadId: input.threadId };
+      try {
+        await capture.openThread(ref);
+      } catch {
+        // The message is already committed. Retrying the handoff must never resend it.
+        setStatus({ kind: "sent", name, retryOpen: ref });
+      }
+      return;
+    }
     window.setTimeout(() => {
       if (window.desktopBridge?.quickCapture) closeCaptureWindow();
       else setStatus({ kind: "idle" });
@@ -410,7 +428,9 @@ function QuickCaptureEditor({
     status.kind === "sending"
       ? gt`Sending…`
       : status.kind === "sent"
-        ? gt`Sent to ${{ name: status.name }}`
+        ? status.retryOpen
+          ? gt`Message sent. Open the conversation to continue.`
+          : gt`Sent to ${{ name: status.name }}`
         : status.kind === "error"
           ? status.message
           : unknownEnvironment || destination.kind === "missing"
@@ -434,15 +454,34 @@ function QuickCaptureEditor({
     >
       {(speech) => (
         <QuickCaptureSurface
+          voice={voice}
           text={text}
           onTextChange={onTextChange}
           textareaRef={textareaRef}
           speech={speech}
           locked={locked}
           canSend={canSend}
-          destination={targetControl(locked)}
-          submitLabel={target.kind === "project" ? gt`Start in background` : gt`Send`}
-          onSubmit={() => speech.submitAfterDictation((latest) => void send(latest))}
+          destination={targetControl(locked || speech.freezesEditor)}
+          submitLabel={
+            status.kind === "sent" && status.retryOpen
+              ? gt`Open conversation`
+              : voice
+                ? gt`Send & open`
+                : target.kind === "project"
+                  ? gt`Start in background`
+                  : gt`Send`
+          }
+          retryOpen={status.kind === "sent" && !!status.retryOpen}
+          onClose={closeCaptureWindow}
+          onSubmit={() => {
+            if (status.kind === "sent" && status.retryOpen) {
+              void window.desktopBridge?.quickCapture
+                ?.openThread?.(status.retryOpen)
+                .catch(() => undefined);
+              return;
+            }
+            speech.submitAfterDictation((latest) => void send(latest));
+          }}
           status={statusText}
           statusTone={
             status.kind === "error"
@@ -456,97 +495,5 @@ function QuickCaptureEditor({
         />
       )}
     </SpeechTextField>
-  );
-}
-
-function QuickCaptureSurface({
-  text,
-  onTextChange,
-  textareaRef,
-  speech,
-  locked,
-  canSend,
-  destination,
-  submitLabel,
-  onSubmit,
-  status,
-  statusTone,
-}: {
-  readonly text: string;
-  readonly onTextChange: (text: string) => void;
-  readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
-  readonly speech: TextFieldSpeech | null;
-  readonly locked: boolean;
-  readonly canSend: boolean;
-  readonly destination?: ReactNode;
-  readonly submitLabel?: string;
-  readonly onSubmit: () => void;
-  readonly status: ReactNode;
-  readonly statusTone: "muted" | "error" | "success";
-}) {
-  const gt = useGT();
-  const dictating =
-    speech !== null && speech.state.phase !== "idle" && speech.state.phase !== "error";
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      if (!event.repeat && canSend && !locked) onSubmit();
-      return;
-    }
-    if (event.key === "Escape" && !event.defaultPrevented && !dictating) {
-      event.preventDefault();
-      closeCaptureWindow();
-    }
-  };
-  return (
-    <div className="flex h-dvh flex-col gap-1.5 bg-background p-3" onKeyDown={onKeyDown}>
-      {destination}
-      <textarea
-        ref={textareaRef}
-        autoFocus
-        value={text}
-        readOnly={locked || speech?.freezesEditor === true}
-        placeholder={gt`Capture a thought…`}
-        aria-label={gt`Quick capture`}
-        className="min-h-0 flex-1 resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
-        onChange={(event) => onTextChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (
-            event.key === "Enter" &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.shiftKey &&
-            !event.altKey
-          ) {
-            event.preventDefault();
-            if (!event.repeat) onSubmit();
-          }
-        }}
-      />
-      <div className="flex min-h-7 flex-wrap items-center gap-2">
-        <p
-          role="status"
-          className={
-            statusTone === "error"
-              ? "line-clamp-2 min-w-0 flex-1 text-xs break-words text-destructive-foreground"
-              : statusTone === "success"
-                ? "min-w-0 flex-1 truncate text-xs text-success-foreground"
-                : "min-w-0 flex-1 truncate text-xs text-muted-foreground"
-          }
-        >
-          {status}
-        </p>
-        {speech ? <TextFieldSpeechControls speech={speech} disabled={locked} /> : null}
-        <Button
-          size="xs"
-          disabled={locked || !canSend || (!dictating && text.trim() === "")}
-          onClick={onSubmit}
-        >
-          {submitLabel ?? gt`Send`}
-        </Button>
-      </div>
-    </div>
   );
 }

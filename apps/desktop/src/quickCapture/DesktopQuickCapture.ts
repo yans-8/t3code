@@ -6,6 +6,7 @@ import {
   type ClientSettings,
   type DesktopQuickCaptureFailure,
   type DesktopQuickCaptureState,
+  type QuickCaptureThreadRef,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,10 +20,11 @@ import { getDesktopUrl } from "../electron/ElectronProtocol.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { trustAppRenderer } from "../ipc/DesktopIpc.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 
 import { readCaptureSource } from "./captureSource.ts";
 
-const WINDOW_SIZE = { width: 560, height: 140 };
+const WINDOW_SIZE = { width: 600, height: 184 };
 
 export class DesktopQuickCapture extends Context.Service<
   DesktopQuickCapture,
@@ -33,6 +35,10 @@ export class DesktopQuickCapture extends Context.Service<
     readonly sourceFor: (senderId?: number) => Effect.Effect<string | null>;
     readonly setShortcutSuppressed: (suppressed: boolean) => Effect.Effect<void>;
     readonly close: Effect.Effect<void>;
+    readonly openThread: (
+      thread: QuickCaptureThreadRef,
+      senderId?: number,
+    ) => Effect.Effect<void, DesktopWindow.DesktopWindowError>;
   }
 >()("@t3tools/desktop/quickCapture/DesktopQuickCapture") {}
 
@@ -40,6 +46,7 @@ const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const applicationUrl = getDesktopUrl(environment.isDevelopment);
   const darwin = environment.platform === "darwin";
@@ -66,11 +73,12 @@ const make = Effect.gen(function* () {
   const liveWindow = () =>
     captureWindow !== null && !captureWindow.isDestroyed() ? captureWindow : null;
 
-  const closeWindow = () => {
+  const closeWindow = (returnFocus = true) => {
     const window = liveWindow();
     if (!window) return;
     // Not when the user moved on to another T3 window meanwhile.
-    const hide = hideAppOnClose && Electron.BrowserWindow.getFocusedWindow() === window;
+    const hide =
+      returnFocus && hideAppOnClose && Electron.BrowserWindow.getFocusedWindow() === window;
     window.close();
     if (hide) Electron.app.hide();
   };
@@ -86,7 +94,7 @@ const make = Effect.gen(function* () {
         {
           ...quickCaptureWindowBounds(
             display.workArea,
-            voice ? { ...WINDOW_SIZE, height: 250 } : WINDOW_SIZE,
+            voice ? { ...WINDOW_SIZE, height: 278 } : WINDOW_SIZE,
           ),
           show: false,
           frame: false,
@@ -241,7 +249,13 @@ const make = Effect.gen(function* () {
         register();
       });
     }),
-    close: Effect.sync(closeWindow),
+    close: Effect.sync(() => closeWindow()),
+    openThread: Effect.fn("DesktopQuickCapture.openThread")(function* (thread, senderId) {
+      const window = liveWindow();
+      if (!window || window.webContents.id !== senderId) return;
+      yield* desktopWindow.dispatchQuickCaptureThread(thread);
+      yield* Effect.sync(() => closeWindow(false));
+    }),
   });
 });
 

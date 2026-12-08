@@ -1,4 +1,4 @@
-import { DesktopQuickCaptureState } from "@t3tools/contracts";
+import { DesktopQuickCaptureState, QuickCaptureThreadRef } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -39,5 +39,14 @@ export const closeQuickCapture = makeIpcMethod({
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.quickCapture.close")(function* () {
     yield* (yield* DesktopQuickCapture.DesktopQuickCapture).close;
+  }),
+});
+
+export const openQuickCaptureThread = makeIpcMethod({
+  channel: IpcChannels.OPEN_QUICK_CAPTURE_THREAD_CHANNEL,
+  payload: QuickCaptureThreadRef,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.quickCapture.openThread")(function* (thread, event) {
+    yield* (yield* DesktopQuickCapture.DesktopQuickCapture).openThread(thread, event?.sender.id);
   }),
 });

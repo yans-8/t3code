@@ -23891,5 +23891,16 @@
   "056fba2ebca9644a": "Desactivar la captura de voz",
   "3b499fb43bbdc933": "Abre una conversación nueva e inicia el dictado. Revisa el borrador y pulsa Comando+Intro para enviarlo.",
   "a730b81ebecadc76": "Atajo de captura de voz",
-  "5400d3aebd31dac0": "atajo global voz dictado nueva conversación"
+  "5400d3aebd31dac0": "atajo global voz dictado nueva conversación",
+  "b573addaee25e425": "Mensaje enviado. Abre la conversación para continuar.",
+  "aecfa12498cf6ec4": "Abrir conversación",
+  "c68fc84a125b8b43": "Enviar y abrir",
+  "00305f5d8de99b40": "Escuchando…",
+  "1831c4867a358324": "Iniciando micrófono…",
+  "d6ca336a97534736": "Preparando transcripción…",
+  "98c7f2dc45499dac": "Habla o escribe tu mensaje…",
+  "4a88c6d88276e26d": "Nueva conversación",
+  "37195f4d141ec00f": "Cerrar captura",
+  "f2d608fc3297bd24": "Revisar antes de enviar",
+  "98eb9f0f29d7e1bd": "Esc para cerrar"
 }

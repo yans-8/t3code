@@ -297,6 +297,9 @@ export function startAppServices(): AppRouter {
   startBrowserChromeThemeSync(router);
   startDefaultThemeAdoption();
   if (quickCaptureWindow) return router;
+  window.desktopBridge?.quickCapture?.onOpenThread?.((thread) => {
+    void router.navigate({ to: "/$environmentId/$threadId", params: thread });
+  });
 
   startModelPreferencesMigration();
   startGitHubStarPromptSync();

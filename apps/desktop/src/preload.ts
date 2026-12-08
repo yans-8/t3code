@@ -7,6 +7,7 @@ import type {
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
+  QuickCaptureThreadRef,
 } from "@t3tools/contracts";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -30,6 +31,25 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
     (id === undefined || typeof id === "string")
   );
 }
+
+// The main window may still be loading when a capture is sent. Retain the handoff until
+// its router subscribes, rather than opening a second draft or reloading the main renderer.
+let pendingCaptureThread: QuickCaptureThreadRef | null = null;
+let captureThreadListener: ((thread: QuickCaptureThreadRef) => void) | null = null;
+ipcRenderer.on(IpcChannels.QUICK_CAPTURE_THREAD_EVENT_CHANNEL, (_event, thread: unknown) => {
+  if (
+    typeof thread !== "object" ||
+    thread === null ||
+    !("environmentId" in thread) ||
+    !("threadId" in thread) ||
+    typeof thread.environmentId !== "string" ||
+    typeof thread.threadId !== "string"
+  )
+    return;
+  const ref = thread as QuickCaptureThreadRef;
+  if (captureThreadListener) captureThreadListener(ref);
+  else pendingCaptureThread = ref;
+});
 
 exposeClerkBridge({ passkeys: true });
 
@@ -361,6 +381,19 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     setShortcutSuppressed: (suppressed) =>
       ipcRenderer.invoke(IpcChannels.SET_QUICK_CAPTURE_SHORTCUT_SUPPRESSED_CHANNEL, suppressed),
     close: () => ipcRenderer.invoke(IpcChannels.CLOSE_QUICK_CAPTURE_CHANNEL),
+    openThread: (thread) =>
+      ipcRenderer.invoke(IpcChannels.OPEN_QUICK_CAPTURE_THREAD_CHANNEL, thread),
+    onOpenThread: (listener) => {
+      captureThreadListener = listener;
+      if (pendingCaptureThread) {
+        const thread = pendingCaptureThread;
+        pendingCaptureThread = null;
+        listener(thread);
+      }
+      return () => {
+        if (captureThreadListener === listener) captureThreadListener = null;
+      };
+    },
   },
   cliCommand: {
     getState: () => ipcRenderer.invoke(IpcChannels.CLI_COMMAND_GET_STATE_CHANNEL),

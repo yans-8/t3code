@@ -15,6 +15,7 @@ import { msg } from "gt-i18n";
 import {
   type DatabaseMigrationProgress,
   type DesktopSnapShotEvent,
+  type QuickCaptureThreadRef,
   DEFAULT_CLIENT_SETTINGS,
 } from "@t3tools/contracts";
 
@@ -31,6 +32,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   MENU_ACTION_CHANNEL,
+  QUICK_CAPTURE_THREAD_EVENT_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
@@ -145,6 +147,9 @@ export class DesktopWindow extends Context.Service<
     readonly dispatchMenuAction: (
       action: string,
       options?: { readonly reveal?: boolean },
+    ) => Effect.Effect<void, DesktopWindowError>;
+    readonly dispatchQuickCaptureThread: (
+      thread: QuickCaptureThreadRef,
     ) => Effect.Effect<void, DesktopWindowError>;
     readonly dispatchSnapShotEvent: (
       event: DesktopSnapShotEvent,
@@ -1292,6 +1297,11 @@ export const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ action });
       yield* dispatchRendererEvent(MENU_ACTION_CHANNEL, action, options);
     }),
+    dispatchQuickCaptureThread: Effect.fn("DesktopWindow.dispatchQuickCaptureThread")(
+      function* (thread) {
+        yield* dispatchRendererEvent(QUICK_CAPTURE_THREAD_EVENT_CHANNEL, thread);
+      },
+    ),
     dispatchSnapShotEvent: Effect.fn("desktop.window.dispatchSnapShotEvent")(function* (event) {
       yield* Effect.annotateCurrentSpan({
         event: event.type,

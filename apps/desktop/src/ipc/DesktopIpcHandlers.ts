@@ -83,6 +83,7 @@ import {
 } from "./methods/snapShot.ts";
 import {
   closeQuickCapture,
+  openQuickCaptureThread,
   getQuickCaptureSource,
   getQuickCaptureState,
   setQuickCaptureShortcutSuppressed,
@@ -147,6 +148,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getQuickCaptureState);
   yield* ipc.handle(setQuickCaptureShortcutSuppressed);
   yield* ipc.handle(closeQuickCapture);
+  yield* ipc.handle(openQuickCaptureThread);
   yield* ipc.handle(setConnectionCatalog);
 
   yield* ipc.handle(discoverSshHosts);

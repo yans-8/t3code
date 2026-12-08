@@ -85,13 +85,17 @@ export type TextFieldSpeech = ReturnType<typeof useTextFieldSpeech>;
 export function TextFieldSpeechControls({
   speech,
   disabled = false,
+  showPreview = true,
+  size = "compact",
 }: {
   speech: TextFieldSpeech;
   disabled?: boolean;
+  showPreview?: boolean;
+  size?: "default" | "compact";
 }) {
   return (
     <>
-      {speech.preview ? (
+      {showPreview && speech.preview ? (
         <p
           role="status"
           className="order-first max-h-24 w-full overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-sm break-words whitespace-pre-wrap"
@@ -101,10 +105,11 @@ export function TextFieldSpeechControls({
         </p>
       ) : null}
       <ComposerSpeechRecordingPill
-        size="compact"
+        size={size}
         state={speech.state}
         progress={null}
         level={speech.level}
+        recordingStartedAt={speech.recordingStartedAt}
         finishShortcutLabel={speech.shortcutLabel}
         cancelShortcutLabel="Esc"
         disabled={disabled}
@@ -116,7 +121,7 @@ export function TextFieldSpeechControls({
       {speech.available ? (
         <ComposerSpeechButton
           state={speech.state}
-          size="compact"
+          size={size}
           shortcutLabel={speech.shortcutLabel}
           disabled={disabled}
           onStart={() => void speech.start()}

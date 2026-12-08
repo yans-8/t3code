@@ -23,6 +23,8 @@ import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { claimReading } from "./readingPlaybackStore";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
 import { useTextFieldSpeech } from "./useTextFieldSpeech";
+import { QuickCaptureSurface } from "../components/quickCapture/QuickCaptureSurface";
+import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
 import {
   chooseAudioDestination,
   chooseTranscriptCleanup,
@@ -680,7 +682,11 @@ it("delivers a queued submission for a persistent draft after switching owners",
 it("starts a requested capture when focused once and leaves the transcript editable before submit", async () => {
   setup({ destination: "env-a" });
   const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
   const submit = vi.fn();
+  const draft =
+    "Can you pull up my open tasks and prepare the three most important follow-ups for today?";
+  mocks.transcripts.push(draft);
   function CaptureProbe() {
     const [text, setText] = useState("");
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -697,17 +703,32 @@ it("starts a requested capture when focused once and leaves the transcript edita
       mocks.voice = speech;
     });
     return (
-      <textarea
-        ref={textareaRef}
-        aria-label="Capture draft"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-      />
+      <SharedTooltipProvider>
+        <QuickCaptureSurface
+          voice
+          text={text}
+          onTextChange={setText}
+          textareaRef={textareaRef}
+          speech={speech}
+          locked={false}
+          canSend
+          destination={<span>General</span>}
+          submitLabel="Send & open"
+          onSubmit={() => speech.submitAfterDictation(submit)}
+          onClose={() => undefined}
+          status={null}
+          statusTone="muted"
+        />
+      </SharedTooltipProvider>
     );
   }
   try {
+    await page.viewport(600, 278);
     await using _screen = await render(<CaptureProbe />);
     expect(mocks.microphoneRequests).toEqual([]);
+    expect(
+      (page.getByRole("button", { name: "Send & open" }).element() as HTMLButtonElement).disabled,
+    ).toBe(true);
     await act(async () => {
       focus.mockReturnValue(true);
       window.dispatchEvent(new Event("focus"));
@@ -715,16 +736,29 @@ it("starts a requested capture when focused once and leaves the transcript edita
     expect(mocks.voice.state.phase).toBe("recording");
     await act(() => mocks.voice.stop());
     expect(
-      (page.getByRole("textbox", { name: "Capture draft" }).element() as HTMLTextAreaElement).value,
-    ).toBe("dictated");
+      (page.getByRole("textbox", { name: "Quick capture" }).element() as HTMLTextAreaElement).value,
+    ).toBe(draft);
+    expect(submit).not.toHaveBeenCalled();
+    await act(async () => {
+      page
+        .getByRole("textbox", { name: "Quick capture" })
+        .element()
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
     expect(submit).not.toHaveBeenCalled();
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(mocks.microphoneRequests).toEqual(["env-a"]);
-    await act(async () => mocks.voice.submitAfterDictation(submit));
-    expect(submit).toHaveBeenCalledExactlyOnceWith("dictated");
+    await act(async () => {
+      const field = page.getByRole("textbox", { name: "Quick capture" }).element();
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }),
+      );
+    });
+    expect(submit).toHaveBeenCalledExactlyOnceWith(draft);
   } finally {
     focus.mockRestore();
+    await page.viewport(viewport.width, viewport.height);
   }
 });

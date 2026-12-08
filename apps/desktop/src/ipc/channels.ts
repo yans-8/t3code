@@ -68,6 +68,8 @@ export const GET_QUICK_CAPTURE_STATE_CHANNEL = "desktop:get-quick-capture-state"
 export const SET_QUICK_CAPTURE_SHORTCUT_SUPPRESSED_CHANNEL =
   "desktop:set-quick-capture-shortcut-suppressed";
 export const CLOSE_QUICK_CAPTURE_CHANNEL = "desktop:close-quick-capture";
+export const OPEN_QUICK_CAPTURE_THREAD_CHANNEL = "desktop:open-quick-capture-thread";
+export const QUICK_CAPTURE_THREAD_EVENT_CHANNEL = "desktop:quick-capture-thread-event";
 export const GET_CONNECTION_CATALOG_CHANNEL = "desktop:get-connection-catalog";
 export const SET_CONNECTION_CATALOG_CHANNEL = "desktop:set-connection-catalog";
 export const DISCOVER_SSH_HOSTS_CHANNEL = "desktop:discover-ssh-hosts";

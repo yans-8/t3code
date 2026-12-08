@@ -1,6 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import type { KeybindingShortcut } from "./keybindings.ts";
+import { EnvironmentId, ThreadId } from "./baseSchemas.ts";
+
+export const QuickCaptureThreadRef = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+});
+export type QuickCaptureThreadRef = typeof QuickCaptureThreadRef.Type;
 
 /** The route the desktop quick capture window loads; it also works as a plain web page. */
 export const QUICK_CAPTURE_PATH = "/capture";

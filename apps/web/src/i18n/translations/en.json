@@ -23605,5 +23605,16 @@
   "056fba2ebca9644a": "Turn off voice capture",
   "3b499fb43bbdc933": "Open a new conversation capture and start dictation. Review the draft, then press Command+Enter to send.",
   "a730b81ebecadc76": "Voice capture shortcut",
-  "5400d3aebd31dac0": "global shortcut voice dictation new conversation"
+  "5400d3aebd31dac0": "global shortcut voice dictation new conversation",
+  "b573addaee25e425": "Message sent. Open the conversation to continue.",
+  "aecfa12498cf6ec4": "Open conversation",
+  "c68fc84a125b8b43": "Send & open",
+  "00305f5d8de99b40": "Listening…",
+  "1831c4867a358324": "Starting microphone…",
+  "d6ca336a97534736": "Preparing transcript…",
+  "98c7f2dc45499dac": "Speak or type your message…",
+  "4a88c6d88276e26d": "New conversation",
+  "37195f4d141ec00f": "Close capture",
+  "f2d608fc3297bd24": "Review before sending",
+  "98eb9f0f29d7e1bd": "Esc to close"
 }

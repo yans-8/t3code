@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
+  ThreadId,
+  type ClientSettings,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Electron from "electron";
@@ -38,6 +43,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopQuickCapture from "./DesktopQuickCapture.ts";
+import * as DesktopWindow from "../window/DesktopWindow.ts";
 
 class FakeWindow {
   readonly listeners = new Map<string, () => void>();
@@ -77,10 +83,12 @@ class FakeWindow {
 }
 
 const windows: FakeWindow[] = [];
+const dispatched: unknown[] = [];
 
 beforeEach(() => {
   registered.clear();
   windows.length = 0;
+  dispatched.length = 0;
   registerMock.mockClear();
   unregisterMock.mockClear();
   hideMock.mockClear();
@@ -111,6 +119,12 @@ const layerTest = (platform: NodeJS.Platform, stored: Partial<ClientSettings> = 
             set: () => Effect.void,
           }),
         ),
+        Layer.mock(DesktopWindow.DesktopWindow, {
+          dispatchQuickCaptureThread: (thread) =>
+            Effect.sync(() => {
+              dispatched.push(thread);
+            }),
+        }),
         Layer.mock(ElectronWindow.ElectronWindow, {
           create: (options) =>
             Effect.sync(() => {
@@ -191,7 +205,7 @@ it.effect("toggles the capture window and hands focus back on macOS", () =>
     assert.equal(window.options.type, "panel");
     assert.deepEqual(
       { x: window.options.x, y: window.options.y, width: window.options.width },
-      { x: 440, y: 230, width: 560 },
+      { x: 420, y: 208, width: 600 },
     );
 
     window.listeners.get("ready-to-show")!();
@@ -247,5 +261,29 @@ it.effect("registers voice independently and opens a voice-first panel without a
     });
     assert.equal((yield* capture.state).voice?.failure, "unavailable");
     assert.equal(registered.size, 1);
+  }).pipe(Effect.provide(layerTest("darwin"))),
+);
+
+it.effect("voice send hands off the exact created thread and closes without hiding T3", () =>
+  Effect.gen(function* () {
+    const capture = yield* DesktopQuickCapture.DesktopQuickCapture;
+    yield* capture.configure({
+      ...settings("Control+Alt+Space"),
+      quickCaptureVoiceShortcut: "CommandOrControl+Shift+Space",
+    });
+    registered.get("CommandOrControl+Shift+Space")!();
+    yield* Effect.yieldNow;
+    const window = windows[0]!;
+    focusedWindowMock.mockReturnValue(window);
+    const thread = {
+      environmentId: EnvironmentId.make("env"),
+      threadId: ThreadId.make("created-thread"),
+    };
+    yield* capture.openThread(thread, 999);
+    assert.deepEqual(dispatched, []);
+    yield* capture.openThread(thread, window.webContents.id);
+    assert.deepEqual(dispatched, [thread]);
+    assert.equal(window.close.mock.calls.length, 1);
+    assert.equal(hideMock.mock.calls.length, 0);
   }).pipe(Effect.provide(layerTest("darwin"))),
 );
