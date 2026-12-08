@@ -101,7 +101,7 @@ it("offers to open a subagent running in a linked environment", async () => {
     .toBeVisible();
 });
 
-it("offers Details for a task the line already shows only when the line is cut off", async () => {
+it("hides the command by default and always offers Details", async () => {
   const view = (width: number) => (
     <div style={{ width }}>
       <ThreadNow
@@ -150,11 +150,10 @@ it("offers Details for a task the line already shows only when the line is cut o
     </div>
   );
   await using screen = await render(view(600));
-  await expect.element(page.getByText("Waiting · sleep 600 && echo done")).toBeVisible();
+  await expect.element(page.getByText("Running sleep")).toBeVisible();
   await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "Details", exact: true }))
-    .not.toBeInTheDocument();
+  await expect.element(page.getByText("sleep 600 && echo done")).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Details", exact: true })).toBeVisible();
 
   await screen.rerender(view(160));
   await screen.getByRole("button", { name: "Details", exact: true }).click();

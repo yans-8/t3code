@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { effectiveToolCallVisibility, type ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   getMobileThemePreviewColors,
   MOBILE_THEME_OPTIONS,
@@ -61,8 +61,8 @@ const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
   readonly value: ToolCallVisibility;
   readonly label: string | Msg;
 }> = [
-  { value: "showAll", label: msg("Show all") },
-  { value: "hideSuccessful", label: msg("Hide successful") },
+  { value: "focused", label: msg("Focused") },
+  { value: "showAll", label: msg("Full activity") },
   { value: "hideAll", label: msg("Hide all") },
   { value: "zen", label: msg({ context: "tool call visibility: only final answers" })`Zen` },
 ];
@@ -634,7 +634,9 @@ export function AppearanceScreen() {
             <ChoiceRow
               key={option.value}
               title={m(option.label)}
-              selected={preferences.toolCallVisibility === option.value}
+              selected={
+                effectiveToolCallVisibility(preferences.toolCallVisibility) === option.value
+              }
               onPress={() => void savePreferences({ toolCallVisibility: option.value })}
             />
           ))}
@@ -642,7 +644,7 @@ export function AppearanceScreen() {
         <Note>
           {m(
             msg(
-              "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+              "Focused shows updates and groups routine work. Full activity shows more detail. Zen shows final answers only. Approvals, questions, and errors always show.",
             ),
           )}
         </Note>

@@ -31,6 +31,7 @@ import {
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
   ToolCallVisibility,
+  effectiveToolCallVisibility,
 } from "@t3tools/contracts/settings";
 import {
   managedUpdatesDenial,
@@ -1790,8 +1791,9 @@ export function ChatSettingsPanel() {
 }
 
 const TOOL_CALL_VISIBILITY_LABELS: Record<ToolCallVisibility, string | Msg> = {
-  showAll: msg("Show all"),
-  hideSuccessful: msg("Hide successful"),
+  focused: msg("Focused"),
+  showAll: msg("Full activity"),
+  hideSuccessful: msg("Focused"),
   hideAll: msg("Hide all"),
   zen: msg({ context: "tool call visibility" })`Zen`,
 };
@@ -1807,9 +1809,10 @@ function ToolCallVisibilityRow() {
   return (
     <SettingsRow
       {...setting("tool-call-visibility")}
-      description={gt`Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.`}
+      description={gt`Focused shows updates and groups routine work. Full activity shows more detail. Zen shows final answers only. Approvals, questions, and errors always show.`}
       resetAction={
-        settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility ? (
+        effectiveToolCallVisibility(settings.toolCallVisibility) !==
+        DEFAULT_UNIFIED_SETTINGS.toolCallVisibility ? (
           <SettingResetButton
             ariaLabel={gt`Reset tool calls in chat to default`}
             onClick={() =>
@@ -1820,22 +1823,28 @@ function ToolCallVisibilityRow() {
       }
       control={
         <Select
-          value={settings.toolCallVisibility}
+          value={effectiveToolCallVisibility(settings.toolCallVisibility)}
           onValueChange={(value) => {
             if (isToolCallVisibility(value)) updateSettings({ toolCallVisibility: value });
           }}
         >
           <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Tool calls in chat`}>
             <SelectValue>
-              {messages(TOOL_CALL_VISIBILITY_LABELS[settings.toolCallVisibility])}
+              {messages(
+                TOOL_CALL_VISIBILITY_LABELS[
+                  effectiveToolCallVisibility(settings.toolCallVisibility)
+                ],
+              )}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            {ToolCallVisibility.literals.map((value) => (
-              <SelectItem key={value} value={value}>
-                {messages(TOOL_CALL_VISIBILITY_LABELS[value])}
-              </SelectItem>
-            ))}
+            {ToolCallVisibility.literals
+              .filter((value) => value !== "hideSuccessful")
+              .map((value) => (
+                <SelectItem key={value} value={value}>
+                  {messages(TOOL_CALL_VISIBILITY_LABELS[value])}
+                </SelectItem>
+              ))}
           </SelectPopup>
         </Select>
       }

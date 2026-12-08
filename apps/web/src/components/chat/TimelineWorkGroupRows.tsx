@@ -616,7 +616,12 @@ export function LiveWorkEntryTimelineRow({
     ctx.activeThreadEnvironmentId,
     ctx.threadRef !== null,
   );
-  const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
+  const label =
+    row.focused && row.entry.itemType === "reasoning"
+      ? row.active
+        ? gt`Thinking`
+        : gt`Thought`
+      : liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
   const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
 
   const item = row.entry.projectedItem?.item;
@@ -680,7 +685,7 @@ export function LiveWorkEntryTimelineRow({
             ) : (
               gt`Thought`
             )
-          ) : row.entry.itemType === "reasoning" ? (
+          ) : row.entry.itemType === "reasoning" && !row.focused ? (
             <ChatMarkdown
               inline
               text={sliceThoughtPreviewSource(row.entry.detail ?? label)}

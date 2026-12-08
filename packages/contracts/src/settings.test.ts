@@ -10,6 +10,7 @@ import {
 } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
+  effectiveToolCallVisibility,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
@@ -23,6 +24,12 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
+it("defaults to Focused and retains explicit advanced choices", () => {
+  expect(decodeClientSettings({}).toolCallVisibility).toBe("focused");
+  expect(effectiveToolCallVisibility("hideSuccessful")).toBe("focused");
+  expect(effectiveToolCallVisibility("showAll")).toBe("showAll");
+  expect(effectiveToolCallVisibility("zen")).toBe("zen");
+});
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
