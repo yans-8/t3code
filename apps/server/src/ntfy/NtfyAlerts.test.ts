@@ -45,7 +45,7 @@ function state(overrides: Partial<RelayAgentActivityState> = {}): RelayAgentActi
 }
 
 describe("buildNtfyAlert", () => {
-  it("sends the thread title and the reason, with a click link to the exact request", () => {
+  it("sends the thread title and the reason, with a click link to the full conversation", () => {
     const alert = buildNtfyAlert(state(), SETTINGS);
     assert.deepStrictEqual(alert, {
       kind: "needs_you",
@@ -54,7 +54,7 @@ describe("buildNtfyAlert", () => {
         topic: TOPIC,
         title: "Draft the Venchi reply",
         message: "Needs you",
-        click: "t3code://threads/env-1/thread-1/activity/request/req-1",
+        click: "t3code://threads/env-1/thread-1",
         priority: 4,
         tags: ["bell"],
       },
@@ -68,7 +68,7 @@ describe("buildNtfyAlert", () => {
     assert.notInclude(body, "Operating Crew");
   });
 
-  it("marks a finished run and links to it", () => {
+  it("marks a finished run and links to its full conversation", () => {
     const alert = buildNtfyAlert(
       state({ phase: "completed", deepLink: "/threads/env-1/thread-1/activity/run/run-9" }),
       { ...SETTINGS, ntfyServerUrl: "https://ntfy.example.com/base/" },
@@ -76,7 +76,7 @@ describe("buildNtfyAlert", () => {
     assert.equal(alert?.kind, "finished");
     assert.equal(alert?.url, "https://ntfy.example.com/base/");
     assert.equal(alert?.body.message, "Finished");
-    assert.equal(alert?.body.click, "t3code://threads/env-1/thread-1/activity/run/run-9");
+    assert.equal(alert?.body.click, "t3code://threads/env-1/thread-1");
     assert.equal(alert?.body.priority, 3);
   });
 

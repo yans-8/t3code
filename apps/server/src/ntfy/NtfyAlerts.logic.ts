@@ -87,9 +87,9 @@ export function ntfyAlertKey(state: RelayAgentActivityState, kind: NtfyAlertKind
     : `${kind}:${state.threadId}:${state.updatedAt}`;
 }
 
-/** Opens the thread's exact request or run in the iPhone app. */
-function ntfyClickUrl(deepLink: string): string {
-  return `${T3_APP_URL_SCHEME}://${deepLink.replace(/^\/+/u, "")}`;
+/** Open the full conversation rather than the notification review screen. */
+function ntfyClickUrl(state: RelayAgentActivityState): string {
+  return `${T3_APP_URL_SCHEME}://threads/${encodeURIComponent(state.environmentId)}/${encodeURIComponent(state.threadId)}`;
 }
 
 function clip(text: string): string {
@@ -121,7 +121,7 @@ export function buildNtfyAlert(
       topic: settings.ntfyTopic.trim(),
       title: settings.ntfyGenericText ? "T3 Yan" : clip(state.threadTitle) || "Thread",
       message: settings.ntfyGenericText ? generic : reason,
-      click: ntfyClickUrl(state.deepLink),
+      click: ntfyClickUrl(state),
       priority: kind === "needs_you" ? 4 : 3,
       tags: [kind === "needs_you" ? "bell" : "white_check_mark"],
     },
