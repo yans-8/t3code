@@ -228,7 +228,7 @@ it.each([
   }
 });
 
-it("locks hands-free when swiping up during a hold", () => {
+it.each([0, 80, 170, 600])("locks hands-free on an upward swipe after %i ms", (delay) => {
   const root = createRoot(document.createElement("div"));
   const onHoldLock = vi.fn();
   const onHoldRelease = vi.fn();
@@ -250,9 +250,10 @@ it("locks hands-free when swiping up during a hold", () => {
       ),
     );
     act(() => {
-      gesture.callbacks?.onBegin?.();
-      vi.runOnlyPendingTimers();
+      gesture.callbacks?.onTouchesDown?.({ handlerTag: 12 });
+      vi.advanceTimersByTime(delay);
       gesture.callbacks?.onUpdate?.({ translationX: 0, translationY: -64 });
+      expect(onHoldLock).toHaveBeenCalledOnce();
       gesture.callbacks?.onTouchesUp?.();
       gesture.callbacks?.onFinalize?.({ canceled: false });
     });
@@ -260,6 +261,62 @@ it("locks hands-free when swiping up during a hold", () => {
     expect(onHoldLock).toHaveBeenCalledOnce();
     expect(onHoldRelease).not.toHaveBeenCalled();
     expect(onHoldCancel).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the locking touch from stopping recording, then accepts a separate stop tap", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const start = vi.fn();
+  const lock = vi.fn();
+  const stop = vi.fn();
+  const send = vi.fn();
+  const cancel = vi.fn();
+  vi.useFakeTimers();
+  const renderControl = (locked: boolean) => (
+    <ComposerDictationStartAction
+      isAvailable
+      state={locked ? { ...idle, phase: "preparing" } : idle}
+      onStart={start}
+      onTouchRecordingStart={start}
+      onHoldLock={lock}
+      onHoldRelease={send}
+      onHoldCancel={cancel}
+      onStop={locked ? stop : undefined}
+      onCancel={cancel}
+    />
+  );
+  try {
+    act(() => root.render(renderControl(false)));
+    act(() => {
+      gesture.callbacks?.onTouchesDown?.({ handlerTag: 12 });
+      vi.advanceTimersByTime(180);
+      gesture.callbacks?.onUpdate?.({ translationX: 0, translationY: -64 });
+    });
+    expect(lock).toHaveBeenCalledOnce();
+    act(() => root.render(renderControl(true)));
+    act(() => {
+      gesture.callbacks?.onTouchesUp?.();
+      gesture.callbacks?.onFinalize?.({ canceled: false });
+      // The original Pressable may emit a press after the control has become Stop.
+      container.querySelector("button")?.click();
+    });
+    expect(stop).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    // The next actual touch, even within the duplicate-press window, can stop.
+    act(() => {
+      gesture.callbacks?.onTouchesDown?.({ handlerTag: 12 });
+      gesture.callbacks?.onBegin?.();
+      gesture.callbacks?.onTouchesUp?.();
+      gesture.callbacks?.onFinalize?.({ canceled: false });
+      container.querySelector("button")?.click();
+    });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
   } finally {
     act(() => root.unmount());
     vi.useRealTimers();
@@ -295,7 +352,12 @@ it("keeps the microphone's own control in place for the stop-and-review tap", ()
     act(() => root.render(renderControl(true)));
     expect(container.querySelector("button")).toBe(mic);
     expect(mic?.getAttribute("aria-label")).toBe("Finish dictation");
-    act(() => mic?.click());
+    act(() => {
+      gesture.callbacks?.onTouchesDown?.({ handlerTag: 12 });
+      gesture.callbacks?.onTouchesUp?.();
+      gesture.callbacks?.onFinalize?.({ canceled: false });
+      mic?.click();
+    });
     expect(stop).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledOnce();
     expect(tapRelease).toHaveBeenCalledOnce();
