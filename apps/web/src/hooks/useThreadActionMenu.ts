@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
@@ -34,6 +34,7 @@ import {
 import { openSessionMode } from "../components/sessionMode/sessionModeNavigation";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { openContinuationContextReview, useContextReview } from "../continuationContextReviewStore";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { m } from "../i18n/messages";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
@@ -194,8 +195,9 @@ export function useThreadActionMenu(input: {
     };
     const isRegeneratingTitle = thread.titleRegeneration != null;
     const snoozePresets = resolveSnoozePresets(now, timestampFormat, threadRef.environmentId);
+    const canOperate = readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
     const items = buildThreadActionMenuItems({
-      canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
+      canOperate,
       canTriage: threadTriagePermitted(threadRef.environmentId),
       canFind: onFind !== undefined,
       canRename: onStartRename !== undefined,
@@ -273,6 +275,9 @@ export function useThreadActionMenu(input: {
         }
       };
       switch (action) {
+        case "review-project-updates":
+          openContinuationContextReview(scopedThreadKey(threadRef));
+          return;
         case "find":
           onFind?.(threadRef);
           return;
@@ -444,13 +449,21 @@ export function useThreadActionMenu(input: {
           return;
       }
     };
+    const placedItems = applyThreadMenuLayout(
+      items,
+      includeHiddenSlots && threadMenuLayout?.hidden.length
+        ? { order: threadMenuLayout.order, hidden: [] }
+        : threadMenuLayout,
+    );
+    const canReview =
+      canOperate && useContextReview.getState().requests[scopedThreadKey(threadRef)] !== undefined;
     return {
-      items: applyThreadMenuLayout(
-        items,
-        includeHiddenSlots && threadMenuLayout?.hidden.length
-          ? { order: threadMenuLayout.order, hidden: [] }
-          : threadMenuLayout,
-      ),
+      items: canReview
+        ? [
+            { id: "review-project-updates" as const, label: m(msg("Review project updates")) },
+            ...placedItems,
+          ]
+        : placedItems,
       run,
     };
   };

@@ -5,10 +5,16 @@ import {
   type ContextMenuItem,
   type ThreadMenuLayout,
 } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ThreadActionMenuId } from "../components/threadActionMenu.logic";
+import {
+  clearContinuationContextReview,
+  queueContinuationContextReview,
+  useContextReview,
+} from "../continuationContextReviewStore";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -193,6 +199,29 @@ it("follows the saved order while keeping hidden menu commands searchable", () =
 
   const searchable = menu.readMenu({ includeHiddenSlots: true })?.items.map((item) => item.id);
   expect(searchable?.slice(0, 2)).toEqual(["archive", "pin"]);
+});
+
+it("opens a pending project review only when chosen from that thread's menu", async () => {
+  state.granted.add("secondary");
+  const threadKey = scopedThreadKey(target);
+  const menu = createMenu();
+  const action = "review-project-updates";
+  const menuIds = () => menu.readMenu()?.items.map((item) => item.id);
+  expect(menuIds()).not.toContain(action);
+
+  queueContinuationContextReview(threadKey, {
+    review: { updates: ["Save this project decision."], destinations: [] },
+    lockedChoices: null,
+    save: vi.fn(),
+  });
+  expect(menuIds()).toContain(action);
+  expect(useContextReview.getState().openThreadKey).toBeNull();
+  await menu.readMenu()?.run(action);
+  expect(useContextReview.getState().openThreadKey).toBe(threadKey);
+
+  clearContinuationContextReview(threadKey);
+  expect(menuIds()).not.toContain(action);
+  expect(useContextReview.getState().openThreadKey).toBeNull();
 });
 
 describe("thread menu permissions", () => {

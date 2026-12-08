@@ -6,6 +6,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 
 export type ThreadActionMenuId =
   | "find"
+  | "review-project-updates"
   | "open-session-mode"
   | "new-thread-on-branch"
   | "continue-in-new-thread"
