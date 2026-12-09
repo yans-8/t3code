@@ -12,7 +12,7 @@ import {
   threadFolderTag,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../test/render";
 import { makeThreadFixture } from "../test-fixtures";
@@ -382,18 +382,21 @@ describe("sidebar personal folders", () => {
     const titleX = (row: typeof plainRow) =>
       row.element().querySelector("[data-sidebar-title]")!.getBoundingClientRect().x;
 
+    screen.container.style.inlineSize = "320px";
+    const shortcutTitleX = titleX(shortcut);
+    await userEvent.hover(shortcut);
+    await expect.element(page.getByText(/ · 8m$/)).toBeVisible();
+    expect(titleX(shortcut)).toBeCloseTo(shortcutTitleX);
+    await userEvent.unhover(shortcut);
+
     for (const width of [320, 224]) {
       screen.container.style.inlineSize = `${width}px`;
-      await expect.element(continuedRow.getByText("3m", { exact: true })).toBeVisible();
-      await expect.element(plainRow.getByText("34m", { exact: true })).toBeVisible();
+      await expect.element(continuedRow.getByText("3m", { exact: true })).not.toBeInTheDocument();
+      await expect.element(plainRow.getByText("34m", { exact: true })).not.toBeInTheDocument();
       const x = pinX(plainRow);
       expect(pinX(continuedRow)).toBeCloseTo(x);
       expect(pinX(laneRow)).toBeCloseTo(x);
       expect(pinX(shortcut)).toBeCloseTo(x);
-      expect(
-        shortcut.getByText("8m", { exact: true }).element().getBoundingClientRect().left -
-          shortcut.element().querySelector("[data-sidebar-title]")!.getBoundingClientRect().right,
-      ).toBeCloseTo(6);
       expect(titleX(continuedRow)).toBeCloseTo(titleX(plainRow));
       expect(titleX(laneRow)).toBeGreaterThan(titleX(plainRow));
 

@@ -478,7 +478,7 @@ it("keeps pinned cards to one line without the project label", async () => {
   );
 });
 
-it("distinguishes ordinary forks from continuations", async () => {
+it("distinguishes ordinary forks from continuations in thread details", async () => {
   const activeProject = project("lineage");
   const source = threadShell(activeProject.id, 0);
   const fork = threadShell(activeProject.id, 1);
@@ -511,14 +511,16 @@ it("distinguishes ordinary forks from continuations", async () => {
     </SidebarProvider>,
   );
 
-  for (const [title, accessibleTitle, icon] of [
-    [fork.title, "Forked thread: Thread 1", "git-fork"],
-    [continuation.title, "Continued thread: Thread 2", "forward"],
+  for (const [title, label, icon] of [
+    [fork.title, "Forked thread", "git-fork"],
+    [continuation.title, "Continued thread", "forward"],
   ] as const) {
-    const row = screen.getByRole("button", { name: new RegExp(accessibleTitle) });
+    const row = screen.getByRole("button", { name: new RegExp(`${label}: ${title}`) });
     await expect.element(row.getByText(title, { exact: true })).toBeVisible();
-    const marker = row.element().querySelector<SVGElement>(`svg.lucide-${icon}`);
-    await expect.element(marker).toBeVisible();
+    expect(row.element().querySelector(`svg.lucide-${icon}`)).toBeNull();
+    await userEvent.hover(row);
+    await expect.element(page.getByText(label, { exact: true })).toBeVisible();
+    await userEvent.unhover(row);
   }
   const sourceRow = screen.getByRole("button", { name: /^Thread 0/ });
   await expect.element(sourceRow).toBeVisible();
@@ -1258,14 +1260,14 @@ describe("sidebar thread card layout", () => {
       heights: [82, 82, 82, 82, 40],
     },
     {
-      // The time keeps a sparse card's last line, so that line never folds.
-      name: "time on the bottom line",
+      // On a sparse card the bottom line folds until it has a status to show.
+      name: "status on the bottom line",
       layout: {
         top: ["projectIcon", "projectName"],
         middle: ["title"],
         bottom: ["branch", "spacer", "time"],
       },
-      heights: [82, 82, 82, 82, 40],
+      heights: [64, 82, 82, 82, 40],
     },
     {
       // Under Fit, only the long title takes a second line; the hint stays at one line.
@@ -1543,9 +1545,16 @@ describe("sidebar thread card layout", () => {
       expect(showsEnvironment, `${state}: environment shown`).toBe(false);
       const title = screen.getByText(thread(state).title, { exact: true }).first().element();
       expect(title.getBoundingClientRect().width, state).toBeGreaterThan(0);
-      // Hover swaps the status label for the row's controls.
+      // The status and hover controls share the available space.
       await userEvent.hover(card);
       expect(overflowingParts(card), `${state} hovered`).toEqual([]);
+      if (state === "working") {
+        expect(
+          card.querySelector("svg[class*='visible-animate-spin']")?.checkVisibility({
+            opacityProperty: true,
+          }),
+        ).toBe(true);
+      }
     }
   });
 

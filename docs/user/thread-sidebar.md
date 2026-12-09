@@ -34,7 +34,7 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 ## Sidebar layout and organization
 
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
-- **Machine names** (web/desktop): A thread row names its machine only when that machine is not connected, or when another thread with the same project and title runs on a different machine. Hover a row to see its machine, branch, and worktree.
+- **Thread details** (web/desktop): Hover a thread row or focus it with the keyboard to see its activity time, whether it was continued or forked, and its machine, branch, and worktree. The row itself names its machine only if the machine is disconnected or another thread with the same project and title runs on a different machine.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
