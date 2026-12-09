@@ -125,7 +125,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate, UIContextMenuIntera
     dispatch: EventDispatcher? = nil
   ) -> [UIMenuElement] {
     let dispatch = dispatch ?? onComposeMenuAction
-    entries.compactMap { entry in
+    return entries.compactMap { entry -> UIMenuElement? in
       guard let id = entry["id"] as? String, let title = entry["title"] as? String else { return nil }
       let image = (entry["image"] as? String).flatMap { UIImage(systemName: $0) }
       if let children = entry["subactions"] as? [[String: Any]], !children.isEmpty {
