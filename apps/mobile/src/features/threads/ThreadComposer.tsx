@@ -137,7 +137,6 @@ import {
   ComposerDictationError,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
-  ComposerLiveVoiceStartAction,
   ComposerDictationStatus,
   ComposerDictationToolbar,
   useDictationAccessibilityFocus,
@@ -877,7 +876,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     }
     return (await sendVoiceDraft(composerDraftKey, draft)) ? "sent" : "failed";
   };
-  // Live voice beside the dictation microphone, where the host can run it; its pill ends it.
+  // Live voice from the + menu, where the host can run it; its pill ends it.
   const liveVoiceAvailable =
     PERSONAL_SHELL &&
     !props.isDraft &&
@@ -1082,7 +1081,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
-    <View className={compactEditor.isExpanded && !needsTextRow ? "min-w-0 shrink" : "shrink-0"}>
+    <View
+      className={
+        compactEditor.isExpanded && !needsTextRow && !PERSONAL_SHELL ? "min-w-0 shrink" : "shrink-0"
+      }
+    >
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
         modelOption={currentModelOption}
@@ -1092,6 +1095,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded || needsTextRow}
+        compact={PERSONAL_SHELL}
         speedDisabled={!props.canOperateThread || isSubmissionLocked || modelUnavailable}
         holdPresets={
           !props.canOperateThread || isSubmissionLocked
@@ -1148,14 +1152,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const voicePrimary =
     PERSONAL_SHELL && voiceInput.isAvailable && !hasContent && queuedEdit === null;
 
-  const stopControl = showInlineStop ? (
-    <ComposerActionButton
-      accessibilityLabel={gt`Stop run`}
-      icon="stop.fill"
-      disabled={!props.canOperateThread}
-      onPress={props.onStopThread}
-    />
-  ) : null;
+  // Personal: Send and Stop share one slot; typing during a run shows Send (queue or steer).
+  const showPrimaryStop = showStopAction || (showInlineStop && !hasContent);
 
   const compactBeforeSend =
     props.compactBeforeSend && !showResumeAction && queuedEdit === null
@@ -1389,6 +1387,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   }
                   onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
                   onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
+                  {...(showLiveVoiceButton ? { onStartLiveVoice: liveVoice.start } : {})}
                 />
               )}
               {/* The editor expands when its text outgrows the space left by the controls. */}
@@ -1603,23 +1602,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 >
                   {!(PERSONAL_SHELL && isVoiceInputPresented) && (
                     <Animated.View
-                      key={compactEditor.isExpanded ? "expanded" : "compact"}
+                      // Personal: the model, mic and send stay put while the editor grows.
+                      key={
+                        PERSONAL_SHELL
+                          ? "controls"
+                          : compactEditor.isExpanded
+                            ? "expanded"
+                            : "compact"
+                      }
                       className="min-w-0 shrink flex-row items-center"
                       entering={compactEditor.toolbarControlsEntering}
                     >
                       {compactControl}
+                      {/* Comes and goes with the draft, so it sits left of the fixed controls. */}
+                      {PERSONAL_SHELL ? props.sendAccessory : null}
                       {modelControl}
                     </Animated.View>
                   )}
-                  {!(PERSONAL_SHELL && isVoiceInputPresented) && props.sendAccessory}
-                  {showLiveVoiceButton && !isVoiceInputPresented ? (
-                    <ComposerLiveVoiceStartAction
-                      size={usesLargeControls ? "large" : "regular"}
-                      disabled={isSubmissionLocked}
-                      onStart={liveVoice.start}
-                    />
-                  ) : null}
-                  {!(PERSONAL_SHELL && isVoiceInputPresented) && stopControl}
+                  {!PERSONAL_SHELL && props.sendAccessory}
                   <ComposerDictationStartAction
                     size={usesLargeControls ? "large" : "regular"}
                     ref={dictationStartRef}
@@ -1715,10 +1715,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         void finishAndSendVoice();
                       }}
                     />
-                  ) : showStopAction ? (
+                  ) : showPrimaryStop ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Stop agent`}
+                      accessibilityLabel={PERSONAL_SHELL ? gt`Stop run` : gt`Stop agent`}
                       icon="stop.fill"
                       variant="danger"
                       disabled={!props.canOperateThread}
@@ -1801,7 +1801,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       keepAsDraft={PERSONAL_SHELL}
                       onCancel={voiceInput.cancel}
                     />
-                    {stopControl}
                     {showsDictationSendSlot ? (
                       <ComposerActionButton
                         size={usesLargeControls ? "large" : "regular"}

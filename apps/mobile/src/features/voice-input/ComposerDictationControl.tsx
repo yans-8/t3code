@@ -639,30 +639,6 @@ function clearHoldGestureTimer(session: HoldGestureSession): void {
   }
 }
 
-/**
- * Starts live voice, beside the dictation microphone: the composer's way in, matching the Mac
- * composer's live voice button. While a session runs, its pill above the composer ends it.
- */
-export function ComposerLiveVoiceStartAction(props: {
-  readonly size?: "regular" | "large";
-  readonly disabled?: boolean;
-  readonly onStart: () => void;
-}) {
-  const gt = useGT();
-  return (
-    <VoiceActionButton
-      size={props.size}
-      accessibilityLabel={gt`Start live voice`}
-      disabled={props.disabled}
-      icon="dot.radiowaves.left.and.right"
-      onPress={() => {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        props.onStart();
-      }}
-    />
-  );
-}
-
 export function ComposerDictationStartAction({
   ref,
   ...props

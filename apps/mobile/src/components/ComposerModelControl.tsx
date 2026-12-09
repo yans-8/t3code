@@ -17,6 +17,7 @@ import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
 import { composerModelDescriptors, composerSpeed, withComposerSpeed } from "../lib/composerSpeed";
 import { Menu } from "./ui/Menu";
 import { AppText as Text } from "./ui/AppText";
+import { SymbolView } from "./ui/AppSymbol";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
 
@@ -30,6 +31,11 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  /**
+   * One icon button: no chevron, and speed moves from its own bolt button into the hold menu
+   * (and the model sheet); a small bolt on the icon shows when Fast is on.
+   */
+  readonly compact?: boolean;
   readonly speedDisabled: boolean;
   readonly onSpeedChange: (options: ReadonlyArray<ProviderOptionSelection>) => void;
   /** Whole picks (model and reasoning together) listed when the button is held. */
@@ -82,18 +88,59 @@ export function ComposerModelControl(props: {
         state: preset.selected ? "on" : "off",
       }))
     : [];
+  const speedAlternate = speed?.choices.find((choice) => choice.id !== speed.current.id);
+  const fastOn = speed?.current.kind === "fast";
+  const speedAction: MenuAction | null =
+    props.compact && speed && speedAlternate
+      ? {
+          id: SPEED_ACTION_ID,
+          title: gt`Fast mode`,
+          image: "bolt",
+          state: fastOn ? "on" : "off",
+          ...(props.speedDisabled ? { attributes: { disabled: true } } : {}),
+        }
+      : null;
+  const menuActions = speedAction ? [speedAction, ...holdActions] : holdActions;
   const onHoldAction = (id: string) => {
+    if (id === SPEED_ACTION_ID) {
+      if (speed && speedAlternate && !props.speedDisabled) {
+        props.onSpeedChange(withComposerSpeed(props.selection, speed.id, speedAlternate.id));
+      }
+      return;
+    }
     const preset = holdPresets.find((candidate) => candidate.id === id);
     if (preset) props.onHoldSelectPreset?.(preset);
   };
-  const speedControl = speed ? (
-    <ComposerSpeedControl
-      speed={speed}
-      disabled={props.speedDisabled}
-      size={props.size}
-      onChange={(value) => props.onSpeedChange(withComposerSpeed(props.selection, speed.id, value))}
-    />
-  ) : null;
+  const speedControl =
+    speed && !props.compact ? (
+      <ComposerSpeedControl
+        speed={speed}
+        disabled={props.speedDisabled}
+        size={props.size}
+        onChange={(value) =>
+          props.onSpeedChange(withComposerSpeed(props.selection, speed.id, value))
+        }
+      />
+    ) : null;
+  const providerIcon = (size: number) =>
+    badge?.showBadge ? (
+      <ProviderInstanceIcon
+        iconUrl={props.modelOption?.providerIconUrl}
+        provider={props.modelOption?.providerDriver}
+        displayName={badge.displayName}
+        accentColor={badge.accentColor}
+        badgeText={badge.badgeText}
+        showBadge
+        surfaceColor={props.surfaceColor}
+        size={size}
+      />
+    ) : (
+      <ProviderIcon
+        iconUrl={props.modelOption?.providerIconUrl}
+        provider={props.modelOption?.providerDriver}
+        size={size}
+      />
+    );
   const modelButton = (
     <ComposerInlineControl
       accessibilityLabel={[
@@ -101,6 +148,7 @@ export function ComposerModelControl(props: {
         label,
         badge?.showBadge ? badge.displayName : null,
         traitSummary(modelDescriptors.filter(isReasoningControl)),
+        props.compact && fastOn ? gt`Fast mode on` : null,
       ]
         .filter(Boolean)
         .join(", ")}
@@ -108,28 +156,29 @@ export function ComposerModelControl(props: {
       disabled={props.disabled}
       emphasized
       renderIcon={(size) =>
-        badge?.showBadge ? (
-          <ProviderInstanceIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            displayName={badge.displayName}
-            accentColor={badge.accentColor}
-            badgeText={badge.badgeText}
-            showBadge
-            surfaceColor={props.surfaceColor}
-            size={size}
-          />
+        props.compact && fastOn ? (
+          <View style={{ width: size, height: size }}>
+            {providerIcon(size)}
+            <View
+              className="absolute -right-1.5 -top-1.5 rounded-full p-px"
+              style={{ backgroundColor: props.surfaceColor }}
+            >
+              <SymbolView
+                name={{ ios: "bolt.fill", android: "bolt" }}
+                size={Math.round(size * 0.5)}
+                tintColorClassName="accent-fast-speed"
+                type="monochrome"
+              />
+            </View>
+          </View>
         ) : (
-          <ProviderIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            size={size}
-          />
+          providerIcon(size)
         )
       }
       label={providerNameLabel ?? shortLabel}
       labelEllipsizeMode={providerNameLabel ? "middle" : undefined}
-      iconOnly={props.iconOnly}
+      iconOnly={props.compact || props.iconOnly}
+      showChevron={props.compact ? false : undefined}
       suffixWidth={providerNameLabel ? 96 : undefined}
       suffix={
         providerNameLabel ? (
@@ -162,10 +211,10 @@ export function ComposerModelControl(props: {
     />
   );
   const heldModelButton =
-    holdActions.length > 0 ? (
+    menuActions.length > 0 ? (
       <Menu
         title={gt`Presets`}
-        actions={holdActions}
+        actions={menuActions}
         shouldOpenOnLongPress
         onPressAction={({ nativeEvent }) => onHoldAction(nativeEvent.event)}
       >
@@ -176,11 +225,15 @@ export function ComposerModelControl(props: {
     );
   return (
     <View className="min-w-0 shrink flex-row items-center">
-      <View className={props.iconOnly ? "shrink-0" : "min-w-0 shrink"}>{heldModelButton}</View>
+      <View className={props.compact || props.iconOnly ? "shrink-0" : "min-w-0 shrink"}>
+        {heldModelButton}
+      </View>
       {speedControl}
     </View>
   );
 }
+
+const SPEED_ACTION_ID = "composer-speed-toggle";
 
 function ComposerSpeedControl(props: {
   readonly speed: NonNullable<ReturnType<typeof composerSpeed>>;
