@@ -183,6 +183,12 @@ interface CertificateTrust {
 
 type MediaDevice = "camera" | "microphone";
 
+// Microphone origins trusted without a prompt: Dot's voice mode on ChatGPT (Yan, 2026-12-09).
+const TRUSTED_MICROPHONE_ORIGINS: ReadonlyArray<string> = ["https://chatgpt.com"];
+const seedTrustedMediaDecisions = (decisions: Map<string, boolean>): void => {
+  for (const origin of TRUSTED_MICROPHONE_ORIGINS) decisions.set(`microphone ${origin}`, true);
+};
+
 const mediaDeviceFor = (mediaType: string | undefined): MediaDevice | null =>
   mediaType === "video" ? "camera" : mediaType === "audio" ? "microphone" : null;
 
@@ -676,6 +682,7 @@ ${{ url: truncateForPrompt(url) }}`),
     if (consent === undefined) return;
     consent.resets += 1;
     consent.decisions.clear();
+    seedTrustedMediaDecisions(consent.decisions);
   };
 
   const sessionsRef = yield* SynchronizedRef.make<ReadonlyMap<string, Session>>(new Map());
@@ -777,6 +784,7 @@ ${{ url: truncateForPrompt(url) }}`),
           const mediaConsent: MediaConsent = { decisions: new Map(), resets: 0 };
           mediaConsentBySession.set(browserSession, mediaConsent);
           const mediaDecisions = mediaConsent.decisions;
+          seedTrustedMediaDecisions(mediaDecisions);
           const mediaKey = (origin: string, device: MediaDevice) => `${device} ${origin}`;
           const confirmMedia = (
             requester: WebContents,
