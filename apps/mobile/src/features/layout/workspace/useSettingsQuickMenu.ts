@@ -24,6 +24,8 @@ export function preferredMicrophone(
  */
 export function useSettingsQuickMenu(): {
   readonly menu: string;
+  readonly microphone: "builtIn" | "bluetooth";
+  readonly warm: boolean;
   readonly select: (id: string) => void;
 } {
   const gt = useGT();
@@ -85,5 +87,5 @@ export function useSettingsQuickMenu(): {
       openSettings(rootNavigationRef, "SettingsVoice");
     }
   };
-  return { menu, select };
+  return { menu, microphone: current, warm, select };
 }

@@ -40,8 +40,10 @@ import {
 } from "../../../native/v5-workspace-context";
 import type { NativeLayoutMetrics } from "../../../lib/reserved-regions";
 import { useCompactWorkspaceTabs, useSystemWorkspaceTabBar } from "./useSystemWorkspaceTabBar";
+import { DuoTabRail } from "./DuoTabRail";
+import { isDuoDevice } from "../../../lib/device-type";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
-import { useDeviceType } from "../../../native/native-layout-metrics";
+import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
@@ -310,6 +312,9 @@ export function WorkspaceNativeTabs(props: {
   const selectTab = useSelectWorkspaceTab();
   const systemTabBar = useSystemWorkspaceTabBar();
   const deviceType = useDeviceType();
+  const verticalBarEdge = useNativeLayoutMetrics()?.verticalBarEdge ?? "none";
+  // iOS's vertical bar gives no press, slide or long-press hooks, so the Duo draws its own rail.
+  const duoRail = systemTabBar && isDuoDevice(deviceType) && verticalBarEdge !== "none";
   const compactTabs = useCompactWorkspaceTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
@@ -382,7 +387,7 @@ export function WorkspaceNativeTabs(props: {
       <WorkspaceColumnMetricsContext value={sharedColumnMetrics}>
         <Tabs.Host
           navStateRequest={request}
-          tabBarHidden={props.hidden || !systemTabBar}
+          tabBarHidden={props.hidden || !systemTabBar || duoRail}
           ios={{
             tabBarControllerMode: "tabBar",
             tabBarMinimizeBehavior: "never",
@@ -482,6 +487,13 @@ export function WorkspaceNativeTabs(props: {
           })}
         </Tabs.Host>
       </WorkspaceColumnMetricsContext>
+      {duoRail && !props.hidden ? (
+        <DuoTabRail
+          tabs={primaryTabs}
+          selected={workspace.settingsOpen ? "settings" : selectedTab}
+          edge={verticalBarEdge === "left" ? "left" : "right"}
+        />
+      ) : null}
       {(deviceType === "pad" ||
         compactTabs ||
         (layout.variant === "medium" &&

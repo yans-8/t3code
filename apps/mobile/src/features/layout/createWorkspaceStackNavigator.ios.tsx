@@ -542,7 +542,11 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
     // Identify the real visible route under the stable envelope key, or useIsFocused closes media viewers.
     route: visibleRoute,
     // iOS takes the status bar style from this envelope screen, not from the screens inside the tabs.
-    options: { headerShown: false, statusBarStyle: primaryDescriptor.options.statusBarStyle },
+    options: {
+      headerShown: false,
+      statusBarStyle: primaryDescriptor.options.statusBarStyle,
+      statusBarHidden: primaryDescriptor.options.statusBarHidden,
+    },
     render: () => (
       <WorkspaceNativeTabs
         hasDetail={projection.detail.length > 0}
