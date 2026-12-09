@@ -57,6 +57,8 @@ import {
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
+import { withNativeGlassHeaderItem } from "../native-glass-header-items";
+import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
 import { NeedsYouScreen } from "../../personal/NeedsYouScreen";
 import { SessionRouteScreen } from "../../personal/session/SessionRouteScreen";
@@ -224,6 +226,10 @@ function WorkspaceRootContent() {
     bottomClearance: bottomClearance + (hasDockSearch ? WORKSPACE_PHONE_SEARCH_CLEARANCE : 0),
   };
   const sectionCompose = useSectionHeaderCompose();
+  // Without a sidebar or a system tab bar (portrait iPad and Duo, iPhone) the personal dock has
+  // no Settings tab, so Settings sits at the top of the screen instead.
+  const selectTab = useSelectWorkspaceTab();
+  const headerSettings = PERSONAL_SHELL && !layout.usesSplitView && !systemTabBar && !settingsOpen;
   const usageComposeButton =
     sectionCompose !== null ? (
       <Toolbar.Button
@@ -246,6 +252,7 @@ function WorkspaceRootContent() {
             sidebarNavigation,
             enabled.length,
             showSectionConnectionTitle,
+            headerSettings,
           ]}
           options={{
             title: settingsOpen
@@ -262,7 +269,19 @@ function WorkspaceRootContent() {
             ...(enabled.length === 0
               ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
               : {}),
-            unstable_headerLeftItems: () => [],
+            unstable_headerLeftItems: () =>
+              headerSettings
+                ? [
+                    withNativeGlassHeaderItem({
+                      type: "button" as const,
+                      identifier: "workspace-settings",
+                      label: gt`Settings`,
+                      accessibilityLabel: gt`Settings`,
+                      icon: { type: "sfSymbol" as const, name: "gearshape" },
+                      onPress: () => selectTab("settings"),
+                    }),
+                  ]
+                : [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
             // so the sidebar keeps the brand. Single-page personal tabs surface connection issues.
             headerTitle:
