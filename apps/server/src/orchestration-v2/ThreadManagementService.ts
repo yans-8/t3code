@@ -548,6 +548,16 @@ export interface ThreadManagementServiceShape {
     { readonly sequence: number } | { readonly settlesWhenTurnEnds: true },
     Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
   >;
+  /** An agent archiving its own running thread waits for that run to end, so the archive does not
+   * stop the provider mid-turn. A new run before then keeps the thread. */
+  readonly archiveThread: (input: {
+    readonly threadId: ThreadId;
+    readonly commandId: CommandId;
+    readonly byOwnAgent: boolean;
+  }) => Effect.Effect<
+    { readonly sequence: number } | { readonly archivesWhenTurnEnds: true },
+    Orchestrator.OrchestratorV2Error | ThreadManagementProviderInstanceDisabledError
+  >;
   /**
    * Forks the thread's latest stable point into a new thread that starts a fresh provider session
    * from a history summary. Archives the source after saving project context.
@@ -1604,6 +1614,42 @@ const make = Effect.gen(function* () {
     }
     const result = yield* dispatch({
       type: "thread.settle",
+      commandId: input.commandId,
+      threadId: input.threadId,
+    });
+    return { sequence: result.sequence };
+  });
+
+  const archiveThread: ThreadManagementServiceShape["archiveThread"] = Effect.fn(
+    "orchestrationV2.threadManagement.archiveThread",
+  )(function* (input) {
+    const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
+    if (shell != null && shell.activeRunId !== null) {
+      const runId = shell.activeRunId;
+      yield* waitForThread({
+        projectId: shell.projectId,
+        threadId: shell.id,
+        runId,
+        timeoutMs: SETTLE_AFTER_RUN_WAIT_MS,
+      }).pipe(
+        Effect.flatMap(({ run }) =>
+          run?.status === "completed"
+            ? dispatch({
+                type: "thread.archive",
+                commandId: input.commandId,
+                threadId: input.threadId,
+                // A message sent after the request starts a newer run and keeps the thread.
+                expectedLatestRunId: runId,
+              })
+            : Effect.void,
+        ),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkIn(layerScope),
+      );
+      return { archivesWhenTurnEnds: true } as const;
+    }
+    const result = yield* dispatch({
+      type: "thread.archive",
       commandId: input.commandId,
       threadId: input.threadId,
     });
@@ -2747,6 +2793,7 @@ const make = Effect.gen(function* () {
     waitForThread,
     settleAfterRun,
     settleThread,
+    archiveThread,
     continueInNewThread,
     interruptThread,
     stopDelegatedTasks,
