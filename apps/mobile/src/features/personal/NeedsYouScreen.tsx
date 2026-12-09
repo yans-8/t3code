@@ -39,6 +39,7 @@ import { workspaceConnectionStatusPresentation } from "../home/workspace-connect
 import { NeedsYouAllClear } from "./NeedsYouAllClear";
 import { NeedsYouList } from "./NeedsYouList";
 import { NeedsYouUsageResets } from "./NeedsYouUsageResets";
+import { StillWorkingSection } from "./StillWorkingSection";
 import {
   bumpNeedsYouSnoozeClock,
   needsYouQueueAtom,
@@ -206,14 +207,14 @@ export function NeedsYouScreen() {
     : environments.filter((host) => host.isEnabled);
   const availability =
     showStatus && statusHosts.length > 0 ? (
-      <View className="px-5">
+      <View className="px-5 pt-4">
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: showHosts }}
-          className="min-h-11 flex-row items-center justify-between gap-2"
+          className="min-h-11 flex-row items-center justify-center gap-1.5"
           onPress={() => setShowHosts((open) => !open)}
         >
-          <Text className="min-w-0 shrink text-sm font-t3-semibold text-foreground-muted">
+          <Text className="min-w-0 shrink text-xs text-foreground-muted">
             {workspaceConnectionStatusPresentation(workspaceState, m)?.label ??
               (pendingHosts.length
                 ? gt`${plural({ count: pendingHosts.length }, { one: part`${{ count: pendingHosts.length }} environment disconnected`, other: part`${{ count: pendingHosts.length }} environments disconnected` })}`
@@ -221,7 +222,7 @@ export function NeedsYouScreen() {
           </Text>
           <SymbolView
             name={showHosts ? "chevron.up" : "chevron.down"}
-            size={14}
+            size={10}
             tintColorClassName="accent-icon-muted"
           />
         </Pressable>
@@ -244,6 +245,11 @@ export function NeedsYouScreen() {
                 onPress={() => openSettings(navigation, "SettingsClientStorage")}
               />
             ) : null}
+            <OfflineDrafts hosts={statusHosts} visible={visible} />
+            <Button
+              label={gt`Open saved threads and drafts`}
+              onPress={() => workspace?.dispatch({ type: "select", tab: "threads" })}
+            />
           </View>
         ) : null}
       </View>
@@ -297,21 +303,11 @@ export function NeedsYouScreen() {
             }
           }}
         >
-          {availability}
           <NeedsYouUsageResets visible={visible} />
           <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} visible={visible} />
-          {showStatus && statusHosts.length > 0 ? (
-            <>
-              <OfflineDrafts hosts={statusHosts} visible={visible} />
-              <View className="px-5 py-2">
-                <Button
-                  label={gt`Open saved threads and drafts`}
-                  onPress={() => workspace?.dispatch({ type: "select", tab: "threads" })}
-                />
-              </View>
-            </>
-          ) : null}
           {queue.length === 0 ? emptyContent : null}
+          <StillWorkingSection visible={visible} />
+          {availability}
         </View>
       </ScreenScrollView>
       <ThreadUndoNotice

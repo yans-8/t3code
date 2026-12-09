@@ -238,11 +238,15 @@ export function NeedsYouList(props: {
   );
   return (
     <View>
-      {decisions.length + blocking.length > 0
-        ? heading(gt`Waiting on you`, decisions.length + blocking.length)
+      {decisions.length + blocking.length + completions.length > 0
+        ? heading(gt`Needs you`, decisions.length + blocking.length + completions.length)
         : null}
       {decisions.map(renderMail)}
       {renderGroup(blocking)}
+      {blocking.length > 0 && completions.length > 0 ? (
+        <View className="ml-5 border-b border-border-subtle" />
+      ) : null}
+      {renderGroup(completions)}
       {oldest && !props.compact ? (
         <Pressable
           accessibilityRole="button"
@@ -254,8 +258,6 @@ export function NeedsYouList(props: {
       ) : null}
       {pending.length > 0 ? heading(gt`Awaiting confirmation`, pending.length) : null}
       {pending.map(renderMail)}
-      {completions.length > 0 ? heading(gt`Finished runs`, completions.length) : null}
-      {renderGroup(completions)}
       {reveal}
       {sheet}
     </View>

@@ -194,6 +194,41 @@ export function listNeedsYouThreads(
   return orderNeedsYouQueue(entries);
 }
 
+/** A thread that is still running and not waiting on the user. */
+export interface StillWorkingEntry {
+  readonly key: string;
+  readonly ref: ScopedThreadRef;
+  /** When the current work started: the latest user message, else the last update. */
+  readonly sinceMs: number;
+}
+
+/**
+ * Listed threads whose run is still active and that are not already in Needs you, newest first.
+ * Archived, snoozed and nested threads are left out, as in Needs you.
+ */
+export function listStillWorkingThreads(
+  activeThreads: ReadonlyArray<EnvironmentThreadShell>,
+  delegatedUnderParent: ReadonlySet<string>,
+  needsYouKeys: ReadonlySet<string>,
+  now: string,
+): StillWorkingEntry[] {
+  const entries: StillWorkingEntry[] = [];
+  for (const thread of activeThreads) {
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    if (thread.archivedAt !== null || isShownUnderParent(ref, thread.lineage, delegatedUnderParent))
+      continue;
+    if (effectiveSnoozed(thread, { now })) continue;
+    const key = scopedThreadKey(ref);
+    if (needsYouKeys.has(key)) continue;
+    entries.push({
+      key,
+      ref,
+      sinceMs: firstValidTimestampMs(thread.latestUserMessageAt, thread.updatedAt),
+    });
+  }
+  return entries.sort((a, b) => b.sinceMs - a.sinceMs);
+}
+
 /** Earliest future `snoozedUntil` timestamp in epoch ms across active threads, or null. */
 export function nextNeedsYouSnoozeWakeMs(
   threads: ReadonlyArray<

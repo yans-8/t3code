@@ -6,6 +6,7 @@ import {
   createNextNeedsYouSession,
   formatNeedsYouBadge,
   listNeedsYouThreads,
+  listStillWorkingThreads,
   nextNeedsYouSnoozeWakeMs,
   resolveNeedsYouReason,
   needsYouSinceMs,
@@ -244,6 +245,37 @@ describe("listNeedsYouThreads", () => {
         new Map(),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("listStillWorkingThreads", () => {
+  const thread = (id: string, overrides: object = {}) =>
+    ({
+      environmentId: "env",
+      id,
+      archivedAt: null,
+      snoozedUntil: null,
+      lineage: { parentThreadId: null, relationshipToParent: null },
+      latestUserMessageAt: null,
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      ...overrides,
+    }) as unknown as Parameters<typeof listStillWorkingThreads>[0][number];
+  const now = "2026-01-03T00:00:00.000Z";
+
+  it("lists running threads newest first, leaving out Needs you, archived and snoozed", () => {
+    const entries = listStillWorkingThreads(
+      [
+        thread("older", { latestUserMessageAt: "2026-01-02T01:00:00.000Z" }),
+        thread("newer", { latestUserMessageAt: "2026-01-02T09:00:00.000Z" }),
+        thread("waiting"),
+        thread("archived", { archivedAt: now }),
+        thread("snoozed", { snoozedUntil: "2026-02-01T00:00:00.000Z" }),
+      ],
+      new Set(),
+      new Set(["env:waiting"]),
+      now,
+    );
+    expect(entries.map((entry) => entry.key)).toEqual(["env:newer", "env:older"]);
   });
 });
 
