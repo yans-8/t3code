@@ -4,6 +4,8 @@ import { readWorkflowEvidenceHref } from "../../lib/workflowEvidenceLink";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { LinkPreviewCard, ReplyLinkCard } from "./personal/LinkPreviewCard";
+import { ReplyFilesChangedCard, ReplyImageStrip } from "./personal/ReplyCards";
+import { replyImagePaths } from "@t3tools/client-runtime/personal/reply-cards";
 import { linkCardUrls, splitMarkdownLinkCards } from "../../lib/markdownLinkCards";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -2749,12 +2751,7 @@ function renderFeedEntry(
           ) : null}
           {hasBubble ? (
             <View
-              className={cn(
-                "min-w-0",
-                promptPanel
-                  ? "w-full rounded-[14px] border border-border-subtle border-s-[2px] border-s-focus/55"
-                  : "rounded-[20px]",
-              )}
+              className={cn("min-w-0", promptPanel ? "w-full rounded-[14px]" : "rounded-[20px]")}
               style={{
                 backgroundColor: userBubbleColor,
                 maxWidth: promptPanel
@@ -3046,12 +3043,31 @@ function renderFeedEntry(
             />
           </MarkdownImageAvailableWidthContext>
         ) : null}
+        {PERSONAL_SHELL && !message.streaming ? (
+          <ReplyImageStrip
+            paths={replyImagePaths(renderedText)}
+            renderThumbnail={(path) =>
+              props.renderMarkdownImage({
+                href: viewedImageMarkdownSource(path),
+                alt: path.slice(path.lastIndexOf("/") + 1),
+                title: null,
+              })
+            }
+          />
+        ) : null}
         <MessageAttachmentList
           attachments={attachments}
           environmentId={props.environmentId}
           onPressPreview={props.onPressPreview}
           onPlaybackStart={props.onPlaybackStart}
         />
+        {PERSONAL_SHELL && showAssistantMeta && message.runId ? (
+          <ReplyFilesChangedCard
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            runId={message.runId}
+          />
+        ) : null}
         {PERSONAL_SHELL && showAssistantMeta && message.projectedItem ? (
           <ThreadAnswerButtons
             environmentId={props.environmentId}

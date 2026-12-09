@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { taskProgress } from "@t3tools/client-runtime/personal/reply-cards";
 import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -25,34 +26,40 @@ export function ThreadTaskProgress({
     return latest?.kind === "todo_list" ? latest.steps : null;
   });
   const [expanded, setExpanded] = useState(false);
-  if (!steps?.length) return null;
-  const done = steps.filter((step) => step.status === "completed").length;
-  const current =
-    steps.find((step) => step.status === "running") ??
-    steps.find((step) => step.status === "pending");
+  const progress = steps ? taskProgress(steps) : null;
+  if (!steps || !progress) return null;
+  const { done, total, current } = progress;
   return (
-    <View className="rounded-xl bg-card px-3 py-1">
+    <View className="rounded-2xl border border-border bg-card px-3 py-1">
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded }}
+        accessibilityLabel={gt`Tasks, ${{ done }} of ${{ total }} done`}
         onPress={() => setExpanded(!expanded)}
-        className="min-h-11 flex-row items-center gap-2"
+        className="min-h-11 justify-center gap-1.5 py-1.5"
       >
-        <SymbolView
-          name="checkmark.circle"
-          size={16}
-          tintColorClassName="accent-foreground-muted"
-        />
-        <AppText className="min-w-0 flex-1 text-sm text-foreground" numberOfLines={1}>
-          {current
-            ? gt`Tasks ${{ done }}/${{ total: steps.length }} · ${{ current: current.text }}`
-            : gt`Tasks ${{ done }}/${{ total: steps.length }}`}
-        </AppText>
-        <SymbolView
-          name={expanded ? "chevron.up" : "chevron.down"}
-          size={14}
-          tintColorClassName="accent-foreground-muted"
-        />
+        <View className="flex-row items-center gap-2">
+          <AppText
+            className="min-w-0 flex-1 font-t3-medium text-sm text-foreground"
+            numberOfLines={1}
+          >
+            {current ?? gt`All tasks done`}
+          </AppText>
+          <AppText className="text-xs tabular-nums text-foreground-muted">
+            {gt`${{ done }} of ${{ total }}`}
+          </AppText>
+          <SymbolView
+            name={expanded ? "chevron.up" : "chevron.down"}
+            size={12}
+            tintColorClassName="accent-foreground-muted"
+          />
+        </View>
+        <View accessible={false} className="h-1.5 overflow-hidden rounded-full bg-subtle">
+          <View
+            className="h-full rounded-full bg-primary"
+            style={{ width: `${Math.round((done / total) * 100)}%` }}
+          />
+        </View>
       </Pressable>
       {expanded ? (
         <ScrollView

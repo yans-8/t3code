@@ -3,7 +3,8 @@ import type {
   LinkCardService,
 } from "@t3tools/client-runtime/personal/link-cards";
 import type { LinkPreviewEntry } from "@t3tools/client-runtime/personal/link-preview";
-import type { PublicLinkCard } from "@t3tools/contracts";
+import type { PublicLinkCard, PullRequestSummary } from "@t3tools/contracts";
+import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
 import { Platform, Pressable, Share, View } from "react-native";
@@ -14,6 +15,7 @@ import * as Haptics from "../../../lib/appHaptics";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import { cn } from "../../../lib/cn";
 import { tryOpenWebLink } from "../../../lib/openExternalUrl";
+import { useKnownPullRequestSummary } from "../../../state/use-thread-pr";
 
 export function LinkPreviewCard(props: {
   readonly entry: LinkPreviewEntry | PublicLinkCard;
@@ -113,7 +115,7 @@ const LINK_CARD_TILES: Record<
 };
 
 /** The card's soft lift, matching the Needs you cards. */
-const REPLY_LINK_CARD_SHADOW = {
+export const REPLY_LINK_CARD_SHADOW = {
   shadowColor: "#14171B",
   shadowOpacity: 0.06,
   shadowRadius: 6,
@@ -160,13 +162,76 @@ function useLinkCardText(card: LinkCardDescription) {
   }
 }
 
+/**
+ * What the app already knows about a linked pull request: state, checks, review and size. Only
+ * facts a stored summary holds; nothing here asks the host.
+ */
+function PullRequestFacts(props: { readonly summary: PullRequestSummary }) {
+  const gt = useGT();
+  const { summary } = props;
+  const state =
+    summary.state === "merged"
+      ? { label: gt`Merged`, className: "text-adaptive-violet-700-300" }
+      : summary.state === "closed"
+        ? { label: gt`Closed`, className: "text-adaptive-rose-700-300" }
+        : summary.isDraft
+          ? { label: gt`Draft`, className: "text-foreground-muted" }
+          : { label: gt`Open`, className: "text-adaptive-emerald-700-300" };
+  const checks =
+    summary.state !== "open" || !summary.checksState
+      ? null
+      : summary.checksState === "passing"
+        ? { label: gt`Checks passed`, className: "text-adaptive-emerald-700-300" }
+        : summary.checksState === "failing"
+          ? { label: gt`Checks failing`, className: "text-adaptive-rose-700-300" }
+          : { label: gt`Checks running`, className: "text-foreground-muted" };
+  const review =
+    summary.state !== "open"
+      ? null
+      : summary.reviewDecision === "approved"
+        ? gt`Approved`
+        : summary.reviewDecision === "changes-requested"
+          ? gt`Changes requested`
+          : null;
+  return (
+    <View className="flex-row flex-wrap items-center gap-x-1.5">
+      <Text className={cn("font-t3-medium text-xs", state.className)}>{state.label}</Text>
+      {checks ? (
+        <Text className={cn("text-xs", checks.className)}>{`· ${checks.label}`}</Text>
+      ) : null}
+      {summary.additions !== undefined || summary.deletions !== undefined ? (
+        <Text className="text-xs tabular-nums text-foreground-muted">
+          {"· "}
+          <Text className="text-adaptive-emerald-700-300">
+            +{formatDiffCount(summary.additions ?? 0)}
+          </Text>{" "}
+          <Text className="text-adaptive-rose-700-300">
+            −{formatDiffCount(summary.deletions ?? 0)}
+          </Text>
+        </Text>
+      ) : null}
+      {review ? <Text className="text-xs text-foreground-muted">{`· ${review}`}</Text> : null}
+    </View>
+  );
+}
+
 /** A link from an assistant reply as a card under its paragraph, with Open and Share. */
 export function ReplyLinkCard(props: { readonly card: LinkCardDescription }) {
   const gt = useGT();
   const { card } = props;
   const tile = LINK_CARD_TILES[card.service];
   const { subtitle, fallback } = useLinkCardText(card);
-  const title = card.title ?? fallback;
+  const pullRequest = useKnownPullRequestSummary(
+    card.service === "github-pull" && card.repo !== undefined && card.number !== undefined
+      ? { host: card.host, repository: card.repo, number: card.number }
+      : null,
+  );
+  // The pull request's own title beats a bare `owner/repo#12` read from the URL.
+  const title =
+    pullRequest !== undefined &&
+    (card.title === null || card.title === `${card.repo}#${card.number}`)
+      ? pullRequest.title
+      : (card.title ?? fallback);
   const open = () => {
     void Haptics.selectionAsync();
     void tryOpenWebLink(card.url);
@@ -202,6 +267,7 @@ export function ReplyLinkCard(props: { readonly card: LinkCardDescription }) {
           <Text numberOfLines={1} className="text-xs text-foreground-muted">
             {subtitle}
           </Text>
+          {pullRequest ? <PullRequestFacts summary={pullRequest} /> : null}
         </View>
       </Pressable>
       <Pressable
