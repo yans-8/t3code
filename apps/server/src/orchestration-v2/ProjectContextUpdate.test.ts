@@ -138,4 +138,86 @@ describe("project context update", () => {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
   });
+
+  it("keeps an unrelated edit made during generation and still saves", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
+    try {
+      const path = NodePath.join(root, "CONTEXT.md");
+      await NodeFSP.writeFile(path, "## Decisions\nOld choice\n");
+      const result = await updateProjectContext({
+        path,
+        conversation: "Switch the choice",
+        generate: async () => {
+          await NodeFSP.appendFile(path, "Another session's note\n");
+          return { edits: [{ before: "Old choice", after: "New choice" }] };
+        },
+      });
+      expect(result.status).toBe("updated");
+      expect(await NodeFSP.readFile(path, "utf8")).toBe(
+        "## Decisions\nNew choice\nAnother session's note\n",
+      );
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+  it("does not fail when the file is touched and there is nothing to save", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
+    try {
+      const path = NodePath.join(root, "CONTEXT.md");
+      await NodeFSP.writeFile(path, "Existing\n");
+      const result = await updateProjectContext({
+        path,
+        conversation: "Hello",
+        generate: async () => {
+          await NodeFSP.utimes(path, 1_700_000_000, 1_900_000_000);
+          return { edits: [] };
+        },
+      });
+      expect(result.status).toBe("unchanged");
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+  it("matches an edit whose quoted text differs only in whitespace", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
+    try {
+      const path = NodePath.join(root, "CONTEXT.md");
+      await NodeFSP.writeFile(path, "- Next step: ship the\n  sidebar (v2)\n");
+      const result = await updateProjectContext({
+        path,
+        conversation: "Sidebar shipped",
+        generate: async () => ({
+          edits: [{ before: "Next step: ship the sidebar (v2)", after: "Sidebar shipped" }],
+        }),
+      });
+      expect(result.status).toBe("updated");
+      expect(await NodeFSP.readFile(path, "utf8")).toBe("- Sidebar shipped\n");
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+  it("asks once more when an edit does not match, then saves the corrected edit", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-context-"));
+    try {
+      const path = NodePath.join(root, "CONTEXT.md");
+      await NodeFSP.writeFile(path, "Status: waiting on review\n");
+      const prompts: string[] = [];
+      const result = await updateProjectContext({
+        path,
+        conversation: "Review done",
+        generate: async (prompt) => {
+          prompts.push(prompt);
+          return prompts.length === 1
+            ? { edits: [{ before: "Status: awaiting review", after: "Status: reviewed" }] }
+            : { edits: [{ before: "Status: waiting on review", after: "Status: reviewed" }] };
+        },
+      });
+      expect(result.status).toBe("updated");
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).toContain('"Status: awaiting review"');
+      expect(await NodeFSP.readFile(path, "utf8")).toBe("Status: reviewed\n");
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
 });

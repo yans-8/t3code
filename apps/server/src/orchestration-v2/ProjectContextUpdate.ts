@@ -73,7 +73,7 @@ export async function updateProjectContext(input: {
     input.sourceProject?.destinations.map((destination) => [destination.id, destination]),
   );
   let needsRouting = false;
-  const generate = async (context: string, chunk: string) => {
+  const generate = async (context: string, chunk: string, feedback = "") => {
     const prefix =
       input.path === null
         ? "Commands to continue, investigate, or report status and questions alone do not warrant a context file. "
@@ -84,8 +84,11 @@ Put every durable decision in "updates", including updates for the source projec
 
 `
       : "";
-    const result = await input.generate(prefix + routing + projectContextPrompt(context, chunk));
-    for (const update of result.updates ?? []) {
+    const result = await input.generate(
+      feedback + prefix + routing + projectContextPrompt(context, chunk),
+    );
+    // A corrective retry only repairs edits; its updates were already recorded.
+    for (const update of feedback ? [] : (result.updates ?? [])) {
       const note = update.text.trim().replace(/[ \t]+/g, " ");
       if (!note) continue;
       const suggested = update.destination?.trim();
@@ -149,41 +152,108 @@ Put every durable decision in "updates", including updates for the source projec
   const path = input.path;
   return saveProjectContext(path, async (initial) => {
     let content = initial;
+    const applied: Array<ContextEdit> = [];
     for (const chunk of transcriptChunks(input.conversation)) {
-      const result = await generate(content, chunk);
+      let { edits } = await generate(content, chunk);
       if (needsRouting) continue;
-      for (const edit of result.edits) {
-        if (edit.before === "") {
-          if (!edit.after.trim()) throw new Error("The context update returned an empty addition.");
-          content = `${content}${content.endsWith("\n") || !content ? "" : "\n"}${edit.after}\n`;
-        } else {
-          const index = content.indexOf(edit.before);
-          if (index < 0 || content.indexOf(edit.before, index + 1) >= 0)
-            throw new Error("A context edit did not match exactly once. Try again.");
-          content =
-            content.slice(0, index) + edit.after + content.slice(index + edit.before.length);
-        }
+      let next: string;
+      try {
+        next = applyContextEdits(content, edits);
+      } catch (error) {
+        const before = mismatchedBefore(error);
+        if (before === null) throw error;
+        ({ edits } = await generate(
+          content,
+          chunk,
+          `Your previous reply had a "before" that did not appear exactly once in existing_context: ${JSON.stringify(before)}. Copy every nonempty "before" verbatim from existing_context, or use an empty "before" to append.\n\n`,
+        ));
+        next = applyContextEdits(content, edits);
       }
+      content = next;
+      applied.push(...edits);
     }
-    return review() ?? content;
+    return review() ?? { edits: applied };
   });
 }
 
+type ContextEdit = { readonly before: string; readonly after: string };
+
+const contextEditMismatch = (before: string) =>
+  Object.assign(new Error("A context edit did not match exactly once. Try again."), {
+    contextEditBefore: before,
+  });
+
+/** The unmatched "before" text when `error` is a context edit mismatch. */
+const mismatchedBefore = (error: unknown): string | null =>
+  error instanceof Error && "contextEditBefore" in error ? String(error.contextEditBefore) : null;
+
+/** Find `before` once, exactly or with whitespace differences, so trivial spacing drift still applies. */
+function locateOnce(content: string, before: string): { start: number; end: number } | null {
+  const exact = content.indexOf(before);
+  if (exact >= 0) {
+    return content.indexOf(before, exact + 1) >= 0
+      ? null
+      : { start: exact, end: exact + before.length };
+  }
+  const tokens = before.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return null;
+  const pattern = new RegExp(
+    tokens.map((token) => token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"),
+    "g",
+  );
+  const matches = [...content.matchAll(pattern)];
+  if (matches.length !== 1) return null;
+  const start = matches[0]!.index;
+  return { start, end: start + matches[0]![0].length };
+}
+
+function applyContextEdits(content: string, edits: ReadonlyArray<ContextEdit>): string {
+  for (const edit of edits) {
+    if (edit.before === "") {
+      if (!edit.after.trim()) throw new Error("The context update returned an empty addition.");
+      content = `${content}${content.endsWith("\n") || !content ? "" : "\n"}${edit.after}\n`;
+    } else {
+      const range = locateOnce(content, edit.before);
+      if (!range) throw contextEditMismatch(edit.before);
+      content = content.slice(0, range.start) + edit.after + content.slice(range.end);
+    }
+  }
+  return content;
+}
+
+const changedError = () =>
+  new Error("The project context changed while the update was prepared. Try again.");
+
+/**
+ * Generate edits against a snapshot, then apply them to the file as it is at write time.
+ * Edits made elsewhere meanwhile are kept; the save is refused only when the edits no longer fit.
+ */
 async function saveProjectContext(
   path: string,
-  update: (content: string) => Promise<string | ProjectContextOutcome>,
+  update: (
+    content: string,
+  ) => Promise<{ readonly edits: ReadonlyArray<ContextEdit> } | ProjectContextOutcome>,
 ): Promise<ProjectContextOutcome> {
   if (!NodePath.isAbsolute(path)) throw new Error("Project context path must be absolute.");
   const prior = pending.get(path);
   const work = (prior ? prior.catch(() => {}) : Promise.resolve()).then(async () => {
-    const before = await readContext(path);
-    const content = await update(before.content ?? "");
-    if (typeof content !== "string") return content;
-    if (content === (before.content ?? "")) {
-      const latest = await readContext(path);
-      if (latest.content !== before.content || latest.updatedAt !== before.updatedAt)
-        throw new Error("The project context changed while the update was prepared. Try again.");
-      return { status: "unchanged" as const, path: path, updatedAt: before.updatedAt };
+    const snapshot = await readContext(path);
+    const result = await update(snapshot.content ?? "");
+    if ("status" in result) return result;
+    const latest = await readContext(path);
+    if (result.edits.length === 0) {
+      return { status: "unchanged" as const, path: path, updatedAt: latest.updatedAt };
+    }
+    let content: string;
+    try {
+      content = applyContextEdits(latest.content ?? "", result.edits);
+    } catch (error) {
+      throw mismatchedBefore(error) !== null && latest.content !== snapshot.content
+        ? changedError()
+        : error;
+    }
+    if (content === (latest.content ?? "")) {
+      return { status: "unchanged" as const, path: path, updatedAt: latest.updatedAt };
     }
     if (!content.trim()) throw new Error("The context update returned an empty document.");
     const temporary = NodePath.join(
@@ -194,12 +264,9 @@ async function saveProjectContext(
       await NodeFSP.writeFile(temporary, content, {
         encoding: "utf8",
         flag: "wx",
-        mode: before.mode,
+        mode: latest.mode,
       });
-      const latest = await readContext(path);
-      if (latest.content !== before.content || latest.updatedAt !== before.updatedAt) {
-        throw new Error("The project context changed while the update was prepared. Try again.");
-      }
+      if ((await readContext(path)).content !== latest.content) throw changedError();
       await NodeFSP.rename(temporary, path);
     } finally {
       await NodeFSP.unlink(temporary).catch(() => {});
