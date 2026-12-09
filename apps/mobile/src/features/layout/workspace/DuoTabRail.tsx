@@ -8,6 +8,7 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { GlassSurface } from "../../../components/ui/GlassSurface";
 import * as Haptics from "../../../lib/appHaptics";
 import { useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
+import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
 import { usePersonalTabBadges } from "../../personal/personal-tab-badges";
 import { DUO_TAB_RAIL_EDGE_INSET, DUO_TAB_RAIL_WIDTH, duoTabRailBottom } from "./duo-rail-geometry";
 import { NAVIGATION_TAB_ICONS, WORKSPACE_TAB_LABELS } from "./navigation-tabs";
@@ -207,7 +208,7 @@ export function DuoTabRail(props: {
             style={{
               bottom: PADDING,
               ...(props.edge === "left" ? { left: WIDTH + 8 } : { right: WIDTH + 8 }),
-              width: 250,
+              width: 300,
             }}
           >
             <GlassSurface tintColor={null} fallbackClassName="bg-card" className="py-1.5">
@@ -226,6 +227,7 @@ export function DuoTabRail(props: {
                 checked={quick.microphone === "bluetooth"}
                 onPress={() => quick.select("mic:bluetooth")}
               />
+              <TextSizeRow />
               <View className="mx-4 my-1 border-b border-border-subtle" />
               <QuickRow
                 icon="bolt.horizontal.circle"
@@ -246,6 +248,54 @@ export function DuoTabRail(props: {
         ) : null}
       </View>
     </>
+  );
+}
+
+// Body sizes for S, M, L and XL; M is the app default (16 pt).
+const TEXT_SIZES = [
+  { size: 14, label: "S" },
+  { size: 16, label: "M" },
+  { size: 18, label: "L" },
+  { size: 20, label: "XL" },
+] as const;
+
+function TextSizeRow() {
+  const gt = useGT();
+  const { appearance, setBaseFontSize } = useAppearancePreferences();
+  return (
+    <View className="flex-row items-center gap-3 px-4 py-1">
+      <SymbolView name="textformat.size" size={17} tintColorClassName="accent-foreground" />
+      <AppText className="flex-1 text-base text-foreground">{gt`Text size`}</AppText>
+      <View className="flex-row rounded-full bg-subtle p-0.5">
+        {TEXT_SIZES.map((option) => {
+          const selected = appearance.baseFontSize === option.size;
+          return (
+            <Pressable
+              key={option.size}
+              accessibilityRole="radio"
+              accessibilityLabel={gt`Text size` + " " + option.label}
+              accessibilityState={{ checked: selected }}
+              className={
+                "h-9 min-w-9 items-center justify-center rounded-full px-1.5 active:opacity-60 " +
+                (selected ? "bg-card" : "")
+              }
+              hitSlop={4}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setBaseFontSize(option.size);
+              }}
+            >
+              <AppText
+                className={selected ? "font-t3-semibold text-foreground" : "text-foreground-muted"}
+                style={{ fontSize: option.size - 2 }}
+              >
+                {option.label}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
