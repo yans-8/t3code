@@ -109,14 +109,12 @@ import { useSelectedThreadWorktree } from "../../state/use-selected-thread-workt
 import { useMissingWorkspace } from "./useThreadWorkspace";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
-import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
 import { threadEnvironment } from "../../state/threads";
 import { threadErrorText } from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { useProjects } from "../../state/entities";
-import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import {
   projectThreadContentPresentation,
   THREAD_CONTENT_READY,
@@ -671,14 +669,16 @@ function ThreadRouteHeader(
     readonly originLabel: string | null;
   },
 ) {
-  const projects = useProjects();
-  const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, environmentLabel, originLabel, ...headerProps } = props;
-  const projectTitle = project
-    ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
-    : null;
-  const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+  // Yan, 2026-12-09: the project, machine and origin line is noise in a thread; only transient
+  // connection or sync states show under the title.
+  const {
+    project: _project,
+    statusLabel,
+    environmentLabel: _environmentLabel,
+    originLabel: _originLabel,
+    ...headerProps
+  } = props;
+  const subtitle = statusLabel ?? "";
   return <ThreadHeader {...headerProps} subtitle={subtitle} />;
 }
 
