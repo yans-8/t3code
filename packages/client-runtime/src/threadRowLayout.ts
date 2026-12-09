@@ -103,13 +103,15 @@ function parseToken(stored: string): Omit<SidebarRowToken, "key"> | null {
   };
 }
 
-/** Mobile's thread list keeps its two-line look until someone edits the layout. */
+/**
+ * Mobile's thread list: one line with the title, time and agent, like a messages list. A second
+ * line appears only when it has something to say (another machine, a pull request).
+ */
 export const MOBILE_DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
-  top: ["projectIcon", "title:wrap", "time"],
+  top: ["projectIcon", "title:wrap", "spacer", "time", "agents"],
   middle: [],
-  bottom: ["environment:wide", "spacer", "pullRequest", "agents"],
+  bottom: ["environment:wide", "spacer", "pullRequest"],
   hidden: ["projectName", "branch:wide", "terminals", "subagents", "issues"],
-  keep: ["middle", "bottom"],
 };
 
 export function resolveSidebarRowLayout(
