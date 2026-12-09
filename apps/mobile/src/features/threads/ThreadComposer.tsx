@@ -1825,21 +1825,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           )}
         </ComposerSurface>
 
-        {PERSONAL_SHELL &&
-        (modelChange?.status === "failed" ||
-          (modelChange?.field === "speed" && modelChange.status === "saving")) ? (
+        {/* A speed save is instant on the bolt itself; only a failure earns a line here. */}
+        {PERSONAL_SHELL && modelChange?.status === "failed" ? (
           <Text
             accessibilityLiveRegion="polite"
-            className={
-              modelChange.status === "failed"
-                ? "px-2 pt-1 text-xs text-danger-foreground"
-                : "px-2 pt-1 text-xs text-foreground-secondary"
-            }
+            className="px-2 pt-1 text-xs text-danger-foreground"
           >
             {modelChange.field === "speed"
-              ? modelChange.status === "failed"
-                ? gt`Speed change failed. Tap the bolt to retry.`
-                : gt`Saving speed…`
+              ? gt`Speed change failed. Tap the bolt to retry.`
               : gt`Model change failed. Open Model to retry.`}
           </Text>
         ) : null}
