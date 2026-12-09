@@ -21,6 +21,7 @@ import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
+import { ReplyAnswerButtons } from "./ReplyAnswerButtons";
 import { PinToSideButton } from "./PinToSideButton";
 import { ReadAloudButton } from "./ReadAloudButton";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -98,6 +99,16 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             lastOfRun={row.showAssistantMeta}
           />
         )}
+        {ctx.threadRef &&
+        ctx.canOperateThread &&
+        !row.message.streaming &&
+        row.projectedItem?.item.type === "assistant_message" ? (
+          <ReplyAnswerButtons
+            threadRef={ctx.threadRef}
+            itemId={row.projectedItem.item.id}
+            text={text}
+          />
+        ) : null}
         {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />

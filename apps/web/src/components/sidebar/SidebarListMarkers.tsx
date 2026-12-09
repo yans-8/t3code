@@ -134,9 +134,9 @@ export function SidebarSectionHeader(props: {
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
       className={cn(
+        // Spacing, not a rule, sets the shelf apart.
         "relative mx-0.5 min-h-8 pt-1",
-        shelf !== "settled" &&
-          "before:pointer-events-none before:absolute before:inset-x-2.5 before:top-0 before:h-px before:bg-sidebar-border/55 first:before:hidden",
+        shelf !== "settled" && "mt-2 first:mt-0",
         props.className,
       )}
     >

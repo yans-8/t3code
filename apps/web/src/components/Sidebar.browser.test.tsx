@@ -1260,14 +1260,14 @@ describe("sidebar thread card layout", () => {
       heights: [82, 82, 82, 82, 40],
     },
     {
-      // On a sparse card the bottom line folds until it has a status to show.
+      // Duo redesign: every card shows its time, so a bottom line holding it never folds.
       name: "status on the bottom line",
       layout: {
         top: ["projectIcon", "projectName"],
         middle: ["title"],
         bottom: ["branch", "spacer", "time"],
       },
-      heights: [64, 82, 82, 82, 40],
+      heights: [82, 82, 82, 82, 40],
     },
     {
       // Under Fit, only the long title takes a second line; the hint stays at one line.
@@ -1517,24 +1517,14 @@ describe("sidebar thread card layout", () => {
         expect(inlineTime, `${state}: time outside the status slot`).toBeNull();
       }
       if (state === "working") {
-        // The status takes the time's place: on its line, or the top line when the time is hidden.
-        const timeLine =
-          (["middle", "bottom"] as const).find(
-            (line) =>
-              line in layout && (layout as Record<string, string[]>)[line]!.includes("time"),
-          ) ?? "top";
-        // Fork: a Working row that is not open shows only the spinner, without the word.
-        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-        let working: Node | null = null;
-        while (working === null && walker.nextNode()) {
-          if (walker.currentNode.textContent === "Working") working = walker.currentNode;
-        }
-        working ??= card.querySelector("svg[class*='visible-animate-spin']");
+        // Duo redesign: the running state rides on the title's emoji, wherever the title sits.
+        const working = card.querySelector("[data-thread-tile-state=running]");
         const lines = [...card.children];
         const statusLine = lines.findIndex((line) => line.contains(working));
-        expect(statusLine, "working: line holding the status").toBe(
-          timeLine === "top" ? 0 : timeLine === "bottom" ? lines.length - 1 : 1,
-        );
+        const titleNode = card.querySelector("[data-title-text]");
+        const titleLine = lines.findIndex((line) => line.contains(titleNode));
+        expect(statusLine, "working: line holding the status").not.toBe(-1);
+        expect(statusLine, "working: status beside the title").toBe(titleLine);
       }
       // Fork rule: a row names its environment only when the same thread exists on another
       // machine or its machine is unreachable, so these connected, unique rows never show it.
@@ -1550,7 +1540,7 @@ describe("sidebar thread card layout", () => {
       expect(overflowingParts(card), `${state} hovered`).toEqual([]);
       if (state === "working") {
         expect(
-          card.querySelector("svg[class*='visible-animate-spin']")?.checkVisibility({
+          card.querySelector("[data-thread-tile-ring]")?.checkVisibility({
             opacityProperty: true,
           }),
         ).toBe(true);

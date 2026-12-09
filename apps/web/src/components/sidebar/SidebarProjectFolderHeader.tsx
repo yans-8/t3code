@@ -108,7 +108,7 @@ function SidebarFolder(props: {
   return (
     <li
       {...folderDropTargetProps(props.dropFolderId)}
-      className="relative mt-2 list-none rounded-(--control-radius) first:mt-0 data-[sidebar-folder-over]:bg-sidebar-row-selected data-[sidebar-folder-over]:after:pointer-events-none data-[sidebar-folder-over]:after:absolute data-[sidebar-folder-over]:after:inset-0 data-[sidebar-folder-over]:after:z-20 data-[sidebar-folder-over]:after:rounded-[inherit] data-[sidebar-folder-over]:after:ring-1 data-[sidebar-folder-over]:after:ring-inset data-[sidebar-folder-over]:after:ring-primary/70"
+      className="relative mt-4 list-none rounded-(--control-radius) first:mt-0 data-[sidebar-folder-over]:bg-sidebar-row-selected data-[sidebar-folder-over]:after:pointer-events-none data-[sidebar-folder-over]:after:absolute data-[sidebar-folder-over]:after:inset-0 data-[sidebar-folder-over]:after:z-20 data-[sidebar-folder-over]:after:rounded-[inherit] data-[sidebar-folder-over]:after:ring-1 data-[sidebar-folder-over]:after:ring-inset data-[sidebar-folder-over]:after:ring-primary/70"
     >
       <div data-testid={props.testId} className="group/project-folder relative">
         <button
@@ -161,10 +161,11 @@ function SidebarFolder(props: {
             event.preventDefault();
             props.onContextMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
           }}
-          className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[sidebar-folder-order-target]:after:pointer-events-none data-[sidebar-folder-order-target]:after:absolute data-[sidebar-folder-order-target]:after:inset-x-1 data-[sidebar-folder-order-target]:after:z-20 data-[sidebar-folder-order-target]:after:h-0.5 data-[sidebar-folder-order-target]:after:rounded-full data-[sidebar-folder-order-target]:after:bg-primary data-[sidebar-folder-order-target=before]:after:top-0 data-[sidebar-folder-order-target=after]:after:bottom-0"
+          className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[sidebar-folder-order-target]:after:pointer-events-none data-[sidebar-folder-order-target]:after:absolute data-[sidebar-folder-order-target]:after:inset-x-1 data-[sidebar-folder-order-target]:after:z-20 data-[sidebar-folder-order-target]:after:h-0.5 data-[sidebar-folder-order-target]:after:rounded-full data-[sidebar-folder-order-target]:after:bg-primary data-[sidebar-folder-order-target=before]:after:top-0 data-[sidebar-folder-order-target=after]:after:bottom-0"
         >
           {props.icon}
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
+          {/* A plain section heading: no box, no hover fill. */}
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-sidebar-foreground/80 group-hover/project-folder:text-sidebar-foreground">
             {props.label}
           </span>
           <ThreadActivityIndicators hiddenThreads={props.hiddenActivityThreads ?? hiddenThreads} />
@@ -200,8 +201,10 @@ function SidebarFolder(props: {
           <ChevronDownIcon
             aria-hidden
             className={cn(
-              "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
-              collapsed && "-rotate-90",
+              "size-3 shrink-0 text-sidebar-muted-foreground transition-[transform,opacity]",
+              collapsed
+                ? "-rotate-90"
+                : "opacity-0 group-hover/project-folder:opacity-100 group-has-[:focus-visible]/project-folder:opacity-100 pointer-coarse:opacity-100",
             )}
           />
         </button>

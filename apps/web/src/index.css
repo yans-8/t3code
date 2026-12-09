@@ -1635,6 +1635,16 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   }
 }
 
+/* The sidebar's own canvas sets it apart from the conversation, so no rule runs between them.
+   T3 Chat keeps its branded edge above. */
+html:not([data-theme-id="t3-chat"]) [data-app-sidebar] {
+  border-color: transparent;
+
+  @variant dark {
+    border-color: transparent;
+  }
+}
+
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
 [data-app-sidebar] {

@@ -370,6 +370,7 @@ import {
   settleAutoContinueRun,
   subscribeAutoContinue,
 } from "./quickReplies.logic";
+import { needsYouAnswers } from "@t3tools/client-runtime/personal/needs-you";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -415,6 +416,10 @@ export interface ChatComposerHandle {
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
+  /** Sends `text` as the reply, as a quick reply does; false when the composer holds a draft. */
+  sendAnswer: (text: string) => boolean;
+  /** Whether the prompt is empty, so a number key may press an answer button. */
+  isPromptEmpty: () => boolean;
   openModelPicker: () => void;
   /** Applies a preset's whole model selection, as picking it in the model picker does. */
   applyModelPreset: (preset: ModelPreset) => void;
@@ -2888,9 +2893,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // The row appears only when the message poses real choices; a lone prediction is faded text.
     choicesOnly: true,
   });
+  // The same answers sit as buttons under the reply, so the row above the composer stays away.
+  const replyOffersAnswers = needsYouAnswers(latestReplyText).length > 0;
   const quickRepliesOwnSuggestion =
     settings.quickRepliesEnabled &&
     quickRepliesReady &&
+    !replyOffersAnswers &&
     (autoContinueOffer !== null || quickReplyChips.length > 0);
   const predictedQuickReply = quickReplySuggestion?.text.trim() || null;
   const [dismissedQuickReplyTabKey, setDismissedQuickReplyTabKey] = useState<string | null>(null);
@@ -2928,7 +2936,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (quickReplySuggestion) {
       settleAutoContinueRun(autoContinueRunKey(environmentId, quickReplySuggestion.runId));
     }
-    sendQuickReply(quickReplySendText(text));
+    return sendQuickReply(quickReplySendText(text));
   });
   const editQuickReplyStable = useStableCallback((text: string) => {
     if (promptRef.current.length > 0) return;
@@ -4130,6 +4138,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         focusComposer();
         return true;
       },
+      sendAnswer: (text) => sendQuickReplyStable(text),
+      isPromptEmpty: () => promptRef.current.trim().length === 0,
       openModelPicker: openModelPickerStable,
       applyModelPreset: ({ modelSelection }) => {
         handleMultipleModelSelectionsChangeStable(null);

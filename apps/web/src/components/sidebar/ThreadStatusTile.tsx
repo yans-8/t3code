@@ -1,0 +1,87 @@
+import { cn } from "~/lib/utils";
+
+import { ThreadTitleIcon } from "./threadTitleIcon";
+
+/**
+ * What a row's emoji carries, as on the iPhone: an arc around it while it runs, a corner dot while
+ * it waits on you or has an unread reply, a corner mark when its run failed or hit a limit.
+ */
+export type ThreadTileState =
+  | "running"
+  | "waiting"
+  | "needsYou"
+  | "unread"
+  | "failed"
+  | "limited"
+  | "offline"
+  | null;
+
+const DOT_CLASS_NAME = {
+  needsYou: "bg-warning",
+  unread: "bg-destructive",
+  failed: "bg-error",
+  limited: "bg-warning",
+} as const;
+
+/**
+ * The thread's emoji with its live state drawn on it, so the row's right edge is free for the
+ * time. The state's words stay in the row's accessible name; this is drawn for the eye only.
+ */
+export function ThreadStatusTile(props: {
+  readonly title: string;
+  readonly state: ThreadTileState;
+}) {
+  const { state } = props;
+  return (
+    <span
+      aria-hidden
+      data-thread-tile-state={state ?? undefined}
+      className={cn(
+        "relative inline-flex size-5 shrink-0 items-center justify-center",
+        state === "offline" && "opacity-45",
+      )}
+    >
+      <ThreadTitleIcon title={props.title} />
+      {state === "running" || state === "waiting" ? (
+        <svg
+          data-thread-tile-ring
+          viewBox="0 0 20 20"
+          className={cn(
+            "pointer-events-none absolute inset-0 size-5",
+            state === "running" ? "text-info motion-safe:animate-spin" : "text-muted-foreground/70",
+          )}
+        >
+          <circle
+            cx="10"
+            cy="10"
+            r="9.1"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeDasharray={state === "running" ? "38 100" : "2.4 3.4"}
+          />
+        </svg>
+      ) : null}
+      {state === "needsYou" || state === "unread" ? (
+        <span
+          data-unread-dot={state === "unread" ? "" : undefined}
+          className={cn(
+            "pointer-events-none absolute -end-0.5 -top-0.5 size-2 rounded-full ring-2 ring-sidebar",
+            DOT_CLASS_NAME[state],
+          )}
+        />
+      ) : null}
+      {state === "failed" || state === "limited" ? (
+        <span
+          className={cn(
+            "pointer-events-none absolute -end-0.5 -bottom-0.5 flex size-2.5 items-center justify-center rounded-full text-5xs leading-none font-bold text-white ring-2 ring-sidebar",
+            DOT_CLASS_NAME[state],
+          )}
+        >
+          !
+        </span>
+      ) : null}
+    </span>
+  );
+}
