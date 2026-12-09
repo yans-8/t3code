@@ -1722,7 +1722,8 @@ function MarkdownDetailsFold(props: {
         accessibilityRole="button"
         accessibilityLabel={props.summary}
         accessibilityState={{ expanded }}
-        className="min-h-11 flex-row items-center gap-2.5 py-2 active:opacity-70"
+        className="flex-row items-center gap-2.5 py-2 active:opacity-70"
+        style={{ minHeight: 44 }}
         onPress={() => {
           void Haptics.selectionAsync();
           setExpanded((value) => !value);
