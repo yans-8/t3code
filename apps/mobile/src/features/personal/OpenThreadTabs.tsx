@@ -14,7 +14,7 @@ import { StackActions } from "@react-navigation/native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Haptics from "../../lib/appHaptics";
 import { useGT } from "gt-react-native";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { useReducedMotion } from "react-native-reanimated";
@@ -25,7 +25,10 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { environmentCatalog } from "../../connection/catalog";
 import { cn } from "../../lib/cn";
+import { isDuoDevice } from "../../lib/device-type";
 import { rootNavigationRef } from "../../lib/rootNavigation";
+import { useDeviceType } from "../../native/native-layout-metrics";
+import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
@@ -33,13 +36,22 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { openThreadDetail, useNeedsYouKeys, useOpenThreadKey } from "./needs-you-state";
 import { PERSONAL_SHELL } from "./personal-shell";
 import { useShortTypingViewport } from "../threads/useShortTypingViewport";
+import { threadTabLabel, threadTabWordCount } from "./thread-tab-label";
 
-/** Compact row of horizontally scrollable thread pills under the thread title bar. */
+/** Compact row of horizontally scrollable thread chips under the thread title bar. */
 const STRIP_HEIGHT = 44;
-const TAB_HEIGHT = 36;
+const TAB_HEIGHT = 30;
 const TAB_GAP = 6;
 const STRIP_PADDING = 12;
-const MIN_TAB_WIDTH = 88;
+const MAX_TAB_WIDTH = 200;
+const CLOSE_WIDTH = 26;
+// The strip's opaque mask already hides scrolled text, so UIKit's edge effect would only add a rule.
+const MASKED_SCROLL_EDGE_EFFECTS = {
+  top: "hidden",
+  bottom: "hidden",
+  left: "hidden",
+  right: "hidden",
+} as const;
 const CLOSE_LONG_PRESS_MS = 500;
 /** Leave the left screen edge free for UIKit's interactive swipe-back gesture. */
 const BACK_EDGE_GUARD_PX = 24;
@@ -93,6 +105,8 @@ export function OpenThreadTabsFrame(props: {
   const lastPrunedRef = useRef<string | null>(null);
   // Typing on a short screen gives the strip's height back to the conversation.
   const shortTyping = useShortTypingViewport();
+  const duo = isDuoDevice(useDeviceType());
+  const outerEdgeEffects = use(NativeScrollEdgeEffectsContext);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes archived/deleted thread keys from persisted preferences so zombies never eat the 8-tab cap
   useEffect(() => {
@@ -119,7 +133,11 @@ export function OpenThreadTabsFrame(props: {
   return (
     // Always the same tree, so the strip appearing never remounts the thread screen.
     <HeaderHeightContext value={barInset + (shown ? STRIP_HEIGHT : 0)}>
-      {props.children}
+      <NativeScrollEdgeEffectsContext
+        value={shown && duo ? MASKED_SCROLL_EDGE_EFFECTS : outerEdgeEffects}
+      >
+        {props.children}
+      </NativeScrollEdgeEffectsContext>
       {shown && props.threadKey !== null ? (
         <>
           {/* Mask behind the transparent iOS 26 nav bar so scrolled text cannot peek above the strip. */}
@@ -132,7 +150,7 @@ export function OpenThreadTabsFrame(props: {
             className="absolute inset-x-0 bg-screen"
             style={{ top: barInset, height: STRIP_HEIGHT }}
           >
-            <OpenThreadTabStrip activeKey={props.threadKey} />
+            <OpenThreadTabStrip activeKey={props.threadKey} divider={!duo} />
           </View>
         </>
       ) : null}
@@ -154,7 +172,7 @@ export function openThreadTabsFrame(
   );
 }
 
-function OpenThreadTabStrip(props: { readonly activeKey: string }) {
+function OpenThreadTabStrip(props: { readonly activeKey: string; readonly divider: boolean }) {
   const gt = useGT();
   const { tabs, stored } = useAtomValue(openThreadTabsAtom);
   const needsYou = useNeedsYouKeys();
@@ -164,10 +182,7 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
   const tabOffsets = useRef(new Map<string, number>());
   const keys = tabs.map((tab) => tab.key);
   const [stripWidth, setStripWidth] = useState(0);
-  const tabWidth = Math.max(
-    MIN_TAB_WIDTH,
-    (stripWidth - 2 * STRIP_PADDING - (tabs.length - 1) * TAB_GAP) / tabs.length,
-  );
+  const wordCount = threadTabWordCount(stripWidth);
 
   const open = (key: string | null) => {
     const ref = key === null ? null : parseScopedThreadKey(key);
@@ -255,13 +270,13 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                     scrollRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: false });
                 }}
                 className="flex-row items-center"
-                style={{ height: STRIP_HEIGHT, width: tabWidth }}
+                style={{ height: STRIP_HEIGHT, maxWidth: MAX_TAB_WIDTH }}
               >
                 <View
                   pointerEvents="none"
                   className={cn(
-                    "absolute inset-x-0 rounded-full border",
-                    active ? "border-border bg-subtle-strong" : "border-transparent bg-subtle/60",
+                    "absolute inset-x-0 rounded-full",
+                    active ? "bg-foreground" : "bg-subtle",
                   )}
                   style={{ height: TAB_HEIGHT, top: (STRIP_HEIGHT - TAB_HEIGHT) / 2 }}
                 />
@@ -286,8 +301,8 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                     open(tab.key);
                   }}
                   className={cn(
-                    "min-w-0 flex-1 flex-row items-center gap-1.5 active:opacity-70",
-                    active ? "pl-3 pr-1" : "px-3",
+                    "min-w-0 shrink flex-row items-center gap-1.5 active:opacity-70",
+                    active ? "pl-[11px]" : "px-[11px]",
                   )}
                   style={{ height: STRIP_HEIGHT }}
                 >
@@ -296,13 +311,13 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                   ) : null}
                   <Text
                     numberOfLines={1}
-                    ellipsizeMode="middle"
+                    ellipsizeMode="tail"
                     className={cn(
-                      "min-w-0 shrink text-xs",
-                      active ? "font-t3-semibold text-foreground" : "text-foreground-muted",
+                      "min-w-0 shrink text-[13.5px]",
+                      active ? "font-t3-medium text-screen" : "text-foreground-muted",
                     )}
                   >
-                    {tab.title}
+                    {threadTabLabel(tab.title, wordCount)}
                   </Text>
                 </Pressable>
                 {active ? (
@@ -310,21 +325,24 @@ function OpenThreadTabStrip(props: { readonly activeKey: string }) {
                     accessibilityRole="button"
                     accessibilityLabel={gt`Close ${{ title: tab.title }} tab`}
                     onPress={() => close(tab.key)}
-                    className="items-center justify-center pr-1 active:opacity-60"
-                    style={{ width: STRIP_HEIGHT, height: STRIP_HEIGHT }}
+                    hitSlop={{ top: 0, bottom: 0, left: 4, right: 8 }}
+                    className="items-center justify-center pr-1.5 active:opacity-60"
+                    style={{ width: CLOSE_WIDTH, height: STRIP_HEIGHT }}
                   >
-                    <SymbolView
-                      name="xmark"
-                      size={11}
-                      tintColorClassName="accent-foreground-muted"
-                    />
+                    <SymbolView name="xmark" size={10} tintColorClassName="accent-screen" />
                   </Pressable>
                 ) : null}
               </View>
             );
           })}
         </ScrollView>
-        <View pointerEvents="none" className="absolute inset-x-0 bottom-0 h-px bg-border-subtle" />
+        {/* On the Duo the rule would stop at the column edge, short of the rail; the chips stand alone. */}
+        {props.divider ? (
+          <View
+            pointerEvents="none"
+            className="absolute inset-x-0 bottom-0 h-px bg-border-subtle"
+          />
+        ) : null}
       </View>
     </GestureDetector>
   );

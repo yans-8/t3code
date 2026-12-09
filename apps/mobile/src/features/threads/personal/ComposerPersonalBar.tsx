@@ -1,4 +1,5 @@
 import { Menu } from "../../../components/ui/Menu";
+import { needsYouAnswers } from "@t3tools/client-runtime/personal/needs-you";
 import {
   AUTO_CONTINUE_DELAY_SECONDS,
   asksBeforeOutwardAction,
@@ -316,7 +317,9 @@ export function ComposerPersonalBar(props: {
     ready &&
     chips.length > 0 &&
     props.hideSuggestions !== true;
-  const quickReplyChips = hasPredictionChip ? chips.slice(1) : chips;
+  // The same answers already sit as buttons under the reply in the feed; don't repeat them here.
+  const feedShowsAnswers = needsYouAnswers(replyText).length > 0;
+  const quickReplyChips = feedShowsAnswers ? [] : hasPredictionChip ? chips.slice(1) : chips;
   const dismissPrediction = () => {
     if (!predicted) return;
     settleOffer();

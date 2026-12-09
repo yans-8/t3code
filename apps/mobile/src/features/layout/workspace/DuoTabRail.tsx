@@ -7,7 +7,9 @@ import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { GlassSurface } from "../../../components/ui/GlassSurface";
 import * as Haptics from "../../../lib/appHaptics";
+import { useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
 import { usePersonalTabBadges } from "../../personal/personal-tab-badges";
+import { DUO_TAB_RAIL_EDGE_INSET, DUO_TAB_RAIL_WIDTH, duoTabRailBottom } from "./duo-rail-geometry";
 import { NAVIGATION_TAB_ICONS, WORKSPACE_TAB_LABELS } from "./navigation-tabs";
 import type { NavigationTab } from "./navigation-tab-order";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
@@ -15,9 +17,8 @@ import { useSettingsQuickMenu } from "./useSettingsQuickMenu";
 
 const ITEM = 56;
 const PADDING = 4;
-const WIDTH = 56;
-/** Centers the rail under iOS's compose button in the vertical bar. */
-const EDGE_INSET = 20;
+const WIDTH = DUO_TAB_RAIL_WIDTH;
+const EDGE_INSET = DUO_TAB_RAIL_EDGE_INSET;
 const SELECTED_ICONS: Partial<Record<RailTab, string>> = {
   threads: "text.bubble.fill",
   needsYou: "tray.fill",
@@ -40,7 +41,8 @@ export function DuoTabRail(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom: safeAreaBottom } = useSafeAreaInsets();
+  const bottom = duoTabRailBottom(useNativeLayoutMetrics()?.bottomBarInset, safeAreaBottom);
   const badges = usePersonalTabBadges();
   const selectTab = useSelectWorkspaceTab();
   const quick = useSettingsQuickMenu();
@@ -121,11 +123,7 @@ export function DuoTabRail(props: {
           onPress={() => setQuickOpen(false)}
         />
       ) : null}
-      <View
-        pointerEvents="box-none"
-        className="absolute"
-        style={{ ...side, bottom: bottom + 8, width: WIDTH }}
-      >
+      <View pointerEvents="box-none" className="absolute" style={{ ...side, bottom, width: WIDTH }}>
         <GlassSurface tintColor={null} chrome="none" fallbackClassName="bg-card">
           <View
             ref={railView}

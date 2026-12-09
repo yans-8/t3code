@@ -30,6 +30,7 @@ import {
 import { HomeRouteScreen } from "../../home/HomeRouteScreen";
 import { useAtomValueWhileVisible, useHomeRouteVisible } from "../../home/home-route-visibility";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
+import { usesThreadsLargeTitle } from "../../home/ThreadsLargeTitle";
 import { workspaceConnectionStatusPresentation } from "../../home/workspace-connection-status";
 import { useActiveKeyboardHeight } from "../../keyboard/useActiveKeyboardHeight";
 import { workspaceStateAtom } from "../../../state/workspace";
@@ -71,12 +72,15 @@ function WorkspaceRootTitle(props: {
   const { state, settingsOpen } = useWorkspaceTabs()!;
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
   const enabled = useEnabledNavigationTabs();
+  // The Duo's Threads list draws its own large title.
+  const listDrawsTitle = usesThreadsLargeTitle(useDeviceType()) && state.selectedTab === "threads";
   const tabTitle = settingsOpen
     ? gt`Settings`
     : enabled.length
       ? m(TAB_TITLES[state.selectedTab])
       : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   if (PERSONAL_SHELL && !settingsOpen) {
+    if (listDrawsTitle) return null;
     const title = (
       <Text numberOfLines={1} className="font-t3-semibold text-base text-foreground">
         {tabTitle}

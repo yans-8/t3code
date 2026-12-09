@@ -55,6 +55,11 @@ export function WorkspaceConnectionStatusProvider(props: { readonly children: Re
   return <ConnectionStatusContext value={status}>{props.children}</ConnectionStatusContext>;
 }
 
+/** The workspace's connection problem once it has lasted past the delay, or null. */
+export function useWorkspaceConnectionStatusLabel(): string | null {
+  return use(ConnectionStatusContext)?.label ?? null;
+}
+
 /** Native-driver animation blanks views re-hosted in RNSScreenStackHeaderSubview; use the JS style path. */
 function StatusFadeIn(props: {
   readonly children: ReactNode;

@@ -63,7 +63,17 @@ import { useSavedEnvironmentLabels } from "../../state/use-remote-environment-re
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { nativeHeaderScrollEdgeEffects } from "../../native/scrollEdgeEffects";
-import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
+import {
+  useDeviceType,
+  useNativeColumnLayoutMetrics,
+  useNativeLayoutMetrics,
+} from "../../native/native-layout-metrics";
+import { DUO_TAB_RAIL_CLEARANCE, duoTabRailBottom } from "../layout/workspace/duo-rail-geometry";
+import { useAskT3 } from "../threads/useAskT3";
+import { AskT3Pill, ASK_T3_PILL_HEIGHT } from "./AskT3Pill";
+import { ThreadsLargeTitle, usesThreadsLargeTitle } from "./ThreadsLargeTitle";
+import { resolveThreadsTitleSubtitle } from "./threads-title-subtitle";
+import { useWorkspaceConnectionStatusLabel } from "./WorkspaceConnectionTitle";
 import { useWorkspaceListEmptyTopInset } from "../layout/workspace/workspace-list-insets";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
@@ -184,6 +194,8 @@ interface HomeScreenProps {
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
+  /** Opens environment settings from the large title's connection line. */
+  readonly onOpenEnvironments?: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
@@ -277,6 +289,10 @@ export function HomeScreen(props: HomeScreenProps) {
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const homeScrollGesture = useNativeGesture();
   const insets = useSafeAreaInsets();
+  const deviceType = useDeviceType();
+  const largeTitle = usesThreadsLargeTitle(deviceType);
+  const connectionStatusLabel = useWorkspaceConnectionStatusLabel();
+  const askT3 = useAskT3();
   const contentTopInset = useContentTopInset();
   const emptyTopInset = useWorkspaceListEmptyTopInset();
   const fabTop = use(FabTopContext);
@@ -612,8 +628,21 @@ export function HomeScreen(props: HomeScreenProps) {
       (props.projects.some((project) => project.pinnedAt != null && project.archivedAt == null) ||
         v2ScopedProjectGroup !== null ||
         (threadListV2Layout.projectFolders?.length ?? 0) > 0));
+  // The folded Duo's Ask T3 pill floats at the rail's height; the list scrolls clear of it.
+  const showsAskPill =
+    PERSONAL_SHELL && deviceType === "duo-folded" && !sidebarSurface && !hasSearchQuery;
+  // Sits beside the rail and on its bottom line, as the thread composer does.
+  const rootMetrics = useNativeLayoutMetrics();
+  const railEdge = rootMetrics?.verticalBarEdge ?? "none";
+  const askPillInset = (edge: "left" | "right") =>
+    (contentSideInsets?.[edge] ?? 0) +
+    (rootMetrics && railEdge === edge
+      ? Math.max(16, DUO_TAB_RAIL_CLEARANCE - rootMetrics.safeArea[edge])
+      : 16);
+  const askPillBottom = duoTabRailBottom(rootMetrics?.bottomBarInset, insets.bottom);
   const listPaddingBottom = Math.max(
     props.noticeClearance,
+    showsAskPill ? askPillBottom + ASK_T3_PILL_HEIGHT + 16 : 0,
     Platform.OS === "ios"
       ? iosBottomClearance
       : floatingTabsEnabled && workspace
@@ -1152,9 +1181,31 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const { viewport, measureViewport, measureHeader } = drag;
   const narrowSidebar = use(SidebarDensityContext) === "narrow";
+  const runningCount = largeTitle
+    ? props.threads.filter((thread) => {
+        if (thread.archivedAt !== null) return false;
+        const status = resolveThreadListV2RowStatus(thread);
+        return status === "working" || status === "preparing";
+      }).length
+    : 0;
   const v2ListHeader = (
     <View onLayout={measureHeader}>
       {listHeader}
+      {largeTitle ? (
+        <ThreadsLargeTitle
+          compact={sidebarSurface}
+          subtitle={resolveThreadsTitleSubtitle(
+            {
+              environments: props.environments,
+              selectedEnvironmentId: props.selectedEnvironmentId,
+              runningCount,
+              connectionStatusLabel,
+            },
+            m,
+          )}
+          onOpenEnvironments={props.onOpenEnvironments ?? props.onAddConnection}
+        />
+      ) : null}
       {/* The unfolded Duo's narrow sidebar drops the filter chips; the list keeps its filter. */}
       {Platform.OS === "ios" && workspace && !narrowSidebar ? (
         <ThreadListFilters
@@ -1320,6 +1371,15 @@ export function HomeScreen(props: HomeScreenProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
+          {showsAskPill ? (
+            <AskT3Pill
+              left={askPillInset("left")}
+              right={askPillInset("right")}
+              bottom={askPillBottom}
+              onNewThread={props.onStartNewTask}
+              onAskByVoice={askT3}
+            />
+          ) : null}
           {drag.lifted ? (
             <ThreadListDragOverlay
               title={

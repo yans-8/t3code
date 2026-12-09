@@ -1,5 +1,5 @@
 // @effect-diagnostics globalDate:off - the queue reads the wall clock for snoozes, outside an Effect runtime.
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -8,6 +8,7 @@ import { scopedThreadKey, scopeThreadRef } from "../environment/index.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { effectiveSnoozed } from "../state/threadSettled.ts";
 import { isShownUnderParent } from "../state/threadShell.ts";
+import { contextualQuickReplies, quickReplySendText } from "./quickReplies.ts";
 import type { StuckThread } from "./stuckThreads.ts";
 
 /** The first candidate that parses as a date, in epoch milliseconds; 0 when none does. */
@@ -387,4 +388,145 @@ export function createNextNeedsYouSession(input: {
 export function formatNeedsYouBadge(count: number): string | null {
   if (count <= 0) return null;
   return count > 9 ? "9+" : String(count);
+}
+
+/** One answer button: what it says and what tapping it sends as the user's reply. */
+export interface NeedsYouAnswer {
+  readonly label: string;
+  readonly sendText: string;
+}
+
+type AwaitingReplyThread = Pick<
+  EnvironmentThreadShell,
+  | "latestRun"
+  | "runtime"
+  | "hasPendingApprovals"
+  | "hasPendingUserInput"
+  | "pendingSubagentRequest"
+  | "pendingBackgroundTasks"
+  | "latestUserMessageAt"
+>;
+
+/**
+ * True when the thread's last run finished and nothing has been sent since: the agent's latest
+ * reply is the last word, so a typed answer is what moves it on. Open requests, background work
+ * and a message sent after the run ended all mean it is not waiting on a reply.
+ */
+export function isAwaitingReply(thread: AwaitingReplyThread): boolean {
+  const run = thread.latestRun;
+  if (run?.status !== "completed" || !latestRunSettled(thread)) return false;
+  if (thread.hasPendingApprovals || thread.hasPendingUserInput) return false;
+  if (thread.pendingSubagentRequest !== null && thread.pendingSubagentRequest !== undefined)
+    return false;
+  if (thread.pendingBackgroundTasks.length > 0) return false;
+  const sentMs = firstValidTimestampMs(thread.latestUserMessageAt);
+  const completedMs = firstValidTimestampMs(run.completedAt);
+  return !(sentMs > 0 && completedMs > 0 && sentMs > completedMs);
+}
+
+/**
+ * The answers an agent's reply already offers, as buttons. Rules only, the same ones the
+ * composer's quick replies use: a numbered or lettered menu the reply asks you to pick from, a
+ * short "A or B?" choice, a yes/no question, or an offer to go ahead. Anything else, including a
+ * finished report, an open "what/which/how" question or an email card, gets no buttons.
+ */
+export function needsYouAnswers(replyText: string | null): ReadonlyArray<NeedsYouAnswer> {
+  if (replyText === null || replyText.trim().length === 0) return [];
+  const labels = contextualQuickReplies({
+    lastAssistantText: replyText,
+    threadState: { running: false, queuedRuns: 0, backgroundTasks: 0, pendingRequest: false },
+    predicted: null,
+    fallback: "none",
+  });
+  return labels.map((label) => ({ label, sendText: quickReplySendText(label) }));
+}
+
+const FENCED_BLOCK = /```[\s\S]*?(?:```|$)/g;
+const LIST_MARKER = /^\s*(?:[-*+]\s+|\d{1,2}[.)]\s+|[A-D][.)]\s+|>\s*|#{1,6}\s+)/;
+const MAX_QUESTION_LENGTH = 280;
+
+function plainMarkdown(line: string): string {
+  return line
+    .replace(LIST_MARKER, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|\*|`)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function clip(text: string): string {
+  return text.length <= MAX_QUESTION_LENGTH
+    ? text
+    : `${text.slice(0, MAX_QUESTION_LENGTH - 1).trimEnd()}\u2026`;
+}
+
+/**
+ * What the agent is asking, in its own words, for the Needs you card: the last sentence that ends
+ * in a question mark, else the reply's final paragraph. Markdown marks and code blocks are
+ * dropped; null when the reply has no prose.
+ */
+export function needsYouQuestionText(replyText: string | null): string | null {
+  if (replyText === null) return null;
+  const paragraphs = replyText
+    .replace(FENCED_BLOCK, "\n\n")
+    .split(/\n\s*\n/)
+    .map((paragraph) =>
+      paragraph
+        .split("\n")
+        .map(plainMarkdown)
+        .filter((line) => line.length > 0 && !/^[-|:\s]+$/.test(line))
+        .join(" "),
+    )
+    .filter((paragraph) => /\p{L}/u.test(paragraph));
+  for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
+    const sentences = paragraphs[index]!.split(/(?<=[.!?])\s+/);
+    for (let at = sentences.length - 1; at >= 0; at -= 1) {
+      const sentence = sentences[at]!.replace(/[\s"')\]\u201d]+$/u, "");
+      if (sentence.endsWith("?")) return clip(sentences[at]!.trim());
+    }
+  }
+  const last = paragraphs[paragraphs.length - 1];
+  return last === undefined ? null : clip(last);
+}
+
+/** The fields of a structured question the Needs you card can answer in one tap. */
+export interface NeedsYouStructuredQuestion {
+  readonly id: string;
+  readonly question: string;
+  readonly options: ReadonlyArray<{ readonly label: string; readonly value?: string | undefined }>;
+  readonly multiSelect?: boolean | undefined;
+}
+
+/**
+ * A pending structured question the card can answer with one tap: a single question, single
+ * choice, with two to four options, on a request the provider still listens to. Anything more
+ * (several questions, multi-select, free text only) needs the thread's own form, so null.
+ */
+export function oneTapStructuredQuestion<Q extends NeedsYouStructuredQuestion>(request: {
+  readonly questions: ReadonlyArray<Q>;
+  readonly responseCapability: string;
+}): Q | null {
+  if (request.responseCapability !== "live" || request.questions.length !== 1) return null;
+  const question = request.questions[0]!;
+  if (question.multiSelect === true) return null;
+  if (question.options.length < 2 || question.options.length > 4) return null;
+  return question;
+}
+
+/**
+ * The id of the thread's latest final assistant reply, or null when a user message came after it
+ * or none exists. Answer buttons sit only under this reply.
+ */
+export function latestReplyItemId(
+  items: ReadonlyArray<Pick<OrchestrationV2ProjectedTurnItem, "item">>,
+): string | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]?.item;
+    if (item === undefined) continue;
+    if (item.type === "user_message") return null;
+    if (item.type !== "assistant_message" || item.phase === "commentary" || item.delivery) continue;
+    return item.id;
+  }
+  return null;
 }

@@ -3,18 +3,21 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { StillWorkingEntry } from "@t3tools/client-runtime/personal/needs-you";
 import { resolveThreadTitlePresentation } from "@t3tools/shared/threadTitleIcon";
 import { useGT } from "gt-react-native";
-import { Fragment, memo } from "react";
+import { memo } from "react";
 import { Pressable, View } from "react-native";
 
 import { RelativeTime } from "../../components/RelativeTime";
-import { ThreadTitleMark } from "../../components/ThreadTitleMark";
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
+import { useControlTheme } from "../../components/ui/useControlTheme";
 import { useProject, useQuietThreadShell } from "../../state/entities";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
+import { ThreadStatusTile } from "../threads/PersonalThreadRowBody";
 import { openThreadDetail, stillWorkingAtom } from "./needs-you-state";
 
-/** Needs you's second section: threads still running that do not need the user yet. */
+/**
+ * Needs you's second section: threads still running that do not need the user yet. Rows carry
+ * their state on the emoji tile (a ring while running), with no dividers.
+ */
 export function StillWorkingSection(props: { readonly visible: boolean }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -26,23 +29,21 @@ export function StillWorkingSection(props: { readonly visible: boolean }) {
       threadId: entry.ref.threadId,
     });
   return (
-    <View className="pt-3">
-      <View className="flex-row items-baseline gap-2 px-5 pb-1 pt-2">
+    <View className="pt-4">
+      <View className="flex-row items-baseline justify-between px-5 pb-1.5 pt-2">
         <Text
           accessibilityRole="header"
-          className="font-t3-semibold text-xs uppercase tracking-wide text-foreground-muted"
+          className="font-t3-bold text-foreground"
+          style={{ fontSize: 20, lineHeight: 25, letterSpacing: -0.2 }}
         >
           {gt`Still working`}
         </Text>
-        <Text className="text-xs text-foreground-muted">{String(working.length)}</Text>
+        <Text className="text-foreground-tertiary" style={{ fontSize: 13, lineHeight: 17 }}>
+          {String(working.length)}
+        </Text>
       </View>
-      {working.map((entry, index) => (
-        <Fragment key={entry.key}>
-          <StillWorkingRow entry={entry} onPeek={peek} />
-          {index < working.length - 1 ? (
-            <View className="ml-5 border-b border-border-subtle" />
-          ) : null}
-        </Fragment>
+      {working.map((entry) => (
+        <StillWorkingRow key={entry.key} entry={entry} onPeek={peek} />
       ))}
     </View>
   );
@@ -53,13 +54,14 @@ const StillWorkingRow = memo(function StillWorkingRow(props: {
   readonly onPeek: (entry: StillWorkingEntry) => void;
 }) {
   const gt = useGT();
+  const { colors } = useControlTheme();
   const thread = useQuietThreadShell(props.entry.ref);
   const project = useProject(
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
   if (thread === null) return null;
   const { displayTitle, mark } = resolveThreadTitlePresentation(thread.title);
-  const projectName = project === null ? null : project.isScratch ? gt`No project` : project.title;
+  const projectName = project === null ? null : project.isScratch ? null : project.title;
   return (
     <Pressable
       accessibilityRole="button"
@@ -69,19 +71,37 @@ const StillWorkingRow = memo(function StillWorkingRow(props: {
       onPress={() => openThreadDetail(props.entry.ref)}
       onLongPress={() => props.onPeek(props.entry)}
     >
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="font-t3-medium text-base text-foreground" numberOfLines={1}>
-          <ThreadTitleMark mark={mark} /> {displayTitle}
-        </Text>
-        <View className="flex-row items-center gap-1.5">
-          <View className="w-3 shrink-0 items-center justify-center">
-            <AppActivityIndicator size="small" style={{ transform: [{ scale: 0.6 }] }} />
-          </View>
-          <Text className="flex-1 text-sm text-foreground-muted" numberOfLines={1}>
-            {projectName ? `${projectName} · ` : ""}
+      <ThreadStatusTile
+        mark={mark}
+        state="running"
+        compact={false}
+        surfaceColor={colors["--color-screen"]}
+      />
+      <View className="min-w-0 flex-1">
+        <View className="flex-row items-baseline gap-2">
+          <Text
+            className="min-w-0 flex-1 font-t3-bold text-foreground"
+            style={{ fontSize: 16.5, lineHeight: 21 }}
+            numberOfLines={1}
+          >
+            {displayTitle}
+          </Text>
+          <Text
+            className="shrink-0 text-foreground-tertiary"
+            style={{ fontSize: 13, lineHeight: 17 }}
+          >
             <RelativeTime timestamp={new Date(props.entry.sinceMs).toISOString()} />
           </Text>
         </View>
+        {projectName ? (
+          <Text
+            className="text-foreground-muted"
+            style={{ fontSize: 14.5, lineHeight: 19, marginTop: 2 }}
+            numberOfLines={1}
+          >
+            {projectName}
+          </Text>
+        ) : null}
       </View>
     </Pressable>
   );

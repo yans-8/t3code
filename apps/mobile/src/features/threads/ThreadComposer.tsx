@@ -159,7 +159,8 @@ import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
 import { cn } from "../../lib/cn";
 import { isDuoDevice } from "../../lib/device-type";
-import { useDeviceType } from "../../native/native-layout-metrics";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { DUO_TAB_RAIL_CLEARANCE } from "../layout/workspace/duo-rail-geometry";
 import {
   useThreadSettingsSheetPresentation,
   type NavigationWithFinishTransitioning,
@@ -314,7 +315,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const gt = useGT();
   const messages = useMessages();
   // On the Duo the rail floats beside the page, so a rule here would end short of it and mark off a column.
-  const duo = isDuoDevice(useDeviceType());
+  const deviceType = useDeviceType();
+  const duo = isDuoDevice(deviceType);
+  const duoCard = PERSONAL_SHELL && duo;
+  // The composer floats as a card beside the rail and stops short of the rail's column. The page
+  // column is already inset by the vertical bar's safe area; pad the rest. Unfolded, the thread
+  // column only meets a right-hand rail, since a left rail sits beside the sidebar.
+  const rootMetrics = useNativeLayoutMetrics();
+  const railEdge = duoCard ? (rootMetrics?.verticalBarEdge ?? "none") : "none";
+  const railSidePadding =
+    rootMetrics && (railEdge === "right" || (railEdge === "left" && deviceType === "duo-folded"))
+      ? Math.max(16, DUO_TAB_RAIL_CLEARANCE - rootMetrics.safeArea[railEdge])
+      : null;
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
@@ -1175,11 +1187,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
       className={
-        PERSONAL_SHELL ? cn("bg-screen px-4", !duo && "border-t border-border-subtle") : "px-[12px]"
+        PERSONAL_SHELL
+          ? cn("px-4", duoCard ? undefined : "border-t border-border-subtle bg-screen")
+          : "px-[12px]"
       }
       style={{
         paddingTop: PERSONAL_SHELL ? 8 : 6,
+        // Ends on UIKit's bottom bar line, which the Duo rail also sits on (`duoTabRailBottom`).
         paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
+        ...(railSidePadding === null
+          ? {}
+          : railEdge === "right"
+            ? { paddingRight: railSidePadding }
+            : { paddingLeft: railSidePadding }),
         backgroundColor:
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
       }}
@@ -1187,7 +1207,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
       <View
         className={
-          Platform.OS === "android" || PERSONAL_SHELL
+          Platform.OS === "android" || (PERSONAL_SHELL && !duoCard)
             ? "hidden"
             : "absolute inset-0 bg-linear-to-b from-screen/0 via-screen/60 to-screen/90"
         }
@@ -1298,7 +1318,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           animateLayout={false}
           solid={PERSONAL_SHELL}
           style={{
-            borderRadius: PERSONAL_SHELL ? 16 : usesLargeControls ? 31 : 27,
+            borderRadius: duoCard ? 26 : PERSONAL_SHELL ? 16 : usesLargeControls ? 31 : 27,
             borderCurve: "circular",
             overflow: "hidden",
             paddingVertical: surfacePaddingVertical,

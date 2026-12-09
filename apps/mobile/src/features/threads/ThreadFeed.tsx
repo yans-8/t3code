@@ -238,6 +238,7 @@ import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-rep
 import { markdownSpeechText } from "@t3tools/client-runtime/personal/read-aloud";
 import { emailCodeBlockRenderer } from "./personal/emailCodeBlocks";
 import { usePersonalThreadActions } from "./personal/PersonalThreadContext";
+import { ThreadAnswerButtons } from "./personal/ThreadAnswerButtons";
 import { MessageScrubber, type MessageScrubberHandle } from "./personal/MessageScrubber";
 import { scrubberMessagesOf } from "./personal/scrubberMessages";
 import { MessageMoreButton } from "./personal/MessageMoreButton";
@@ -3019,6 +3020,14 @@ function renderFeedEntry(
           onPressPreview={props.onPressPreview}
           onPlaybackStart={props.onPlaybackStart}
         />
+        {PERSONAL_SHELL && showAssistantMeta && message.projectedItem ? (
+          <ThreadAnswerButtons
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            itemId={message.projectedItem.item.id}
+            text={renderedText}
+          />
+        ) : null}
         {showAssistantMeta ? (
           <View
             className={cn(

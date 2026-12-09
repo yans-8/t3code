@@ -5,6 +5,11 @@ import {
   countOtherNeedsYou,
   createNextNeedsYouSession,
   formatNeedsYouBadge,
+  isAwaitingReply,
+  latestReplyItemId,
+  needsYouAnswers,
+  needsYouQuestionText,
+  oneTapStructuredQuestion,
   listNeedsYouThreads,
   listStillWorkingThreads,
   nextNeedsYouSnoozeWakeMs,
@@ -451,5 +456,181 @@ describe("formatNeedsYouBadge", () => {
     expect(formatNeedsYouBadge(0)).toBeNull();
     expect(formatNeedsYouBadge(4)).toBe("4");
     expect(formatNeedsYouBadge(12)).toBe("9+");
+  });
+});
+
+describe("needsYouAnswers", () => {
+  const labels = (text: string) => needsYouAnswers(text).map((answer) => answer.label);
+
+  it("offers every choice of a numbered menu the reply asks you to pick from", () => {
+    const reply = [
+      "I found two ways to fix the header line on the Duo.",
+      "",
+      "1. Remove the hairline everywhere",
+      "2. Keep it only while the feed is scrolled",
+      "",
+      "Which one do you prefer?",
+    ].join("\n");
+    expect(labels(reply)).toEqual([
+      "Remove the hairline everywhere",
+      "Keep it only while the feed is scrolled",
+    ]);
+  });
+
+  it("turns a short either-or question into its two choices", () => {
+    expect(labels("The draft is ready. Send it now or tomorrow morning?")).toEqual([
+      "Send it now",
+      "Tomorrow morning",
+    ]);
+  });
+
+  it("answers a yes/no ask with the action and No", () => {
+    expect(
+      labels("The fix is on the branch and the tests pass. Want me to open the pull request?"),
+    ).toEqual(["Yes, open the pull request", "No"]);
+  });
+
+  it("gives no buttons when the either-or choices are too long to be buttons", () => {
+    expect(
+      labels("Remove the line under the thread header on the Duo too, or keep it as a scroll cue?"),
+    ).toEqual([]);
+  });
+
+  it("gives no buttons to an open question, a finished report or an email card", () => {
+    expect(labels("What time works for the call with Ariane next week?")).toEqual([]);
+    expect(labels("Done. I fixed the sidebar jump and all 42 tests pass.")).toEqual([]);
+    expect(
+      labels("Here is the reply:\n\n```email\nTo: ariane@example.com\n```\n\nSend it?"),
+    ).toEqual([]);
+    expect(needsYouAnswers(null)).toEqual([]);
+  });
+
+  it("sends the label itself as the reply", () => {
+    expect(needsYouAnswers("Should I deploy it?")).toEqual([
+      { label: "Yes, deploy it", sendText: "Yes, deploy it" },
+      { label: "No", sendText: "No" },
+    ]);
+  });
+});
+
+describe("needsYouQuestionText", () => {
+  it("picks the last question and drops markdown", () => {
+    const reply = [
+      "## Summary",
+      "",
+      "I updated **NeedsYouList** and ran `pnpm test`.",
+      "",
+      "- Cards now show the question",
+      "- Buttons send the answer",
+      "",
+      "Want me to also restyle the **Still working** rows?",
+    ].join("\n");
+    expect(needsYouQuestionText(reply)).toBe("Want me to also restyle the Still working rows?");
+  });
+
+  it("skips code blocks and falls back to the final paragraph without a question", () => {
+    const reply = [
+      "The email to Ariane is ready: proposal attached, cc Xun.",
+      "",
+      "```ts",
+      "const ok = true?",
+      "```",
+      "",
+      "It sends at 8:00 am unless you stop it.",
+    ].join("\n");
+    expect(needsYouQuestionText(reply)).toBe("It sends at 8:00 am unless you stop it.");
+  });
+
+  it("finds a question placed before the options", () => {
+    const reply = "Which layout should the card use?\n\n1. Stacked\n2. Side by side";
+    expect(needsYouQuestionText(reply)).toBe("Which layout should the card use?");
+  });
+
+  it("is null for empty or prose-free text", () => {
+    expect(needsYouQuestionText(null)).toBeNull();
+    expect(needsYouQuestionText("```\nls\n```")).toBeNull();
+  });
+});
+
+describe("isAwaitingReply", () => {
+  const completedAt = "2026-01-02T10:00:00.000Z";
+  const base = {
+    latestRun: { runId: "run-1", status: "completed", completedAt },
+    runtime: null,
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    pendingSubagentRequest: null,
+    pendingBackgroundTasks: [],
+    latestUserMessageAt: "2026-01-02T09:00:00.000Z",
+  } as unknown as Parameters<typeof isAwaitingReply>[0];
+
+  it("is true once the run finished and nothing was sent after", () => {
+    expect(isAwaitingReply(base)).toBe(true);
+  });
+
+  it("is false while running, with an open request, or after a new message", () => {
+    expect(isAwaitingReply({ ...base, latestRun: { ...base.latestRun!, status: "running" } })).toBe(
+      false,
+    );
+    expect(isAwaitingReply({ ...base, hasPendingUserInput: true })).toBe(false);
+    expect(isAwaitingReply({ ...base, latestUserMessageAt: "2026-01-02T10:05:00.000Z" })).toBe(
+      false,
+    );
+    expect(isAwaitingReply({ ...base, latestRun: null })).toBe(false);
+  });
+});
+
+describe("oneTapStructuredQuestion", () => {
+  const question = {
+    id: "q1",
+    question: "Which calendar should the event go on?",
+    options: [{ label: "Work" }, { label: "Personal" }],
+  };
+
+  it("takes a single single-choice question on a live request", () => {
+    expect(oneTapStructuredQuestion({ questions: [question], responseCapability: "live" })).toBe(
+      question,
+    );
+  });
+
+  it("leaves forms, multi-select and dead requests to the thread", () => {
+    expect(
+      oneTapStructuredQuestion({ questions: [question, question], responseCapability: "live" }),
+    ).toBeNull();
+    expect(
+      oneTapStructuredQuestion({
+        questions: [{ ...question, multiSelect: true }],
+        responseCapability: "live",
+      }),
+    ).toBeNull();
+    expect(
+      oneTapStructuredQuestion({ questions: [question], responseCapability: "not_resumable" }),
+    ).toBeNull();
+  });
+});
+
+describe("latestReplyItemId", () => {
+  const row = (item: object) =>
+    ({ item }) as unknown as Parameters<typeof latestReplyItemId>[0][number];
+
+  it("is the newest final reply, skipping commentary and work items after it", () => {
+    expect(
+      latestReplyItemId([
+        row({ type: "user_message", id: "u1" }),
+        row({ type: "assistant_message", id: "a1", phase: "final" }),
+        row({ type: "assistant_message", id: "a2", phase: "commentary" }),
+        row({ type: "command_execution", id: "c1" }),
+      ]),
+    ).toBe("a1");
+  });
+
+  it("is null once the user has written after the reply", () => {
+    expect(
+      latestReplyItemId([
+        row({ type: "assistant_message", id: "a1", phase: "final" }),
+        row({ type: "user_message", id: "u2" }),
+      ]),
+    ).toBeNull();
+    expect(latestReplyItemId([])).toBeNull();
   });
 });
