@@ -13913,5 +13913,7 @@
   "92d7c96b7779ee58": [["percent"], "% 予備枠超過"],
   "d2a0f32cc1232e3c": [["percent"], "% 週次ペース超過"],
   "b4bdf88d37a6ad16": [["percent"], "% 週次ペース不足"],
-  "cdf4e5480bbe46e0": "Ask T3"
+  "cdf4e5480bbe46e0": "Ask T3",
+  "972867b5344c11d4": [["summary"], "を折りたたむ"],
+  "9e6629544d2ad2da": [["summary"], "を展開する"]
 }

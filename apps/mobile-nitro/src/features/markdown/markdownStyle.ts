@@ -89,7 +89,7 @@ function hostLinkVariants(linkColor: string) {
 }
 
 /** `userBubble` is apps/mobile's user message style: every text role in the bubble's foreground. */
-export type MarkdownStyleVariant = "userBubble";
+export type MarkdownStyleVariant = "assistantReply" | "userBubble";
 
 // Keyed by theme, resolver, and typography key so mounting a row costs no serialization.
 const styleJsons = new WeakMap<Theme, WeakMap<MessageResolver, Map<string, string>>>();
@@ -168,14 +168,15 @@ function buildStyleJson(
     BorderColor: dividerColor,
   };
   const heading = (level: number) => {
-    const fontSize = sizes.headingSizes[level - 1]!;
+    const isReplyTitle = variant === "assistantReply" && level === 1;
+    const fontSize = isReplyTitle ? Math.round(sizes.body * 1.5) : sizes.headingSizes[level - 1]!;
     return {
       ...body,
       FontFamily: uiBoldFamily || uiFamily,
       Color: strongColor,
       FontWeight: "bold",
       FontSize: fontSize,
-      LineHeight: fontSize * 1.35,
+      LineHeight: fontSize * (isReplyTitle ? 1.25 : 1.35),
       MarginTop: 8,
     };
   };

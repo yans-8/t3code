@@ -196,6 +196,10 @@
       "types": "./src/environment/index.ts",
       "default": "./src/environment/index.ts"
     },
+    "./markdown-details": {
+      "types": "./src/markdownDetails.ts",
+      "default": "./src/markdownDetails.ts"
+    },
     "./markdown-images": {
       "types": "./src/markdownImages.ts",
       "default": "./src/markdownImages.ts"

@@ -13832,5 +13832,7 @@
   "92d7c96b7779ee58": [["percent"], "% 예약분 초과"],
   "d2a0f32cc1232e3c": [["percent"], "% 주간 페이스 초과"],
   "b4bdf88d37a6ad16": [["percent"], "% 주간 페이스 미달"],
-  "cdf4e5480bbe46e0": "Ask T3"
+  "cdf4e5480bbe46e0": "Ask T3",
+  "972867b5344c11d4": [["summary"], " 접기"],
+  "9e6629544d2ad2da": [["summary"], " 펼치기"]
 }
