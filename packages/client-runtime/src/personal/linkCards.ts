@@ -1,0 +1,163 @@
+/**
+ * Link cards under an assistant reply's paragraph: which service a link belongs to and a
+ * readable title for it, worked out from the URL alone (no fetches). The app turns the
+ * service into its translated subtitle and icon.
+ */
+
+export type LinkCardService =
+  | "google-slides"
+  | "google-docs"
+  | "google-sheets"
+  | "google-drive"
+  | "artifact"
+  | "github-pull"
+  | "github-issue"
+  | "github"
+  | "vercel"
+  | "notion"
+  | "figma"
+  | "loom"
+  | "youtube"
+  | "web";
+
+export interface LinkCardDescription {
+  readonly url: string;
+  readonly service: LinkCardService;
+  /** The hostname without `www.`, shown as the subtitle for plain web links. */
+  readonly host: string;
+  /** The link text, or a name read from the URL; null when neither says anything. */
+  readonly title: string | null;
+  /** `owner/repo` for GitHub links. */
+  readonly repo?: string;
+  /** The pull request or issue number for GitHub links. */
+  readonly number?: number;
+}
+
+/** Cards shown under one reply; further links stay inline only. */
+export const LINK_CARDS_PER_MESSAGE = 3;
+
+const hostIs = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
+
+/** Notion and Loom end a slug with a 32-character hex id. */
+const TRAILING_ID = /(?:^|-)[0-9a-f]{32}$/iu;
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/** A path segment as words, or null when it reads as an id rather than a name. */
+function nameFromSegment(segment: string | undefined): string | null {
+  if (!segment) return null;
+  const words = decodeSegment(segment)
+    .replace(TRAILING_ID, "")
+    .replace(/\.(?:html?|php|aspx?)$/iu, "")
+    .replace(/[-_+]+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (words.length === 0 || words.length > 80 || !/\p{L}/u.test(words)) return null;
+  // A long run of letters and digits with no spaces is an id, not a name.
+  if (!words.includes(" ") && words.length > 20 && /\d/u.test(words)) return null;
+  return words;
+}
+
+function cleanLabel(label: string | undefined, url: URL): string | null {
+  const text = label?.replace(/\s+/gu, " ").trim();
+  if (!text) return null;
+  const bare = (value: string) => value.replace(/^https?:\/\//iu, "").replace(/\/$/u, "");
+  if (bare(text) === bare(url.href) || bare(text) === bare(`${url.host}${url.pathname}`))
+    return null;
+  return text;
+}
+
+/**
+ * What a card for this link shows. Null for links that are not web pages (mail, phone, files)
+ * or carry credentials.
+ */
+export function describeLinkCard(href: string, label?: string): LinkCardDescription | null {
+  let url: URL;
+  try {
+    url = new URL(href.trim());
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password)
+    return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./u, "");
+  const segments = url.pathname.split("/").filter(Boolean);
+  const linkText = cleanLabel(label, url);
+  const base = { url: url.href, host };
+  const described = (
+    service: LinkCardService,
+    title: string | null,
+    extra?: Pick<LinkCardDescription, "repo" | "number">,
+  ): LinkCardDescription => ({ ...base, service, title: linkText ?? title, ...extra });
+
+  if (host === "docs.google.com") {
+    const kind = segments[0] === "u" ? segments[2] : segments[0];
+    if (kind === "presentation") return described("google-slides", null);
+    if (kind === "document") return described("google-docs", null);
+    if (kind === "spreadsheets") return described("google-sheets", null);
+    return described("google-drive", null);
+  }
+  if (host === "drive.google.com") return described("google-drive", null);
+  if (host === "claude.ai") {
+    const artifact = segments[0] === "code" ? segments[1] : segments[0];
+    if (artifact === "artifact") return described("artifact", null);
+  }
+  if (host === "github.com" && segments.length >= 2) {
+    const [owner, name, kind, id] = segments;
+    const repo = `${owner}/${name}`;
+    const number = id && /^\d+$/u.test(id) ? Number(id) : undefined;
+    if (kind === "pull" && number !== undefined)
+      return described("github-pull", `${repo}#${number}`, { repo, number });
+    if (kind === "issues" && number !== undefined)
+      return described("github-issue", `${repo}#${number}`, { repo, number });
+    return described("github", repo, { repo });
+  }
+  if (hostIs(host, "vercel.app")) {
+    const project = host.slice(0, -".vercel.app".length);
+    return described("vercel", nameFromSegment(segments.at(-1)) ?? nameFromSegment(project));
+  }
+  if (hostIs(host, "notion.so") || hostIs(host, "notion.site"))
+    return described("notion", nameFromSegment(segments.at(-1)));
+  if (hostIs(host, "figma.com")) {
+    const at = segments.findIndex((segment) =>
+      ["file", "design", "proto", "board", "slides"].includes(segment),
+    );
+    return described("figma", at >= 0 ? nameFromSegment(segments[at + 2]) : null);
+  }
+  if (hostIs(host, "loom.com"))
+    return described("loom", segments[0] === "share" ? nameFromSegment(segments[1]) : null);
+  if (hostIs(host, "youtube.com") || host === "youtu.be") return described("youtube", null);
+  return described("web", nameFromSegment(segments.at(-1)));
+}
+
+export interface LinkCardCandidate {
+  readonly url: string;
+  readonly label?: string;
+}
+
+/**
+ * The links of one reply that get cards: web links in order, each URL once, at most
+ * `LINK_CARDS_PER_MESSAGE`. Numbered source markers such as `[1]` stay inline.
+ */
+export function selectLinkCards(
+  candidates: Iterable<LinkCardCandidate>,
+  limit = LINK_CARDS_PER_MESSAGE,
+): LinkCardDescription[] {
+  const cards: LinkCardDescription[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (cards.length >= limit) break;
+    if (candidate.label !== undefined && /^\s*\[?\d{1,3}\]?\s*$/u.test(candidate.label)) continue;
+    const card = describeLinkCard(candidate.url, candidate.label);
+    if (!card || seen.has(card.url)) continue;
+    seen.add(card.url);
+    cards.push(card);
+  }
+  return cards;
+}

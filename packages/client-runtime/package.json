@@ -872,6 +872,10 @@
       "types": "./src/personal/linkPreview.ts",
       "default": "./src/personal/linkPreview.ts"
     },
+    "./personal/link-cards": {
+      "types": "./src/personal/linkCards.ts",
+      "default": "./src/personal/linkCards.ts"
+    },
     "./personal/prompt-suggestion": {
       "types": "./src/personal/promptSuggestion.ts",
       "default": "./src/personal/promptSuggestion.ts"
