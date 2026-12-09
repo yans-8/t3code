@@ -69,7 +69,7 @@ export function DuoTabRail(props: {
     if (index < 0) return;
     if (pressed) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     else void Haptics.selectionAsync();
-    if (tabs[index] === "settings") {
+    if (tabs[index] === "settings" && !quickOpen) {
       holdTimer.current = setTimeout(() => {
         holdTimer.current = null;
         heldOpen.current = true;
@@ -89,6 +89,11 @@ export function DuoTabRail(props: {
     const tab = tabs[index];
     if (tab === undefined) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (quickOpen) {
+      setQuickOpen(false);
+      // The gear closes its own menu; another tab closes it and opens that tab.
+      if (tab === "settings") return;
+    }
     selectTab(tab);
   };
 

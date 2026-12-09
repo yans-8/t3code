@@ -157,6 +157,9 @@ import { useLiveVoice, type LiveVoiceLatestReply } from "../voice-input/useLiveV
 import { hasLiveVoiceSupport } from "../voice-input/liveVoiceConnection";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
+import { cn } from "../../lib/cn";
+import { isDuoDevice } from "../../lib/device-type";
+import { useDeviceType } from "../../native/native-layout-metrics";
 import {
   useThreadSettingsSheetPresentation,
   type NavigationWithFinishTransitioning,
@@ -310,6 +313,8 @@ function SendActionButton(props: {
 export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
   const gt = useGT();
   const messages = useMessages();
+  // On the Duo the rail floats beside the page, so a rule here would end short of it and mark off a column.
+  const duo = isDuoDevice(useDeviceType());
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
@@ -1169,7 +1174,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   return (
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
-      className={PERSONAL_SHELL ? "border-t border-border-subtle bg-screen px-4" : "px-[12px]"}
+      className={
+        PERSONAL_SHELL ? cn("bg-screen px-4", !duo && "border-t border-border-subtle") : "px-[12px]"
+      }
       style={{
         paddingTop: PERSONAL_SHELL ? 8 : 6,
         paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
