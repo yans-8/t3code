@@ -1260,14 +1260,14 @@ describe("sidebar thread card layout", () => {
       heights: [82, 82, 82, 82, 40],
     },
     {
-      // Duo redesign: every card shows its time, so a bottom line holding it never folds.
+      // On a sparse card the bottom line folds until it has a status to show.
       name: "status on the bottom line",
       layout: {
         top: ["projectIcon", "projectName"],
         middle: ["title"],
         bottom: ["branch", "spacer", "time"],
       },
-      heights: [82, 82, 82, 82, 40],
+      heights: [64, 82, 82, 82, 40],
     },
     {
       // Under Fit, only the long title takes a second line; the hint stays at one line.

@@ -391,9 +391,8 @@ describe("sidebar personal folders", () => {
 
     for (const width of [320, 224]) {
       screen.container.style.inlineSize = `${width}px`;
-      // Duo redesign: status rides on the emoji, so each row's right edge shows its age.
-      await expect.element(continuedRow.getByText("3m", { exact: true })).toBeVisible();
-      await expect.element(plainRow.getByText("34m", { exact: true })).toBeVisible();
+      await expect.element(continuedRow.getByText("3m", { exact: true })).not.toBeInTheDocument();
+      await expect.element(plainRow.getByText("34m", { exact: true })).not.toBeInTheDocument();
       const x = pinX(plainRow);
       expect(pinX(continuedRow)).toBeCloseTo(x);
       expect(pinX(laneRow)).toBeCloseTo(x);

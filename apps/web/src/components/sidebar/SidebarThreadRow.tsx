@@ -1729,14 +1729,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
-  // The right edge holds the time: how long a run has gone on, else when the thread last moved.
+  // The right edge holds a live run or wait time; a passive age appears on hover.
   // Live status sits on the emoji tile; the exact dates are in the hover card.
-  const timeTimestamp =
-    props.needsYouEntry !== undefined && props.needsYouEntry.sinceMs > 0
-      ? new Date(props.needsYouEntry.sinceMs).toISOString()
-      : variantAction === "unsettle"
-        ? resolveSettledThreadTimestamp(thread)
-        : resolveThreadActivityTimestamp(thread);
   const timeNode = pendingSync ? (
     <PendingSyncLabel />
   ) : isWokeStatus && topStatus ? (
@@ -1774,11 +1768,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       environmentId={thread.environmentId}
       startedAt={thread.latestRun?.completedAt ?? null}
     />
-  ) : (
-    <span className="whitespace-nowrap">
-      <RelativeTimeLabel timestamp={timeTimestamp} />
-    </span>
-  );
+  ) : // Passive ages live in the hover details card, not the row (Yan, 2026-12-08); live run
+  // and waiting durations above stay visible.
+  null;
   // A plain age or duration in the slot, which can give way to the row actions on hover.
   const timeOnlyInSlot =
     !pendingSync &&
@@ -1845,7 +1837,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       case "spacer":
         return <span className={sidebarRowItemFlexClassName(token, titleStretches)} />;
       case "time":
-        return (
+        // No passive age in the row, so an empty time lets its line fold.
+        return timeNode === null ? null : (
           // Inline, the time shrinks last rather than spilling.
           <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums">
             {timeNode}
