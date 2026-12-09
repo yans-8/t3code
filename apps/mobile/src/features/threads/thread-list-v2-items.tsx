@@ -133,6 +133,7 @@ import {
   resolveThreadListV2ProviderStack,
   resolveThreadListV2SwipeActions,
   threadListV2RowAccessibilityLabel,
+  resolveThreadListV2RowTimestamp,
   type ThreadListV2Status,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
@@ -1243,6 +1244,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     PERSONAL_SHELL &&
     thread.computerUseActive === true &&
     connectedEnvironments.includes(thread.environmentId);
+  const computerUseIndicator = activeComputerUse ? (
+    <SymbolView
+      name={{ ios: COMPUTER_USE_SYMBOL, android: "desktop_windows" }}
+      size={15}
+      tintColorClassName={selected ? selectedThreadRowColors.iconTintClassName : "accent-primary"}
+      type="monochrome"
+    />
+  ) : null;
 
   const rawStatus = resolveThreadListV2Status(thread);
   const status = resolveThreadListV2RowStatus(thread);
@@ -1287,7 +1296,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const isContinuation = thread.lineage.continuation === true;
   const isFork = thread.lineage.relationshipToParent === "fork" && !thread.lineage.sideChat;
   const lineageMarker =
-    isContinuation || isFork ? (
+    !PERSONAL_SHELL && (isContinuation || isFork) ? (
       <View className="justify-center" style={{ height: titleLineHeight }}>
         <SymbolView
           name="arrowshape.turn.up.right"
@@ -1297,10 +1306,21 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         />
       </View>
     ) : null;
+  const rowDetails =
+    PERSONAL_SHELL && !props.preview
+      ? [
+          new Date(
+            resolveThreadListV2RowTimestamp({ thread, variant, snoozed: snoozedRow }),
+          ).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
+          isContinuation ? gt`Continued thread` : isFork ? gt`Forked thread` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : undefined;
   const pendingLabel = failedSync
     ? m(msg("Could not archive thread"))
     : gt({ context: "thread waiting to sync with its environment" })`Pending`;
-  const timeLabel = pendingSync ? pendingLabel : props.timeLabel;
+  const timeLabel = pendingSync ? pendingLabel : PERSONAL_SHELL ? "" : props.timeLabel;
   const { snoozeWakeLabelText } = props;
   const liveHostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
   const hostPressure = props.preview ? null : liveHostPressure;
@@ -1325,7 +1345,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : isFork
           ? gt`Forked thread: ${{ title: thread.title }}`
           : thread.title,
-      variant,
+      variant: PERSONAL_SHELL && !snoozedRow ? "card" : variant,
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
       timeLabel,
@@ -1939,11 +1959,12 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const radialRegistryRef = use(RadialActionsContext);
   const showActions = useCallback(
     (actions: readonly MenuAction[], title: string) => {
-      const show = (items: readonly MenuAction[], heading: string) => {
+      const show = (items: readonly MenuAction[], heading: string, message?: string) => {
         const visible = items.filter((item) => !item.attributes?.hidden);
         ActionSheetIOS.showActionSheetWithOptions(
           {
             title: heading,
+            ...(message === undefined ? {} : { message }),
             options: [...visible.map((item) => item.title), gt`Cancel`],
             cancelButtonIndex: visible.length,
             disabledButtonIndices: visible.flatMap((item, index) =>
@@ -1961,9 +1982,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           },
         );
       };
-      show(actions, title);
+      show(actions, title, rowDetails);
     },
-    [gt, handleMenuAction],
+    [gt, handleMenuAction, rowDetails],
   );
   const showMore = useCallback(
     () => showActions(personalThreadActions(rowMenuActions, "more"), thread.title),
@@ -1981,11 +2002,20 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           ]
         : []),
       { key: "rename", label: gt({ context: "verb, thread action" })`Rename`, run: handleRename },
-      ...(personalThreadActions(rowMenuActions, "more").length
+      ...(rowDetails || personalThreadActions(rowMenuActions, "more").length
         ? [{ key: "more", label: gt`More`, run: showMore }]
         : []),
     ],
-    [gt, handleMenuAction, handleRename, pinMenuItems, rowMenuActions, showMore, snoozedRow],
+    [
+      gt,
+      handleMenuAction,
+      handleRename,
+      pinMenuItems,
+      rowDetails,
+      rowMenuActions,
+      showMore,
+      snoozedRow,
+    ],
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the mounted row actions for its native drag gesture, then unregister on unmount.
   useLayoutEffect(() => {
@@ -2108,7 +2138,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   // VoiceOver cannot focus buttons inside the accessible row.
   const rowAccessibilityActions = useMemo(
     () => [
-      ...(PERSONAL_SHELL && !props.preview && rowMenuActions.length
+      ...(PERSONAL_SHELL && !props.preview && (rowDetails || rowMenuActions.length)
         ? [{ name: "threadActions", label: gt`Thread actions` }]
         : []),
       ...(prBadgeLabel && !props.preview
@@ -2133,6 +2163,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       pendingSync,
       prBadgeLabel,
       props.preview,
+      rowDetails,
       rowMenuActions.length,
       showsWoke,
     ],
@@ -2391,16 +2422,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             />
           ) : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          {activeComputerUse ? (
-            <SymbolView
-              name={{ ios: COMPUTER_USE_SYMBOL, android: "desktop_windows" }}
-              size={15}
-              tintColorClassName={
-                selected ? selectedThreadRowColors.iconTintClassName : "accent-primary"
-              }
-              type="monochrome"
-            />
-          ) : null}
+          {computerUseIndicator}
           {showsWoke ? (
             <Pressable
               className="-m-2.5 flex-row items-center gap-1 p-2.5"
@@ -2472,18 +2494,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 </Text>
               )}
             </View>
-          ) : narrow ? null : (
-            <Text
-              className={cn(
-                "text-xs tabular-nums",
-                selected
-                  ? selectedThreadRowColors.foregroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
-              )}
-            >
-              {timeLabel}
-            </Text>
-          )}
+          ) : null}
           {hostPressure ? (
             <ThreadHostPressureIcon
               note={hostPressure}
@@ -2577,13 +2588,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     Boolean(firstIssue) && !rowLayout.hidden.some((token) => token.id === "issues");
   const slimAccessibilityActions = useMemo(
     () => [
-      ...(PERSONAL_SHELL && !props.preview && rowMenuActions.length
+      ...(PERSONAL_SHELL && !props.preview && (rowDetails || rowMenuActions.length)
         ? [{ name: "threadActions", label: gt`Thread actions` }]
         : []),
       ...(showsSlimIssues && issueBadgeLabel && !props.preview
         ? [{ name: "openIssues", label: issueBadgeLabel }]
         : []),
-      ...(inFolder && showsWoke && !pendingSync && !props.preview
+      ...((inFolder || (PERSONAL_SHELL && !snoozedRow)) &&
+      showsWoke &&
+      !pendingSync &&
+      !props.preview
         ? [{ name: "dismissWoke", label: gt`Dismiss Woke notification` }]
         : []),
       ...(hostPressure ? [{ name: "hostPressure", label: hostPressure.title }] : []),
@@ -2599,9 +2613,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       leadingAction,
       pendingSync,
       props.preview,
+      rowDetails,
       rowMenuActions.length,
       showsSlimIssues,
       showsWoke,
+      snoozedRow,
     ],
   );
 
@@ -2618,6 +2634,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         accessibilityState={{ selected }}
         accessibilityActions={rowAccessibilityActions}
         onAccessibilityAction={onRowAccessibilityAction}
+        onLongPress={rowDetails && !canSwipe ? showMore : undefined}
         onPress={() => {
           close();
           selectThread();
@@ -2669,6 +2686,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         accessibilityState={{ selected }}
         accessibilityActions={slimAccessibilityActions}
         onAccessibilityAction={onRowAccessibilityAction}
+        onLongPress={rowDetails && !canSwipe ? showMore : undefined}
         className={rowAppearance.className}
         onPress={() => {
           close();
@@ -2766,7 +2784,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             ? threadRowItemNode({ id: "issues", form: null, key: "issues" }, rowItemContent)
             : null}
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          {inFolder && statusNode ? (
+          {computerUseIndicator}
+          {(inFolder || (PERSONAL_SHELL && !snoozedRow)) && statusNode ? (
             fadeCard ? (
               <View className="opacity-55">{statusNode}</View>
             ) : (
@@ -2795,7 +2814,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 {snoozeWakeLabelText}
               </Text>
             </View>
-          ) : (
+          ) : timeLabel ? (
             <Text
               className={cn(
                 inFolder ? "text-xs tabular-nums" : "font-mono text-sm tabular-nums",
@@ -2806,7 +2825,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             >
               {timeLabel}
             </Text>
-          )}
+          ) : null}
         </View>
       </RowPressable>
     );
@@ -2854,6 +2873,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           ) : (
             <Menu
               accessibilityLabel={rowAccessibilityLabel}
+              title={rowDetails}
               actions={
                 PERSONAL_SHELL ? personalThreadActions(rowMenuActions, "hold") : rowMenuActions
               }
