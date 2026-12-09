@@ -16,8 +16,88 @@ public class T3VoiceTranscriptionModule: Module {
   @MainActor private var warmGeneration = 0
   @MainActor private var pendingWarmTask: Task<Bool, Never>?
   private let warmReady = OSAllocatedUnfairLock<Bool>(initialState: false)
-  private let liveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
+  private let liveLevel = T3VoiceTranscriptionModule.sharedLiveLevel
   private static let captionCaptureId = -1
+  private static let sharedLiveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
+
+  // Ask T3 opens the built-in microphone from its App Intent, before React Native is ready.
+  // The next built-in-mic dictation adopts it; unadopted audio is dropped after 15 seconds.
+  private static let askT3CaptureId = -3
+  @MainActor private static var askT3Capture: AnyObject?
+  @MainActor private static var askT3Expiry: Task<Void, Never>?
+  @MainActor private static var askT3ErrorSink: (@MainActor (String, String) -> Void)?
+
+  @MainActor public static func beginAskT3Capture() {
+    guard #available(iOS 26, *) else { return }
+    guard askT3Capture == nil, AVAudioApplication.shared.recordPermission == .granted else { return }
+    let session = AVAudioSession.sharedInstance()
+    let capture = LiveAppleSpeechCapture(
+      id: askT3CaptureId,
+      allowBluetoothRecording: false,
+      preferredInputUid: nil,
+      liveLevel: sharedLiveLevel,
+      deactivatesAudio: false
+    )
+    do {
+      try session.setCategory(
+        .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+      if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
+        try? session.setPreferredInput(builtIn)
+      }
+      try session.setActive(true)
+      askT3ErrorSink = nil
+      try capture.startAudio(onError: { code, message in
+        T3VoiceTranscriptionModule.askT3ErrorSink?(code, message)
+      })
+    } catch {
+      capture.discardAudio()
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+      return
+    }
+    askT3Capture = capture
+    askT3Expiry = Task { @MainActor in
+      try? await Task.sleep(for: .seconds(15))
+      guard !Task.isCancelled else { return }
+      dropAskT3Capture(deactivate: true)
+    }
+  }
+
+  @MainActor private static func dropAskT3Capture(deactivate: Bool) {
+    askT3Expiry?.cancel()
+    askT3Expiry = nil
+    askT3ErrorSink = nil
+    guard #available(iOS 26, *), let capture = askT3Capture as? LiveAppleSpeechCapture else { return }
+    askT3Capture = nil
+    capture.discardAudio()
+    sharedLiveLevel.withLock { $0 = nil }
+    if deactivate {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+  }
+
+  // A built-in-mic dictation takes over the Ask T3 capture with its buffered audio.
+  @available(iOS 26, *)
+  @MainActor private func adoptAskT3Capture(
+    id: Int,
+    allowBluetoothRecording: Bool,
+    onError: @escaping @MainActor (String, String) -> Void
+  ) -> LiveAppleSpeechCapture? {
+    guard id != Self.captionCaptureId, activeCapture == nil,
+      let early = Self.askT3Capture as? LiveAppleSpeechCapture else { return nil }
+    guard !allowBluetoothRecording else {
+      Self.dropAskT3Capture(deactivate: false)
+      return nil
+    }
+    Self.askT3Capture = nil
+    Self.askT3Expiry?.cancel()
+    Self.askT3Expiry = nil
+    Self.askT3ErrorSink = onError
+    dropWarmQueue(notify: false)
+    early.adopt(id: id)
+    activeCapture = early
+    enableCaptureHaptics()
+    return early
+  }
 
   @available(iOS 26, *)
   @MainActor private func prewarmSpeech(locale: String) {
@@ -164,6 +244,11 @@ public class T3VoiceTranscriptionModule: Module {
     preferredInputUid: String?,
     onError: @escaping @MainActor (String, String) -> Void
   ) throws -> LiveAppleSpeechCapture {
+    if let adopted = adoptAskT3Capture(
+      id: id, allowBluetoothRecording: allowBluetoothRecording, onError: onError)
+    {
+      return adopted
+    }
     guard activeCapture == nil else { throw CocoaError(.featureUnsupported) }
     let capture = LiveAppleSpeechCapture(
       id: id,
@@ -303,6 +388,10 @@ public class T3VoiceTranscriptionModule: Module {
   public func definition() -> ModuleDefinition {
     Name("T3VoiceTranscription")
     Events("appleSpeechPartial", "appleSpeechError", "warmBluetoothLost")
+
+    AsyncFunction("dropAskT3Capture") { () async in
+      await MainActor.run { Self.dropAskT3Capture(deactivate: false) }
+    }
 
     Function("hasWarmBluetoothAudio") { self.warmReady.withLock { $0 } }
 
@@ -824,7 +913,7 @@ private final class LivePCMInputQueue: @unchecked Sendable {
 @available(iOS 26, *)
 @MainActor
 private final class LiveAppleSpeechCapture {
-  let id: Int
+  private(set) var id: Int
   private let allowBluetoothRecording: Bool
   private let preferredInputUid: String?
   private let liveLevel: OSAllocatedUnfairLock<Double?>
@@ -855,6 +944,12 @@ private final class LiveAppleSpeechCapture {
     self.allowBluetoothRecording = allowBluetoothRecording
     self.preferredInputUid = preferredInputUid
     self.liveLevel = liveLevel
+  }
+
+  func adopt(id: Int) {
+    self.id = id
+    markStartup("askT3Adopted")
+    writeStartupTiming()
   }
 
   private func markStartup(_ stage: String) {

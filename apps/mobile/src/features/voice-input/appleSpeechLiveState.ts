@@ -49,6 +49,26 @@ export function readAvailableAppleInputs(): ReadonlyArray<AppleAudioInput> {
   return inputsReader ? inputsReader() : [];
 }
 
+// Ask T3 records on the built-in microphone, adopting the audio its shortcut started buffering.
+let builtInMicRequested = false;
+let askT3CaptureDropper: (() => Promise<void>) | null = null;
+
+export function requestBuiltInMicForNextRecording(): void {
+  builtInMicRequested = true;
+}
+export function takeBuiltInMicRequest(): boolean {
+  const requested = builtInMicRequested;
+  builtInMicRequested = false;
+  return requested;
+}
+export function registerAskT3CaptureDropper(dropper: (() => Promise<void>) | null): void {
+  askT3CaptureDropper = dropper;
+}
+/** Releases the shortcut's early microphone when Ask T3 will not start dictation. */
+export function dropAskT3Capture(): void {
+  void askT3CaptureDropper?.().catch(() => {});
+}
+
 export function subscribeLiveSpeechError(
   listener: (event: LiveSpeechErrorEvent) => void,
 ): () => void {

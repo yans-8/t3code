@@ -29,6 +29,7 @@ import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
 import { voiceTranscriberWithOfflineFallback } from "./voiceTranscriberWithOfflineFallback";
 import {
   readAvailableAppleInputs,
+  takeBuiltInMicRequest,
   readLiveSpeechLevel,
   readWarmBluetoothReady,
   canPrewarmBluetoothAudio,
@@ -199,8 +200,10 @@ export const voiceInputAtom = Atom.make((get) => {
       await warmOpening;
       if (!(warmAllowed() && readWarmBluetoothReady()))
         await setWarmBluetoothEnabled(warmAllowed());
+      const askT3BuiltIn = Platform.OS === "ios" && takeBuiltInMicRequest();
       const previous = audioToken;
       const reused =
+        !askT3BuiltIn &&
         warmAllowed() &&
         previous !== null &&
         readWarmBluetoothReady() &&
@@ -217,9 +220,10 @@ export const voiceInputAtom = Atom.make((get) => {
         const bluetoothIndex =
           recordingMicrophoneOrder?.findIndex((entry) => entry.kind === "bluetooth") ?? -1;
         const builtInBeforeBluetooth =
-          Platform.OS === "ios" &&
-          builtInIndex !== -1 &&
-          (bluetoothIndex === -1 || builtInIndex < bluetoothIndex);
+          askT3BuiltIn ||
+          (Platform.OS === "ios" &&
+            builtInIndex !== -1 &&
+            (bluetoothIndex === -1 || builtInIndex < bluetoothIndex));
         const allowBluetoothRecording = !builtInBeforeBluetooth;
         if (!reused) await activateAudioSession(token, { allowBluetoothRecording });
         if (Platform.OS === "ios") {
@@ -238,6 +242,10 @@ export const voiceInputAtom = Atom.make((get) => {
               });
             }
             preferredInputUid = preferredMicrophoneInput(inputs, order)?.uid ?? null;
+          }
+          if (askT3BuiltIn) {
+            preferredInputUid =
+              inputs.find((input) => input.type === "MicrophoneBuiltIn")?.uid ?? null;
           }
           const hints = await readOfflineVocabularyHints(registry);
           setLiveSpeechAudioConfig({

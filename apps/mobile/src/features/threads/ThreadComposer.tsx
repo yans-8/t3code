@@ -145,6 +145,7 @@ import {
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { useColdDraftFocus } from "./personal/useColdDraftFocus";
 import { AskT3AutoDictation } from "../voice-input/AskT3AutoDictation";
+import { requestBuiltInMicForNextRecording } from "../voice-input/appleSpeechLiveState";
 import { RecoveredDictation } from "../voice-input/RecoveredDictation";
 import {
   useVoiceInputController,
@@ -1196,6 +1197,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             onConsume={props.autoDictation}
             onStart={() => {
               Keyboard.dismiss();
+              requestBuiltInMicForNextRecording();
               voiceInput.startLive();
             }}
           />

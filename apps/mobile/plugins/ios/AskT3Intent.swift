@@ -1,4 +1,5 @@
 import AppIntents
+import T3VoiceTranscription
 import UIKit
 
 struct AskT3Intent: AppIntent {
@@ -9,6 +10,8 @@ struct AskT3Intent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
+    // Start the built-in microphone now; the new draft's dictation picks up the buffered audio.
+    T3VoiceTranscriptionModule.beginAskT3Capture()
     let scheme = Bundle.main.bundleIdentifier ?? "com.yansim.t3yan"
     let url = URL(string: "\(scheme)://ask")!
     // This is the app target, not a widget extension. The same URL powers manual shortcuts.
