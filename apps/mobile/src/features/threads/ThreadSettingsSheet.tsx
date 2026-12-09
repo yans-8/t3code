@@ -378,8 +378,7 @@ export function ThreadSettingsPickerScreen(
     (descriptor): descriptor is SelectDescriptor =>
       descriptor.type === "select" && descriptor.id === promptTraits.primarySelectDescriptor?.id,
   );
-  // The compose bar's speed button covers speed (the personal compose bar has none, so its
-  // sheet lists speed), and reasoning has its own section.
+  // The compose bar's speed button covers speed, and reasoning has its own section.
   const otherDescriptors = descriptors.filter(
     (descriptor) =>
       descriptor.id !== reasoning?.id &&
@@ -748,7 +747,6 @@ export function ExistingThreadSettingsRouteScreen({
         updateModelSelection({ ...modelSelection, options });
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
-      showSpeed={PERSONAL_SHELL}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
       onClose={() => navigation.goBack()}
     />
@@ -778,7 +776,6 @@ export function NewTaskThreadSettingsRouteScreen() {
       optionDescriptors={optionDescriptors}
       onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}
-      showSpeed={PERSONAL_SHELL}
       onUpdateRuntimeMode={flow.setRuntimeMode}
       onClose={() => navigation.goBack()}
     />
