@@ -6,12 +6,14 @@ import {
   approveAction,
   approveAllAction,
   editAction,
+  emailBodyParts,
   emailCardKey,
   isAtlasDraft,
   isEasternQuietHours,
   pendingAtlasDrafts,
   skipAction,
   type AtlasEmailDraft,
+  type EmailBodyPart,
   type EmailCardAction,
   type EmailDraft,
 } from "@t3tools/client-runtime/personal/email-cards";
@@ -35,6 +37,68 @@ import { useEmailSendEvidence } from "./EmailSendEvidence";
 import { usePersonalThreadActions } from "./PersonalThreadContext";
 
 const QUIET_HOURS_REFRESH_MS = 60_000;
+
+const plainBody = (parts: ReadonlyArray<EmailBodyPart>) => parts.map(({ text }) => text).join("");
+
+/** Cuts `current` text [start, start + length) into runs that keep each part's bold flag. */
+function boldRuns(
+  parts: ReadonlyArray<EmailBodyPart>,
+  start: number,
+  length: number,
+): EmailBodyPart[] {
+  const runs: EmailBodyPart[] = [];
+  let offset = 0;
+  for (const part of parts) {
+    const from = Math.max(start, offset);
+    const to = Math.min(start + length, offset + part.text.length);
+    if (from < to)
+      runs.push({ text: part.text.slice(from - offset, to - offset), bold: part.bold });
+    offset += part.text.length;
+  }
+  return runs;
+}
+
+// Bold section headers (`**Header**`, `<strong>`) render bold with their markers stripped,
+// matching the Mac card; a revision still highlights added words and strikes removed ones.
+function EmailBodyText({ previous, current }: { previous?: string | undefined; current: string }) {
+  const parts = emailBodyParts(current);
+  const text = plainBody(parts);
+  const spans: Array<EmailBodyPart & { added?: boolean; removed?: boolean }> = [];
+  if (previous !== undefined && previous !== current) {
+    let offset = 0;
+    for (const change of diffWordsWithSpace(plainBody(emailBodyParts(previous)), text, {
+      timeout: 20,
+    }) ?? [{ value: text, added: true, removed: false }]) {
+      if (change.removed) {
+        spans.push({ text: change.value, bold: false, removed: true });
+        continue;
+      }
+      for (const run of boldRuns(parts, offset, change.value.length)) {
+        spans.push({ ...run, added: change.added });
+      }
+      offset += change.value.length;
+    }
+  } else {
+    spans.push(...parts);
+  }
+  return (
+    <Text selectable accessibilityLabel={text} className="px-3 pb-2.5 pt-2 text-sm text-foreground">
+      {spans.map((span, i) => (
+        <Text
+          // oxlint-disable-next-line react/no-array-index-key -- immutable spans preserve repeated identical text in a single version.
+          key={i}
+          className={cn(
+            span.added && "bg-warning font-t3-semibold",
+            span.removed && "line-through text-foreground-tertiary",
+            span.bold && "font-t3-bold",
+          )}
+        >
+          {span.text}
+        </Text>
+      ))}
+    </Text>
+  );
+}
 
 // Shared per-thread send lock so Approve all disables every earlier card while in flight.
 const inFlightThreads = new Map<string, number>();
@@ -597,33 +661,7 @@ export function EmailCard(props: {
           ) : null}
           <Field label={gt({ context: "email subject field" })`Subject`}>{draft.subject}</Field>
         </View>
-        <Text
-          selectable
-          accessibilityLabel={draft.body}
-          className="px-3 pb-2.5 pt-2 text-sm text-foreground"
-        >
-          {previous && previous.body !== draft.body
-            ? (
-                diffWordsWithSpace(previous.body, draft.body, { timeout: 20 }) ?? [
-                  { value: draft.body, added: true },
-                ]
-              ).map((part, i) => (
-                <Text
-                  // oxlint-disable-next-line react/no-array-index-key -- immutable word spans preserve repeated identical text in a single version.
-                  key={i}
-                  className={
-                    part.added
-                      ? "bg-warning font-t3-semibold"
-                      : part.removed
-                        ? "line-through text-foreground-tertiary"
-                        : undefined
-                  }
-                >
-                  {part.value}
-                </Text>
-              ))
-            : draft.body}
-        </Text>
+        <EmailBodyText previous={previous?.body} current={draft.body} />
         {draft.attachments.length > 0 ? (
           <View className="flex-row flex-wrap gap-2 px-3 pb-2.5">
             {draft.attachments.map((name) => (

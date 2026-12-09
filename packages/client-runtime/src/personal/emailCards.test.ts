@@ -4,6 +4,7 @@ import {
   approveAllPrompt,
   approvePrompt,
   atlasRevisionPrompt,
+  emailBodyParts,
   emailBodyToPlainText,
   emailCardKey,
   emailRevisionHistory,
@@ -152,6 +153,25 @@ describe("emailBodyToPlainText", () => {
 
   it("keeps comparisons that are not tags", () => {
     expect(emailBodyToPlainText("If a < b and c > d")).toBe("If a < b and c > d");
+  });
+});
+
+describe("emailBodyParts", () => {
+  it("bolds markdown and strong headers, strips markers and turns <br> into newlines", () => {
+    expect(emailBodyParts("Hi Ana,\n\n**Pricing**\nA<br>B <strong>Next steps</strong>")).toEqual([
+      { text: "Hi Ana,\n\n", bold: false },
+      { text: "Pricing", bold: true },
+      { text: "\nA", bold: false },
+      { text: "\n", bold: false },
+      { text: "B ", bold: false },
+      { text: "Next steps", bold: true },
+    ]);
+  });
+
+  it("leaves a lone marker as plain text", () => {
+    expect(emailBodyParts("a lone **marker stays")).toEqual([
+      { text: "a lone **marker stays", bold: false },
+    ]);
   });
 });
 
