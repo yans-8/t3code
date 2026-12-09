@@ -357,6 +357,13 @@ export const MAX_STUCK_THREAD_MINUTES = 1440;
 export const DEFAULT_NTFY_SERVER_URL = "https://ntfy.sh";
 /** Shortest topic a phone alert is sent to; a short one could be guessed on a public server. */
 export const MIN_NTFY_TOPIC_LENGTH = 24;
+/** Minutes an idle agent process stays open before it closes; the next message resumes it. */
+export const MAX_AGENT_IDLE_CLOSE_MINUTES = 240;
+export const DEFAULT_AGENT_IDLE_CLOSE_MINUTES = 5;
+export const AgentIdleCloseMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: MAX_AGENT_IDLE_CLOSE_MINUTES }),
+);
+export type AgentIdleCloseMinutes = typeof AgentIdleCloseMinutes.Type;
 export const StuckThreadMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: MAX_STUCK_THREAD_MINUTES }),
 );
@@ -1740,6 +1747,10 @@ export const ServerSettings = Schema.Struct({
    * Posts phone alerts to an ntfy topic (`ntfyServerUrl`/`ntfyTopic`) when a thread needs the user
    * or finishes. Off sends nothing.
    */
+  /** Minutes an idle agent process stays open; the next message after that reconnects and resumes. */
+  agentIdleCloseMinutes: AgentIdleCloseMinutes.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_IDLE_CLOSE_MINUTES)),
+  ),
   ntfyEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** The ntfy topic. Anyone who knows it can read the alerts, so it is a long random secret. */
   ntfyTopic: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -2520,6 +2531,7 @@ export const ServerSettingsPatch = Schema.Struct({
   linkPreviewCommand: Schema.optionalKey(TrimmedString),
   voiceReadingCommand: Schema.optionalKey(TrimmedString),
   voiceVocabulary: Schema.optionalKey(VoiceVocabulary),
+  agentIdleCloseMinutes: Schema.optionalKey(AgentIdleCloseMinutes),
   ntfyEnabled: Schema.optionalKey(Schema.Boolean),
   ntfyTopic: Schema.optionalKey(TrimmedString),
   ntfyServerUrl: Schema.optionalKey(TrimmedString),

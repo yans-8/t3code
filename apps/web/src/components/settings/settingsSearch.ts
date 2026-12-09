@@ -1109,6 +1109,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "agent-idle-close",
+    title: msg("Close idle agents after"),
+    to: "/settings/maintenance",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg(
+        "idle agent close timeout minutes memory connecting reconnect resume session claude codex",
+      ),
+    ],
+  },
+  {
     id: "keep-awake-while-agents-work",
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",

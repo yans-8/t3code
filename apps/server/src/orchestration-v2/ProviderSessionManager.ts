@@ -22,6 +22,7 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
+  DEFAULT_AGENT_IDLE_CLOSE_MINUTES,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -94,7 +95,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
-const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
+const DEFAULT_IDLE_TIMEOUT_MS = DEFAULT_AGENT_IDLE_CLOSE_MINUTES * 60 * 1000;
 // A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
 const NO_RESUME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
@@ -675,15 +676,23 @@ export const layerWithOptions = (
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
       }) => `${input.providerSessionId}\u0000${input.threadId}`;
-      const idleTimeoutFor = (runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime) =>
-        Math.max(
-          1,
-          options.idleTimeoutMs ??
-            ((runtime.canResumeAfterRestart ??
-            runtime.providerSession.capabilities.turns.supportsNativeResume === true)
-              ? DEFAULT_IDLE_TIMEOUT_MS
-              : NO_RESUME_IDLE_TIMEOUT_MS),
-        );
+      // Read when each idle wait starts, so a changed setting applies to the next idle session.
+      const idleTimeoutFor = Effect.fn("ProviderSessionManagerV2.idleTimeoutFor")(function* (
+        runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+      ) {
+        if (options.idleTimeoutMs !== undefined) return Math.max(1, options.idleTimeoutMs);
+        const resumable =
+          runtime.canResumeAfterRestart ??
+          runtime.providerSession.capabilities.turns.supportsNativeResume === true;
+        const configuredMs = Option.isNone(serverSettings)
+          ? DEFAULT_IDLE_TIMEOUT_MS
+          : yield* serverSettings.value.getSettings.pipe(
+              Effect.map((settings) => settings.agentIdleCloseMinutes * 60 * 1000),
+              Effect.orElseSucceed(() => DEFAULT_IDLE_TIMEOUT_MS),
+            );
+        // A runtime that cannot resume comes back as a summary, so it never closes sooner than before.
+        return resumable ? configuredMs : Math.max(configuredMs, NO_RESUME_IDLE_TIMEOUT_MS);
+      });
       const maxIdlePinMs = Math.max(0, options.maxIdlePinMs ?? DEFAULT_MAX_IDLE_PIN_MS);
       interface PreparedMcpCredential {
         readonly mcpCredentialId: string | undefined;
@@ -1934,7 +1943,7 @@ export const layerWithOptions = (
                 ...(hasListeningAgentServer ? { listeningAgentServer: true } : {}),
               });
               // Recheck on this fiber; scheduleIdleReleaseInternal would interrupt it and self-deadlock.
-              yield* Effect.sleep(Duration.millis(idleTimeoutFor(probedRuntime)));
+              yield* Effect.sleep(Duration.millis(yield* idleTimeoutFor(probedRuntime)));
               return yield* releaseIfStillIdle(input);
             }
             yield* Effect.logWarning("orchestration-v2.driver-session.idle-release-pin-expired", {
@@ -2004,7 +2013,9 @@ export const layerWithOptions = (
 
         yield* cancelIdleFiber(entry.idleFiber);
         const generation = entry.idleGeneration + 1;
-        const idleFiber = yield* Effect.sleep(Duration.millis(idleTimeoutFor(entry.runtime))).pipe(
+        const idleFiber = yield* Effect.sleep(
+          Duration.millis(yield* idleTimeoutFor(entry.runtime)),
+        ).pipe(
           Effect.andThen(releaseIfStillIdle({ providerSessionId, generation })),
           Effect.forkIn(layerScope),
         );
@@ -2386,7 +2397,9 @@ export const layerWithOptions = (
           const pending = entry.idleThreadUnloads.get(providerThreadId);
           if (pending === undefined) return;
           const generation = pending.generation + 1;
-          const fiber = yield* Effect.sleep(Duration.millis(idleTimeoutFor(entry.runtime))).pipe(
+          const fiber = yield* Effect.sleep(
+            Duration.millis(yield* idleTimeoutFor(entry.runtime)),
+          ).pipe(
             Effect.andThen(
               unloadIdleThread({
                 providerSessionId,
@@ -2550,12 +2563,12 @@ export const layerWithOptions = (
                 (input.archiveOnly !== true &&
                   (yield* hasListeningAgentServerFor(new Set([input.threadId]))))
               ) {
-                return { retryAfterMs: idleTimeoutFor(entry.runtime) };
+                return { retryAfterMs: yield* idleTimeoutFor(entry.runtime) };
               }
               const child = yield* delegatedChildArchive(input.threadId);
               // Unloading now would miss the archive once the parent takes the result.
               if (child === "awaiting_delivery") {
-                return { retryAfterMs: idleTimeoutFor(entry.runtime) };
+                return { retryAfterMs: yield* idleTimeoutFor(entry.runtime) };
               }
               const archive = child === "ready";
               if (input.archiveOnly === true && !archive) return "skipped" as const;

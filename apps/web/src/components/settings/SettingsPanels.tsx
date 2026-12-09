@@ -14,6 +14,7 @@ import { useRef, useState } from "react";
 import {
   type DesktopUpdateChannel,
   IDLE_COMPACTION_MODES,
+  MAX_AGENT_IDLE_CLOSE_MINUTES,
   type IdleCompactionMode,
   globalIdleCompaction,
   ProviderDriverKind,
@@ -71,6 +72,8 @@ import {
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
+import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
+import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { scopedIdleCompaction } from "./scopedSettings";
@@ -2906,6 +2909,48 @@ export function MaintenanceSettingsPanel() {
 
       <SettingsSection id="background" title={gt`Background activity`}>
         <BackgroundActivitySettingsRow />
+        <SettingsRow
+          serverScoped
+          settingKeys={["agentIdleCloseMinutes"]}
+          {...setting("agent-idle-close")}
+          description={gt`Minutes an idle agent stays open after its last reply. After that it closes to free memory, and your next message reconnects and resumes the same conversation, showing Connecting to Claude for a few seconds. Longer keeps quick replies instant and uses more memory.`}
+          resetAction={
+            settings.agentIdleCloseMinutes !== DEFAULT_UNIFIED_SETTINGS.agentIdleCloseMinutes ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset idle agent close time to default`}
+                onClick={() =>
+                  updateSettings({
+                    agentIdleCloseMinutes: DEFAULT_UNIFIED_SETTINGS.agentIdleCloseMinutes,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <NumberField
+              value={settings.agentIdleCloseMinutes}
+              min={1}
+              max={MAX_AGENT_IDLE_CLOSE_MINUTES}
+              step={1}
+              format={{ useGrouping: false }}
+              size="sm"
+              className="w-20"
+              onValueCommitted={(value) => {
+                if (value === null || !Number.isInteger(value)) return;
+                updateSettings({
+                  agentIdleCloseMinutes: Math.min(MAX_AGENT_IDLE_CLOSE_MINUTES, Math.max(1, value)),
+                });
+              }}
+            >
+              <NumberFieldGroup>
+                <NumberFieldInput
+                  aria-label={gt`Minutes before an idle agent closes`}
+                  onKeyDown={commitNumberFieldOnEnter}
+                />
+              </NumberFieldGroup>
+            </NumberField>
+          }
+        />
         <SettingsRow
           serverScoped
           settingKeys={["keepAwakeWhileAgentsWork"]}
