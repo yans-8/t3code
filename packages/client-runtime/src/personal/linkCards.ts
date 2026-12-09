@@ -3,6 +3,10 @@
  * readable title for it, worked out from the URL alone (no fetches). The app turns the
  * service into its translated subtitle and icon.
  */
+import type { Link, RootContent } from "mdast";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 
 export type LinkCardService =
   | "google-slides"
@@ -160,4 +164,36 @@ export function selectLinkCards(
     cards.push(card);
   }
   return cards;
+}
+
+const linkParser = unified().use(remarkParse).use(remarkGfm);
+
+function plainText(node: RootContent): string {
+  if ("value" in node && typeof node.value === "string") return node.value;
+  return "children" in node
+    ? (node.children as RootContent[]).map((child) => plainText(child)).join("")
+    : "";
+}
+
+function linksIn(node: RootContent): Link[] {
+  if (node.type === "link") return [node];
+  return "children" in node
+    ? (node.children as RootContent[]).flatMap((child) => linksIn(child))
+    : [];
+}
+
+/**
+ * The cards one reply gets, from its markdown: written links and bare URLs alike, code left
+ * out, chosen by `selectLinkCards`.
+ */
+export function replyLinkCards(
+  markdown: string,
+  limit = LINK_CARDS_PER_MESSAGE,
+): LinkCardDescription[] {
+  if (!/https?:\/\//iu.test(markdown)) return [];
+  const root = linkParser.parse(markdown);
+  return selectLinkCards(
+    root.children.flatMap(linksIn).map((link) => ({ url: link.url, label: plainText(link) })),
+    limit,
+  );
 }

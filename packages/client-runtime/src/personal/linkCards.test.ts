@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { describeLinkCard, selectLinkCards } from "./linkCards.ts";
+import { describeLinkCard, replyLinkCards, selectLinkCards } from "./linkCards.ts";
 
 const service = (url: string) => describeLinkCard(url)?.service;
 
@@ -121,5 +121,28 @@ describe("selectLinkCards", () => {
       "https://youtu.be/a",
       "https://notion.so/Plan",
     ]);
+  });
+});
+
+describe("replyLinkCards", () => {
+  it("cards written links and bare URLs in order, skipping code and numbered sources", () => {
+    const cards = replyLinkCards(
+      [
+        "Opened [the deck](https://docs.google.com/presentation/d/1AbCdEf/edit).",
+        "PR: https://github.com/pingdotgg/t3code/pull/412",
+        "`https://example.com/in-code` and a source [1](https://example.com/source).",
+        "```",
+        "https://example.com/fenced",
+        "```",
+      ].join("\n"),
+    );
+    expect(cards.map((card) => [card.service, card.title])).toEqual([
+      ["google-slides", "the deck"],
+      ["github-pull", "pingdotgg/t3code#412"],
+    ]);
+  });
+
+  it("returns nothing without a web link", () => {
+    expect(replyLinkCards("No links here.")).toEqual([]);
   });
 });

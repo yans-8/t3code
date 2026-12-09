@@ -4,7 +4,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import {
   describeLinkCard,
-  selectLinkCards,
+  replyLinkCards,
   type LinkCardCandidate,
   type LinkCardDescription,
 } from "@t3tools/client-runtime/personal/link-cards";
@@ -42,9 +42,7 @@ function parse(markdown: string): Root | null {
 
 /** The URLs that get cards in one reply: its first few distinct web links. */
 export function linkCardUrls(markdown: string): ReadonlySet<string> {
-  const root = parse(markdown);
-  if (!root) return new Set();
-  return new Set(selectLinkCards(root.children.flatMap(linksIn).map(candidate)).map((c) => c.url));
+  return new Set(replyLinkCards(markdown).map((card) => card.url));
 }
 
 /** A paragraph that is one link and nothing else, apart from punctuation around it. */
