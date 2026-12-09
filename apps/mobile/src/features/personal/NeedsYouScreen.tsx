@@ -5,7 +5,7 @@ import * as Haptics from "../../lib/appHaptics";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages, plural, part } from "gt-react-native";
 import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Pressable, type ScrollViewInstance, View } from "react-native";
+import { Modal, Pressable, type ScrollViewInstance, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -205,29 +205,53 @@ export function NeedsYouScreen() {
   const statusHosts = pendingHosts.length
     ? pendingHosts
     : environments.filter((host) => host.isEnabled);
+  const statusLabel =
+    workspaceConnectionStatusPresentation(workspaceState, m)?.label ??
+    (pendingHosts.length
+      ? gt`${plural({ count: pendingHosts.length }, { one: part`${{ count: pendingHosts.length }} environment disconnected`, other: part`${{ count: pendingHosts.length }} environments disconnected` })}`
+      : gt`Syncing…`);
+  const closeHostsThen = (action: () => void) => {
+    setShowHosts(false);
+    action();
+  };
+  // A quiet corner icon; the details open in a sheet only when tapped.
   const availability =
     showStatus && statusHosts.length > 0 ? (
-      <View className="px-5 pt-4">
+      <>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ expanded: showHosts }}
-          className="min-h-11 flex-row items-center justify-center gap-1.5"
-          onPress={() => setShowHosts((open) => !open)}
+          accessibilityLabel={statusLabel}
+          hitSlop={8}
+          className="absolute left-5 h-11 w-11 items-center justify-center rounded-full bg-card"
+          style={{ bottom: bottomClearance + 16 }}
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setShowHosts(true);
+          }}
         >
-          <Text className="min-w-0 shrink text-xs text-foreground-muted">
-            {workspaceConnectionStatusPresentation(workspaceState, m)?.label ??
-              (pendingHosts.length
-                ? gt`${plural({ count: pendingHosts.length }, { one: part`${{ count: pendingHosts.length }} environment disconnected`, other: part`${{ count: pendingHosts.length }} environments disconnected` })}`
-                : gt`Syncing…`)}
-          </Text>
           <SymbolView
-            name={showHosts ? "chevron.up" : "chevron.down"}
-            size={10}
+            name={
+              workspaceState.networkStatus === "offline"
+                ? "wifi.slash"
+                : pendingHosts.length
+                  ? {
+                      ios: "desktopcomputer.trianglebadge.exclamationmark",
+                      android: "desktop_windows",
+                    }
+                  : "arrow.clockwise"
+            }
+            size={18}
             tintColorClassName="accent-icon-muted"
           />
         </Pressable>
-        {showHosts ? (
-          <View className="gap-3 pb-3">
+        <Modal
+          visible={showHosts}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setShowHosts(false)}
+        >
+          <ScreenScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+            <Text className="text-lg font-t3-bold text-foreground">{statusLabel}</Text>
             {statusHosts.map((host) => (
               <HostAvailability
                 key={host.environmentId}
@@ -237,22 +261,27 @@ export function NeedsYouScreen() {
             ))}
             <Button
               label={gt`Environments`}
-              onPress={() => openSettings(navigation, "SettingsEnvironments")}
+              onPress={() => closeHostsThen(() => openSettings(navigation, "SettingsEnvironments"))}
             />
             {isOfflineOrDisconnected ? (
               <Button
                 label={gt`Subway Mode`}
-                onPress={() => openSettings(navigation, "SettingsClientStorage")}
+                onPress={() =>
+                  closeHostsThen(() => openSettings(navigation, "SettingsClientStorage"))
+                }
               />
             ) : null}
             <OfflineDrafts hosts={statusHosts} visible={visible} />
             <Button
               label={gt`Open saved threads and drafts`}
-              onPress={() => workspace?.dispatch({ type: "select", tab: "threads" })}
+              onPress={() =>
+                closeHostsThen(() => workspace?.dispatch({ type: "select", tab: "threads" }))
+              }
             />
-          </View>
-        ) : null}
-      </View>
+            <Button label={gt`Close`} tone="secondary" onPress={() => setShowHosts(false)} />
+          </ScreenScrollView>
+        </Modal>
+      </>
     ) : null;
   const emptyContent =
     isOfflineOrDisconnected && !workspaceState.isLoadingConnections ? (
@@ -307,9 +336,9 @@ export function NeedsYouScreen() {
           <NeedsYouList queue={queue} onOpen={openNeedsYouEntry} visible={visible} />
           {queue.length === 0 ? emptyContent : null}
           <StillWorkingSection visible={visible} />
-          {availability}
         </View>
       </ScreenScrollView>
+      {availability}
       <ThreadUndoNotice
         visible={visible}
         onOpenThread={(target) =>

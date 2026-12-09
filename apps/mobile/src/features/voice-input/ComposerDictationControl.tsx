@@ -365,7 +365,7 @@ function VoiceActionButton({
     (large ? 44 : variant === "primary" && prominent ? 38 : 30) * scale,
   );
   const iconSize = Math.round(
-    (variant === "primary" ? (large || prominent ? 20 : 16) : large ? 24 : 20) * scale,
+    (variant === "primary" ? (large ? 24 : prominent ? 20 : 16) : large ? 24 : 20) * scale,
   );
   const primaryStyle = useAnimatedStyle(() => ({
     opacity: withTiming(loading ? 0 : 1, DICTATION_TIMING),

@@ -1621,7 +1621,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   ) : null}
                   {!(PERSONAL_SHELL && isVoiceInputPresented) && stopControl}
                   <ComposerDictationStartAction
-                    size={PERSONAL_SHELL ? "regular" : usesLargeControls ? "large" : "regular"}
+                    size={usesLargeControls ? "large" : "regular"}
                     ref={dictationStartRef}
                     strongStartHaptic={PERSONAL_SHELL && Platform.OS === "ios"}
                     variant={
