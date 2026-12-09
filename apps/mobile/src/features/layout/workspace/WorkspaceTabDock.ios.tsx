@@ -29,6 +29,7 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useSettingsQuickMenu } from "./useSettingsQuickMenu";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 
 const NativeSidebarTabBar = requireNativeView<
@@ -45,6 +46,8 @@ const NativeSidebarTabBar = requireNativeView<
     onCompose: () => void;
     composeMenu: string;
     onComposeMenuAction: (event: NativeSyntheticEvent<{ id: string }>) => void;
+    settingsMenu: string;
+    onSettingsMenuAction: (event: NativeSyntheticEvent<{ id: string }>) => void;
   }
 >("T3NativeControls", "SidebarTabBar");
 
@@ -69,6 +72,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const compact = useFloatingWorkspaceTabs();
   const onCompose = compact ? compose?.onPress : undefined;
   const start = onCompose ? compose?.start : null;
+  const quickSettings = useSettingsQuickMenu();
   if (PERSONAL_SHELL && deviceType === "phone" && props.placement === "window") {
     const showSearch =
       workspace !== null &&
@@ -129,6 +133,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         onCompose={() => onCompose?.()}
         composeMenu={JSON.stringify(start?.actions ?? [])}
         onComposeMenuAction={({ nativeEvent }) => start?.select(nativeEvent.id)}
+        settingsMenu={quickSettings.menu}
+        onSettingsMenuAction={({ nativeEvent }) => quickSettings.select(nativeEvent.id)}
         onSelectionChange={({ nativeEvent }) => {
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);
           if (tab) selectTab(tab);
@@ -264,7 +270,7 @@ function PersonalPhoneDock(props: {
                     accessibilityValue={badge ? { text: badge } : undefined}
                     className="min-w-0 flex-1 items-center justify-center"
                     onPress={() => {
-                      if (!selected) void selectionAsync();
+                      void selectionAsync();
                       onSelect(tab);
                     }}
                   >

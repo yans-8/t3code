@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type MicrophoneEntry,
   microphoneEntryKey,
+  preferMicrophoneKind,
   microphoneOrder,
   preferredMicrophoneInput,
   rememberMicrophones,
@@ -86,5 +87,33 @@ describe("preferredMicrophoneInput", () => {
       iPhone,
     );
     expect(preferredMicrophoneInput([headset], microphoneOrder([], "android"))).toBe(headset);
+  });
+});
+
+describe("preferMicrophoneKind", () => {
+  const airpods = { kind: "bluetooth" as const, uid: "a", name: "AirPods" };
+  const order = [
+    { kind: "wired" as const },
+    airpods,
+    { kind: "bluetooth" as const },
+    { kind: "builtIn" as const },
+  ];
+
+  it("moves the iPhone microphone above every Bluetooth entry", () => {
+    expect(preferMicrophoneKind(order, "builtIn", "bluetooth")).toEqual([
+      { kind: "wired" },
+      { kind: "builtIn" },
+      airpods,
+      { kind: "bluetooth" },
+    ]);
+  });
+
+  it("moves Bluetooth devices back above the iPhone, keeping their order", () => {
+    const iphoneFirst = preferMicrophoneKind(order, "builtIn", "bluetooth");
+    expect(preferMicrophoneKind(iphoneFirst, "bluetooth", "builtIn")).toEqual(order);
+  });
+
+  it("leaves an order that already prefers the kind unchanged", () => {
+    expect(preferMicrophoneKind(order, "bluetooth", "builtIn")).toBe(order);
   });
 });

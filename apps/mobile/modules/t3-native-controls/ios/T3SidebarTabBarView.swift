@@ -3,6 +3,8 @@ import UIKit
 
 private final class WorkspaceTabBar: UITabBar {
   var onContentLayout: ((CGRect) -> Void)?
+  /** The visible tab buttons in item order, after each layout. */
+  var onButtonsLayout: (([UIView]) -> Void)?
 
   override func layoutSubviews() {
     super.layoutSubviews()
@@ -18,6 +20,12 @@ private final class WorkspaceTabBar: UITabBar {
     }
     let row = buttons.reduce(CGRect.null) { $0.union(convert($1.bounds, from: $1)) }
     if !row.isNull { onContentLayout?(row) }
+    // A row bar orders by x and the Duo's vertical rail by y; sorting by both covers each.
+    onButtonsLayout?(buttons.sorted {
+      let a = convert($0.bounds, from: $0)
+      let b = convert($1.bounds, from: $1)
+      return a.minY == b.minY ? a.minX < b.minX : a.minY < b.minY
+    })
   }
 
   override func safeAreaInsetsDidChange() {
@@ -33,8 +41,12 @@ private final class WorkspaceTabBar: UITabBar {
   }
 }
 
-final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
+final class T3SidebarTabBarView: ExpoView, UITabBarDelegate, UIContextMenuInteractionDelegate {
   let onSelectionChange = EventDispatcher()
+  let onSettingsMenuAction = EventDispatcher()
+  private let tabFeedback = UISelectionFeedbackGenerator()
+  private lazy var settingsMenuInteraction = UIContextMenuInteraction(delegate: self)
+  private weak var settingsButton: UIView?
   let onCompose = EventDispatcher()
   let onComposeMenuAction = EventDispatcher()
   private let tabBar = WorkspaceTabBar()
@@ -67,6 +79,8 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     }
   }
   var composeMenu = "" { didSet { updateComposeMenu() } }
+  /** JSON menu shown on a long press of the Settings tab; empty shows none. */
+  var settingsMenu = ""
   var appearance = "light" {
     didSet { overrideUserInterfaceStyle = appearance == "dark" ? .dark : .light }
   }
@@ -93,6 +107,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       self?.lastTabRowFrame = frame
       self?.layoutCompose(alongside: frame)
     }
+    tabBar.onButtonsLayout = { [weak self] buttons in self?.attachSettingsMenu(buttons) }
     composeButton.accessibilityLabel = "New chat"
     composeButton.addAction(UIAction { [weak self] _ in
       if T3AppHaptics.enabled { self?.composeFeedback.impactOccurred() }
@@ -105,17 +120,22 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     updateItems()
   }
 
-  private func menuElements(_ entries: [[String: Any]]) -> [UIMenuElement] {
+  private func menuElements(
+    _ entries: [[String: Any]],
+    dispatch: EventDispatcher? = nil
+  ) -> [UIMenuElement] {
+    let dispatch = dispatch ?? onComposeMenuAction
     entries.compactMap { entry in
       guard let id = entry["id"] as? String, let title = entry["title"] as? String else { return nil }
       let image = (entry["image"] as? String).flatMap { UIImage(systemName: $0) }
       if let children = entry["subactions"] as? [[String: Any]], !children.isEmpty {
-        return UIMenu(title: title, image: image, options: entry["displayInline"] as? Bool == true ? .displayInline : [], children: menuElements(children))
+        return UIMenu(title: title, image: image, options: entry["displayInline"] as? Bool == true ? .displayInline : [], children: menuElements(children, dispatch: dispatch))
       }
       let disabled = (entry["attributes"] as? [String: Any])?["disabled"] as? Bool == true
-      let action = UIAction(title: title, image: image, attributes: disabled ? .disabled : []) { [weak self] _ in
-        self?.onComposeMenuAction(["id": id])
+      let action = UIAction(title: title, image: image, attributes: disabled ? .disabled : []) { _ in
+        dispatch(["id": id])
       }
+      if entry["state"] as? String == "on" { action.state = .on }
       if #available(iOS 15.0, *) { action.subtitle = entry["subtitle"] as? String }
       return action
     }
@@ -235,13 +255,38 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     }.withRenderingMode(.alwaysTemplate)
   }
 
+  private func attachSettingsMenu(_ buttons: [UIView]) {
+    let index = tabs.firstIndex(of: "settings")
+    let target = index.flatMap { buttons.indices.contains($0) ? buttons[$0] : nil }
+    guard target !== settingsButton else { return }
+    settingsButton?.removeInteraction(settingsMenuInteraction)
+    settingsButton = target
+    target?.addInteraction(settingsMenuInteraction)
+  }
+
+  func contextMenuInteraction(
+    _ interaction: UIContextMenuInteraction,
+    configurationForMenuAtLocation location: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    guard let data = settingsMenu.data(using: .utf8),
+      let entries = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]],
+      !entries.isEmpty
+    else { return nil }
+    let children = menuElements(entries, dispatch: onSettingsMenuAction)
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+      UIMenu(children: children)
+    }
+  }
+
   private func updateSelection() {
     guard let item = itemsByTab[selectedTab], tabBar.items?.contains(item) == true else { return }
     guard tabBar.selectedItem !== item else { return }
     tabBar.selectedItem = item
   }
 
+  // Every tab press clicks, including the tab that is already selected.
   func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+    if T3AppHaptics.enabled { tabFeedback.selectionChanged() }
     guard tabs.indices.contains(item.tag) else { return }
     onSelectionChange(["tab": tabs[item.tag]])
   }
