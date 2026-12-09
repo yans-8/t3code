@@ -31,7 +31,11 @@ import type { MessageActionTarget, PersonalThreadActions } from "./PersonalThrea
 import { readingKeyFor } from "./readingKey";
 import { toggleReadAloud, useReadingKey } from "./readAloudPlayer";
 import { ReadingStopButton } from "./ReadingStopButton";
-import { ThreadReopenCard } from "./ThreadReopenCard";
+import {
+  ThreadStatusDock,
+  threadStatusHasContent,
+  type ThreadStatusAgents,
+} from "./ThreadStatusDock";
 import { usePersonalThreadSettings } from "./useHostClientSettings";
 import type { LiveVoiceLatestReply } from "../../voice-input/useLiveVoice";
 
@@ -59,6 +63,9 @@ export function usePersonalThread(input: {
   readonly waiting: { readonly title: string; readonly requestId: string } | null;
   readonly onOpenDone: (messageId: MessageId) => void;
   readonly onOpenQueue: () => void;
+  /** This turn's subagents, shown in the status capsule instead of a floating pill. */
+  readonly agents: ThreadStatusAgents | null;
+  readonly onOpenAgents: () => void;
   readonly editingQueuedRun: boolean;
   readonly keyboardVisible: boolean;
   /** The keyboard leaves room only for the conversation and composer. */
@@ -146,23 +153,35 @@ export function usePersonalThread(input: {
 
   const reopenShows =
     reopenRunId !== null && !reopenDismissed && input.shell.latestRun?.runId === reopenRunId;
-  const feedFooter: ReactNode =
-    reopenShows && !input.shortTyping ? (
-      <ThreadReopenCard
-        handoff={deriveReopenHandoff({
-          latestAssistantText: latestAssistant?.text ?? null,
-          approvals: input.approvals,
-          questions: input.questions,
-          queued: input.queuedRuns,
-          runActive: input.busy,
-          backgroundTasks: input.shell.pendingBackgroundTasks,
-        })}
-        waitingTitle={input.waiting?.title ?? null}
-        {...(latestAssistant && { onDone: () => input.onOpenDone(latestAssistant.id) })}
-        onWaiting={input.waiting ? () => setReadingRequest(input.waiting) : input.onOpenQueue}
-        onDismiss={() => setReopenDismissed(true)}
-      />
-    ) : null;
+  const handoff = reopenShows
+    ? deriveReopenHandoff({
+        latestAssistantText: latestAssistant?.text ?? null,
+        approvals: input.approvals,
+        questions: input.questions,
+        queued: input.queuedRuns,
+        runActive: input.busy,
+        backgroundTasks: input.shell.pendingBackgroundTasks,
+      })
+    : null;
+  // The capsule speaks for where the thread stands, so the quick-reply row steps aside.
+  const statusShown =
+    !input.draft && !input.shortTyping && threadStatusHasContent(handoff, input.agents);
+  const statusDock = (scrollToEnd: {
+    readonly show: boolean;
+    readonly onPress: () => void;
+  }): ReactNode => (
+    <ThreadStatusDock
+      handoff={handoff}
+      agents={input.agents}
+      waitingTitle={input.waiting?.title ?? null}
+      {...(latestAssistant && { onDone: () => input.onOpenDone(latestAssistant.id) })}
+      onWaiting={input.waiting ? () => setReadingRequest(input.waiting) : input.onOpenQueue}
+      onOpenAgents={input.onOpenAgents}
+      hideCapsule={input.shortTyping || input.draft}
+      showScrollToEnd={scrollToEnd.show}
+      onScrollToEnd={scrollToEnd.onPress}
+    />
+  );
 
   const composerTop: ReactNode =
     input.draft || !contextContinue ? null : (
@@ -179,6 +198,7 @@ export function usePersonalThread(input: {
         compactSuggestions={input.keyboardVisible}
         hideSuggestions={input.shortTyping}
         pendingRequest={input.approvals > 0 || input.questions > 0}
+        statusShown={statusShown}
         onSend={send}
         onEdit={(text) => {
           input.setDraftText(text);
@@ -238,7 +258,7 @@ export function usePersonalThread(input: {
 
   return {
     actions,
-    feedFooter,
+    statusDock,
     composerTop: (
       <>
         <ContinuationStatus environmentId={input.environmentId} target={input.shell.id} />

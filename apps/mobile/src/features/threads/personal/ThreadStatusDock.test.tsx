@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { act, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { ThreadReopenCard } from "./ThreadReopenCard";
+import { ThreadStatusDock } from "./ThreadStatusDock";
 
 vi.mock("react-native", () => ({
   Dimensions: { get: () => ({ width: 390 }) },
@@ -11,15 +11,21 @@ vi.mock("react-native", () => ({
     children,
     onPress,
     accessibilityLabel,
+    accessible,
   }: {
     children: ReactNode;
     onPress: () => void;
     accessibilityLabel?: string;
+    accessible?: boolean;
   }) => (
-    <button aria-label={accessibilityLabel} onClick={onPress}>
+    <button
+      aria-label={accessibilityLabel ?? (accessible === false ? "backdrop" : undefined)}
+      onClick={onPress}
+    >
       {children}
     </button>
   ),
+  ScrollView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("react-native-gesture-handler", () => ({
   GestureDetector: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -28,6 +34,7 @@ vi.mock("react-native-gesture-handler", () => ({
       const gesture = {
         activeOffsetX: () => gesture,
         activeOffsetY: () => gesture,
+        failOffsetX: () => gesture,
         runOnJS: () => gesture,
         onStart: () => gesture,
         onUpdate: () => gesture,
@@ -49,6 +56,16 @@ vi.mock("../../../components/ui/AppText", () => ({
   AppText: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
 vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../../../components/ui/AppActivityIndicator", () => ({
+  AppActivityIndicator: () => null,
+}));
+vi.mock("../../../components/ui/GlassSurface", () => ({
+  GlassSurface: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../../../components/ui/OverlayPortal", () => ({
+  OverlayPortal: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("../../../lib/appHaptics", () => ({ selectionAsync: async () => {} }));
 const base = {
   done: "Finished the task",
   next: "Review the result",
@@ -57,7 +74,7 @@ const base = {
   queued: 0,
   running: { run: false, subagents: 0, backgroundTasks: 0 },
 };
-it("collapses routine completions, expands on request, and automatically opens for an approval", async () => {
+it("keeps the status in a small capsule, opens it on request, and only marks an approval", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -65,23 +82,33 @@ it("collapses routine completions, expands on request, and automatically opens f
     const render = (approvals: number) =>
       act(async () =>
         root.render(
-          <ThreadReopenCard
+          <ThreadStatusDock
             handoff={{ ...base, approvals }}
+            agents={null}
             waitingTitle={approvals ? "Approve draft" : null}
             onWaiting={() => {}}
-            onDismiss={() => {}}
+            onOpenAgents={() => {}}
+            hideCapsule={false}
+            showScrollToEnd={false}
+            onScrollToEnd={() => {}}
           />,
         ),
       );
+    const capsule = () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label^="Where this thread stands"]')!;
     await render(0);
+    expect(capsule().getAttribute("aria-label")).toBe("Where this thread stands: Done");
     expect(container.textContent).not.toContain("Finished the task");
-    const button = () =>
-      container.querySelector<HTMLButtonElement>('button[aria-label="Where this thread stands"]')!;
-    await act(async () => button().click());
+    await act(async () => capsule().click());
     expect(container.textContent).toContain("Finished the task");
-    await act(async () => button().click());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="backdrop"]')!.click(),
+    );
     expect(container.textContent).not.toContain("Finished the task");
     await render(1);
+    expect(capsule().getAttribute("aria-label")).toBe("Where this thread stands: 1 approval");
+    expect(container.textContent).not.toContain("Approve draft");
+    await act(async () => capsule().click());
     expect(container.textContent).toContain("Approve draft");
     expect(container.textContent).toContain("Finished the task");
   } finally {
