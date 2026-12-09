@@ -1,5 +1,5 @@
 import AppIntents
-import T3VoiceTranscription
+internal import T3VoiceTranscription
 import UIKit
 
 struct AskT3Intent: AppIntent {
