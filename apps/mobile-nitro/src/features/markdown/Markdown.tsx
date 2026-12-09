@@ -1,9 +1,16 @@
+import {
+  collectMarkdownReferenceDefinitions,
+  splitMarkdownDetails,
+  type MarkdownDetailsSegment,
+} from "@t3tools/client-runtime/markdown-details";
+import { msg } from "gt-i18n";
 import { T3MarkdownView } from "app-t3markdown";
-import { memo, type ReactNode, useCallback, useContext } from "react";
+import { memo, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import {
   registerView,
   RootLayoutContext,
   type SharedViewProps,
+  Text,
   View,
   viewPropsSetters,
 } from "nitro-ui-renderer";
@@ -11,6 +18,8 @@ import {
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { appearanceTypographyAtom, useAppearanceTypography } from "../../ui/fonts.ts";
+import { Icon } from "../../ui/Icon.tsx";
+import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import {
   joinLinksJson,
@@ -73,12 +82,17 @@ export function prewarmMarkdown(
   text: string,
   theme: Theme,
   m: MessageResolver,
-  options?: { readonly splitImages?: boolean; readonly width?: number },
+  options?: {
+    readonly splitImages?: boolean;
+    readonly width?: number;
+    readonly variant?: MarkdownStyleVariant;
+  },
 ): void {
   if (text.trim().length === 0) return;
+  if (options?.variant === "assistantReply" && /<details\b/i.test(text)) return;
   prewarmHost ??= new T3MarkdownView();
   const typography = appAtomRegistry.get(appearanceTypographyAtom);
-  const styleJson = markdownStyleJson(theme, m, typography);
+  const styleJson = markdownStyleJson(theme, m, typography, options?.variant);
   const fileColor = fileLinkColor(theme);
   const width = options?.width ?? 0;
   if (options?.splitImages) {
@@ -128,6 +142,120 @@ const IMAGE_PART_LAYOUT = { alignItems: "flex-start" } as const;
 
 /** Markdown drawn by the enriched-markdown renderer, the one the React Native app uses. */
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
+  return props.variant === "assistantReply" && /<details\b/i.test(props.text) ? (
+    <ReplyMarkdown {...props} />
+  ) : (
+    <MarkdownDocument {...props} />
+  );
+});
+
+function ReplyMarkdown(props: MarkdownProps & { readonly definitions?: ReadonlyArray<string> }) {
+  const m = useMessages();
+  const { segments, definitions } = useMemo(() => {
+    const segments = splitMarkdownDetails(props.text, () =>
+      m(msg({ context: "fallback summary of a collapsed section" })`Details`),
+    );
+    return {
+      segments,
+      definitions:
+        props.definitions ??
+        segments.flatMap((segment) =>
+          collectMarkdownReferenceDefinitions(
+            segment.kind === "details" ? segment.body : segment.markdown,
+          ),
+        ),
+    };
+  }, [m, props.definitions, props.text]);
+
+  if (segments.length === 1 && segments[0]?.kind === "markdown") {
+    return <MarkdownDocument {...props} text={withReplyReferences(props.text, definitions)} />;
+  }
+
+  return (
+    <View layout={PARTS_LAYOUT}>
+      {segments.map((segment, index) => {
+        const streaming = props.streaming === true && index === segments.length - 1;
+        if (segment.kind === "details") {
+          return (
+            <ReplyDisclosure key={segment.sourceOffset} segment={segment}>
+              <ReplyMarkdown
+                {...props}
+                text={segment.body}
+                streaming={streaming}
+                definitions={definitions}
+              />
+            </ReplyDisclosure>
+          );
+        }
+        return segment.markdown.trim() ? (
+          <MarkdownDocument
+            {...props}
+            key={segment.sourceOffset}
+            text={withReplyReferences(segment.markdown, definitions)}
+            streaming={streaming}
+          />
+        ) : null;
+      })}
+    </View>
+  );
+}
+
+function withReplyReferences(markdown: string, definitions: ReadonlyArray<string>): string {
+  return definitions.length > 0 && markdown.includes("[")
+    ? `${markdown.trimEnd()}\n\n${definitions.join("\n")}`
+    : markdown;
+}
+
+function ReplyDisclosure(props: {
+  readonly segment: Extract<MarkdownDetailsSegment, { kind: "details" }>;
+  readonly children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(props.segment.open);
+  const theme = useTheme();
+  const m = useMessages();
+  const summary = props.segment.summary;
+
+  return (
+    <View>
+      <View
+        layout={{
+          alignItems: "center",
+          flexDirection: "row",
+          gap: 10,
+          minHeight: 44,
+          paddingVertical: 8,
+        }}
+      >
+        <Icon
+          name={expanded ? "chevron.down" : "chevron.right"}
+          size={11}
+          color={theme.iconSubtle}
+        />
+        <Text
+          fontSize={16}
+          fontWeight="medium"
+          color={theme.foreground}
+          numberOfLines={0}
+          layout={{ flex: 1 }}
+        >
+          {summary}
+        </Text>
+        <MenuOverlay
+          items={[]}
+          onSelect={() => {}}
+          onPress={() => setExpanded((value) => !value)}
+          accessibilityTitle={
+            expanded ? m(msg`Collapse ${{ summary }}`) : m(msg`Expand ${{ summary }}`)
+          }
+        />
+      </View>
+      {expanded ? <View layout={{ paddingBottom: 12 }}>{props.children}</View> : null}
+      <View layout={{ height: 1 }} style={{ background: theme.border }} />
+    </View>
+  );
+}
+
+function MarkdownDocument(props: MarkdownProps) {
   const parts = props.renderImage ? markdownParts(props.text) : null;
   if (parts === null || parts.length === 1) {
     const only = parts?.[0];
@@ -150,33 +278,33 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     );
   }
   let imageIndex = 0;
-  return (
-    <View layout={PARTS_LAYOUT}>
-      {parts.map((part, index) =>
-        part.kind === "image" ? (
-          <View key={`img:${part.line}:${part.slot ?? 0}`} layout={IMAGE_PART_LAYOUT}>
-            {props.renderImage!(part.image, imageIndex++)}
-          </View>
-        ) : (
-          <MarkdownText
-            key={`md:${part.line}`}
-            text={part.text}
-            streaming={props.streaming === true && index === parts.length - 1}
-            onLinkPress={props.onLinkPress}
-            linkMenusJson={props.linkMenusJson}
-            onLinkMenuAction={props.onLinkMenuAction}
-            linksJson={props.linksJson}
-            variant={props.variant}
-            onImagePress={props.onImagePress}
-            onTaskListItemPress={props.onTaskListItemPress}
-            blockSlotsJson={props.blockSlotsJson}
-            onBlockSlotsLayout={props.onBlockSlotsLayout}
-          />
-        ),
-      )}
-    </View>
-  );
-});
+  const children: ReactNode[] = [];
+  for (const [index, part] of parts.entries()) {
+    children.push(
+      part.kind === "image" ? (
+        <View key={`img:${part.line}:${part.slot ?? 0}`} layout={IMAGE_PART_LAYOUT}>
+          {props.renderImage!(part.image, imageIndex++)}
+        </View>
+      ) : (
+        <MarkdownText
+          key={`md:${part.line}`}
+          text={part.text}
+          streaming={props.streaming === true && index === parts.length - 1}
+          onLinkPress={props.onLinkPress}
+          linkMenusJson={props.linkMenusJson}
+          onLinkMenuAction={props.onLinkMenuAction}
+          linksJson={props.linksJson}
+          variant={props.variant}
+          onImagePress={props.onImagePress}
+          onTaskListItemPress={props.onTaskListItemPress}
+          blockSlotsJson={props.blockSlotsJson}
+          onBlockSlotsLayout={props.onBlockSlotsLayout}
+        />
+      ),
+    );
+  }
+  return <View layout={PARTS_LAYOUT}>{children}</View>;
+}
 
 const MarkdownText = memo(function MarkdownText(props: {
   readonly text: string;

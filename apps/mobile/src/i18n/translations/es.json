@@ -14688,5 +14688,7 @@
   "1c7084dfc0ad92a5": "La solicitud se interrumpió. Revisa Superhuman antes de reintentar.",
   "d841e644b34681a7": "Comprobar estado del envío",
   "d45dbf67f44082c4": "Usar flujo del agente",
-  "cdf4e5480bbe46e0": "Ask T3"
+  "cdf4e5480bbe46e0": "Ask T3",
+  "972867b5344c11d4": ["Contraer ", ["summary"]],
+  "9e6629544d2ad2da": ["Expandir ", ["summary"]]
 }

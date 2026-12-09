@@ -1717,13 +1717,12 @@ function MarkdownDetailsFold(props: {
   const [expanded, setExpanded] = useState(props.initiallyOpen);
   const iconSubtleColor = useUniwindTheme()["--color-icon-subtle"];
   return (
-    <View className="my-2 border-y border-border">
+    <View className="border-b border-border">
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={props.summary}
         accessibilityState={{ expanded }}
-        hitSlop={4}
-        className="min-h-10 flex-row items-center gap-2 py-2"
+        className="min-h-11 flex-row items-center gap-2.5 py-2 active:opacity-70"
         onPress={() => {
           void Haptics.selectionAsync();
           setExpanded((value) => !value);
@@ -1732,14 +1731,14 @@ function MarkdownDetailsFold(props: {
         <ThreadDisclosureChevron
           expanded={expanded}
           collapsedDirection="right"
-          size={12}
+          size={11}
           tintColor={iconSubtleColor}
         />
-        <Text className="min-w-0 shrink font-t3-medium text-sm text-foreground">
+        <Text className="min-w-0 shrink font-t3-medium text-base text-foreground">
           {props.summary}
         </Text>
       </Pressable>
-      {expanded ? <View className="pb-3 pl-5">{props.children}</View> : null}
+      {expanded ? <View className="pb-3">{props.children}</View> : null}
     </View>
   );
 }
@@ -1809,7 +1808,10 @@ function useMarkdownStyles(): MarkdownStyleSets {
         contextChipBorderColor,
         fontSize: nativeMarkdownTypography.fontSize,
         lineHeight: nativeMarkdownTypography.lineHeight + (PERSONAL_SHELL ? 4 : 0),
-        headingFontSizes: nativeMarkdownTypography.headingFontSizes,
+        headingFontSizes: [
+          Math.round(nativeMarkdownTypography.fontSize * 1.5),
+          ...nativeMarkdownTypography.headingFontSizes.slice(1),
+        ],
         fontFamily: regularFontFamily,
         headingFontFamily: boldFontFamily,
         boldFontFamily,

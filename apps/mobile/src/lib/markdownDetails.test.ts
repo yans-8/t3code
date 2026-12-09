@@ -1,3 +1,4 @@
+import { collectMarkdownReferenceDefinitions } from "@t3tools/client-runtime/markdown-details";
 import { describe, expect, it } from "vite-plus/test";
 
 import { splitMarkdownDetails } from "./markdownDetails";
@@ -31,6 +32,43 @@ describe("splitMarkdownDetails", () => {
         { kind: "markdown", markdown, sourceOffset: 0 },
       ]);
     }
+  });
+
+  it("keeps a comparison readable with folded evidence and reference links", () => {
+    const markdown = [
+      "\uFEFF# Sample Northline first",
+      "",
+      "| Supplier | Ships |",
+      "| --- | --- |",
+      "| Northline | Tuesday |",
+      "",
+      "<details>",
+      "<summary>Why Northline &amp; why now</summary>",
+      "",
+      "See the [quote][proof].",
+      "",
+      "</details>",
+      "",
+      "[proof]: https://example.com/quote",
+      "",
+      "```md",
+      "[not-a-reference]: https://example.com/code",
+      "```",
+    ].join("\n");
+    expect(splitMarkdownDetails(markdown)).toMatchObject([
+      { kind: "markdown", markdown: expect.stringContaining("| Northline | Tuesday |") },
+      {
+        kind: "details",
+        summary: "Why Northline & why now",
+        open: false,
+        sourceOffset: markdown.indexOf("<details>"),
+        body: expect.stringContaining("[quote][proof]"),
+      },
+      { kind: "markdown", markdown: expect.stringContaining("[proof]:") },
+    ]);
+    expect(collectMarkdownReferenceDefinitions(markdown)).toEqual([
+      "[proof]: https://example.com/quote",
+    ]);
   });
 
   it("folds the rest of a reply whose closing tag has not streamed yet", () => {
