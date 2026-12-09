@@ -31,7 +31,6 @@ export function NeedsYouSidebarSection() {
         selectedKey={openKey}
         onOpen={openNeedsYouEntry}
       />
-      {queue.length > 0 ? <View className="mx-5 mt-1 h-px bg-border-subtle" /> : null}
     </View>
   );
 }

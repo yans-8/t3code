@@ -346,7 +346,12 @@ export function NeedsYouList(props: {
   );
   return (
     <View>
-      {waitingCount > 0 ? (cardLayout ? largeTitle : heading(gt`Needs you`, waitingCount)) : null}
+      {/* The iPad and Duo sidebar draws its own heading above this list. */}
+      {waitingCount > 0 && props.surface !== "drawer"
+        ? cardLayout
+          ? largeTitle
+          : heading(gt`Needs you`, waitingCount)
+        : null}
       {decisions.map(cardLayout ? renderMailCard : renderMail)}
       {renderGroup(blocking)}
       {!cardLayout && blocking.length > 0 && completions.length > 0 ? (

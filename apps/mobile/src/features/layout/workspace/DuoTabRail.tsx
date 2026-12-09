@@ -186,8 +186,12 @@ export function DuoTabRail(props: {
                     tintColorClassName={highlighted ? "accent-primary" : "accent-foreground"}
                   />
                   {badge ? (
-                    <View className="absolute right-0.5 top-1 min-w-5 rounded-full bg-danger-foreground px-1">
-                      <AppText className="text-center text-xs font-t3-semibold text-screen">
+                    // Inside the pill's rounded ends, so the glass never clips it.
+                    <View
+                      className="absolute min-w-[18px] rounded-full bg-danger-foreground px-1"
+                      style={{ right: 7, top: 8 }}
+                    >
+                      <AppText className="text-center text-[11px] leading-[16px] font-t3-semibold text-screen">
                         {badge}
                       </AppText>
                     </View>
