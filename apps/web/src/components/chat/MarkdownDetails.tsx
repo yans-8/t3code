@@ -21,6 +21,9 @@ const focusOnMount = (element: HTMLElement | null) => {
 const armMode = (target: HTMLElement) =>
   target.ownerDocument.activeElement === target ? "focus" : "hover";
 
+const SUMMARY_CLASSES =
+  "flex w-full cursor-pointer items-start gap-2 rounded-sm py-2 text-start text-sm font-medium leading-normal text-foreground hover:bg-muted/35 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none";
+
 export function MarkdownDetails({
   children,
   open = false,
@@ -49,12 +52,12 @@ export function MarkdownDetails({
   // Most details stay closed: mount Base UI on hover or focus, before the first click.
   if (!armed && !expanded && !searching) {
     return (
-      <div className="my-2 border-y border-border/60" dir={dir}>
+      <div data-markdown-details-row="" dir={dir}>
         <div data-slot="collapsible" data-markdown-details="" data-markdown-details-open="false">
           <button
             type="button"
             aria-expanded="false"
-            className="flex w-full cursor-pointer items-center gap-2 py-2 text-start text-sm font-medium text-foreground [&:dir(rtl)_svg]:rotate-180"
+            className={`${SUMMARY_CLASSES} [&:dir(rtl)_svg]:rotate-180`}
             data-slot="collapsible-trigger"
             data-markdown-details-summary=""
             // Synchronously, so the pointer's next events reach Base UI's trigger.
@@ -70,7 +73,7 @@ export function MarkdownDetails({
             }}
           >
             <ChevronRightIcon
-              className="size-4 shrink-0 text-muted-foreground transition-transform"
+              className="mt-0.5 size-4 shrink-0 text-muted-foreground motion-safe:transition-transform"
               aria-hidden
             />
             <span>{summary}</span>
@@ -81,7 +84,7 @@ export function MarkdownDetails({
   }
 
   return (
-    <div className="my-2 border-y border-border/60" dir={dir}>
+    <div data-markdown-details-row="" dir={dir}>
       <Collapsible
         open={expanded}
         onOpenChange={(nextOpen) => {
@@ -92,13 +95,13 @@ export function MarkdownDetails({
         data-markdown-details-open={expanded ? "true" : "false"}
       >
         <CollapsibleTrigger
-          className="flex w-full items-center gap-2 py-2 text-start text-sm font-medium text-foreground [&:dir(rtl):not([data-panel-open])_svg]:rotate-180 data-panel-open:[&_svg]:rotate-90"
+          className={`${SUMMARY_CLASSES} [&:dir(rtl):not([data-panel-open])_svg]:rotate-180 data-panel-open:[&_svg]:rotate-90`}
           data-markdown-details-summary=""
           // The swap replaced a focused placeholder button.
           ref={armed === "focus" ? focusOnMount : undefined}
         >
           <ChevronRightIcon
-            className="size-4 shrink-0 text-muted-foreground transition-transform"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground motion-safe:transition-transform"
             aria-hidden
           />
           <span>{summary}</span>

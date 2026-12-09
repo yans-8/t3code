@@ -76,6 +76,7 @@ export function PinnedMessagePanel(props: {
             <QuoteReplySourceContext value>
               <ChatMarkdown
                 text={message.text}
+                className="assistant-reply-markdown"
                 renderInsights
                 cwd={props.cwd}
                 threadRef={threadRef}

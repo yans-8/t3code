@@ -310,6 +310,49 @@ describe("ChatMarkdown details", () => {
 });
 
 describe("ChatMarkdown streaming", () => {
+  it("keeps a recommendation, inline table, and expanded evidence together when the reply settles", async () => {
+    const text = [
+      "# I’d sample Northline first.",
+      "",
+      "Northline can ship samples this week.",
+      "",
+      "| Supplier | Sample timing |",
+      "| --- | --- |",
+      "| Northline | This week |",
+      "",
+      "<details><summary>Northline quote</summary>",
+      "",
+      "**Printed and unprinted** samples are available.",
+      "",
+      "</details>",
+    ].join("\n");
+    const reply = (isStreaming: boolean, content = text) => (
+      <ChatMarkdown
+        text={content}
+        className="assistant-reply-markdown"
+        cwd={undefined}
+        isStreaming={isStreaming}
+        streamingId="comparison-reply"
+        headingLevelOffset={3}
+      />
+    );
+    await using screen = await render(reply(true));
+    const title = screen.getByRole("heading", { name: "I’d sample Northline first." });
+    const table = screen.getByRole("table");
+    const evidence = screen.getByRole("button", { name: "Northline quote" });
+    await expect.element(title).toBeVisible();
+    await expect.element(title).toHaveAttribute("aria-level", "4");
+    expect(getComputedStyle(title.element()).fontSize).toBe("24px");
+    await expect.element(table.getByText("This week")).toBeVisible();
+    await evidence.click();
+    await expect.element(screen.getByText("Printed and unprinted")).toBeVisible();
+
+    await screen.rerender(reply(false));
+    await expect.element(title).toBeVisible();
+    await expect.element(evidence).toHaveAttribute("aria-expanded", "true");
+    await expect.element(screen.getByText("Printed and unprinted")).toBeVisible();
+  });
+
   it("keeps earlier words and completed paragraphs mounted as a long reply settles", async () => {
     setup();
     const message = (text: string, isStreaming = true) => (

@@ -1992,6 +1992,28 @@ code {
   letter-spacing: -0.024em;
 }
 
+.chat-markdown.assistant-reply-markdown > h1:first-child {
+  margin-block: 0.35rem 0.5rem;
+  font-size: 1.5em;
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  line-height: 1.18;
+  text-wrap: pretty;
+}
+
+.chat-markdown [data-markdown-details-row] {
+  margin-block: 0.55rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.chat-markdown [data-markdown-details-row] + [data-markdown-details-row] {
+  margin-block-start: -0.55rem;
+}
+
+.chat-markdown [data-markdown-details-row] + :not([data-markdown-details-row]) {
+  margin-block-start: 0.75rem;
+}
+
 :is(.chat-markdown, .composer-tiptap) h1 {
   font-size: 1.25rem;
 }
