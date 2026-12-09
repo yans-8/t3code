@@ -351,7 +351,7 @@ export function threadListV2RowAccessibilityLabel(
     input.hasQueuedMessages ? resolve(msg("messages queued to send")) : null,
     input.regeneratingTitle ? resolve(msg("regenerating title")) : null,
   ]
-    .filter((part) => part !== null)
+    .filter(Boolean)
     .join(", ");
 }
 
@@ -552,12 +552,21 @@ export function threadListV2ListItemsAreEqual(
   }
 }
 
+export function resolveThreadListV2RowTimestamp({
+  thread,
+  variant,
+  snoozed,
+}: Pick<ThreadListV2Item, "thread" | "variant" | "snoozed">): string {
+  const settled = variant === "slim" && !snoozed ? resolveSettledThreadTimestamp(thread) : null;
+  return settled ?? resolveThreadActivityTimestamp(thread) ?? thread.createdAt;
+}
+
 function resolveThreadListV2ItemTimeLabel(
   item: ThreadListV2Item,
   showSnoozeWakeLabel: boolean,
   resolve: MessageResolver,
 ): string {
-  const { thread, variant, snoozed } = item;
+  const { thread, variant } = item;
   if (showSnoozeWakeLabel) return "";
   if (
     variant !== "slim" &&
@@ -566,13 +575,7 @@ function resolveThreadListV2ItemTimeLabel(
       hasUnseenCompletion(thread))
   )
     return "";
-  const settledTimestamp =
-    variant === "slim" && !snoozed ? resolveSettledThreadTimestamp(thread) : null;
-  return relativeTime(
-    settledTimestamp ?? resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
-    undefined,
-    resolve,
-  );
+  return relativeTime(resolveThreadListV2RowTimestamp(item), undefined, resolve);
 }
 
 export function buildThreadListV2ListItems(input: {
@@ -596,6 +599,7 @@ export function buildThreadListV2ListItems(input: {
   readonly queuedThreadKeys?: ReadonlySet<string>;
   readonly moveAvailability?: ReadonlyMap<string, ThreadMoveAvailability>;
   readonly shelfPreferencesLoading?: boolean;
+  readonly hideActivityTime?: boolean;
   readonly resolve?: MessageResolver;
 }): ThreadListV2ListItem[] {
   const resolve = input.resolve ?? m;
@@ -628,7 +632,9 @@ export function buildThreadListV2ListItems(input: {
       key: `v2-thread:${item.thread.environmentId}:${item.thread.id}`,
       item,
       snoozeWakeLabelText,
-      timeLabel: resolveThreadListV2ItemTimeLabel(item, snoozeWakeLabelText !== undefined, resolve),
+      timeLabel: input.hideActivityTime
+        ? ""
+        : resolveThreadListV2ItemTimeLabel(item, snoozeWakeLabelText !== undefined, resolve),
       snoozePresetMinute,
       showTrailingDivider: false,
       hasQueuedMessages:

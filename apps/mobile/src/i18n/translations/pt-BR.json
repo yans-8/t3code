@@ -14678,5 +14678,7 @@
   "d45dbf67f44082c4": "Usar fluxo do agente",
   "cdf4e5480bbe46e0": "Ask T3",
   "972867b5344c11d4": ["Recolher ", ["summary"]],
-  "9e6629544d2ad2da": ["Expandir ", ["summary"]]
+  "9e6629544d2ad2da": ["Expandir ", ["summary"]],
+  "c0d17e51a2467c26": "Conversa continuada",
+  "63dfcb7e00c2ae6f": "Conversa derivada"
 }
