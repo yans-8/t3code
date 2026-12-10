@@ -14,7 +14,7 @@ import {
   pickModelSelection,
 } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { SONAM_CODEX_ACCOUNT } from "@t3tools/shared/usageLimits";
+import { SONAM_CODEX_ACCOUNT, weeklyPlanCapacity } from "@t3tools/shared/usageLimits";
 import { apiGrantBar, type ApiGrantRow } from "@t3tools/shared/apiGrants";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
@@ -293,6 +293,12 @@ function DefaultModelControls({
           refill === null || now === undefined || refill <= now
             ? null
             : gt`Refills ${{ date: capacityDate(refill, locale) }}`,
+        refillAt: refill === null || now === undefined || refill <= now ? null : refill,
+        // Same weekly plan scale as the provider bars (Codex Pro 200 and Claude Max are 2x Pro 100).
+        planCapacity: weeklyPlanCapacity(
+          { driver: entry.snapshot.driver, plan: entry.snapshot.auth?.label },
+          { kind: "weekly", id: "seven_day" },
+        ),
         next: entry.instanceId === nextId,
         color: barColor(entry.driverKind),
       };
@@ -309,6 +315,8 @@ function DefaultModelControls({
               yanGrant.endsAt === null
                 ? null
                 : gt`Ends ${{ date: grantDay.format(yanGrant.endsAt) }}`,
+            refillAt: null,
+            planCapacity: 0,
             next: false,
             color: "var(--color-success)",
           },

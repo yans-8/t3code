@@ -1,9 +1,12 @@
 import { useGT, useLocale } from "gt-react";
 import { AlertTriangleIcon, ChevronRightIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import { usageTrackWidth } from "@t3tools/shared/usageLimits";
 
 import { cn } from "~/lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { capacityDate } from "./capacityCopy";
 import type { CapacityAlert } from "./usageCapacityAlerts";
 import { usePaceMark } from "./UsageLimits";
@@ -18,6 +21,10 @@ export interface CapacityRow {
   /** Share of the window left, where even spending would be. */
   readonly timeLeft: number | null;
   readonly when: string | null;
+  /** When the weekly allowance refills, for the countdown. */
+  readonly refillAt: number | null;
+  /** Weekly plan size in Codex Pro 100 weeks; 0 when unknown (track stays full width). */
+  readonly planCapacity: number;
   readonly next: boolean;
   readonly color: string;
 }
@@ -61,7 +68,51 @@ export function UsageCapacityAlerts({ alerts }: { readonly alerts: readonly Capa
   );
 }
 
-function CapacityBar({ row }: { readonly row: CapacityRow }) {
+const COUNTDOWN_WINDOW = 24 * 3_600_000;
+
+/** Wall-clock time, ticking each minute only while a refill is inside the countdown window. */
+function useCountdownNow(at: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  const ticking = at !== null && at - now <= COUNTDOWN_WINDOW && at > now;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a minute timer keeps the visible refill countdown in step with the clock, only inside the last 24 hours
+  useEffect(() => {
+    if (!ticking) return;
+    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [ticking]);
+  return now;
+}
+
+/** Rendered when the tooltip opens, so the time left is read at hover. */
+function TimeLeft({ at }: { readonly at: number }) {
+  const gt = useGT();
+  const [openedAt] = useState(() => Date.now());
+  return <>{gt`In ${{ duration: formatDuration(at - openedAt) }}`}</>;
+}
+
+/** Refill date, with the time left on hover; inside 24 hours the countdown replaces the date. */
+function RefillTime({ row }: { readonly row: CapacityRow }) {
+  const gt = useGT();
+  const now = useCountdownNow(row.refillAt);
+  if (row.refillAt === null) return <>{row.when ?? ""}</>;
+  const close = row.refillAt - now <= COUNTDOWN_WINDOW;
+  return (
+    <SharedTooltipTrigger
+      render={<span />}
+      label={close ? row.when : <TimeLeft at={row.refillAt} />}
+    >
+      {close ? gt`Refills in ${{ duration: formatDuration(row.refillAt - now) }}` : row.when}
+    </SharedTooltipTrigger>
+  );
+}
+
+function CapacityBar({
+  row,
+  maxCapacity,
+}: {
+  readonly row: CapacityRow;
+  readonly maxCapacity: number;
+}) {
   const [barRef, paceMark] = usePaceMark(row.timeLeft);
   if (row.percent === null) {
     return (
@@ -69,7 +120,12 @@ function CapacityBar({ row }: { readonly row: CapacityRow }) {
     );
   }
   return (
-    <div ref={barRef} aria-hidden className="relative h-4 min-w-0">
+    <div
+      ref={barRef}
+      aria-hidden
+      className="relative h-4 min-w-0"
+      style={{ width: usageTrackWidth(row.planCapacity, maxCapacity) }}
+    >
       <div className="absolute inset-0" style={paceMark?.gap}>
         <div className="absolute inset-x-0 inset-y-1 rounded-full bg-muted" />
         {row.percent > 0 ? (
@@ -100,6 +156,7 @@ export function UsageCapacitySummary({
 }) {
   const gt = useGT();
   if (rows.length === 0) return null;
+  const maxCapacity = Math.max(0, ...rows.map((row) => row.planCapacity));
   return (
     <section aria-label={gt`Capacity`} className="@container/capacity min-w-0 text-xs">
       <div className="flex items-baseline justify-between gap-3 pb-1">
@@ -127,7 +184,7 @@ export function UsageCapacitySummary({
               {row.value}
             </span>
             <div className="col-span-2 @md/capacity:col-span-1">
-              <CapacityBar row={row} />
+              <CapacityBar row={row} maxCapacity={maxCapacity} />
             </div>
             <span
               className={cn(
@@ -135,7 +192,7 @@ export function UsageCapacitySummary({
                 row.when === null && "hidden @md/capacity:block",
               )}
             >
-              {row.when ?? ""}
+              <RefillTime row={row} />
             </span>
           </li>
         ))}
