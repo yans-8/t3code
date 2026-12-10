@@ -167,7 +167,16 @@ const providerMap = new Map(
   environments.map(({ environmentId }) => [environmentId, [...providers, shared]]),
 );
 
+const PLAN_DETAILS_KEY = "t3code:usage-plan-details-open:v1";
+/** Most tests read the capacity queue, which lives in Plan details, so they start with it open. */
+function planDetails(open: boolean): Disposable {
+  if (open) localStorage.setItem(PLAN_DETAILS_KEY, "true");
+  else localStorage.removeItem(PLAN_DETAILS_KEY);
+  return { [Symbol.dispose]: () => localStorage.removeItem(PLAN_DETAILS_KEY) };
+}
+
 it("fits the shared picker and Automatic in a narrow viewport", async () => {
+  using _open = planDetails(true);
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   try {
     await page.viewport(390, 800);
@@ -186,6 +195,7 @@ it("fits the shared picker and Automatic in a narrow viewport", async () => {
 });
 
 it("saves the selected account's preset and its options on the requested environment", async () => {
+  using _open = planDetails(true);
   writeSettings.mockImplementation(
     async ({
       environmentId,
@@ -283,6 +293,7 @@ it("saves the selected account's preset and its options on the requested environ
 });
 
 it("reports unknown capacity for a session-only account", async () => {
+  using _open = planDetails(true);
   const sharedWithLimits = {
     ...shared,
     usageLimits: {
@@ -320,6 +331,7 @@ it.each([
 ])(
   "applies Sonam's reset-aware buffer with remaining percentage %i, reset in %i min and snapshot age %i min",
   async (remaining, resetMinutes, checkedMinutesAgo, recommended) => {
+    using _open = planDetails(true);
     const minute = 60_000;
     const sharedWithLimits = {
       ...shared,
@@ -358,6 +370,7 @@ it.each([
 );
 
 it("shows measured Claude weekly spare with an untouched session window", async () => {
+  using _open = planDetails(true);
   const claude: ServerProvider = {
     ...provider("claudeAgent", "Claude", "Opus"),
     driver: ProviderDriverKind.make("claudeAgent"),
@@ -389,6 +402,7 @@ it("shows measured Claude weekly spare with an untouched session window", async 
 });
 
 it("places both accounts with an announced reset above Claude in spendable order", async () => {
+  using _open = planDetails(true);
   const observedAt = "2026-12-01T20:11:00.000Z";
   const announcedWeeklyResetAt = "2026-12-02T00:00:00.000Z";
   const account = (
@@ -447,6 +461,7 @@ it("places both accounts with an announced reset above Claude in spendable order
 });
 
 it("displays the quota-ranked automatic default when no explicit default is saved", async () => {
+  using _open = planDetails(true);
   const checkedAt = "2026-12-02T00:55:00.000Z";
   const observedAt = Date.parse(checkedAt);
   const yanCodex: ServerProvider = {
@@ -587,6 +602,7 @@ it("displays the quota-ranked automatic default when no explicit default is save
 });
 
 it("shows a simple action plan for the reset sequence and selects a model only when clicked", async () => {
+  using _open = planDetails(true);
   const observedAt = Date.parse("2026-12-06T07:11:45Z");
   const snapshot = (
     base: ServerProvider,
@@ -672,4 +688,117 @@ it("shows a simple action plan for the reset sequence and selects a model only w
   await queue.getByRole("button", { name: /Yan · Terra.*10% above pace/ }).click();
   await expect.element(screen.getByRole("button", { name: "Save default" })).toBeEnabled();
   expect(writeSettings).not.toHaveBeenCalled();
+});
+
+it("shows capacity rows and only critical alerts, with the plan closed until opened", async () => {
+  using _closed = planDetails(false);
+  const observedAt = Date.parse("2026-12-09T15:00:00Z");
+  const snapshot = (
+    base: ServerProvider,
+    usedPercent: number,
+    resetsAt: string,
+    expiresAt: string[] = [],
+  ) => ({
+    ...base,
+    usageLimits: {
+      checkedAt: new Date(observedAt).toISOString(),
+      windows: [
+        {
+          id: "week",
+          kind: "weekly" as const,
+          label: "Weekly",
+          usedPercent,
+          resetsAt,
+          windowDurationMins: 10_080,
+        },
+      ],
+      ...(expiresAt.length
+        ? { resetCredits: { availableCount: expiresAt.length, expiresAt } }
+        : {}),
+    },
+  });
+  // Refills in 10 hours with 60% left: about half the week would go unused.
+  const yan = snapshot(provider("codex", "Yan", "Terra"), 40, "2026-12-10T01:00:00Z");
+  // A banked reset lapses in 6 hours; the weekly refill is days away.
+  const sonam = snapshot(shared, 50, "2026-12-13T15:00:00Z", ["2026-12-09T21:00:00Z"]);
+  const grant = {
+    id: "yan" as const,
+    label: "Yan" as const,
+    remainingUsd: 43,
+    totalUsd: 200,
+    startsAt: Date.parse("2026-11-10"),
+    endsAt: Date.parse("2026-12-10"),
+    checkedAt: observedAt,
+    stale: false,
+    projection: { unusedUsd: 34, perDayUsd: 4, neededPerDayUsd: 40 },
+  };
+  const snapshots = [yan, sonam];
+  const previous = providerMap.get(remoteId)!;
+  providerMap.set(remoteId, snapshots);
+  using restore = new DisposableStack();
+  restore.defer(() => providerMap.set(remoteId, previous));
+  await using screen = await render(
+    <UsageDefaultModel
+      environmentId={remoteId}
+      providers={snapshots}
+      now={observedAt}
+      apiGrants={[grant]}
+      details={<p>Swap thread accounts</p>}
+    />,
+  );
+
+  const capacity = screen.getByRole("region", { name: "Capacity" });
+  await expect.element(capacity.getByText("60% left", { exact: true })).toBeVisible();
+  await expect.element(capacity.getByText("$43 left", { exact: true })).toBeVisible();
+  await expect.element(capacity.getByText("Use next", { exact: true })).toBeVisible();
+  const alerts = screen.getByRole("group", { name: "Capacity alerts" });
+  await expect.element(alerts.getByText(/Yan: about \d+% will go unused/)).toBeVisible();
+  await expect.element(alerts.getByText(/Sonam banked reset: redeem before Dec 9/)).toBeVisible();
+  await expect
+    .element(alerts.getByText(/Yan API credit ends Dec 10 with about \$34/))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("region", { name: "Account capacity queue" }))
+    .not.toBeInTheDocument();
+  await expect.element(screen.getByText("Swap thread accounts")).not.toBeInTheDocument();
+
+  await screen.getByText("Plan details").click();
+  await expect.element(screen.getByRole("region", { name: "Action plan" })).toBeVisible();
+  await expect.element(screen.getByText("Swap thread accounts")).toBeVisible();
+  expect(localStorage.getItem(PLAN_DETAILS_KEY)).toBe("true");
+});
+
+it("raises no alert when nothing critical is within 24 hours", async () => {
+  using _closed = planDetails(false);
+  const observedAt = Date.parse("2026-12-09T15:00:00Z");
+  const quiet = {
+    ...provider("codex", "Yan", "Terra"),
+    usageLimits: {
+      checkedAt: new Date(observedAt).toISOString(),
+      windows: [
+        {
+          id: "week",
+          kind: "weekly" as const,
+          label: "Weekly",
+          usedPercent: 40,
+          resetsAt: "2026-12-12T15:00:00Z",
+          windowDurationMins: 10_080,
+        },
+      ],
+      resetCredits: { availableCount: 1, expiresAt: ["2026-12-11T15:00:00Z"] },
+    },
+  };
+  const previous = providerMap.get(remoteId)!;
+  providerMap.set(remoteId, [quiet]);
+  using restore = new DisposableStack();
+  restore.defer(() => providerMap.set(remoteId, previous));
+  await using screen = await render(
+    <UsageDefaultModel environmentId={remoteId} providers={[quiet]} now={observedAt} />,
+  );
+  await expect
+    .element(screen.getByRole("region", { name: "Capacity" }).getByText("60% left"))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("group", { name: "Capacity alerts" }))
+    .not.toBeInTheDocument();
 });

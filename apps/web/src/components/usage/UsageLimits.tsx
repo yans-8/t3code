@@ -45,7 +45,7 @@ import { UsageApiGrants } from "./UsageApiGrants";
 import { useApiGrants } from "./useApiGrants";
 import { openThreadAccountSwap } from "../ThreadAccountSwapDialog";
 import { UsageDefaultModel } from "./UsageDefaultModel";
-import { UsageLimitsPooled } from "./UsageLimitsPooled";
+import { SharedLoginWarnings, UsageLimitsPooled } from "./UsageLimitsPooled";
 import { filterLimitPresentations } from "./usageLimitVisibility";
 import { swapAccountEnvironments } from "./usageSwapEnvironments";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -422,6 +422,25 @@ export function UsageLimitsSection({
           (_, __, kind) => kind !== "agy" || !hiddenProviders.has("antigravity"),
         );
   const swapEnvironments = swapAccountEnvironments(scoped);
+  const swapButtons =
+    swapEnvironments.length > 0 ? (
+      <div className="flex flex-wrap gap-2">
+        {swapEnvironments.map(({ environmentId, label }) => (
+          <Button
+            key={environmentId}
+            variant="outline"
+            size="sm"
+            onClick={() => openThreadAccountSwap({ environmentId, from: SONAM_CODEX_ACCOUNT })}
+          >
+            {label === null
+              ? gt`Swap thread accounts`
+              : gt`Swap thread accounts · ${{ environment: label }}`}
+          </Button>
+        ))}
+      </div>
+    ) : null;
+  // With a capacity view, alerts sit above it and secondary controls move into Plan details.
+  const calm = Boolean(defaultEnvironmentId && defaultEnvironment?.serverConfig);
   const limits = (
     <div className="flex flex-col gap-4">
       <UsageLimitsPooled
@@ -430,24 +449,10 @@ export function UsageLimitsSection({
         hiddenLimits={hiddenLimits}
         onHiddenLimitsChange={onHiddenLimitsChange}
         showSpare={!defaultEnvironment?.serverConfig}
+        inlineAlerts={!calm}
       />
       {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
-      {swapEnvironments.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {swapEnvironments.map(({ environmentId, label }) => (
-            <Button
-              key={environmentId}
-              variant="outline"
-              size="sm"
-              onClick={() => openThreadAccountSwap({ environmentId, from: SONAM_CODEX_ACCOUNT })}
-            >
-              {label === null
-                ? gt`Swap thread accounts`
-                : gt`Swap thread accounts · ${{ environment: label }}`}
-            </Button>
-          ))}
-        </div>
-      ) : null}
+      {calm ? null : swapButtons}
     </div>
   );
   if (!defaultEnvironmentId || !defaultEnvironment?.serverConfig) return limits;
@@ -469,6 +474,12 @@ export function UsageLimitsSection({
         )
       }
       environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
+      details={
+        <>
+          <SharedLoginWarnings presentations={scoped} />
+          {swapButtons}
+        </>
+      }
     >
       {limits}
     </UsageDefaultModel>
