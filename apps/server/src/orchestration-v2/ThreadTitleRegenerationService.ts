@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import {
