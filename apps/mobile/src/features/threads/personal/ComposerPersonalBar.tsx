@@ -1,4 +1,5 @@
 import { Menu } from "../../../components/ui/Menu";
+import { needsYouAnswers } from "@t3tools/client-runtime/personal/needs-you";
 import {
   AUTO_CONTINUE_DELAY_SECONDS,
   asksBeforeOutwardAction,
@@ -48,10 +49,9 @@ import { usePersonalThreadSettings } from "./useHostClientSettings";
 
 const NO_RUNS: never[] = [];
 
-/** A 44pt chip; tap sends it, press and hold puts it in the composer to edit first. */
+/** A small one-line pill with a 44pt hit area; tap sends it, press and hold edits it first. */
 function QuickReplyChip(props: {
   readonly label: string;
-  readonly predicted: boolean;
   readonly disabled?: boolean;
   readonly onSend: () => void;
   readonly onEdit: () => void;
@@ -68,23 +68,18 @@ function QuickReplyChip(props: {
       accessibilityState={{ disabled: Boolean(props.disabled) }}
       disabled={props.disabled}
       delayLongPress={500}
+      hitSlop={5}
       onPress={props.onSend}
       onLongPress={() => {
         void Haptics.selectionAsync();
         props.onEdit();
       }}
       className={cn(
-        "min-h-11 justify-center border px-3 active:opacity-70",
+        "min-h-[34px] max-w-72 justify-center rounded-full border border-border bg-card px-3.5 active:opacity-70",
         props.disabled && "opacity-50",
-        props.predicted
-          ? "min-w-0 flex-1 rounded-xl border-border bg-card py-1.5"
-          : "max-w-64 rounded-full border-border bg-card py-1.5",
       )}
     >
-      <Text
-        numberOfLines={props.predicted ? undefined : 2}
-        className="font-t3-medium text-sm text-foreground"
-      >
+      <Text numberOfLines={1} className="font-t3-medium text-sm text-foreground">
         {props.label}
       </Text>
     </Pressable>
@@ -186,6 +181,8 @@ export function ComposerPersonalBar(props: {
   readonly running: boolean;
   readonly queuedRuns: number;
   readonly pendingRequest: boolean;
+  /** The status capsule shows where the thread stands, so the quick-reply chips step aside. */
+  readonly statusShown?: boolean;
   readonly compactSuggestions?: boolean;
   /** Short screens with the keyboard up keep quick replies out of the way until it closes. */
   readonly hideSuggestions?: boolean;
@@ -316,13 +313,19 @@ export function ComposerPersonalBar(props: {
     ready &&
     chips.length > 0 &&
     props.hideSuggestions !== true;
-  const quickReplyChips = hasPredictionChip ? chips.slice(1) : chips;
+  // The same answers already sit as buttons under the reply in the feed; don't repeat them here.
+  const feedShowsAnswers = needsYouAnswers(replyText).length > 0;
+  const quickReplyChips =
+    feedShowsAnswers || props.statusShown ? [] : hasPredictionChip ? chips.slice(1) : chips;
+  const showPredictionChip = predicted !== null && hasPredictionChip;
   const dismissPrediction = () => {
     if (!predicted) return;
     settleOffer();
     dismissPromptSuggestion(props.environmentId, predicted.runId);
   };
-  if (previews.length === 0 && autoContinueOffer === null && !showChips) {
+  const showChipRow =
+    showChips && (props.compactSuggestions || showPredictionChip || quickReplyChips.length > 0);
+  if (previews.length === 0 && autoContinueOffer === null && !showChipRow) {
     return null;
   }
   return (
@@ -363,7 +366,7 @@ export function ComposerPersonalBar(props: {
           />
         </Animated.View>
       ) : null}
-      {showChips && props.compactSuggestions ? (
+      {showChipRow && props.compactSuggestions ? (
         <Menu
           accessibilityRole="button"
           accessibilityLabel={gt`Quick replies`}
@@ -412,76 +415,75 @@ export function ComposerPersonalBar(props: {
             </Text>
           </View>
         </Menu>
-      ) : showChips ? (
+      ) : showChipRow ? (
         <Animated.View
           entering={FadeInDown.duration(160)}
           exiting={FadeOut.duration(100)}
           accessibilityRole="toolbar"
           accessibilityLabel={gt`Quick replies`}
-          className="gap-2"
         >
-          {predicted !== null && hasPredictionChip ? (
-            <View className="w-full flex-row items-center gap-1">
-              <QuickReplyChip
-                label={predictionLabel}
-                predicted
-                disabled={sending}
-                onSend={() => sendChip(predictionLabel)}
-                onEdit={() => editChip(predictionLabel)}
-              />
-              <Menu
-                accessibilityRole="button"
-                accessibilityLabel={gt`Suggestion actions`}
-                actions={[
-                  {
-                    id: "edit",
-                    title: gt`Edit suggestion`,
-                    image: "pencil",
-                    attributes: { disabled: sending },
-                  },
-                  {
-                    id: "dismiss",
-                    title: gt`Dismiss suggestion`,
-                    image: "xmark",
-                    attributes: { disabled: sending },
-                  },
-                ]}
-                onPressAction={({ nativeEvent }) => {
-                  if (sending) return;
-                  void Haptics.selectionAsync();
-                  if (nativeEvent.event === "edit") editChip(predictionLabel);
-                  if (nativeEvent.event === "dismiss") dismissPrediction();
-                }}
-              >
-                <View accessibilityElementsHidden className="size-11 items-center justify-center">
-                  <SymbolView
-                    name="ellipsis"
-                    size={16}
-                    tintColorClassName="accent-foreground-muted"
-                  />
-                </View>
-              </Menu>
-            </View>
-          ) : null}
-          {quickReplyChips.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ alignItems: "center", gap: 8 }}
-            >
-              {quickReplyChips.map((chip) => (
+          {/* One line of small pills; more than fit scroll sideways. */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ alignItems: "center", gap: 8, paddingVertical: 5 }}
+          >
+            {showPredictionChip ? (
+              <View className="flex-row items-center">
                 <QuickReplyChip
-                  key={chip}
-                  label={chip}
-                  predicted={false}
+                  label={predictionLabel}
                   disabled={sending}
-                  onSend={() => sendChip(chip)}
-                  onEdit={() => editChip(chip)}
+                  onSend={() => sendChip(predictionLabel)}
+                  onEdit={() => editChip(predictionLabel)}
                 />
-              ))}
-            </ScrollView>
-          ) : null}
+                <Menu
+                  accessibilityRole="button"
+                  accessibilityLabel={gt`Suggestion actions`}
+                  actions={[
+                    {
+                      id: "edit",
+                      title: gt`Edit suggestion`,
+                      image: "pencil",
+                      attributes: { disabled: sending },
+                    },
+                    {
+                      id: "dismiss",
+                      title: gt`Dismiss suggestion`,
+                      image: "xmark",
+                      attributes: { disabled: sending },
+                    },
+                  ]}
+                  onPressAction={({ nativeEvent }) => {
+                    if (sending) return;
+                    void Haptics.selectionAsync();
+                    if (nativeEvent.event === "edit") editChip(predictionLabel);
+                    if (nativeEvent.event === "dismiss") dismissPrediction();
+                  }}
+                >
+                  <View
+                    accessibilityElementsHidden
+                    className="h-11 w-8 items-center justify-center"
+                  >
+                    <SymbolView
+                      name="ellipsis"
+                      size={14}
+                      tintColorClassName="accent-foreground-muted"
+                    />
+                  </View>
+                </Menu>
+              </View>
+            ) : null}
+            {quickReplyChips.map((chip) => (
+              <QuickReplyChip
+                key={chip}
+                label={chip}
+                disabled={sending}
+                onSend={() => sendChip(chip)}
+                onEdit={() => editChip(chip)}
+              />
+            ))}
+          </ScrollView>
         </Animated.View>
       ) : null}
     </View>

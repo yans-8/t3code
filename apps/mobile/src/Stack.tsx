@@ -56,7 +56,8 @@ import {
 import { ShowcaseReadyMarker } from "./features/showcase/ShowcaseCaptureCoordinator";
 import { immersiveRoute, modalRoute, pageRoute, sheetRoute } from "./features/layout/route-options";
 import { deriveLayout } from "./lib/layout";
-import { useNativeLayoutMetrics } from "./native/native-layout-metrics";
+import { isDuoDevice } from "./lib/device-type";
+import { useDeviceType, useNativeLayoutMetrics } from "./native/native-layout-metrics";
 import { isPresentedRoute } from "./native/workspace-stack-projection";
 import { workspaceDetailRouter } from "./features/layout/workspace/workspace-detail-selection";
 
@@ -1261,6 +1262,8 @@ export const RootStack = RootStackConfig.with(function AdaptiveRootStack({ Navig
   const nativeMetrics = useNativeLayoutMetrics();
   const usesSplitView = deriveLayout({ width, height, nativeMetrics }).usesSplitView;
   const resolve = useMessages();
+  // The Duo's clock, Wi-Fi and silent icons crowd its rail; T3 doesn't need them.
+  const hideStatusBar = isDuoDevice(useDeviceType()) && Platform.OS === "ios";
 
   /* oxlint-disable react/no-unstable-nested-components -- React Navigation invokes screenLayout as a render callback. */
   return (
@@ -1278,6 +1281,7 @@ export const RootStack = RootStackConfig.with(function AdaptiveRootStack({ Navig
           // In release builds react-native-screens decides the iOS status bar style, and its
           // "auto" style can follow the phone's appearance instead of the app's theme.
           ...(Platform.OS === "ios" ? { statusBarStyle: theme.dark ? "light" : "dark" } : {}),
+          ...(hideStatusBar ? { statusBarHidden: true } : {}),
           ...(Platform.OS === "android"
             ? {
                 animation: androidWorkspaceDestinationAnimation(

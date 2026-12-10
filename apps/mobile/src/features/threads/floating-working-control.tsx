@@ -73,6 +73,8 @@ export function FloatingWorkingControl(props: {
   readonly queuedCount: number;
   readonly onOpenQueue: () => void;
   readonly lift?: SharedValue<number>;
+  /** Width kept clear on each side for a control beside the capsule, such as a corner button. */
+  readonly sideReserve?: number;
 }) {
   const gt = useGT();
   const { width: windowWidth } = useWindowDimensions();
@@ -97,7 +99,9 @@ export function FloatingWorkingControl(props: {
   const agents = props.agents;
   const hasAgents = agents !== null;
   // Only reserve the scroll button's slot while it is visible; otherwise match the composer's side inset.
-  const reservedWidth = props.showScrollToEnd ? SCROLL_BUTTON_WIDTH + CONTROL_ROW_GAP + 24 : 24;
+  const reservedWidth =
+    (props.showScrollToEnd ? SCROLL_BUTTON_WIDTH + CONTROL_ROW_GAP + 24 : 24) +
+    2 * (props.sideReserve ?? 0);
   const availableLabelWidth = Math.max(
     0,
     Math.min(overlayWidth, windowWidth) -

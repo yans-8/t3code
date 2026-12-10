@@ -63,6 +63,24 @@ export function emailBodyToPlainText(body: string): string {
     .replace(/^\n+|\s+$/g, "");
 }
 
+export interface EmailBodyPart {
+  readonly text: string;
+  readonly bold: boolean;
+}
+
+/** Splits a draft body into plain and bold runs: `**x**` and `<strong>x</strong>` become bold, `<br>` a newline. */
+export function emailBodyParts(body: string): ReadonlyArray<EmailBodyPart> {
+  return body
+    .split(/(<strong>[^<>]+<\/strong>|\*\*[^*\r\n]+\*\*|<br\s*\/?>)/gi)
+    .map((part, index) => {
+      if (index % 2 === 0) return { text: part, bold: false };
+      if (part.startsWith("**")) return { text: part.slice(2, -2), bold: true };
+      if (/^<strong>/i.test(part)) return { text: part.slice(8, -9), bold: true };
+      return { text: "\n", bold: false };
+    })
+    .filter((part) => part.text.length > 0);
+}
+
 function safeHttpUrl(value: string | null): string | null {
   if (value === null) return null;
   try {

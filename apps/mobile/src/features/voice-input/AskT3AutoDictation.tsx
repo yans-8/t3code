@@ -1,6 +1,7 @@
 import { useIsFocused } from "@react-navigation/native";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useAppActive } from "../../lib/appState";
+import { dropAskT3Capture } from "./appleSpeechLiveState";
 
 export function askT3AutoStartDecision(input: {
   focused: boolean;
@@ -34,6 +35,7 @@ export function AskT3AutoDictation(props: {
     consumed.current = true;
     props.onConsume();
     if (action === "start") props.onStart();
+    else dropAskT3Capture();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only an explicit foreground Ask T3 launch may activate the shared microphone
   useEffect(() => {

@@ -97,6 +97,24 @@ export function rememberMicrophones(
   return next ?? order;
 }
 
+/**
+ * Moves every `kind` entry (its devices and its kind row, in their order) just above the first
+ * `over` entry. Already ahead, or either kind missing: the order is returned unchanged.
+ */
+export function preferMicrophoneKind(
+  order: ReadonlyArray<MicrophoneEntry>,
+  kind: MicrophoneKind,
+  over: MicrophoneKind,
+): ReadonlyArray<MicrophoneEntry> {
+  const first = order.findIndex((entry) => entry.kind === kind);
+  const firstOver = order.findIndex((entry) => entry.kind === over);
+  if (first === -1 || firstOver === -1 || first < firstOver) return order;
+  const moving = order.filter((entry) => entry.kind === kind);
+  const rest = order.filter((entry) => entry.kind !== kind);
+  const at = rest.findIndex((entry) => entry.kind === over);
+  return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+}
+
 /** The connected input of the first entry that has one, or null for the system default. */
 export function preferredMicrophoneInput<Input extends MicrophoneInput>(
   inputs: ReadonlyArray<Input>,

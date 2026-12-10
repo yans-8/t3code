@@ -5,8 +5,10 @@ import {
   createNeedsYouQueueAtom,
   createNextNeedsYouSession,
   listNeedsYouThreads,
+  listStillWorkingThreads,
   nextNeedsYouSnoozeWakeMs,
   type NeedsYouEntry,
+  type StillWorkingEntry,
 } from "@t3tools/client-runtime/personal/needs-you";
 import {
   createStuckThreadWatch,
@@ -128,6 +130,31 @@ const needsYouKeysAtom = Atom.make((get): ReadonlySet<string> => {
   previousNeedsYouKeys = new Set(queue.map((entry) => entry.key));
   return previousNeedsYouKeys;
 }).pipe(Atom.withLabel("mobile:personal:needs-you-keys"));
+
+let previousStillWorking: ReadonlyArray<StillWorkingEntry> = [];
+
+/** Running threads that do not need the user yet, newest first, for Needs you's second section. */
+export const stillWorkingAtom = Atom.make((get): ReadonlyArray<StillWorkingEntry> => {
+  get(snoozeWakeTickAtom);
+  const next = listStillWorkingThreads(
+    get(activeVisibleThreadShellsAtom),
+    get(environmentThreadShells.delegatedUnderParentAtom),
+    get(needsYouKeysAtom),
+    new Date().toISOString(),
+  );
+  if (
+    next.length === previousStillWorking.length &&
+    next.every(
+      (entry, index) =>
+        entry.key === previousStillWorking[index]?.key &&
+        entry.sinceMs === previousStillWorking[index]?.sinceMs,
+    )
+  ) {
+    return previousStillWorking;
+  }
+  previousStillWorking = next;
+  return next;
+}).pipe(Atom.withLabel("mobile:personal:still-working"));
 
 export function useNeedsYouKeys(): ReadonlySet<string> {
   return useAtomValue(needsYouKeysAtom);

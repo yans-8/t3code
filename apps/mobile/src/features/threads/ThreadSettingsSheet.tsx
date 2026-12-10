@@ -378,7 +378,7 @@ export function ThreadSettingsPickerScreen(
     (descriptor): descriptor is SelectDescriptor =>
       descriptor.type === "select" && descriptor.id === promptTraits.primarySelectDescriptor?.id,
   );
-  // The compose bar's speed button already covers speed, and reasoning has its own section.
+  // The compose bar's speed button covers speed, and reasoning has its own section.
   const otherDescriptors = descriptors.filter(
     (descriptor) =>
       descriptor.id !== reasoning?.id &&

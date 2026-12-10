@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 
-export type MobileFontId = "system" | "dm-sans";
+export type MobileFontId = "system" | "dm-sans" | "inter";
 export type MobileMonoFontId = "system" | "meslo";
 
 export interface MobileFontFamilies {
@@ -17,6 +17,7 @@ const SYSTEM_MONO_FAMILY = Platform.OS === "ios" ? "ui-monospace" : "monospace";
 export const MOBILE_FONT_FAMILIES: Readonly<Record<MobileFontId, MobileFontFamilies>> = {
   system: { regular: SYSTEM_FAMILY, medium: SYSTEM_FAMILY, bold: SYSTEM_FAMILY },
   "dm-sans": { regular: "DMSans-Regular", medium: "DMSans-Medium", bold: "DMSans-Bold" },
+  inter: { regular: "Inter-Regular", medium: "Inter-Medium", bold: "Inter-Bold" },
 };
 
 export const MOBILE_MONO_FONT_FAMILIES: Readonly<Record<MobileMonoFontId, string>> = {
@@ -28,6 +29,7 @@ export const DEFAULT_MOBILE_FONT_ID: MobileFontId = Platform.OS === "ios" ? "sys
 export const DEFAULT_MOBILE_MONO_FONT_ID: MobileMonoFontId = "system";
 
 export function resolveMobileFontId(value: unknown): MobileFontId {
+  if (value === "inter" && Platform.OS === "ios") return value;
   return value === "system" || value === "dm-sans" ? value : DEFAULT_MOBILE_FONT_ID;
 }
 

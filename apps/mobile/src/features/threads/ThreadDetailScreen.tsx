@@ -589,6 +589,15 @@ function ThreadDetailBody(
   const queuedCount = useThreadQueuedCount(props.selectedThreadDetailRef);
   const turnSubagents = useThreadTurnSubagents(props.selectedThreadDetailRef);
   const agentsSegment = resolveSubagentPillSegment(turnSubagents, messages);
+  // Yan's shell shows the agents in the status capsule above the composer instead.
+  const floatingAgents = PERSONAL_SHELL ? null : agentsSegment;
+  const openAgents = () => {
+    Keyboard.dismiss();
+    navigation.navigate("ThreadAgents", {
+      environmentId: props.environmentId,
+      threadId: props.selectedThread.id,
+    });
+  };
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const isProviderSubagent = isProviderNativeSubagentThread(props.selectedThread.source);
@@ -664,6 +673,11 @@ function ThreadDetailBody(
         environmentId: props.environmentId,
         threadId: props.selectedThread.id,
       }),
+    agents:
+      agentsSegment === null
+        ? null
+        : { segment: agentsSegment, live: turnSubagents?.liveCount ?? 0 },
+    onOpenAgents: openAgents,
     onOpenDone: (messageId) => {
       const resume = captureReadingReturn();
       setReturnFromSource(() => resume);
@@ -1102,7 +1116,7 @@ function ThreadDetailBody(
   const showFloatingStatus =
     showWorkingControl ||
     queuedCount > 0 ||
-    agentsSegment !== null ||
+    floatingAgents !== null ||
     devicePreviewCount > 0 ||
     browserTabCount > 0;
   const selectedThreadFeed = props.selectedThreadFeed;
@@ -2019,16 +2033,13 @@ function ThreadDetailBody(
                         ? { count: browserTabCount, onPress: () => openBrowserPreview() }
                         : null
                     }
-                    showScrollToEnd={showScrollToEndButton && !showJumpToNewReply}
+                    showScrollToEnd={
+                      !PERSONAL_SHELL && showScrollToEndButton && !showJumpToNewReply
+                    }
                     onScrollToEnd={handleScrollToEnd}
-                    agents={agentsSegment}
-                    onOpenAgents={() => {
-                      Keyboard.dismiss();
-                      navigation.navigate("ThreadAgents", {
-                        environmentId: props.environmentId,
-                        threadId: props.selectedThread.id,
-                      });
-                    }}
+                    agents={floatingAgents}
+                    sideReserve={PERSONAL_SHELL && showScrollToEndButton ? 48 : 0}
+                    onOpenAgents={openAgents}
                     queuedCount={queuedCount}
                     onOpenQueue={() => {
                       Keyboard.dismiss();
@@ -2038,6 +2049,12 @@ function ThreadDetailBody(
                       });
                     }}
                   />
+                  {PERSONAL_SHELL
+                    ? personal.statusDock({
+                        show: showScrollToEndButton && !showJumpToNewReply,
+                        onPress: handleScrollToEnd,
+                      })
+                    : null}
                   {PERSONAL_SHELL &&
                   !props.draftMode &&
                   props.selectedThreadDetailRef &&
@@ -2062,9 +2079,7 @@ function ThreadDetailBody(
                         {gt`Continue reading · ${{ thread: props.selectedThread.title }}`}
                       </AppText>
                     </Pressable>
-                  ) : (
-                    personal.feedFooter
-                  )}
+                  ) : null}
                   {Platform.OS === "ios" && !props.draftMode && props.selectedThreadDetailRef ? (
                     <FocusedApprovalEntry
                       key={selectedThreadKey}
