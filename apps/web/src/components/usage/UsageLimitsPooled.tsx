@@ -1003,13 +1003,7 @@ export function UsageLimitsPooled({
   onHiddenLimitsChange,
   showSpare = true,
   inlineAlerts = true,
-  part = "all",
 }: {
-  /**
-   * "details" renders only the Codex and Claude limit bars and the Visible limits menu, for Plan
-   * details; "summary" renders everything else (Antigravity, usage links, notices).
-   */
-  readonly part?: "all" | "summary" | "details" | undefined;
   /** Off when the page already recommends an account by capacity. */
   readonly showSpare?: boolean | undefined;
   /** Off when the page shows its own capacity alerts and keeps shared-login warnings in Plan details. */
@@ -1183,10 +1177,9 @@ export function UsageLimitsPooled({
     return at === null ? [] : [gt`${{ name }} banked reset, ${{ date: limitDay(at) }}`];
   });
 
-  const summary = part !== "details";
   return (
     <div className="flex flex-col gap-4">
-      {summary && inlineAlerts ? (
+      {inlineAlerts ? (
         <>
           <UsageResetWarnings
             deadlines={collectUsageResetDeadlines(
@@ -1198,11 +1191,8 @@ export function UsageLimitsPooled({
           <SharedLoginWarnings presentations={presentations} />
         </>
       ) : null}
-      {summary && showSpare ? (
-        <CapacitySummary verdict={verdict} expiring={expiringResets} now={now} />
-      ) : null}
-      {summary &&
-      pools.length === 0 &&
+      {showSpare ? <CapacitySummary verdict={verdict} expiring={expiringResets} now={now} /> : null}
+      {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
       quotaSources.length === 0 ? (
@@ -1212,7 +1202,7 @@ export function UsageLimitsPooled({
             : gt`No provider on the selected environments reports subscription limits.`}
         </p>
       ) : null}
-      {(summary ? quotaSources : []).map((source) => (
+      {quotaSources.map((source) => (
         <section key={source.key}>
           <LimitServiceHeading
             driver={ANTIGRAVITY_DRIVER}
@@ -1258,35 +1248,31 @@ export function UsageLimitsPooled({
           ))}
         </section>
       ))}
-      {part !== "summary" ? (
-        <>
-          <SegmentPopoverContext value={segmentPopover}>
-            {pools.map((pool) => (
-              <PoolSection
-                key={pool.driver}
-                maxWeeklyCapacity={maxWeeklyCapacity}
-                pool={pool}
-                now={now}
-                accountCodes={accountCodes}
-              />
-            ))}
-          </SegmentPopoverContext>
-          <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
-            {({ payload }) =>
-              payload ? (
-                <ActiveSegmentPopover
-                  handle={segmentPopover}
-                  actions={segmentPopoverActions}
-                  payload={payload}
-                  pools={pools}
-                  now={now}
-                />
-              ) : null
-            }
-          </Popover>
-        </>
-      ) : null}
-      {(summary ? externalLinks : []).map((link) => {
+      <SegmentPopoverContext value={segmentPopover}>
+        {pools.map((pool) => (
+          <PoolSection
+            key={pool.driver}
+            maxWeeklyCapacity={maxWeeklyCapacity}
+            pool={pool}
+            now={now}
+            accountCodes={accountCodes}
+          />
+        ))}
+      </SegmentPopoverContext>
+      <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
+        {({ payload }) =>
+          payload ? (
+            <ActiveSegmentPopover
+              handle={segmentPopover}
+              actions={segmentPopoverActions}
+              payload={payload}
+              pools={pools}
+              now={now}
+            />
+          ) : null
+        }
+      </Popover>
+      {externalLinks.map((link) => {
         const checkedAt = [...visiblePresentations.values()]
           .flatMap(({ serverConfig }) =>
             providersWithLimits(serverConfig?.providers ?? []).flatMap((provider) =>
@@ -1336,8 +1322,8 @@ export function UsageLimitsPooled({
           </section>
         );
       })}
-      {summary ? <LimitNotices notices={notices} /> : null}
-      {part !== "summary" && onHiddenLimitsChange && options.size > 0 ? (
+      <LimitNotices notices={notices} />
+      {onHiddenLimitsChange && options.size > 0 ? (
         <div className="flex justify-end">
           <LimitVisibilityMenu
             options={[...options.values()]}

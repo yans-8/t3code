@@ -468,14 +468,9 @@ export function UsageLimitsSection({
         onHiddenLimitsChange={onHiddenLimitsChange}
         showSpare={!defaultEnvironment?.serverConfig}
         inlineAlerts={!calm}
-        part={calm ? "summary" : "all"}
       />
-      {calm ? null : (
-        <>
-          {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
-          {swapButtons}
-        </>
-      )}
+      {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
+      {calm ? null : swapButtons}
     </div>
   );
   if (!defaultEnvironmentId || !defaultEnvironment?.serverConfig) return limits;
@@ -500,17 +495,6 @@ export function UsageLimitsSection({
       details={
         <>
           <SharedLoginWarnings presentations={scoped} />
-          {/* The per-provider bars and API balances repeat the Capacity rows, so they live here. */}
-          <UsageLimitsPooled
-            presentations={scoped}
-            now={now}
-            hiddenLimits={hiddenLimits}
-            onHiddenLimitsChange={onHiddenLimitsChange}
-            showSpare={false}
-            inlineAlerts={false}
-            part="details"
-          />
-          {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
           {swapButtons}
         </>
       }
