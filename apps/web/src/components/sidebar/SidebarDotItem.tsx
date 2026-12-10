@@ -10,7 +10,7 @@ import { toastManager } from "../ui/toast";
 const DOT_URL = "https://chatgpt.com/dots";
 
 /** Dot is an assistant for everything, not one thread. On the Mac it lives in the menu bar
- * (Control+Option+D from any app, plus Shift to start a call); this footer button and
+ * (Control+Option+Period from any app, plus Shift to start a call); this footer button and
  * Cmd+Shift+. inside T3 show the same panel. Web builds open a tab. */
 export function SidebarDotItem() {
   const gt = useGT();
@@ -43,7 +43,9 @@ export function SidebarDotItem() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const shortcutLabel = isMacPlatform(navigator.platform) ? "⌘⇧. · ⌃⌥D anywhere" : "Ctrl+Shift+.";
+  const shortcutLabel = isMacPlatform(navigator.platform)
+    ? "⌘⇧. in T3 · ⌃⌥. from any app"
+    : "Ctrl+Shift+.";
   const label = gt({
     context: "sidebar button: opens ChatGPT's Dot agent in the menu-bar panel",
   })`Dot`;

@@ -12,9 +12,10 @@ import {
 
 // ChatGPT redirects this to the signed-in account's own Dot.
 export const DOT_URL = "https://chatgpt.com/dots";
-// Control+Option+D shows or hides Dot from any app; adding Shift also starts a call.
-export const DOT_TOGGLE_ACCELERATOR = "Control+Alt+D";
-export const DOT_CALL_ACCELERATOR = "Control+Alt+Shift+D";
+// Control+Option+Period shows or hides Dot from any app; adding Shift also starts a call. Not
+// Control+Option+D: Magnet snaps the front window to the left third on it (Yan, 2026-12-10).
+export const DOT_TOGGLE_ACCELERATOR = "Control+Alt+.";
+export const DOT_CALL_ACCELERATOR = "Control+Alt+Shift+.";
 
 const PANEL_WIDTH = 440;
 const PANEL_HEIGHT = 720;
