@@ -282,11 +282,6 @@ export function MessageScrubber({
         onResponderTerminate={onTerminate}
         style={{ position: "absolute", top: 0, bottom: 0, right: 0, width: RAIL_WIDTH }}
       >
-        <View
-          pointerEvents="none"
-          className="absolute right-[7px] w-px rounded-full bg-foreground opacity-15"
-          style={{ top: RAIL_INSET, bottom: RAIL_INSET }}
-        />
         <Animated.View
           pointerEvents="none"
           className="absolute rounded-full bg-foreground"

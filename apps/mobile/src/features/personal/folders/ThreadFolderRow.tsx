@@ -5,7 +5,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Haptics from "../../../lib/appHaptics";
 import { useGT, plural, part } from "gt-react-native";
 import { memo, useEffect, useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -110,15 +110,6 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
       void reorderThreadFolders(folder.id, nextFolderId, "after");
     }
   };
-  const tint = (
-    <View
-      pointerEvents="none"
-      className={cn(
-        "absolute inset-y-0.5 rounded-lg border border-primary/15 bg-primary/8",
-        sidebarPane ? "inset-x-1" : "inset-x-3",
-      )}
-    />
-  );
   const collapseButton = (
     <Pressable
       accessibilityRole="button"
@@ -138,22 +129,22 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
         toggleThreadFolder(folder.id);
       }}
       className={cn(
-        "min-h-11 min-w-0 flex-row items-center gap-2.5",
+        "mt-3 min-h-11 min-w-0 flex-row items-center gap-2",
         sidebarPane ? "px-3" : "px-5",
-        reorderEnabled && "min-h-[50px] flex-1 pr-1",
       )}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
-      {reorderEnabled ? null : tint}
       <SymbolView
-        name="folder.fill"
-        size={16}
-        tintColorClassName="accent-primary-text"
+        name="folder"
+        size={15}
+        tintColorClassName={
+          sidebarPane ? "accent-drawer-foreground-muted" : "accent-foreground-muted"
+        }
         type="monochrome"
       />
       <Text
         className={cn(
-          "flex-1 text-base font-t3-semibold",
+          "flex-1 text-lg font-t3-semibold",
           sidebarPane ? "text-drawer-foreground" : "text-foreground",
         )}
         numberOfLines={1}
@@ -180,21 +171,8 @@ export const ThreadFolderRow = memo(function ThreadFolderRow(props: {
       </Animated.View>
     </Pressable>
   );
-  return reorderEnabled ? (
-    <View className="flex-row items-center">
-      {tint}
-      {collapseButton}
-      <Menu actions={actions} onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`More actions`}
-          className={cn("size-11 items-center justify-center", sidebarPane ? "mr-1" : "mr-3")}
-        >
-          <SymbolView name="ellipsis" size={16} tintColorClassName="accent-icon" />
-        </Pressable>
-      </Menu>
-    </View>
-  ) : (
+  // A section heading, like Mail's: rename, delete and reorder sit behind a long press.
+  return (
     <Menu
       actions={actions}
       shouldOpenOnLongPress

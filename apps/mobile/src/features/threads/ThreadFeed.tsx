@@ -3,7 +3,10 @@ import { ReplyEvidenceButton } from "./ReplyEvidenceButton";
 import { readWorkflowEvidenceHref } from "../../lib/workflowEvidenceLink";
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
-import { LinkPreviewCard } from "./personal/LinkPreviewCard";
+import { LinkPreviewCard, ReplyLinkCard } from "./personal/LinkPreviewCard";
+import { ReplyFilesChangedCard, ReplyImageStrip } from "./personal/ReplyCards";
+import { replyImagePaths } from "@t3tools/client-runtime/personal/reply-cards";
+import { linkCardUrls, splitMarkdownLinkCards } from "../../lib/markdownLinkCards";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -238,6 +241,7 @@ import { formatSelectionQuote } from "@t3tools/client-runtime/personal/quote-rep
 import { markdownSpeechText } from "@t3tools/client-runtime/personal/read-aloud";
 import { emailCodeBlockRenderer } from "./personal/emailCodeBlocks";
 import { usePersonalThreadActions } from "./personal/PersonalThreadContext";
+import { ThreadAnswerButtons } from "./personal/ThreadAnswerButtons";
 import { MessageScrubber, type MessageScrubberHandle } from "./personal/MessageScrubber";
 import { scrubberMessagesOf } from "./personal/scrubberMessages";
 import { MessageMoreButton } from "./personal/MessageMoreButton";
@@ -1522,6 +1526,11 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
     [emailMarkdown, props.streaming],
   );
   const models = useModelMentions(props.environmentId, props.markdown);
+  // Cards settle once the reply finishes, so a half-streamed URL never gets one.
+  const cardUrls = useMemo(
+    () => (PERSONAL_SHELL && !props.streaming ? linkCardUrls(liveMarkdown) : NO_LINK_CARD_URLS),
+    [liveMarkdown, props.streaming],
+  );
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
   const onImagePress = props.linkHandlers.onImagePress;
@@ -1583,6 +1592,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
         renderImage={props.renderImage}
         skills={props.skills}
         models={models}
+        linkCardUrls={cardUrls}
       />
       {quoteChoices.length > 0 && props.onCiteAssistantText ? (
         <Sheet title={gt`Choose quote source`} onClose={() => setQuoteSelection(null)}>
@@ -1627,22 +1637,36 @@ function AssistantMarkdownBlocks(props: {
   readonly streaming?: boolean;
   readonly onReplyText?: ((text: string) => void) | undefined;
   readonly onReplyTableRow?: ((quote: string) => void) | undefined;
+  /** Links in this reply that get a card under their paragraph; see `linkCardUrls`. */
+  readonly linkCardUrls?: ReadonlySet<string>;
 }) {
   const m = useMessages();
+  const cardUrls = props.linkCardUrls ?? NO_LINK_CARD_URLS;
   const { blocks, definitions } = useMemo(() => {
     const blocks = splitMarkdownDetails(props.markdown, m).map((block) =>
       block.kind === "details"
         ? block
-        : { ...block, segments: splitCodexArtifactTemplateMarkdown(block.markdown) },
+        : {
+            ...block,
+            segments: splitCodexArtifactTemplateMarkdown(block.markdown).map((segment) =>
+              segment.kind === "markdown"
+                ? { ...segment, parts: splitMarkdownLinkCards(segment.markdown, cardUrls) }
+                : segment,
+            ),
+          },
     );
     const [first] = blocks;
     // A reply rendered as one document resolves its own references; skip the extra parse.
-    const whole = blocks.length === 1 && first?.kind === "markdown" && first.segments.length === 1;
+    const whole =
+      blocks.length === 1 &&
+      first?.kind === "markdown" &&
+      first.segments.length === 1 &&
+      (first.segments[0]?.kind !== "markdown" || first.segments[0].parts.length === 1);
     return {
       blocks,
       definitions: props.definitions ?? (whole ? [] : markdownReferenceDefinitions(props.markdown)),
     };
-  }, [m, props.markdown, props.definitions]);
+  }, [m, props.markdown, props.definitions, cardUrls]);
   return blocks.map((block, blockIndex) => {
     if (block.kind === "details") {
       return (
@@ -1673,41 +1697,52 @@ function AssistantMarkdownBlocks(props: {
         );
       }
       if (segment.markdown.trim().length === 0) return null;
-      return (
-        <SelectableMarkdownText
-          chatTables
-          streaming={
-            props.streaming === true &&
-            blockIndex === blocks.length - 1 &&
-            segmentIndex === block.segments.length - 1
-          }
-          key={`markdown:${offset}`}
-          markdown={renderCodexInlineDirectivesAsMarkdown(
-            withReferenceDefinitions(segment.markdown, definitions),
-          )}
-          skills={props.skills}
-          models={props.models}
-          renderCodeBlock={props.renderCodeBlock}
-          {...(props.collapseLongCodeBlocks ? { collapseLongCodeBlocks: true } : {})}
-          onReplyText={props.onReplyText}
-          onReplyTableRow={props.onReplyTableRow}
-          textStyle={props.markdownStyles.nativeTextStyle}
-          onCiteText={
-            props.onCiteText
-              ? (text) =>
-                  props.onCiteText?.(
-                    text,
-                    `${props.citationPath ?? ""}${blockIndex}:${segmentIndex}`,
-                  )
-              : undefined
-          }
-          {...props.linkHandlers}
-          renderImage={props.renderImage}
-        />
+      return segment.parts.map((part, partIndex) =>
+        part.kind === "cards" ? (
+          <View key={`link-cards:${offset + part.offset}`} className="my-1">
+            {part.cards.map((card) => (
+              <ReplyLinkCard key={card.url} card={card} />
+            ))}
+          </View>
+        ) : (
+          <SelectableMarkdownText
+            chatTables
+            streaming={
+              props.streaming === true &&
+              blockIndex === blocks.length - 1 &&
+              segmentIndex === block.segments.length - 1 &&
+              partIndex === segment.parts.length - 1
+            }
+            key={`markdown:${offset + part.offset}`}
+            markdown={renderCodexInlineDirectivesAsMarkdown(
+              withReferenceDefinitions(part.markdown, definitions),
+            )}
+            skills={props.skills}
+            models={props.models}
+            renderCodeBlock={props.renderCodeBlock}
+            {...(props.collapseLongCodeBlocks ? { collapseLongCodeBlocks: true } : {})}
+            onReplyText={props.onReplyText}
+            onReplyTableRow={props.onReplyTableRow}
+            textStyle={props.markdownStyles.nativeTextStyle}
+            onCiteText={
+              props.onCiteText
+                ? (text) =>
+                    props.onCiteText?.(
+                      text,
+                      `${props.citationPath ?? ""}${blockIndex}:${segmentIndex}`,
+                    )
+                : undefined
+            }
+            {...props.linkHandlers}
+            renderImage={props.renderImage}
+          />
+        ),
       );
     });
   });
 }
+
+const NO_LINK_CARD_URLS: ReadonlySet<string> = new Set();
 
 function MarkdownDetailsFold(props: {
   readonly summary: string;
@@ -2716,12 +2751,7 @@ function renderFeedEntry(
           ) : null}
           {hasBubble ? (
             <View
-              className={cn(
-                "min-w-0",
-                promptPanel
-                  ? "w-full rounded-[14px] border border-border-subtle border-s-[2px] border-s-focus/55"
-                  : "rounded-[20px]",
-              )}
+              className={cn("min-w-0", promptPanel ? "w-full rounded-[14px]" : "rounded-[20px]")}
               style={{
                 backgroundColor: userBubbleColor,
                 maxWidth: promptPanel
@@ -3013,12 +3043,39 @@ function renderFeedEntry(
             />
           </MarkdownImageAvailableWidthContext>
         ) : null}
+        {PERSONAL_SHELL && !message.streaming ? (
+          <ReplyImageStrip
+            paths={replyImagePaths(renderedText)}
+            renderThumbnail={(path) =>
+              props.renderMarkdownImage({
+                href: viewedImageMarkdownSource(path),
+                alt: path.slice(path.lastIndexOf("/") + 1),
+                title: null,
+              })
+            }
+          />
+        ) : null}
         <MessageAttachmentList
           attachments={attachments}
           environmentId={props.environmentId}
           onPressPreview={props.onPressPreview}
           onPlaybackStart={props.onPlaybackStart}
         />
+        {PERSONAL_SHELL && showAssistantMeta && message.runId ? (
+          <ReplyFilesChangedCard
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            runId={message.runId}
+          />
+        ) : null}
+        {PERSONAL_SHELL && showAssistantMeta && message.projectedItem ? (
+          <ThreadAnswerButtons
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            itemId={message.projectedItem.item.id}
+            text={renderedText}
+          />
+        ) : null}
         {showAssistantMeta ? (
           <View
             className={cn(

@@ -14469,13 +14469,13 @@
   "92d7c96b7779ee58": [["percent"], "% above reserve"],
   "d2a0f32cc1232e3c": [["percent"], "% above pace"],
   "b4bdf88d37a6ad16": [["percent"], "% below pace"],
-  "1a2ab2e9f9939e1d": ["Sent at ", ["time"], " ET"],
-  "1c7084dfc0ad92a5": "The request was interrupted. Check Superhuman before retrying.",
-  "d841e644b34681a7": "Check send status",
-  "d45dbf67f44082c4": "Use agent workflow",
   "cdf4e5480bbe46e0": "Ask T3",
   "972867b5344c11d4": ["Collapse ", ["summary"]],
   "9e6629544d2ad2da": ["Expand ", ["summary"]],
   "c0d17e51a2467c26": "Continued thread",
-  "63dfcb7e00c2ae6f": "Forked thread"
+  "63dfcb7e00c2ae6f": "Forked thread",
+  "1a2ab2e9f9939e1d": ["Sent at ", ["time"], " ET"],
+  "1c7084dfc0ad92a5": "The request was interrupted. Check Superhuman before retrying.",
+  "d841e644b34681a7": "Check send status",
+  "d45dbf67f44082c4": "Use agent workflow"
 }

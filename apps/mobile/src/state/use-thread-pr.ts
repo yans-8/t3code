@@ -83,6 +83,33 @@ export function withKnownPullRequestSummary<
   return initialSummary === undefined ? params : { ...params, initialSummary };
 }
 
+/**
+ * A pull request summary already in memory (a thread's saved link or an earlier host answer),
+ * for a link card under a reply. Reads stores only; it never asks the host.
+ */
+export function useKnownPullRequestSummary(
+  pullRequest: {
+    readonly host: string;
+    readonly repository: string;
+    readonly number: number;
+  } | null,
+): PullRequestSummary | undefined {
+  const threads = useAtomValue(environmentThreadShells.threadShellsAtom, (shells) =>
+    pullRequest === null ? EMPTY_PULL_REQUESTS : shells,
+  );
+  const snapshots = useAtomValue(pullRequestSnapshotsAtom);
+  const host = pullRequest?.host;
+  const repository = pullRequest?.repository;
+  const number = pullRequest?.number;
+  return useMemo(
+    () =>
+      host === undefined || repository === undefined || number === undefined
+        ? undefined
+        : knownPullRequestSummary({ host, repository, number }, threads, snapshots.values()),
+    [host, repository, number, threads, snapshots],
+  );
+}
+
 const EMPTY_PULL_REQUESTS: ReadonlyArray<never> = [];
 const NO_SERVER_CONFIG_ATOM = Atom.make<unknown>(null);
 

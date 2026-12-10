@@ -14684,13 +14684,13 @@
   "92d7c96b7779ee58": [["percent"], "% por encima de la reserva"],
   "d2a0f32cc1232e3c": [["percent"], "% por encima del ritmo"],
   "b4bdf88d37a6ad16": [["percent"], "% por debajo del ritmo"],
-  "1a2ab2e9f9939e1d": ["Enviado a las ", ["time"], " ET"],
-  "1c7084dfc0ad92a5": "La solicitud se interrumpió. Revisa Superhuman antes de reintentar.",
-  "d841e644b34681a7": "Comprobar estado del envío",
-  "d45dbf67f44082c4": "Usar flujo del agente",
   "cdf4e5480bbe46e0": "Ask T3",
   "972867b5344c11d4": ["Contraer ", ["summary"]],
   "9e6629544d2ad2da": ["Expandir ", ["summary"]],
   "c0d17e51a2467c26": "Conversación continuada",
-  "63dfcb7e00c2ae6f": "Conversación bifurcada"
+  "63dfcb7e00c2ae6f": "Conversación bifurcada",
+  "1a2ab2e9f9939e1d": ["Enviado a las ", ["time"], " ET"],
+  "1c7084dfc0ad92a5": "La solicitud se interrumpió. Revisa Superhuman antes de reintentar.",
+  "d841e644b34681a7": "Comprobar estado del envío",
+  "d45dbf67f44082c4": "Usar flujo del agente"
 }

@@ -10,7 +10,14 @@ import * as Haptics from "../../lib/appHaptics";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, memo, use, useRef, useState } from "react";
 import { SidebarDensityContext } from "../layout/duo-sidebar-width";
-import { ActionSheetIOS, Platform, Pressable, View, useWindowDimensions } from "react-native";
+import {
+  ActionSheetIOS,
+  type AccessibilityActionEvent,
+  Platform,
+  Pressable,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -39,6 +46,8 @@ import {
 import { dismissStuckThread, type NeedsYouEntry, useStuckThread } from "./needs-you-state";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { FocusedApprovalSheet } from "./FocusedApprovalEntry";
+import { AnswerButtonRow } from "./AnswerButtonRow";
+import { NeedsYouCard } from "./NeedsYouCard";
 import { useQueueMailApprovals, type FocusedApprovalTarget } from "./focused-approval-target";
 import { useRestartStuckThread } from "./useRestartStuckThread";
 import { PERSONAL_SHELL } from "./personal-shell";
@@ -95,6 +104,10 @@ export function NeedsYouList(props: {
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const { restart, restartingKeys } = useRestartStuckThread();
   const surface = props.surface ?? "screen";
+  // The phone's Needs you screen shows cards; the drawer and the Duo's sidebar keep rows.
+  const listDensity = use(SidebarDensityContext);
+  const cardLayout =
+    PERSONAL_SHELL && surface === "screen" && props.compact !== true && listDensity !== "narrow";
   const approvals = useQueueMailApprovals();
   const [target, setTarget] = useState<FocusedApprovalTarget | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -135,6 +148,74 @@ export function NeedsYouList(props: {
       </Text>
     </Pressable>
   );
+  const renderMailCard = (approval: FocusedApprovalTarget) => {
+    const entry = entries.find((item) => item.key === scopedThreadKey(approval.ref));
+    return (
+      <View
+        key={approvalKey(approval)}
+        className="mx-4 my-1.5 bg-card"
+        style={{
+          borderRadius: 18,
+          paddingHorizontal: 14,
+          paddingTop: 14,
+          paddingBottom: 12,
+          shadowColor: "#14171B",
+          shadowOpacity: 0.06,
+          shadowRadius: 6,
+          shadowOffset: { width: 0, height: 1 },
+          elevation: 1,
+        }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          className="active:opacity-70"
+          onPress={() => review(approval)}
+        >
+          <Text
+            className="font-t3-bold text-foreground"
+            style={{ fontSize: 16.5, lineHeight: 21 }}
+            numberOfLines={1}
+          >
+            {approval.threadTitle}
+          </Text>
+          <Text
+            className="text-foreground"
+            style={{ fontSize: 14.5, lineHeight: 21, marginTop: 8, marginBottom: 10 }}
+            numberOfLines={3}
+          >
+            {approval.reviewState === "check"
+              ? gt`Review send status · ${{ subject: approval.draft.subject }}`
+              : gt`Email to ${{ recipient: approval.draft.to.join(", ") }} is ready: ${{ subject: approval.draft.subject }}`}
+          </Text>
+        </Pressable>
+        <AnswerButtonRow
+          size="card"
+          buttons={[
+            {
+              key: "review",
+              label: approval.reviewState === "check" ? gt`Review` : gt`Review and approve`,
+              onPress: () => {
+                void Haptics.selectionAsync();
+                review(approval);
+              },
+            },
+            ...(entry
+              ? [
+                  {
+                    key: "open",
+                    label: gt({ context: "verb, open a thread" })`Open`,
+                    onPress: () => {
+                      void Haptics.selectionAsync();
+                      props.onOpen(entry);
+                    },
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </View>
+    );
+  };
   const pending = mail.filter((approval) => approval.reviewState === "pending");
   const decisions = mail.filter((approval) => approval.reviewState !== "pending");
   const oldest =
@@ -204,6 +285,7 @@ export function NeedsYouList(props: {
       <Fragment key={entry.key}>
         <NeedsYouRow
           entry={entry}
+          card={cardLayout}
           compact={props.compact === true}
           surface={surface}
           selected={props.selectedKey === entry.key}
@@ -219,7 +301,7 @@ export function NeedsYouList(props: {
           onSwipeableWillOpen={handleSwipeableWillOpen}
           onSwipeableClose={handleSwipeableClose}
         />
-        {index < entries.length - 1 ? (
+        {!cardLayout && index < entries.length - 1 ? (
           <View className="ml-5 border-b border-border-subtle" />
         ) : null}
       </Fragment>
@@ -236,13 +318,46 @@ export function NeedsYouList(props: {
       <Text className="text-xs text-foreground-muted">{String(count)}</Text>
     </View>
   );
+  const waitingCount = decisions.length + blocking.length + completions.length;
+  const oldestWaitMs = entries.reduce(
+    (min, entry) => Math.min(min, entry.sinceMs),
+    Number.POSITIVE_INFINITY,
+  );
+  const largeTitle = (
+    <View className="px-5 pb-2 pt-1">
+      <Text
+        accessibilityRole="header"
+        className="font-t3-bold text-foreground"
+        style={{ fontSize: 34, lineHeight: 41, letterSpacing: -0.6 }}
+      >
+        {gt`Needs you`}
+      </Text>
+      <Text className="text-foreground-muted" style={{ fontSize: 14, lineHeight: 19 }}>
+        {gt`${{ count: waitingCount }} waiting`}
+        {Number.isFinite(oldestWaitMs) ? (
+          <>
+            {" · "}
+            {gt({ context: "followed by how long the oldest item has waited" })`oldest`}{" "}
+            <RelativeTime timestamp={new Date(oldestWaitMs).toISOString()} />
+          </>
+        ) : null}
+      </Text>
+    </View>
+  );
   return (
     <View>
-      {decisions.length + blocking.length > 0
-        ? heading(gt`Waiting on you`, decisions.length + blocking.length)
+      {/* The iPad and Duo sidebar draws its own heading above this list. */}
+      {waitingCount > 0 && props.surface !== "drawer"
+        ? cardLayout
+          ? largeTitle
+          : heading(gt`Needs you`, waitingCount)
         : null}
-      {decisions.map(renderMail)}
+      {decisions.map(cardLayout ? renderMailCard : renderMail)}
       {renderGroup(blocking)}
+      {!cardLayout && blocking.length > 0 && completions.length > 0 ? (
+        <View className="ml-5 border-b border-border-subtle" />
+      ) : null}
+      {renderGroup(completions)}
       {oldest && !props.compact ? (
         <Pressable
           accessibilityRole="button"
@@ -254,8 +369,6 @@ export function NeedsYouList(props: {
       ) : null}
       {pending.length > 0 ? heading(gt`Awaiting confirmation`, pending.length) : null}
       {pending.map(renderMail)}
-      {completions.length > 0 ? heading(gt`Finished runs`, completions.length) : null}
-      {renderGroup(completions)}
       {reveal}
       {sheet}
     </View>
@@ -264,6 +377,7 @@ export function NeedsYouList(props: {
 
 const NeedsYouRow = memo(function NeedsYouRow(props: {
   readonly entry: NeedsYouEntry;
+  readonly card: boolean;
   readonly compact: boolean;
   readonly surface: "screen" | "drawer";
   readonly selected: boolean;
@@ -435,7 +549,54 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
     <View className="size-2 shrink-0 rounded-full bg-warning-foreground" />
   );
 
-  const row = (
+  const accessibilityHint =
+    PERSONAL_SHELL && isCompletion
+      ? gt`Opens the thread. Swipe right to mark read.`
+      : canArchive
+        ? snoozable
+          ? gt`Opens the thread. Swipe left to archive or snooze.`
+          : gt`Opens the thread. Swipe left to archive.`
+        : snoozable
+          ? gt`Opens the thread. Swipe left to snooze.`
+          : gt`Opens the thread.`;
+  const accessibilityActions = [
+    { name: "longpress", label: gt`Preview thread` },
+    ...(canArchive ? [{ name: "archive", label: archiveAction.label }] : []),
+    ...(PERSONAL_SHELL && isCompletion ? [{ name: "markRead", label: gt`Mark read` }] : []),
+    ...(snoozable ? [{ name: "snooze", label: snoozeAction.label }] : []),
+  ];
+  const onAccessibilityAction = (event: AccessibilityActionEvent) => {
+    const action = event.nativeEvent.actionName;
+    if (action === "longpress") props.onPeek(props.entry);
+    if (action === "archive" && canArchive) archiveAction.onPress();
+    if (action === "snooze" && snoozable) snoozeAction.onPress();
+    if (action === "markRead" && PERSONAL_SHELL && isCompletion)
+      props.onMarkRead(thread, props.entry.sinceMs);
+  };
+
+  const row = props.card ? (
+    <NeedsYouCard
+      entry={props.entry}
+      thread={thread}
+      reasonText={reasonText}
+      visible={props.visible}
+      selected={props.selected}
+      stuck={
+        stuck === null
+          ? null
+          : {
+              restarting: props.restarting,
+              onRestart: () => void props.onRestart(thread, stuck.runId),
+              onDismiss: () => dismissStuckThread(props.entry.key, stuck.runId),
+            }
+      }
+      accessibilityHint={accessibilityHint}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
+      onOpen={() => props.onOpen(props.entry)}
+      onPeek={() => props.onPeek(props.entry)}
+    />
+  ) : (
     <View
       className={
         props.selected
@@ -447,34 +608,12 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${thread.title}, ${reasonText}`}
-        accessibilityHint={
-          PERSONAL_SHELL && isCompletion
-            ? gt`Opens the thread. Swipe right to mark read.`
-            : canArchive
-              ? snoozable
-                ? gt`Opens the thread. Swipe left to archive or snooze.`
-                : gt`Opens the thread. Swipe left to archive.`
-              : snoozable
-                ? gt`Opens the thread. Swipe left to snooze.`
-                : gt`Opens the thread.`
-        }
+        accessibilityHint={accessibilityHint}
         className="min-w-0 flex-1 flex-row items-center gap-3 py-1 active:opacity-70"
         style={{ minHeight: TOUCH_TARGET }}
         onLongPress={() => props.onPeek(props.entry)}
-        accessibilityActions={[
-          { name: "longpress", label: gt`Preview thread` },
-          ...(canArchive ? [{ name: "archive", label: archiveAction.label }] : []),
-          ...(PERSONAL_SHELL && isCompletion ? [{ name: "markRead", label: gt`Mark read` }] : []),
-          ...(snoozable ? [{ name: "snooze", label: snoozeAction.label }] : []),
-        ]}
-        onAccessibilityAction={(event) => {
-          const action = event.nativeEvent.actionName;
-          if (action === "longpress") props.onPeek(props.entry);
-          if (action === "archive" && canArchive) archiveAction.onPress();
-          if (action === "snooze" && snoozable) snoozeAction.onPress();
-          if (action === "markRead" && PERSONAL_SHELL && isCompletion)
-            props.onMarkRead(thread, props.entry.sinceMs);
-        }}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}
         onPress={() => props.onOpen(props.entry)}
       >
         {!PERSONAL_SHELL ? <ThreadTitleMark mark={mark} /> : null}

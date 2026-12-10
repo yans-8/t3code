@@ -365,7 +365,7 @@ function VoiceActionButton({
     (large ? 44 : variant === "primary" && prominent ? 38 : 30) * scale,
   );
   const iconSize = Math.round(
-    (variant === "primary" ? (large || prominent ? 20 : 16) : large ? 24 : 20) * scale,
+    (variant === "primary" ? (large ? 24 : prominent ? 20 : 16) : large ? 24 : 20) * scale,
   );
   const primaryStyle = useAnimatedStyle(() => ({
     opacity: withTiming(loading ? 0 : 1, DICTATION_TIMING),
@@ -399,11 +399,9 @@ function VoiceActionButton({
         opacity: props.disabled && !props.loading ? 0.4 : 1,
         // Matches ComposerActionButton so the circle stays concentric with the large composer corner.
         // An undefined width would still override the class's 44px width.
-        ...(variant === "primary" && large
-          ? { width: 62 }
-          : variant === "primary" && prominent
-            ? { width: 48 }
-            : null),
+        // Large keeps one slot width whether filled or plain, so the row never shifts when typing
+        // swaps the filled circle from the mic to Send.
+        ...(large ? { width: 62 } : variant === "primary" && prominent ? { width: 48 } : null),
       }}
     >
       <Animated.View
@@ -639,30 +637,6 @@ function clearHoldGestureTimer(session: HoldGestureSession): void {
     clearTimeout(session.timer);
     session.timer = null;
   }
-}
-
-/**
- * Starts live voice, beside the dictation microphone: the composer's way in, matching the Mac
- * composer's live voice button. While a session runs, its pill above the composer ends it.
- */
-export function ComposerLiveVoiceStartAction(props: {
-  readonly size?: "regular" | "large";
-  readonly disabled?: boolean;
-  readonly onStart: () => void;
-}) {
-  const gt = useGT();
-  return (
-    <VoiceActionButton
-      size={props.size}
-      accessibilityLabel={gt`Start live voice`}
-      disabled={props.disabled}
-      icon="dot.radiowaves.left.and.right"
-      onPress={() => {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        props.onStart();
-      }}
-    />
-  );
 }
 
 export function ComposerDictationStartAction({

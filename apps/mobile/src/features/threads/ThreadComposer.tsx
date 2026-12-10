@@ -137,7 +137,6 @@ import {
   ComposerDictationError,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
-  ComposerLiveVoiceStartAction,
   ComposerDictationStatus,
   ComposerDictationToolbar,
   useDictationAccessibilityFocus,
@@ -145,6 +144,7 @@ import {
 import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { useColdDraftFocus } from "./personal/useColdDraftFocus";
 import { AskT3AutoDictation } from "../voice-input/AskT3AutoDictation";
+import { requestBuiltInMicForNextRecording } from "../voice-input/appleSpeechLiveState";
 import { RecoveredDictation } from "../voice-input/RecoveredDictation";
 import {
   useVoiceInputController,
@@ -156,6 +156,10 @@ import { useLiveVoice, type LiveVoiceLatestReply } from "../voice-input/useLiveV
 import { hasLiveVoiceSupport } from "../voice-input/liveVoiceConnection";
 import type { ExistingThreadSettingsRouteParams } from "./ThreadSettingsSheet";
 import { perfProbe } from "../development/perf-probe-hooks";
+import { cn } from "../../lib/cn";
+import { isDuoDevice } from "../../lib/device-type";
+import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { DUO_TAB_RAIL_CLEARANCE } from "../layout/workspace/duo-rail-geometry";
 import {
   useThreadSettingsSheetPresentation,
   type NavigationWithFinishTransitioning,
@@ -309,6 +313,19 @@ function SendActionButton(props: {
 export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
   const gt = useGT();
   const messages = useMessages();
+  // On the Duo the rail floats beside the page, so a rule here would end short of it and mark off a column.
+  const deviceType = useDeviceType();
+  const duo = isDuoDevice(deviceType);
+  const duoCard = PERSONAL_SHELL && duo;
+  // The composer floats as a card beside the rail and stops short of the rail's column. The page
+  // column is already inset by the vertical bar's safe area; pad the rest. Unfolded, the thread
+  // column only meets a right-hand rail, since a left rail sits beside the sidebar.
+  const rootMetrics = useNativeLayoutMetrics();
+  const railEdge = duoCard ? (rootMetrics?.verticalBarEdge ?? "none") : "none";
+  const railSidePadding =
+    rootMetrics && (railEdge === "right" || (railEdge === "left" && deviceType === "duo-folded"))
+      ? Math.max(16, DUO_TAB_RAIL_CLEARANCE - rootMetrics.safeArea[railEdge])
+      : null;
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
@@ -859,7 +876,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     }
     return (await sendVoiceDraft(composerDraftKey, draft)) ? "sent" : "failed";
   };
-  // Live voice beside the dictation microphone, where the host can run it; its pill ends it.
+  // Live voice from the + menu, where the host can run it; its pill ends it.
   const liveVoiceAvailable =
     PERSONAL_SHELL &&
     !props.isDraft &&
@@ -1064,7 +1081,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
-    <View className={compactEditor.isExpanded && !needsTextRow ? "min-w-0 shrink" : "shrink-0"}>
+    <View
+      className={
+        compactEditor.isExpanded && !needsTextRow && !PERSONAL_SHELL ? "min-w-0 shrink" : "shrink-0"
+      }
+    >
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
         modelOption={currentModelOption}
@@ -1074,6 +1095,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded || needsTextRow}
+        compact={PERSONAL_SHELL}
         speedDisabled={!props.canOperateThread || isSubmissionLocked || modelUnavailable}
         holdPresets={
           !props.canOperateThread || isSubmissionLocked
@@ -1130,14 +1152,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const voicePrimary =
     PERSONAL_SHELL && voiceInput.isAvailable && !hasContent && queuedEdit === null;
 
-  const stopControl = showInlineStop ? (
-    <ComposerActionButton
-      accessibilityLabel={gt`Stop run`}
-      icon="stop.fill"
-      disabled={!props.canOperateThread}
-      onPress={props.onStopThread}
-    />
-  ) : null;
+  // Personal: Send and Stop share one slot; typing during a run shows Send (queue or steer).
+  const showPrimaryStop = showStopAction || (showInlineStop && !hasContent);
 
   const compactBeforeSend =
     props.compactBeforeSend && !showResumeAction && queuedEdit === null
@@ -1168,10 +1184,20 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   return (
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
-      className={PERSONAL_SHELL ? "border-t border-border-subtle bg-screen px-4" : "px-[12px]"}
+      className={
+        PERSONAL_SHELL
+          ? cn("px-4", duoCard ? undefined : "border-t border-border-subtle bg-screen")
+          : "px-[12px]"
+      }
       style={{
         paddingTop: PERSONAL_SHELL ? 8 : 6,
+        // Ends on UIKit's bottom bar line, which the Duo rail also sits on (`duoTabRailBottom`).
         paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
+        ...(railSidePadding === null
+          ? {}
+          : railEdge === "right"
+            ? { paddingRight: railSidePadding }
+            : { paddingLeft: railSidePadding }),
         backgroundColor:
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
       }}
@@ -1179,7 +1205,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       {/* Use a plain View: Reanimated Animated.View drops experimental_backgroundImage on Android. */}
       <View
         className={
-          Platform.OS === "android" || PERSONAL_SHELL
+          Platform.OS === "android" || (PERSONAL_SHELL && !duoCard)
             ? "hidden"
             : "absolute inset-0 bg-linear-to-b from-screen/0 via-screen/60 to-screen/90"
         }
@@ -1196,6 +1222,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             onConsume={props.autoDictation}
             onStart={() => {
               Keyboard.dismiss();
+              requestBuiltInMicForNextRecording();
               voiceInput.startLive();
             }}
           />
@@ -1289,7 +1316,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           animateLayout={false}
           solid={PERSONAL_SHELL}
           style={{
-            borderRadius: PERSONAL_SHELL ? 16 : usesLargeControls ? 31 : 27,
+            borderRadius: duoCard ? 26 : PERSONAL_SHELL ? 16 : usesLargeControls ? 31 : 27,
             borderCurve: "circular",
             overflow: "hidden",
             paddingVertical: surfacePaddingVertical,
@@ -1360,6 +1387,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   }
                   onPickCamera={() => pickAttachment(() => props.onPickDraftMedia("camera"))}
                   onPickFiles={() => pickAttachment(props.onPickDraftFiles)}
+                  {...(showLiveVoiceButton ? { onStartLiveVoice: liveVoice.start } : {})}
                 />
               )}
               {/* The editor expands when its text outgrows the space left by the controls. */}
@@ -1574,25 +1602,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 >
                   {!(PERSONAL_SHELL && isVoiceInputPresented) && (
                     <Animated.View
-                      key={compactEditor.isExpanded ? "expanded" : "compact"}
+                      // Personal: the model, mic and send stay put while the editor grows.
+                      key={
+                        PERSONAL_SHELL
+                          ? "controls"
+                          : compactEditor.isExpanded
+                            ? "expanded"
+                            : "compact"
+                      }
                       className="min-w-0 shrink flex-row items-center"
                       entering={compactEditor.toolbarControlsEntering}
                     >
                       {compactControl}
+                      {/* Comes and goes with the draft, so it sits left of the fixed controls. */}
+                      {PERSONAL_SHELL ? props.sendAccessory : null}
                       {modelControl}
                     </Animated.View>
                   )}
-                  {!(PERSONAL_SHELL && isVoiceInputPresented) && props.sendAccessory}
-                  {showLiveVoiceButton && !isVoiceInputPresented ? (
-                    <ComposerLiveVoiceStartAction
-                      size={usesLargeControls ? "large" : "regular"}
-                      disabled={isSubmissionLocked}
-                      onStart={liveVoice.start}
-                    />
-                  ) : null}
-                  {!(PERSONAL_SHELL && isVoiceInputPresented) && stopControl}
+                  {!PERSONAL_SHELL && props.sendAccessory}
                   <ComposerDictationStartAction
-                    size={PERSONAL_SHELL ? "regular" : usesLargeControls ? "large" : "regular"}
+                    size={usesLargeControls ? "large" : "regular"}
                     ref={dictationStartRef}
                     strongStartHaptic={PERSONAL_SHELL && Platform.OS === "ios"}
                     variant={
@@ -1686,10 +1715,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                         void finishAndSendVoice();
                       }}
                     />
-                  ) : showStopAction ? (
+                  ) : showPrimaryStop ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={gt`Stop agent`}
+                      accessibilityLabel={PERSONAL_SHELL ? gt`Stop run` : gt`Stop agent`}
                       icon="stop.fill"
                       variant="danger"
                       disabled={!props.canOperateThread}
@@ -1772,7 +1801,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       keepAsDraft={PERSONAL_SHELL}
                       onCancel={voiceInput.cancel}
                     />
-                    {stopControl}
                     {showsDictationSendSlot ? (
                       <ComposerActionButton
                         size={usesLargeControls ? "large" : "regular"}
@@ -1823,21 +1851,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           )}
         </ComposerSurface>
 
-        {PERSONAL_SHELL &&
-        (modelChange?.status === "failed" ||
-          (modelChange?.field === "speed" && modelChange.status === "saving")) ? (
+        {/* A speed save is instant on the bolt itself; only a failure earns a line here. */}
+        {PERSONAL_SHELL && modelChange?.status === "failed" ? (
           <Text
             accessibilityLiveRegion="polite"
-            className={
-              modelChange.status === "failed"
-                ? "px-2 pt-1 text-xs text-danger-foreground"
-                : "px-2 pt-1 text-xs text-foreground-secondary"
-            }
+            className="px-2 pt-1 text-xs text-danger-foreground"
           >
             {modelChange.field === "speed"
-              ? modelChange.status === "failed"
-                ? gt`Speed change failed. Tap the bolt to retry.`
-                : gt`Saving speed…`
+              ? gt`Speed change failed. Tap the bolt to retry.`
               : gt`Model change failed. Open Model to retry.`}
           </Text>
         ) : null}

@@ -30,6 +30,8 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  /** One icon button with no chevron; the bolt beside it still sets speed (Yan, 2026-12-09). */
+  readonly compact?: boolean;
   readonly speedDisabled: boolean;
   readonly onSpeedChange: (options: ReadonlyArray<ProviderOptionSelection>) => void;
   /** Whole picks (model and reasoning together) listed when the button is held. */
@@ -94,6 +96,25 @@ export function ComposerModelControl(props: {
       onChange={(value) => props.onSpeedChange(withComposerSpeed(props.selection, speed.id, value))}
     />
   ) : null;
+  const providerIcon = (size: number) =>
+    badge?.showBadge ? (
+      <ProviderInstanceIcon
+        iconUrl={props.modelOption?.providerIconUrl}
+        provider={props.modelOption?.providerDriver}
+        displayName={badge.displayName}
+        accentColor={badge.accentColor}
+        badgeText={badge.badgeText}
+        showBadge
+        surfaceColor={props.surfaceColor}
+        size={size}
+      />
+    ) : (
+      <ProviderIcon
+        iconUrl={props.modelOption?.providerIconUrl}
+        provider={props.modelOption?.providerDriver}
+        size={size}
+      />
+    );
   const modelButton = (
     <ComposerInlineControl
       accessibilityLabel={[
@@ -107,29 +128,11 @@ export function ComposerModelControl(props: {
       size={props.size}
       disabled={props.disabled}
       emphasized
-      renderIcon={(size) =>
-        badge?.showBadge ? (
-          <ProviderInstanceIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            displayName={badge.displayName}
-            accentColor={badge.accentColor}
-            badgeText={badge.badgeText}
-            showBadge
-            surfaceColor={props.surfaceColor}
-            size={size}
-          />
-        ) : (
-          <ProviderIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            size={size}
-          />
-        )
-      }
+      renderIcon={providerIcon}
       label={providerNameLabel ?? shortLabel}
       labelEllipsizeMode={providerNameLabel ? "middle" : undefined}
-      iconOnly={props.iconOnly}
+      iconOnly={props.compact || props.iconOnly}
+      showChevron={props.compact ? false : undefined}
       suffixWidth={providerNameLabel ? 96 : undefined}
       suffix={
         providerNameLabel ? (
@@ -176,7 +179,9 @@ export function ComposerModelControl(props: {
     );
   return (
     <View className="min-w-0 shrink flex-row items-center">
-      <View className={props.iconOnly ? "shrink-0" : "min-w-0 shrink"}>{heldModelButton}</View>
+      <View className={props.compact || props.iconOnly ? "shrink-0" : "min-w-0 shrink"}>
+        {heldModelButton}
+      </View>
       {speedControl}
     </View>
   );

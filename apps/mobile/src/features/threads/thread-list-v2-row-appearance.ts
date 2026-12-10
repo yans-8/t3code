@@ -1,11 +1,12 @@
 import { msg } from "gt-react-native";
-import type { ViewStyle } from "react-native";
+import { StyleSheet, type ViewStyle } from "react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { MobileThemeVariables } from "../../lib/mobileTheme";
 
-export const THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME = "px-5 py-2.5";
-export const THREAD_LIST_V2_ROW_DIVIDERS = true;
+export const THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME = "px-5 py-3";
+// Spacing separates rows, as in Messages and Mail; rules between them read as a form.
+export const THREAD_LIST_V2_ROW_DIVIDERS = false;
 export const THREAD_LIST_V2_SIDEBAR_ROW_STYLE = {
   borderRadius: 12,
   paddingHorizontal: 12,
@@ -33,10 +34,14 @@ export function getThreadListV2RowAppearance(
   selected: boolean,
 ) {
   const selectedBackgroundColor = theme["--color-thread-selected"];
+  // The selected sidebar row is a card: a hairline edge keeps it apart from the drawer, since the
+  // swipe container clips a shadow.
   const style: ViewStyle | undefined = sidebarPane
     ? {
         backgroundColor: selected ? selectedBackgroundColor : theme["--color-drawer"],
         borderRadius: THREAD_LIST_V2_SIDEBAR_ROW_STYLE.borderRadius,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: selected ? theme["--color-border-subtle"] : "transparent",
       }
     : undefined;
   const swipeContainerStyle: ViewStyle | undefined = sidebarPane

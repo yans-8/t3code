@@ -10,6 +10,7 @@ const ATTACHMENT_MENU_ACTIONS: MenuAction[] = [
   { id: "photos", title: msg("Photo Library"), image: "photo" },
   { id: "camera", title: msg("Take Photo"), image: "camera" },
   { id: "files", title: msg("Choose Files"), image: "folder" },
+  { id: "liveVoice", title: msg("Start live voice"), image: "dot.radiowaves.left.and.right" },
 ];
 
 export function ComposerAttachmentButton(props: {
@@ -20,11 +21,17 @@ export function ComposerAttachmentButton(props: {
   readonly onPickMedia: () => Promise<void>;
   readonly onPickCamera?: () => Promise<void>;
   readonly onPickFiles: () => Promise<void>;
+  /** Live voice sits in this menu so the composer row keeps one button on the left. */
+  readonly onStartLiveVoice?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { scale } = useAndroidControlSizing();
-  const hasMenu = (props.supportsFiles || props.onPickCamera !== undefined) && !props.disabled;
+  const hasMenu =
+    (props.supportsFiles ||
+      props.onPickCamera !== undefined ||
+      props.onStartLiveVoice !== undefined) &&
+    !props.disabled;
   const button = (
     <Pressable
       accessibilityLabel={gt`Add attachment`}
@@ -34,12 +41,16 @@ export function ComposerAttachmentButton(props: {
           ? [
               ...(props.onPickCamera ? [{ name: "takePhoto", label: gt`Take Photo` }] : []),
               ...(props.supportsFiles ? [{ name: "chooseFiles", label: gt`Choose Files` }] : []),
+              ...(props.onStartLiveVoice
+                ? [{ name: "startLiveVoice", label: gt`Start live voice` }]
+                : []),
             ]
           : undefined
       }
       onAccessibilityAction={({ nativeEvent }) => {
         if (nativeEvent.actionName === "chooseFiles") void props.onPickFiles();
         if (nativeEvent.actionName === "takePhoto") void props.onPickCamera?.();
+        if (nativeEvent.actionName === "startLiveVoice") props.onStartLiveVoice?.();
       }}
       accessibilityState={{ disabled: props.disabled }}
       className="size-[44px] shrink-0 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
@@ -63,6 +74,7 @@ export function ComposerAttachmentButton(props: {
   const actions = ATTACHMENT_MENU_ACTIONS.filter((action) => {
     if (action.id === "photos") return !props.showsGallery;
     if (action.id === "camera") return props.onPickCamera !== undefined;
+    if (action.id === "liveVoice") return props.onStartLiveVoice !== undefined;
     return props.supportsFiles;
   });
   return (
@@ -79,6 +91,8 @@ export function ComposerAttachmentButton(props: {
           void props.onPickCamera?.();
         } else if (nativeEvent.event === "files") {
           void props.onPickFiles();
+        } else if (nativeEvent.event === "liveVoice") {
+          props.onStartLiveVoice?.();
         }
       }}
     >

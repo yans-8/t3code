@@ -24,6 +24,7 @@ import {
 } from "../native/native-layout-metrics";
 import type { ScaledTextRole } from "../features/settings/appearance/useScaledTextRole";
 import { MOBILE_TYPOGRAPHY } from "../lib/typography";
+import { PERSONAL_SHELL } from "../features/personal/personal-shell";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
 import { GlassSurface } from "./ui/GlassSurface";
 
@@ -270,7 +271,12 @@ export function useComposerChrome() {
   const floatingSidebarComposer = useAndroidFloatingTabs() && layout.usesSplitView;
   const sidebarWorkspaceTabs = useSidebarWorkspaceTabs();
   const deviceType = useDeviceType();
-  const usesLargeControls = sidebarWorkspaceTabs === "picker" || deviceType === "pad";
+  // Yan, 2026-12-09: the phone is voice-first and one-handed, so his build uses the large
+  // controls everywhere (44 pt filled circles, 24 to 26 pt icons) instead of 30 pt circles.
+  const usesLargeControls =
+    sidebarWorkspaceTabs === "picker" ||
+    deviceType === "pad" ||
+    (PERSONAL_SHELL && Platform.OS === "ios");
   return {
     usesLargeControls,
     controlSize: usesLargeControls ? ("large" as const) : ("regular" as const),
