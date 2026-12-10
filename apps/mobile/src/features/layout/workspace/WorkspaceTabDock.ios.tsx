@@ -41,6 +41,7 @@ const NativeSidebarTabBar = requireNativeView<
     selectedColor: string;
     appearance: string;
     showsCompose: boolean;
+    composeLabel: string;
     compact?: boolean;
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
     onCompose: () => void;
@@ -70,7 +71,10 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const compose = useWorkspaceCompose();
   const workspace = useWorkspaceTabs();
   const compact = useFloatingWorkspaceTabs();
-  const onCompose = compact ? compose?.onPress : undefined;
+  // iPad split view keeps compose in its sidebar, beside the tabs. The unfolded Duo keeps the
+  // fork's compose (with its start menu) in the detail column's bar instead.
+  const sidebarCompose = deviceType === "pad" && layout.usesSplitView;
+  const onCompose = compact || sidebarCompose ? compose?.onPress : undefined;
   const start = onCompose ? compose?.start : null;
   const quickSettings = useSettingsQuickMenu();
   if (PERSONAL_SHELL && deviceType === "phone" && props.placement === "window") {
@@ -129,6 +133,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         selectedColor={colors["--color-primary"]}
         appearance={colorScheme}
         showsCompose={onCompose !== undefined}
+        composeLabel={compose?.label ?? ""}
         compact={compact}
         onCompose={() => onCompose?.()}
         composeMenu={JSON.stringify(start?.actions ?? [])}
@@ -144,8 +149,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
           position: "absolute",
           bottom: 0,
           left: compact ? 12 : 0,
-          maxWidth: layout.variant === "medium" ? 280 : undefined,
-          right: compact ? 12 : 0,
+          maxWidth: layout.variant === "medium" && !sidebarCompose ? 280 : undefined,
+          right: compact ? 12 : sidebarCompose && !onCompose ? 74 : 0,
           height: 128,
         }}
       />

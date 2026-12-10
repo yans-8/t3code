@@ -514,6 +514,7 @@ describe("thread outbox recovery rollback", () => {
             connectedEnvironmentIds: new Set(),
             operableEnvironmentIds: new Set(),
             retryingMessageIds: {},
+            heldMessageIds: {},
             shellStatuses: new Map(),
           },
         }),

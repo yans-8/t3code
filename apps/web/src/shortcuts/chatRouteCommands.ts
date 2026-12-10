@@ -13,6 +13,18 @@ import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFoc
 import { createNewThreadHandler, readNewThreadContext } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { resolveScopedNewThreadProjectRef } from "../components/Sidebar.logic";
+import { getClientSettings } from "../hooks/useSettings";
+import {
+  pickableProjectGroups,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import {
+  buildSidebarProjectSnapshots,
+  resolveSidebarProjectScopeKeys,
+} from "../sidebarProjectGrouping";
+import { readProjects } from "../state/entities";
+import { useUiStateStore } from "../uiStateStore";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "../state/presentation";
@@ -71,8 +83,40 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     event.stopPropagation();
   };
 
+  // A sidebar filtered to one project starts there (upstream); otherwise the fork's rule:
+  // the open thread's project, else the last used one.
+  const readScopedProjectRef = () => {
+    const settings = getClientSettings();
+    if (settings.boringSidebarEnabled) return null;
+    const groups = buildSidebarProjectSnapshots({
+      projects: readProjects(),
+      groupScratchProjects: true,
+      settings: selectProjectGroupingSettings(settings),
+      primaryEnvironmentId: appAtomRegistry.get(primaryEnvironmentIdAtom),
+      resolveEnvironmentLabel: () => null,
+    });
+    const scopeKeys = resolveSidebarProjectScopeKeys({
+      groups,
+      keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+      settings: selectProjectGroupingSettings(settings),
+    });
+    const { activeThread, activeDraftThread } = readThreadContext();
+    return resolveScopedNewThreadProjectRef({
+      shiftKey: false,
+      scopedProjectGroups: pickableProjectGroups(groups).filter((group) =>
+        scopeKeys.includes(group.projectKey),
+      ),
+      viewed: activeThread ?? activeDraftThread,
+    });
+  };
+
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    const scopedProjectRef = readScopedProjectRef();
+    if (scopedProjectRef) {
+      void handleNewThread(scopedProjectRef);
+      return;
+    }
     // With no current or open project, such as when every project is archived, pick one.
     void startNewThreadFromContext(readThreadContext()).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
@@ -150,6 +194,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
             : false,
           rightPanelOpen: isRightPanelOpen(threadRef),
           previewOpen: readPreviewOpen(),
+          draftThreadRoute: readRouteTarget()?.kind === "draft",
         };
       },
       onKeyDown: (event) => {

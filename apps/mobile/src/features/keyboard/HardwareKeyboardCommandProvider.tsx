@@ -1,5 +1,5 @@
 import { StackActions, useNavigation } from "@react-navigation/native";
-import { hidesEntryPoint } from "../personal/personal-shell";
+import { PERSONAL_SHELL, hidesEntryPoint } from "../personal/personal-shell";
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
 import { resolveThreadReferenceCopyTarget } from "@t3tools/client-runtime/thread-reference";
@@ -123,6 +123,7 @@ export function HardwareKeyboardCommandProvider({
     if (pathname !== "/" || navigation.canGoBack()) commands.add("back");
     if (activeThreadRef !== null) {
       commands.add("files");
+      if (!PERSONAL_SHELL) commands.add("agents");
       commands.add("terminal");
       commands.add("review");
       if (pathname.split("/")[4] !== "terminal") commands.add("copyThreadReference");
@@ -181,6 +182,11 @@ export function HardwareKeyboardCommandProvider({
       if (!thread) return;
       if (command === "files" && !hidesEntryPoint("files") && !/\/files(?:\/|$)/.test(pathname)) {
         navigation.navigate("ThreadFiles", thread);
+      }
+      // The personal shell hides upstream's Agents entry point; the feed's subagent rows
+      // still open the sheet.
+      if (command === "agents" && !PERSONAL_SHELL) {
+        navigation.navigate("ThreadAgents", thread);
       }
       if (
         command === "terminal" &&

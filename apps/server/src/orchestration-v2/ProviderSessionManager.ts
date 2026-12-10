@@ -690,6 +690,10 @@ export const layerWithOptions = (
               Effect.map((settings) => settings.agentIdleCloseMinutes * 60 * 1000),
               Effect.orElseSucceed(() => DEFAULT_IDLE_TIMEOUT_MS),
             );
+        // A runtime with its own idle window (Pi keeps its prompt cache warm) never closes sooner.
+        if (runtime.idleTimeoutMs !== undefined) {
+          return Math.max(1, configuredMs, runtime.idleTimeoutMs);
+        }
         // A runtime that cannot resume comes back as a summary, so it never closes sooner than before.
         return resumable ? configuredMs : Math.max(configuredMs, NO_RESUME_IDLE_TIMEOUT_MS);
       });
