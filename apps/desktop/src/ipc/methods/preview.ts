@@ -45,6 +45,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as BrowserImport from "../../preview/BrowserImport/BrowserImport.ts";
 import * as LoopbackTunnel from "../../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
+import { showDotWindow } from "../../preview/DotWindow.ts";
 import { normalizeCaptureFailure } from "../../preview/captureErrors.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import { PREVIEW_WEBVIEW_PREFERENCES } from "../../preview/WebviewPreferences.ts";
@@ -352,6 +353,22 @@ const resolveClearPartitions = Effect.fn("desktop.ipc.preview.resolveClearPartit
   // getBrowserSession registers the partition; deriving its name alone leaves unopened profiles uncleared.
   yield* manager.getBrowserSession(scope, persistent, namespace);
   return [yield* manager.getBrowserPartition(scope, persistent, namespace)];
+});
+
+/** Dot runs in its own window on the environment's default browser profile, so it shares the
+ * built-in browser's ChatGPT sign-in, Chrome user agent and microphone consent. */
+export const openDotWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_DOT_WINDOW_CHANNEL,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.openDotWindow")(function* (environmentId) {
+    const manager = yield* PreviewManager.PreviewManager;
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, undefined);
+    const session = yield* manager.getBrowserSession(scope, persistent, namespace);
+    const main = yield* electronWindow.focusedMainOrFirst;
+    showDotWindow(session, Option.isSome(main) ? main.value.getBounds() : undefined);
+  }),
 });
 
 const getPreviewConfig = DesktopIpc.makeIpcMethod({

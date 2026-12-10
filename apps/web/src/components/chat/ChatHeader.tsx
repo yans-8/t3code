@@ -51,7 +51,6 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { NextNeedsYouButton } from "./NextNeedsYouButton";
-import { DotButton } from "./DotButton";
 import { ContinuationSaveStatus } from "../ContinuationSaveStatus";
 import { useSidebarVisibility } from "../ui/sidebar";
 import { ThreadTitleRegeneratingSpinner } from "../ThreadTitleRegeneratingSpinner";
@@ -445,7 +444,6 @@ export const ChatHeader = memo(function ChatHeader({
       {showNextNeedsYouButton ? (
         <NextNeedsYouButton threadKey={scopedThreadKey(activeThreadRef)} />
       ) : null}
-      {isServerThread ? <DotButton threadRef={activeThreadRef} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

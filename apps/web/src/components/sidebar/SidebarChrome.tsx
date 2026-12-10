@@ -33,6 +33,7 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { SidebarDotItem } from "./SidebarDotItem";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { useStartTidyReview } from "../tidy/startTidyReview";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
@@ -285,6 +286,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           />
         </>
       )}
+      <SidebarDotItem />
       <SidebarThreadUndoNotice />
       <SidebarUpdatePill />
     </SidebarMenu>
