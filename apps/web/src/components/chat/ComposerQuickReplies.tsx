@@ -31,7 +31,7 @@ export function ComposerInlineChoices({
             type="button"
             tabIndex={-1}
             aria-label={gt`Insert suggested reply`}
-            className="pointer-events-auto ms-2 inline-flex cursor-pointer rounded align-[1px] pointer-coarse:hidden [&:hover_kbd]:text-foreground"
+            className="pointer-events-auto ms-2 inline-flex cursor-pointer -my-1 rounded align-middle pointer-coarse:hidden [&:hover_kbd]:text-foreground"
             onPointerDown={(event) => event.preventDefault()}
             onClick={onInsert}
           />
