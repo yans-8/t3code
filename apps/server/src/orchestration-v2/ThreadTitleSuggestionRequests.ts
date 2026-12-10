@@ -22,7 +22,9 @@ export const layer = Layer.effect(
     // Sliding: a burst of flagged threads keeps the newest; a dropped one falls back to hover.
     const queue = yield* Queue.sliding<ThreadId>(64);
     return {
-      offer: (threadId: ThreadId) => Queue.offer(queue, threadId).pipe(Effect.asVoid),
+      offer: Effect.fn("ThreadTitleSuggestionRequests.offer")(function (threadId: ThreadId) {
+        return Queue.offer(queue, threadId).pipe(Effect.asVoid);
+      }),
       take: Queue.take(queue),
     };
   }),
