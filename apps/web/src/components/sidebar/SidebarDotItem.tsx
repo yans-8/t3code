@@ -44,8 +44,9 @@ export function SidebarDotItem() {
   }, []);
 
   const shortcutLabel = isMacPlatform(navigator.platform)
-    ? "⌘⇧. in T3 · ⌃⌥. from any app"
-    : "Ctrl+Shift+.";
+    ? // The period key is spelled out: a bare "." reads as punctuation next to a separator (Yan, 2026-12-10).
+      "⌘⇧ Period in T3, ⌃⌥ Period from any app"
+    : "Ctrl+Shift+Period";
   const label = gt({
     context: "sidebar button: opens ChatGPT's Dot agent in the menu-bar panel",
   })`Dot`;
@@ -53,7 +54,7 @@ export function SidebarDotItem() {
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={<SidebarMenuButton aria-label={label} onClick={openDot} size="icon" />}
-        label={`${label} (${shortcutLabel})`}
+        label={`${label}: ${shortcutLabel}`}
       >
         {/* A solid dot, the product's name, sized to the neighbouring 16px icons. */}
         <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
