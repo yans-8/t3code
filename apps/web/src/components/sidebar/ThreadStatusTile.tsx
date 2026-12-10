@@ -3,8 +3,9 @@ import { cn } from "~/lib/utils";
 import { ThreadTitleIcon } from "./threadTitleIcon";
 
 /**
- * What a row's emoji carries, as on the iPhone: an arc around it while it runs, a corner dot while
- * it waits on you or has an unread reply, a corner mark when its run failed or hit a limit.
+ * What a row's emoji carries, as on the iPhone: an arc around it while it runs (gray and slower
+ * while it waits on another thread), a corner dot while it waits on you or has an unread reply,
+ * a corner mark when its run failed or hit a limit.
  */
 export type ThreadTileState =
   | "running"
@@ -48,7 +49,10 @@ export function ThreadStatusTile(props: {
           viewBox="0 0 20 20"
           className={cn(
             "pointer-events-none absolute inset-0 size-5",
-            state === "running" ? "text-info motion-safe:animate-spin" : "text-muted-foreground/70",
+            // Waiting turns like Working, gray and slower, so it reads as calmer (Yan, 2026-12-09).
+            state === "running"
+              ? "text-info motion-safe:animate-spin"
+              : "text-muted-foreground/70 motion-safe:animate-spin-slow",
           )}
         >
           <circle
@@ -59,7 +63,7 @@ export function ThreadStatusTile(props: {
             stroke="currentColor"
             strokeWidth="1.6"
             strokeLinecap="round"
-            strokeDasharray={state === "running" ? "38 100" : "2.4 3.4"}
+            strokeDasharray="38 100"
           />
         </svg>
       ) : null}
