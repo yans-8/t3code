@@ -9,7 +9,7 @@ import { createContext, use, useEffect, useRef, useState } from "react";
 
 import { useThreadShell } from "../../state/entities";
 import { environmentThreadDetails } from "../../state/threads";
-import { AnswerButtonRow, answerShortcutIndex, answerShortcutTarget } from "./AnswerButtonRow";
+import { answerShortcutIndex, answerShortcutTarget } from "./AnswerButtonRow";
 
 /** How a reply's answer buttons reach the conversation's composer. */
 export interface ReplyAnswerTarget {
@@ -27,9 +27,9 @@ const selectLatestReplyId = (
 ) => latestReplyItemId(items);
 
 /**
- * The answers the agent's latest reply offers, as buttons under it, only while the thread waits
- * on the user. A press, or its number key, sends the answer through the composer; the buttons go
- * away once it is sent. Answers come from the reply's own wording; nothing is generated.
+ * Number keys for the answers the agent's latest reply offers, only while the thread waits on the
+ * user: 1 sends the first answer through the composer, and so on. The composer shows the choices.
+ * Answers come from the reply's own wording; nothing is generated.
  */
 export function ReplyAnswerButtons(props: {
   readonly threadRef: ScopedThreadRef;
@@ -52,10 +52,6 @@ export function ReplyAnswerButtons(props: {
     sentItemId !== props.itemId &&
     isAwaitingReply(shell);
   const answers = shown ? needsYouAnswers(props.text) : [];
-
-  const answer = (sendText: string) => {
-    if (target?.send(sendText)) setSentItemId(props.itemId);
-  };
 
   const answerCount = answers.length;
   const sendTexts = answers.map((item) => item.sendText).join("\u0000");
@@ -90,16 +86,7 @@ export function ReplyAnswerButtons(props: {
   }, [answerCount, sendTexts, target, props.itemId]);
 
   if (answers.length === 0) return null;
-  return (
-    <div ref={rowRef} className="mt-3">
-      <AnswerButtonRow
-        shortcuts
-        buttons={answers.map((item) => ({
-          key: item.label,
-          label: item.label,
-          onPress: () => answer(item.sendText),
-        }))}
-      />
-    </div>
-  );
+  // No visible buttons: the composer shows the choices (or "Press 1–N" for a numbered menu).
+  // This marker only places the number keys in this reply's conversation column.
+  return <div ref={rowRef} hidden data-reply-answer-keys="true" />;
 }

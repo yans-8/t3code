@@ -6,7 +6,6 @@ const FIXED_QUICK_REPLIES = ["Go", "Status"] as const;
 const YES_LABEL = ["Yes", "Yes, "] as const;
 export const AUTO_CONTINUE_DELAY_SECONDS = 15;
 export const MAX_AUTO_CONTINUE_CHAIN = 5;
-export const QUICK_REPLY_LONG_PRESS_MS = 500;
 
 const normalizeReply = (text: string) =>
   text

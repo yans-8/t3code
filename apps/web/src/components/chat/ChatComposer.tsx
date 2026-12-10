@@ -366,7 +366,7 @@ import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
-import { AutoContinueCountdown, ComposerQuickReplies } from "./ComposerQuickReplies";
+import { AutoContinueCountdown, ComposerInlineChoices } from "./ComposerQuickReplies";
 import {
   asksBeforeOutwardAction,
   autoContinueRunKey,
@@ -381,7 +381,10 @@ import {
   settleAutoContinueRun,
   subscribeAutoContinue,
 } from "./quickReplies.logic";
-import { needsYouAnswers } from "@t3tools/client-runtime/personal/needs-you";
+import {
+  needsYouAnswers,
+  needsYouAnswersAreMenu,
+} from "@t3tools/client-runtime/personal/needs-you";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -3046,13 +3049,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     choicesOnly: true,
   });
   // The same answers sit as buttons under the reply, so the row above the composer stays away.
-  const replyOffersAnswers = needsYouAnswers(latestReplyText).length > 0;
+  // The reply's own answers: a numbered menu is answered with its number keys (the placeholder says
+  // so); other answers become the composer's faded choices. Number keys work for both.
+  const replyAnswerLabels = needsYouAnswers(latestReplyText).map((answer) => answer.label);
+  const replyOffersAnswers = replyAnswerLabels.length > 0;
+  const replyAnswerMenuCount =
+    replyOffersAnswers && needsYouAnswersAreMenu(latestReplyText) ? replyAnswerLabels.length : 0;
   const quickRepliesOwnSuggestion =
     settings.quickRepliesEnabled &&
     quickRepliesReady &&
     !replyOffersAnswers &&
     (autoContinueOffer !== null || quickReplyChips.length > 0);
-  const predictedQuickReply = quickReplySuggestion?.text.trim() || null;
   const [dismissedQuickReplyTabKey, setDismissedQuickReplyTabKey] = useState<string | null>(null);
   const quickReplyTabRunKey = activeThread?.latestRun
     ? autoContinueRunKey(environmentId, activeThread.latestRun.runId)
@@ -3068,8 +3075,42 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           replies: quickReplyChips,
         })
       : null;
-  const tabPromptSuggestion = offeredPromptSuggestion ?? fallbackQuickReplyTabText;
+  // Offered choices live inside the empty composer: the first is the faded text, Tab cycles them.
+  const inlineQuickRepliesDismissed =
+    quickReplyTabRunKey !== null && dismissedQuickReplyTabKey === quickReplyTabRunKey;
+  const inlineQuickReplies =
+    inlineQuickRepliesDismissed || !quickRepliesReady || replyAnswerMenuCount > 0
+      ? []
+      : replyOffersAnswers
+        ? replyAnswerLabels
+        : quickRepliesOwnSuggestion && autoContinueOffer === null
+          ? quickReplyChips
+          : [];
+  const inlineQuickReplyCycle = inlineQuickReplies.map(quickReplySendText);
+  // The choices leave the placeholder once one is inserted; Tab keeps cycling the run's last set.
+  const [tabCycle, setTabCycle] = useState<{
+    readonly key: string | null;
+    readonly texts: ReadonlyArray<string>;
+  }>({ key: null, texts: [] });
+  const inlineCycleSignature = inlineQuickReplyCycle.join("\u0000");
+  if (
+    inlineQuickReplyCycle.length > 0 &&
+    (tabCycle.key !== quickReplyTabRunKey || tabCycle.texts.join("\u0000") !== inlineCycleSignature)
+  ) {
+    setTabCycle({ key: quickReplyTabRunKey, texts: inlineQuickReplyCycle });
+  }
+  const tabSuggestionCycle =
+    tabCycle.key === quickReplyTabRunKey && !inlineQuickRepliesDismissed ? tabCycle.texts : [];
+  const tabPromptSuggestion =
+    replyAnswerMenuCount > 0
+      ? null
+      : (inlineQuickReplyCycle[0] ?? offeredPromptSuggestion ?? fallbackQuickReplyTabText);
   const dismissTabSuggestion = () => {
+    if (inlineQuickReplies.length > 0) {
+      if (quickReplyTabRunKey !== null) setDismissedQuickReplyTabKey(quickReplyTabRunKey);
+      if (offeredPromptSuggestion !== null) dismissPromptSuggestion();
+      return;
+    }
     if (offeredPromptSuggestion !== null) {
       dismissPromptSuggestion();
       return;
@@ -3188,6 +3229,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }),
       promptSuggestion: tabPromptSuggestion,
       dismissPromptSuggestion: dismissTabSuggestion,
+      promptSuggestionCycle: tabSuggestionCycle,
     })(key, event, isTaskItem);
   };
 
@@ -4703,16 +4745,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {quickRepliesOwnSuggestion && autoContinueOffer === null ? (
-        <ComposerQuickReplies
-          replies={quickReplyChips}
-          predicted={predictedQuickReply}
-          canTabInsert={predictedQuickReply !== null || fallbackQuickReplyTabText !== null}
-          onSend={sendQuickReplyStable}
-          onEdit={editQuickReplyStable}
-          onDismiss={dismissPromptSuggestion}
-        />
-      ) : null}
       {recoverableDraftKeys.map((key) => (
         <ComposerRecoveryNotice
           key={key}
@@ -5042,12 +5074,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : quickRepliesOwnSuggestion
-                                ? m(DEFAULT_COMPOSER_PLACEHOLDER)
-                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : replyAnswerMenuCount > 0
+                                ? gt`Press 1–${{ last: replyAnswerMenuCount }} to answer, or type a reply`
+                                : inlineQuickReplies[0] !== undefined
+                                  ? inlineQuickReplies[0]
+                                  : quickRepliesOwnSuggestion
+                                    ? m(DEFAULT_COMPOSER_PLACEHOLDER)
+                                    : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null && !quickRepliesOwnSuggestion ? (
+                      inlineQuickReplies.length > 0 ? (
+                        <ComposerInlineChoices
+                          choices={inlineQuickReplies}
+                          onInsert={() => {
+                            const first = inlineQuickReplyCycle[0];
+                            if (first !== undefined && promptRef.current.length === 0) {
+                              applyPromptReplacementStable(0, 0, first);
+                            }
+                          }}
+                          onSend={sendQuickReplyStable}
+                          onEdit={editQuickReplyStable}
+                        />
+                      ) : offeredPromptSuggestion !== null &&
+                        !quickRepliesOwnSuggestion &&
+                        replyAnswerMenuCount === 0 ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
                         <button
                           type="button"

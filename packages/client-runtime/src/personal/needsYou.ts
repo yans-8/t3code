@@ -8,7 +8,7 @@ import { scopedThreadKey, scopeThreadRef } from "../environment/index.ts";
 import type { EnvironmentThreadShell } from "../state/models.ts";
 import { effectiveSnoozed } from "../state/threadSettled.ts";
 import { isShownUnderParent } from "../state/threadShell.ts";
-import { contextualQuickReplies, quickReplySendText } from "./quickReplies.ts";
+import { contextualQuickReplies, isOptionMenu, quickReplySendText } from "./quickReplies.ts";
 import type { StuckThread } from "./stuckThreads.ts";
 
 /** The first candidate that parses as a date, in epoch milliseconds; 0 when none does. */
@@ -439,6 +439,11 @@ export function needsYouAnswers(replyText: string | null): ReadonlyArray<NeedsYo
     fallback: "none",
   });
   return labels.map((label) => ({ label, sendText: quickReplySendText(label) }));
+}
+
+/** True when the reply's answers come from a numbered or lettered menu the reply itself shows. */
+export function needsYouAnswersAreMenu(replyText: string | null): boolean {
+  return replyText !== null && isOptionMenu(replyText);
 }
 
 const FENCED_BLOCK = /```[\s\S]*?(?:```|$)/g;

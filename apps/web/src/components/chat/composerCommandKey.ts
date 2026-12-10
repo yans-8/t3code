@@ -91,6 +91,8 @@ export function composerCommandKeyHandler(input: {
   /** Predicted next prompt that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
   readonly promptSuggestion: string | null;
   readonly dismissPromptSuggestion: () => void;
+  /** Offered choices in order: Tab on a draft that is exactly one of them swaps in the next. */
+  readonly promptSuggestionCycle?: ReadonlyArray<string>;
 }) {
   const {
     keybindings,
@@ -127,6 +129,7 @@ export function composerCommandKeyHandler(input: {
     submitComposer,
     promptSuggestion,
     dismissPromptSuggestion,
+    promptSuggestionCycle = [],
   } = input;
 
   // The composer persists across threads. A recall from thread A must not
@@ -304,6 +307,25 @@ export function composerCommandKeyHandler(input: {
     ) {
       // The typing guard must see this draft, so an approval that lands next is not answered with it.
       return applyPromptReplacement(0, 0, acceptedSuggestion);
+    }
+    const cycleIndex =
+      key === "Tab" && promptSuggestionCycle.length > 1
+        ? promptSuggestionCycle.indexOf(promptRef.current)
+        : -1;
+    if (
+      cycleIndex !== -1 &&
+      !menuIsActive &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    ) {
+      const next = promptSuggestionCycle[(cycleIndex + 1) % promptSuggestionCycle.length];
+      if (next !== undefined) {
+        return applyPromptReplacement(0, promptRef.current.length, next);
+      }
     }
     if ((key === "ArrowUp" || key === "ArrowDown") && submissionIntent === null) {
       return navigatePromptHistory(key === "ArrowUp" ? "backward" : "forward", event);

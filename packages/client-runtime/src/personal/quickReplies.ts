@@ -144,6 +144,11 @@ function optionChips(text: string): ReadonlyArray<string> | null {
   return new Set(labels.map(normalizeReply)).size === labels.length ? labels : null;
 }
 
+/** True when the message ends with an explicit numbered or lettered menu to pick from. */
+export function isOptionMenu(text: string): boolean {
+  return optionChips(text.replace(/[\u2018\u2019]/g, "'")) !== null;
+}
+
 /**
  * Chips for the last completed assistant message: only what the message and the thread state
  * support. Explicit menus show all their choices. Otherwise the predicted prompt leads.

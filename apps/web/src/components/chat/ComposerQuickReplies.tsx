@@ -1,153 +1,81 @@
 import { useGT } from "gt-react";
-import { XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { Button } from "../ui/button";
+import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { AUTO_CONTINUE_DELAY_SECONDS, QUICK_REPLY_LONG_PRESS_MS } from "./quickReplies.logic";
+import { AUTO_CONTINUE_DELAY_SECONDS } from "./quickReplies.logic";
 
-interface QuickReplyHandlers {
-  readonly onSend: (text: string) => void;
-  readonly onEdit: (text: string) => void;
-}
-
-function QuickReplyButton({
-  text,
-  predicted,
+/**
+ * Suffix for the composer's faded first choice: its Tab hint, then the other choices as links
+ * (click sends, Shift-click edits). The placeholder ignores pointer events, so controls opt back in.
+ */
+export function ComposerInlineChoices({
+  choices,
+  onInsert,
   onSend,
   onEdit,
-}: QuickReplyHandlers & { readonly text: string; readonly predicted: boolean }) {
-  const gt = useGT();
-  const pressTimerRef = useRef<number | null>(null);
-  const longPressedRef = useRef(false);
-  const clearPressTimer = () => {
-    if (pressTimerRef.current === null) return;
-    window.clearTimeout(pressTimerRef.current);
-    pressTimerRef.current = null;
-  };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears a pending long-press timer when the row goes away mid-press
-  useEffect(
-    () => () => {
-      if (pressTimerRef.current !== null) window.clearTimeout(pressTimerRef.current);
-    },
-    [],
-  );
-  return (
-    <Button
-      type="button"
-      size={predicted ? "sm-multiline" : "xs"}
-      variant={predicted ? "ghost-muted-inset" : "ghost-muted"}
-      aria-label={predicted ? gt`Insert suggested reply: ${{ reply: text }}` : undefined}
-      className={predicted ? "min-w-0 max-w-full shrink" : undefined}
-      // Keeps focus in the composer; keyboard users still reach the buttons with Tab.
-      onPointerDown={(event) => {
-        event.preventDefault();
-        if (event.button !== 0) return;
-        longPressedRef.current = false;
-        clearPressTimer();
-        pressTimerRef.current = window.setTimeout(() => {
-          pressTimerRef.current = null;
-          longPressedRef.current = true;
-          onEdit(text);
-        }, QUICK_REPLY_LONG_PRESS_MS);
-      }}
-      onPointerUp={clearPressTimer}
-      onPointerLeave={clearPressTimer}
-      onPointerCancel={clearPressTimer}
-      onContextMenu={(event) => {
-        if (longPressedRef.current || pressTimerRef.current !== null) event.preventDefault();
-      }}
-      onClick={(event) => {
-        if (longPressedRef.current) {
-          longPressedRef.current = false;
-          return;
-        }
-        if (predicted || event.shiftKey) onEdit(text);
-        else onSend(text);
-      }}
-    >
-      <span
-        className={
-          predicted ? "min-w-0 text-start whitespace-pre-wrap wrap-anywhere" : "min-w-0 truncate"
-        }
-      >
-        {text}
-      </span>
-    </Button>
-  );
-}
-
-export function ComposerQuickReplies({
-  replies,
-  predicted,
-  canTabInsert,
-  onSend,
-  onEdit,
-  onDismiss,
-}: QuickReplyHandlers & {
-  readonly replies: ReadonlyArray<string>;
-  readonly predicted: string | null;
-  readonly canTabInsert?: boolean;
+}: {
+  readonly choices: ReadonlyArray<string>;
+  readonly onInsert: () => void;
   readonly onSend: (text: string) => void;
   readonly onEdit: (text: string) => void;
-  readonly onDismiss?: () => void;
 }) {
   const gt = useGT();
-  if (replies.length === 0) return null;
-  const showTabHint = canTabInsert ?? predicted !== null;
-  const showDismiss = predicted !== null && onDismiss !== undefined;
+  const others = choices.slice(1);
   return (
-    <div
-      role="group"
-      aria-label={gt`Quick replies`}
-      data-chat-composer-quick-replies="true"
-      className="group/quick-replies mx-2 mb-0.5 flex min-w-0 items-start gap-1 px-1"
-    >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-        {replies.map((reply) => (
-          <QuickReplyButton
-            key={reply}
-            text={reply}
-            predicted={reply === predicted}
-            onSend={onSend}
-            onEdit={onEdit}
+    <span data-chat-composer-inline-choices="true">
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={gt`Insert suggested reply`}
+            className="pointer-events-auto ms-2 inline-flex cursor-pointer rounded align-[1px] pointer-coarse:hidden [&:hover_kbd]:text-foreground"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={onInsert}
           />
-        ))}
-      </div>
-      {showTabHint || showDismiss ? (
-        <div className="flex shrink-0 items-center gap-1 opacity-0 group-hover/quick-replies:opacity-100 group-focus-within/quick-replies:opacity-100 pointer-coarse:opacity-100">
-          {showTabHint ? (
-            <div className="pointer-coarse:hidden">
-              <SharedTooltipTrigger
-                render={
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    aria-label={gt`Suggested reply shortcuts`}
-                  />
-                }
-                label={gt`Tab to insert · Esc to dismiss`}
-              >
-                <kbd className="font-sans text-3xs text-muted-foreground">
-                  {gt({ context: "keyboard key" })`Tab`}
-                </kbd>
-              </SharedTooltipTrigger>
-            </div>
-          ) : null}
-          {showDismiss ? (
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt`Dismiss suggested reply`}
-              onClick={onDismiss}
-            >
-              <XIcon aria-hidden />
-            </Button>
-          ) : null}
-        </div>
+        }
+        label={
+          others.length > 0
+            ? gt`Tab to insert, Tab again for the next option · Esc to dismiss`
+            : gt`Tab to insert · Esc to dismiss`
+        }
+      >
+        <Kbd dir="ltr" variant="outline">
+          ⇥ Tab
+        </Kbd>
+      </SharedTooltipTrigger>
+      {others.length > 0 ? (
+        <span className="ms-2 text-muted-foreground/70">
+          {gt({ context: "between the faded suggested reply and the other choices" })`or`}
+        </span>
       ) : null}
-    </div>
+      {others.map((choice, index) => (
+        <span key={choice}>
+          {index > 0 ? (
+            <span aria-hidden="true" className="mx-1 text-muted-foreground/50">
+              ·
+            </span>
+          ) : (
+            " "
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={gt`Send reply: ${{ reply: choice }}`}
+            className="pointer-events-auto cursor-pointer rounded text-muted-foreground underline decoration-muted-foreground/30 underline-offset-2 hover:text-foreground hover:decoration-foreground/50"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              if (event.shiftKey) onEdit(choice);
+              else onSend(choice);
+            }}
+          >
+            {choice}
+          </button>
+        </span>
+      ))}
+    </span>
   );
 }
 
