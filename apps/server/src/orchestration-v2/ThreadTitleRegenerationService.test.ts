@@ -19,6 +19,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -33,6 +34,7 @@ import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "./ThreadTitleRegenerationService.ts";
+import * as ThreadTitleSuggestionRequests from "./ThreadTitleSuggestionRequests.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { placeholderThreadTitle } from "./placeholderThreadTitle.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -110,6 +112,7 @@ function makeHarness(
       Layer.mergeAll(
         layerThreadManagement,
         layerProjectedProjects,
+        ThreadTitleSuggestionRequests.layer,
         Layer.mock(TextGeneration.TextGeneration)({ generateThreadTitle }),
         layerServerSettings,
         NodeServices.layer,
@@ -544,6 +547,127 @@ describe("ThreadTitleRegenerationService", () => {
         Effect.provide(harness.layer),
         Effect.ensuring(Effect.sync(() => fetch.mockRestore())),
       );
+    }),
+  );
+
+  it.effect("writes a drifted thread's suggestion ahead, once per conversation state", () =>
+    Effect.gen(function* () {
+      // Each title call marks the queue, so the test can wait for one written in the background.
+      const titleCalls = yield* Queue.unbounded<void>();
+      // The automatic retitle keeps the title, so the drift hint stays up.
+      const harness = makeHarness({
+        titleDriftFixtureKey: "fixture-key",
+        generateTitle: (input) =>
+          Queue.offer(titleCalls, undefined).pipe(
+            Effect.as({
+              // Only the whole conversation, which a suggestion reads, includes the replies.
+              title: input.message.includes("Here is the reply.")
+                ? "Seasonal Apparel Deals"
+                : "Seed title",
+            }),
+          ),
+      });
+      const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+        Response.json({
+          answers: { sustained_topic_change: { choice: "yes", probabilities: { yes: 0.95 } } },
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const threadId = yield* createThread({ command: "ahead:create", thread: "ahead:thread" });
+        const prompts = [
+          "What is included in the annual developer account membership?",
+          "Find outdoor apparel deals for the upcoming seasonal sale.",
+          "Include some men's options and help me use the card credit.",
+        ];
+        const afterSequence = yield* eventSink.latestSequence();
+        for (const [index, user] of prompts.entries()) {
+          yield* recordRun({
+            threadId,
+            runId: RunId.make(`ahead:run:${index + 1}`),
+            ordinal: index + 1,
+            user,
+            assistant: "Here is the reply.",
+            publishCompletion: index === 2,
+          });
+        }
+        const requestId = CommandId.make("command:auto-title:ahead:run:3");
+        yield* eventSink.stream({ threadId, afterSequence }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "thread.metadata-updated" &&
+              event.payload.titleRegeneration?.requestId === requestId,
+          ),
+          Stream.runHead,
+        );
+        const [effect] = yield* outbox.listByCommandId(requestId);
+        if (effect?.request.type !== "thread-title.generate") return assert.fail("no title effect");
+
+        // The automatic attempt titles only the confirmed requests and keeps the title.
+        yield* service.execute({ threadId, requestId, kind: effect.request.kind });
+        yield* Queue.take(titleCalls);
+        const kept = (yield* threads.getThreadProjection(threadId)).thread;
+        assert.equal(kept.title, "Seed title");
+        assert.equal(kept.titleDrift, true);
+
+        // The preview is written once, from the whole conversation, before any hover.
+        yield* Queue.take(titleCalls);
+        assert.deepEqual(yield* service.suggest(threadId), { title: "Seasonal Apparel Deals" });
+        assert.deepEqual(yield* service.suggest(threadId), { title: "Seasonal Apparel Deals" });
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 2);
+        assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread, kept);
+
+        // A later drifting run is a new state: one more call, still answered before the hover.
+        yield* recordRun({
+          threadId,
+          runId: RunId.make("ahead:run:4"),
+          ordinal: 4,
+          user: "Add women's jackets from the same sale and compare prices.",
+          assistant: "Here is the reply.",
+          publishCompletion: true,
+        });
+        yield* Queue.take(titleCalls);
+        assert.deepEqual(yield* service.suggest(threadId), { title: "Seasonal Apparel Deals" });
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 3);
+        assert.equal(fetch.mock.calls.length, 2);
+      }).pipe(
+        Effect.provide(harness.layer),
+        Effect.ensuring(Effect.sync(() => fetch.mockRestore())),
+      );
+    }),
+  );
+
+  it.effect("keeps a suggestion's answer but asks again after a failure", () =>
+    Effect.gen(function* () {
+      let failNext = true;
+      const harness = makeHarness({
+        generateTitle: () =>
+          Effect.suspend(() => {
+            if (!failNext) return Effect.succeed({ title: "Generated title" });
+            failNext = false;
+            return Effect.fail(
+              new TextGenerationError({ operation: "generateThreadTitle", detail: "timed out" }),
+            );
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const threadId = yield* createThread({ command: "memo:create", thread: "memo:thread" });
+        yield* dispatchUserMessage({ command: "memo:message", threadId, text: "Fix the build" });
+
+        const failed = yield* Effect.flip(service.suggest(threadId));
+        assert.equal(failed._tag, "ThreadTitleSuggestionError");
+        assert.deepEqual(yield* service.suggest(threadId), { title: "Generated title" });
+        assert.deepEqual(yield* service.suggest(threadId), { title: "Generated title" });
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 2);
+
+        yield* dispatchUserMessage({ command: "memo:again", threadId, text: "Also fix lint" });
+        assert.deepEqual(yield* service.suggest(threadId), { title: "Generated title" });
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 3);
+      }).pipe(Effect.provide(harness.layer));
     }),
   );
 

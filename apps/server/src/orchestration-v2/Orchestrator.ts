@@ -247,6 +247,7 @@ import {
   titleDriftPrompt,
   TITLE_DRIFT_PROMPT_LIMIT,
 } from "./ThreadTitleDrift.ts";
+import * as ThreadTitleSuggestionRequests from "./ThreadTitleSuggestionRequests.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ServerConfig } from "../config.ts";
@@ -18742,6 +18743,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ? yield* loadJevTitleDriftKey(path.join(serverConfig.value.baseDir, "jev-title-drift.key"))
     : undefined;
   const titleDriftChecks = yield* FiberSet.make();
+  const titleSuggestionRequests =
+    yield* ThreadTitleSuggestionRequests.ThreadTitleSuggestionRequests;
   const checkedTitleDriftRuns = new Set<RunId>();
   const checkTitleDrift = Effect.fn("Orchestrator.checkTitleDrift")(function* (
     threadId: ThreadId,
@@ -18818,6 +18821,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           current.titleDrift === true &&
           current.lastTitleRegeneration?.requestId.startsWith("command:auto-title:");
         const regenerate = drift && !alreadyAttempted;
+        // Still drifting after the automatic attempt: write the preview the hover will show.
+        if (drift && alreadyAttempted) return yield* titleSuggestionRequests.offer(threadId);
         if (!regenerate && (current.titleDrift === true) === drift) return;
 
         const commandId = CommandId.make(
