@@ -1,6 +1,7 @@
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -48,6 +49,8 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
+import * as PreviewManager from "../preview/Manager.ts";
+import { installDot } from "../preview/DotWindow.ts";
 
 const DEFAULT_DESKTOP_BACKEND_PORT = 3773;
 const MAX_TCP_PORT = 65_535;
@@ -310,6 +313,29 @@ const startLocalBackend = Effect.gen(function* () {
   return true;
 }).pipe(Effect.withSpan("desktop.startLocalBackend"));
 
+/** Dot lives in the menu bar; its panel opens on the local environment's built-in browser profile. */
+const installMenuBarDot = Effect.fn("desktop.installMenuBarDot")(function* (
+  environment: DesktopEnvironment.DesktopEnvironment["Service"],
+) {
+  const previewManager = yield* PreviewManager.PreviewManager;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+  const environmentIdPath = environment.path.join(environment.stateDir, "environment-id");
+  const uninstall = installDot(async () => {
+    const environmentId = (
+      await runPromise(
+        fileSystem.readFileString(environmentIdPath).pipe(Effect.orElseSucceed(() => "")),
+      )
+    ).trim();
+    return runPromise(
+      environmentId === ""
+        ? previewManager.getBrowserSession()
+        : previewManager.getBrowserSession(environmentId, true),
+    );
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(uninstall));
+});
+
 const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: boolean) {
   const state = yield* DesktopState.DesktopState;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -330,6 +356,9 @@ const bootstrap = Effect.fn("desktop.bootstrap")(function* (backendStarted: bool
       startImmediately: true,
     },
   );
+  if (environment.platform === "darwin") {
+    yield* installMenuBarDot(environment);
+  }
   const startAppActivation = Fiber.join(snapShotInitFiber).pipe(
     Effect.andThen(appActivation.start),
     Effect.tap(() => logBootstrapInfo("desktop app control socket ready")),

@@ -1237,8 +1237,8 @@ export interface DesktopBridge {
   receiveProviderAuthCallback: (authorizationUrl: string) => Promise<string>;
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
-  /** Shows ChatGPT's Dot in its own window, signed in with the environment's built-in browser profile. */
-  openDotWindow?: (environmentId: string) => Promise<void>;
+  /** Shows ChatGPT's Dot in the menu-bar panel, signed in with the local built-in browser profile. */
+  openDotWindow?: () => Promise<void>;
   refreshDiaApiGrant?: (
     account: "yan" | "sonam",
     connect?: boolean,

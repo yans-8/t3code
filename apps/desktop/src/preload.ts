@@ -332,8 +332,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   refreshDiaApiGrant: (account, connect = false, automatic = false) =>
     ipcRenderer.invoke(IpcChannels.REFRESH_DIA_API_GRANT_CHANNEL, { account, connect, automatic }),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
-  openDotWindow: (environmentId: string) =>
-    ipcRenderer.invoke(IpcChannels.OPEN_DOT_WINDOW_CHANNEL, environmentId),
+  openDotWindow: () => ipcRenderer.invoke(IpcChannels.OPEN_DOT_WINDOW_CHANNEL),
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
   writeClipboardPng: (png: Uint8Array) =>
     ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),

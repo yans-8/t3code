@@ -1,9 +1,7 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent } from "react";
 
 import { isMacPlatform } from "~/lib/utils";
-import { localEnvironmentIdAtom, primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
@@ -11,18 +9,16 @@ import { toastManager } from "../ui/toast";
 // ChatGPT redirects this to the signed-in account's own Dot.
 const DOT_URL = "https://chatgpt.com/dots";
 
-/** Dot is an assistant for everything, not one thread, so it lives in the sidebar footer and
- * opens in its own window (desktop) or tab (web). Cmd+Shift+. (Ctrl+Shift+.) opens it anywhere. */
+/** Dot is an assistant for everything, not one thread. On the Mac it lives in the menu bar
+ * (Control+Option+D from any app, plus Shift to start a call); this footer button and
+ * Cmd+Shift+. inside T3 show the same panel. Web builds open a tab. */
 export function SidebarDotItem() {
   const gt = useGT();
-  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
-  const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
-  const environmentId = localEnvironmentId ?? primaryEnvironmentId;
 
   const openDot = useEffectEvent(() => {
     const bridge = window.desktopBridge;
-    if (bridge?.openDotWindow && environmentId) {
-      bridge.openDotWindow(environmentId).catch((error: unknown) => {
+    if (bridge?.openDotWindow) {
+      bridge.openDotWindow().catch((error: unknown) => {
         console.error(error);
         toastManager.add({ type: "error", title: gt`Couldn't open Dot` });
       });
@@ -47,8 +43,10 @@ export function SidebarDotItem() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const shortcutLabel = isMacPlatform(navigator.platform) ? "⌘⇧." : "Ctrl+Shift+.";
-  const label = gt({ context: "sidebar button: opens ChatGPT's Dot agent in its own window" })`Dot`;
+  const shortcutLabel = isMacPlatform(navigator.platform) ? "⌘⇧. · ⌃⌥D anywhere" : "Ctrl+Shift+.";
+  const label = gt({
+    context: "sidebar button: opens ChatGPT's Dot agent in the menu-bar panel",
+  })`Dot`;
   return (
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
