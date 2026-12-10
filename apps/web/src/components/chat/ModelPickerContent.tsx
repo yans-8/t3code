@@ -378,6 +378,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     onApply: (preset: ModelPreset) => void;
     instanceId?: ProviderInstanceId;
   };
+  onAddProvider?: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -1106,6 +1107,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             instanceEntries={sidebarInstanceEntries}
             showFavorites
             named={props.docked ?? false}
+            {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
               ? {

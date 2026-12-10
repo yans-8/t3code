@@ -96,6 +96,7 @@ public final class T3NativeControlsModule: Module {
       Prop("showsCompose") { (view: T3SidebarTabBarView, value: Bool) in view.showsCompose = value }
       Prop("composeMenu") { (view: T3SidebarTabBarView, value: String) in view.composeMenu = value }
       Prop("settingsMenu") { (view: T3SidebarTabBarView, value: String) in view.settingsMenu = value }
+      Prop("composeLabel") { (view: T3SidebarTabBarView, value: String) in view.composeLabel = value }
       Prop("compact") { (view: T3SidebarTabBarView, value: Bool) in view.compact = value }
       Prop("appearance") { (view: T3SidebarTabBarView, value: String) in view.appearance = value }
     }

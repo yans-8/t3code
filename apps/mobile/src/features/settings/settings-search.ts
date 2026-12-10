@@ -29,6 +29,9 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`agent activity`,
   ],
   SettingsAppearance: [
+    msg({ context: "settings search keyword" })`remaining`,
+    msg({ context: "settings search keyword" })`quota`,
+    msg({ context: "settings search keyword" })`percent`,
     msg({ context: "settings search keyword" })`theme`,
     msg({ context: "settings search keyword" })`dark mode`,
     msg({ context: "settings search keyword" })`light mode`,
@@ -92,6 +95,7 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`preferred microphone`,
     msg({ context: "settings search keyword" })`microphone order`,
     msg({ context: "settings search keyword" })`bluetooth`,
+    msg({ context: "settings search keyword" })`speech provider`,
   ],
   SettingsScheduledTasks: [
     msg({ context: "settings search keyword" })`automations`,

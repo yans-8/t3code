@@ -1290,6 +1290,7 @@ export function UsageLimitsPooled({
         const checkedAt = [...visiblePresentations.values()]
           .flatMap(({ serverConfig }) =>
             providersWithLimits(serverConfig?.providers ?? []).flatMap((provider) =>
+              provider.driver === link.driver &&
               provider.usageLimits?.externalUsage?.url === link.url &&
               provider.auth.status === "authenticated"
                 ? [provider.usageLimits.checkedAt]
@@ -1300,7 +1301,7 @@ export function UsageLimitsPooled({
           .at(-1);
         return (
           <section
-            key={link.url}
+            key={`${link.driver}:${link.url}`}
             className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border/60 pt-2"
           >
             <div className="flex min-w-0 flex-1 items-center gap-3">

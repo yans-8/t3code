@@ -11,6 +11,7 @@ import { filesystemEnvironment } from "../state/filesystem";
 import { useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
+import { markdownTree } from "../markdown/wordsHast";
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
@@ -203,6 +204,10 @@ it("loads a host image through the page's own route when there is no environment
     </HostImageUrlContext>,
   );
   await expect.element(screen.getByAltText("Shot")).toHaveAttribute("src", pixel);
+  // Loaded images can be dragged out of the thread into other apps.
+  await expect
+    .poll(() => (screen.getByAltText("Shot").element() as HTMLImageElement).draggable)
+    .toBe(true);
   expect(new Set(hostImageUrl.mock.calls.map(([path]) => path))).toEqual(
     new Set(["/work/my shot.png"]),
   );
@@ -844,6 +849,31 @@ it("covers the scroll fade above a pinned code toolbar", async () => {
   expect(headerTop + parseFloat(fadeCover.top)).toBeCloseTo(timeline.getBoundingClientRect().top);
   expect(fadeCover.backgroundColor).toBe(getComputedStyle(header).backgroundColor);
   expect(fadeCover.pointerEvents).toBe("none");
+});
+
+describe("ChatMarkdown copy of file link labels", () => {
+  it.each([
+    "file:///C:/work/[id]/page.tsx",
+    String.raw`file:///C:\work\app\page.tsx`,
+    "file:///home/me/[id]/page.tsx",
+  ])("copies the label as shown: %s", async (url) => {
+    setup();
+    await using screen = await renderText(`See <${url}> here`, {
+      className: "user-message-markdown",
+      lineBreaks: true,
+      parseRawHtml: false,
+      extensions: { userMessage: true, leadingWhitespace: true },
+    });
+    const copy = screen.container
+      .querySelector("[data-markdown-copy]")
+      ?.getAttribute("data-markdown-copy");
+    const link = markdownTree(copy ?? "", { singleTilde: false }).children[0];
+    const label = (node: unknown): string => {
+      const n = node as { value?: string; children?: unknown[] };
+      return n.value ?? (n.children ?? []).map(label).join("");
+    };
+    expect(label(link)).toBe(url);
+  });
 });
 
 describe("ChatMarkdown copy of line breaks", () => {

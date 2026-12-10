@@ -39,6 +39,16 @@ Each catch-up checks these stay hidden.
 | Guided agent install and sign-in (Welcome page, Settings → Providers, add-provider wizard) | Welcome page uses the plain agent rows and fork headline; `?setup=` route removed; Install section for Claude Code and Codex removed from Provider settings; wizard and `AddProviderInstanceDialog` keep the fork's versions (ChatGPT connection button).                                                                                                                                                                                             | 2026-12-06 |
 
 | Mobile bulk thread selection (settle, snooze, triage) | The installed Expo mobile app retains the fork Home and thread action flow; no selection entry point, state, toolbar or batch action runs. The separate Nitro app is not shipped in Yan’s builds. | 2026-12-07 |
+| Subagents side panel (#49751) | `SUBAGENTS_PANEL_ENABLED = false` in `apps/web/src/rightPanelStore.ts` gates the proactive auto-open, the surface-menu item and the thread-details "Open subagents in panel" button; Command Palette "Show subagents" removed. Mobile Agents header button, keyboard shortcuts and palette entry are off under the personal shell. | 2026-12-10 |
+| Thread groups and group pinning (#51000, #51169) | Labs "Thread groups" rows (web `LabsSettingsPanel`, mobile `ThreadSettingsSections`) and the `thread-groups` search entry removed; `threadGroupsEnabled` stays at its default off, so no group headings, pins or menus show. | 2026-12-10 |
+| Thread pop-out windows (#49694) | Labs row and `thread-popout-windows` search entry removed; `threadPopoutWindowsEnabled` stays off and the thread menu has no slot for it. | 2026-12-10 |
+| "Show usage consumed" bar direction (#49835) | Web Display row and search entry removed; mobile Appearance switch and search keywords removed. `usageLimitsShowUsed` stays false, so bars drain as before. | 2026-12-10 |
+| Add a provider from the model picker (#51065) | `ADD_PROVIDER_FROM_MODEL_PICKER = false` in `ChatComposer.tsx`; the picker's + slot never receives a handler. | 2026-12-10 |
+| "Ask in side chat" on a text selection (#50871, #50946) | ChatView passes no `onAskAssistantTextInSideChat`, so the selection toolbar never shows it. | 2026-12-10 |
+| "Pair directly" on T3 Connect routes (#51174) | `DIRECT_PAIRING_BUTTON = false` in web `EnvironmentRoutesList.tsx` and mobile `EnvironmentRoutesSection.tsx`. Direct pairing routes found by the server still work. | 2026-12-10 |
+| Desktop "Use Custom Frontend…" menu item (#51214) | Item removed from the View menu, so the fork's bundled personal web app can't be swapped out by accident. | 2026-12-10 |
+| Duo compose moved into the sidebar and search bar (#49673) | Not taken on the Duo; the fork keeps compose in the detail bar. iPad split view gets upstream's sidebar compose. | 2026-12-10 |
+| iPhone settings search "read aloud" / "text to speech" keywords (#50681) | Removed with the other upstream read-aloud UI. | 2026-12-10 |
 
 ## Dropped upstream changes
 
@@ -86,6 +96,14 @@ To review with Yan; hide any he doesn't want.
 - Camera attachment remains available in the fork’s voice-first flow; add the upstream unavailable-camera handling and question attachment camera entry.
 - Cross-device read notifications clear; streaming haptics remain opt-in.
 - PR/issue UI code loads only on demand, scheduled settings are lazy, and lighter composer/server paths retain fork shortcuts and settings.
+
+## Upstream features visible after the 2026-12-10 catch-up
+
+- The reviewed range is 637 commits, `026cb37ba9..e3798e71f5`.
+- "Input" thread status when a background wait needs Yan (#51045).
+- "Repositories" checkbox in the thread details show/hide menu (#50033).
+- Option/Alt+digit picks a pending-question answer while the answer box is focused (#37353); bare digits still type normally (#50222 stays dropped).
+- iPhone: faster cold reopen (#51419, preload before screens mount, no SQLite schema DDL on reopen); "syncing" dims stale rows instead of a stale "Done".
 
 ## Fork-sized test limits
 
