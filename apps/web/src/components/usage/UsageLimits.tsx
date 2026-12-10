@@ -47,6 +47,7 @@ import { openThreadAccountSwap } from "../ThreadAccountSwapDialog";
 import { UsageDefaultModel } from "./UsageDefaultModel";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { filterLimitPresentations } from "./usageLimitVisibility";
+import { swapAccountEnvironments } from "./usageSwapEnvironments";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -398,6 +399,7 @@ export function UsageLimitsSection({
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const grants = useApiGrants(now);
+  const gt = useGT();
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
@@ -419,6 +421,7 @@ export function UsageLimitsSection({
           (driver) => !hiddenDrivers.has(driver),
           (_, __, kind) => kind !== "agy" || !hiddenProviders.has("antigravity"),
         );
+  const swapEnvironments = swapAccountEnvironments(scoped);
   const limits = (
     <div className="flex flex-col gap-4">
       <UsageLimitsPooled
@@ -429,21 +432,22 @@ export function UsageLimitsSection({
         showSpare={!defaultEnvironment?.serverConfig}
       />
       {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
-      {[...scoped].flatMap(([environmentId, presentation]) => {
-        const providers = presentation.serverConfig?.providers;
-        if (!providers?.some(({ instanceId }) => instanceId === SONAM_CODEX_ACCOUNT)) return [];
-        return [
-          <div key={environmentId}>
+      {swapEnvironments.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {swapEnvironments.map(({ environmentId, label }) => (
             <Button
+              key={environmentId}
               variant="outline"
               size="sm"
               onClick={() => openThreadAccountSwap({ environmentId, from: SONAM_CODEX_ACCOUNT })}
             >
-              <T>Swap thread accounts</T>
+              {label === null
+                ? gt`Swap thread accounts`
+                : gt`Swap thread accounts · ${{ environment: label }}`}
             </Button>
-          </div>,
-        ];
-      })}
+          ))}
+        </div>
+      ) : null}
     </div>
   );
   if (!defaultEnvironmentId || !defaultEnvironment?.serverConfig) return limits;
