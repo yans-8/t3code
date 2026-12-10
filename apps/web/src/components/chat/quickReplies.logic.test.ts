@@ -216,6 +216,12 @@ describe("contextualQuickReplies", () => {
       ]);
     });
 
+    it("drops a row that would hold only the prediction", () => {
+      const text =
+        "Still open: should 1/2/3 answer when the message box is empty (my recommendation), or should they require Alt?";
+      expect(choices(text, "keep bare digits")).toEqual([]);
+    });
+
     it("keeps the prediction first when the message asks a question", () => {
       expect(choices("Want me to run the full test suite?", "Yes, run it all")).toEqual([
         "Yes, run it all",

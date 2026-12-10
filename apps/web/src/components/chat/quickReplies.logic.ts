@@ -216,6 +216,8 @@ export function contextualQuickReplies({
     taken.add(key);
     result.push(chip);
   }
+  // With no real choice beside it, the prediction shows as faded composer text, not a lone chip.
+  if (choicesOnly && result.length === leadOnly.length) return [];
   return result.slice(0, MAX_CONTEXTUAL_CHIPS);
 }
 
