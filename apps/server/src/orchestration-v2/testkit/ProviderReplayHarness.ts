@@ -64,6 +64,7 @@ import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
 import * as RunFinalizationService from "../RunFinalizationService.ts";
 import * as ThreadTitleRegenerationService from "../ThreadTitleRegenerationService.ts";
+import * as ThreadTitleSuggestionRequests from "../ThreadTitleSuggestionRequests.ts";
 import * as RuntimePolicy from "../RuntimePolicy.ts";
 import * as WorkspaceFolders from "../../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../../workspace/TaskFolderStore.ts";
@@ -581,6 +582,8 @@ export function layerWithRegistry<Error>(
         layerPersistence,
         layerProvidedRegistry,
         layerContinuationRequests,
+        // Shared by memoization with a title service the test builds itself.
+        ThreadTitleSuggestionRequests.layer,
         layerRuntime,
         layerProviderSessionManagerProvided,
         layerProviderSwitchServiceProvided,

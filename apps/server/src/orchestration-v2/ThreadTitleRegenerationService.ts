@@ -13,9 +13,13 @@ import {
   type ThreadTitleSuggestion,
   ThreadTitleSuggestionError,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "node:crypto";
+
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import type * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -29,6 +33,7 @@ import type { OrchestratorV2Error } from "./Orchestrator.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { forkInheritedRunOrdinals, ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as ThreadTitleSuggestionRequests from "./ThreadTitleSuggestionRequests.ts";
 
 import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
 
@@ -64,6 +69,7 @@ type Outcome =
   | { readonly status: "failed"; readonly message: string };
 
 const MAX_FAILURE_MESSAGE_LENGTH = 300;
+const MAX_CACHED_SUGGESTIONS = 200;
 const isTextGenerationError = Schema.is(TextGenerationError);
 const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 // An auth, permission or quota refusal fails the same way on every attempt.
@@ -95,6 +101,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const fileSystem = yield* FileSystem.FileSystem;
+  const suggestionRequests = yield* ThreadTitleSuggestionRequests.ThreadTitleSuggestionRequests;
 
   const complete = (input: {
     readonly threadId: ThreadId;
@@ -164,7 +171,8 @@ const make = Effect.gen(function* () {
       : { title, history: context.message };
   });
 
-  const propose = Effect.fn("ThreadTitleRegenerationService.propose")(function* (input: {
+  /** Everything a title call reads, or why there is nothing to title. Calls no model. */
+  const prepare = Effect.fn("ThreadTitleRegenerationService.prepare")(function* (input: {
     readonly threadId: ThreadId;
     /** Absent for a suggestion, which no pending regeneration owns. */
     readonly requestId?: CommandId;
@@ -247,22 +255,40 @@ const make = Effect.gen(function* () {
     const worktreeExists =
       worktreePath !== null &&
       (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
-    const result = yield* textGeneration.generateThreadTitle({
-      cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
-      message: context.message,
-      projectTitle: project.value.title,
-      attachments: context.attachments,
-      ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
-      ...(inherited === undefined ? {} : { forkSource: inherited }),
-      instructions: settings.threadTitleInstructions,
-      modelSelection: settings.textGenerationModelSelection,
-      projectId: projection.thread.projectId,
-    });
+    return {
+      status: "ready" as const,
+      thread: projection.thread,
+      request: {
+        cwd: worktreeExists ? worktreePath : project.value.workspaceRoot,
+        message: context.message,
+        projectTitle: project.value.title,
+        attachments: context.attachments,
+        ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
+        ...(inherited === undefined ? {} : { forkSource: inherited }),
+        instructions: settings.threadTitleInstructions,
+        modelSelection: settings.textGenerationModelSelection,
+        projectId: projection.thread.projectId,
+      },
+    };
+  });
+
+  const generate = Effect.fn("ThreadTitleRegenerationService.generate")(function* (
+    kind: { readonly type: "initial" | "regenerate" },
+    prepared: Extract<Effect.Success<ReturnType<typeof prepare>>, { readonly status: "ready" }>,
+  ) {
+    const result = yield* textGeneration.generateThreadTitle(prepared.request);
     const generatedTitle = result.title.trim();
     return generatedTitle === "New thread" ||
-      (input.kind.type === "regenerate" && generatedTitle === projection.thread.title.trim())
+      (kind.type === "regenerate" && generatedTitle === prepared.thread.title.trim())
       ? { status: "unchanged" as const }
       : { status: "renamed" as const, title: result.title };
+  });
+
+  const propose = Effect.fn("ThreadTitleRegenerationService.propose")(function* (
+    input: Parameters<typeof prepare>[0],
+  ) {
+    const prepared = yield* prepare(input);
+    return prepared.status === "ready" ? yield* generate(input.kind, prepared) : prepared;
   });
 
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
@@ -289,10 +315,57 @@ const make = Effect.gen(function* () {
       return;
     }
     yield* complete({ ...input, outcome });
+    // An automatic retitle that kept the title leaves the drift hint up; write its preview now.
+    if (
+      input.kind.type === "regenerate" &&
+      input.kind.confirmedPrompts !== undefined &&
+      outcome.status === "unchanged"
+    ) {
+      yield* suggestionRequests.offer(input.threadId);
+    }
   });
 
-  const suggest: ThreadTitleRegenerationService["Service"]["suggest"] = (threadId) =>
-    propose({ threadId, kind: { type: "regenerate" } }).pipe(
+  // One title call per thread state: the key is everything the call reads, so a flagged thread's
+  // suggestion, written ahead, answers the hover until the conversation or title changes. Only
+  // answers are kept; a failure is dropped so the next hover may try once more.
+  type SuggestionAnswer = Deferred.Deferred<ThreadTitleSuggestion, ThreadTitleSuggestionError>;
+  const suggestions = new Map<string, SuggestionAnswer>();
+  const suggestionKey = (threadId: ThreadId, request: unknown) =>
+    `${threadId}\n${NodeCrypto.createHash("sha256").update(JSON.stringify(request)).digest("base64url")}`;
+
+  /** The answer already written or being written for this state, or a fresh one this caller owns. */
+  const claim = (key: string) =>
+    Effect.sync((): { readonly owner: boolean; readonly answer: SuggestionAnswer } => {
+      const known = suggestions.get(key);
+      if (known) return { owner: false, answer: known };
+      const answer: SuggestionAnswer = Deferred.makeUnsafe();
+      suggestions.set(key, answer);
+      if (suggestions.size > MAX_CACHED_SUGGESTIONS) {
+        suggestions.delete(suggestions.keys().next().value!);
+      }
+      return { owner: true, answer };
+    });
+  const settle = (
+    key: string,
+    answer: SuggestionAnswer,
+    exit: Exit.Exit<ThreadTitleSuggestion, ThreadTitleSuggestionError>,
+  ) =>
+    Effect.suspend(() => {
+      if (Exit.isFailure(exit) && suggestions.get(key) === answer) suggestions.delete(key);
+      return Deferred.done(answer, exit);
+    });
+  const asSuggestion = (
+    outcome: Outcome,
+  ): Exit.Exit<ThreadTitleSuggestion, ThreadTitleSuggestionError> =>
+    outcome.status === "failed"
+      ? Exit.fail(new ThreadTitleSuggestionError({ message: outcome.message }))
+      : Exit.succeed({ title: outcome.status === "renamed" ? outcome.title.trim() : null });
+
+  const suggest: ThreadTitleRegenerationService["Service"]["suggest"] = Effect.fn(
+    "ThreadTitleRegenerationService.suggest",
+  )(function* (threadId) {
+    const kind = { type: "regenerate" } as const;
+    const prepared = yield* prepare({ threadId, kind }).pipe(
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
           ? Effect.interrupt
@@ -300,14 +373,56 @@ const make = Effect.gen(function* () {
               Effect.as({ status: "failed" as const, message: failureMessage(cause) }),
             ),
       ),
-      Effect.flatMap((outcome) =>
-        outcome.status === "failed"
-          ? Effect.fail(new ThreadTitleSuggestionError({ message: outcome.message }))
-          : Effect.succeed({
-              title: outcome.status === "renamed" ? outcome.title.trim() : null,
-            }),
-      ),
     );
+    if (prepared.status !== "ready") {
+      return yield* new ThreadTitleSuggestionError({
+        message: prepared.status === "failed" ? prepared.message : "Title generation failed.",
+      });
+    }
+    const key = suggestionKey(threadId, prepared.request);
+    // Uninterruptible so a hover that leaves never strands another caller waiting on this answer.
+    const exit = yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const { owner, answer } = yield* claim(key);
+        if (!owner) return yield* restore(Effect.exit(Deferred.await(answer)));
+        const outcome: Outcome = yield* generate(kind, prepared).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Thread title suggestion failed", { threadId, cause }).pipe(
+              Effect.as({ status: "failed" as const, message: failureMessage(cause) }),
+            ),
+          ),
+        );
+        const exit = asSuggestion(outcome);
+        yield* settle(key, answer, exit);
+        return exit;
+      }),
+    );
+    return yield* exit;
+  });
+
+  // Writes the suggestion for a thread the orchestrator just flagged, one thread at a time.
+  yield* suggestionRequests.take.pipe(
+    Effect.flatMap((threadId) =>
+      threads.getThreadRecords(threadId, []).pipe(
+        Effect.flatMap(({ thread }) =>
+          thread.titleDrift !== true ||
+          thread.titleRenamed ||
+          thread.titleRegeneration ||
+          thread.archivedAt ||
+          thread.deletedAt
+            ? Effect.void
+            : suggest(threadId).pipe(Effect.asVoid),
+        ),
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logDebug("Could not write a title suggestion ahead", { threadId, cause }),
+        ),
+      ),
+    ),
+    Effect.forever,
+    Effect.forkScoped,
+  );
 
   return ThreadTitleRegenerationService.of({ execute, suggest });
 });
