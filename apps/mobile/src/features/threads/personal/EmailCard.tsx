@@ -25,7 +25,7 @@ import {
 import { useIsFocused } from "@react-navigation/native";
 import * as Haptics from "../../../lib/appHaptics";
 import { useGT, plural, part } from "gt-react-native";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -73,26 +73,29 @@ function boldRuns(
 // Bold section headers (`**Header**`, `<strong>`) render bold with their markers stripped,
 // matching the Mac card; a revision still highlights added words and strikes removed ones.
 function EmailBodyText({ previous, current }: { previous?: string | undefined; current: string }) {
-  const parts = emailBodyParts(current);
-  const text = plainBody(parts);
-  const spans: Array<EmailBodyPart & { added?: boolean; removed?: boolean }> = [];
-  if (previous !== undefined && previous !== current) {
-    let offset = 0;
-    for (const change of diffWordsWithSpace(plainBody(emailBodyParts(previous)), text, {
-      timeout: 20,
-    }) ?? [{ value: text, added: true, removed: false }]) {
-      if (change.removed) {
-        spans.push({ text: change.value, bold: false, removed: true });
-        continue;
+  const { text, spans } = useMemo(() => {
+    const parts = emailBodyParts(current);
+    const plain = plainBody(parts);
+    const nextSpans: Array<EmailBodyPart & { added?: boolean; removed?: boolean }> = [];
+    if (previous !== undefined && previous !== current) {
+      let offset = 0;
+      for (const change of diffWordsWithSpace(plainBody(emailBodyParts(previous)), plain, {
+        timeout: 20,
+      }) ?? [{ value: plain, added: true, removed: false }]) {
+        if (change.removed) {
+          nextSpans.push({ text: change.value, bold: false, removed: true });
+          continue;
+        }
+        for (const run of boldRuns(parts, offset, change.value.length)) {
+          nextSpans.push({ ...run, added: change.added });
+        }
+        offset += change.value.length;
       }
-      for (const run of boldRuns(parts, offset, change.value.length)) {
-        spans.push({ ...run, added: change.added });
-      }
-      offset += change.value.length;
+    } else {
+      nextSpans.push(...parts);
     }
-  } else {
-    spans.push(...parts);
-  }
+    return { text: plain, spans: nextSpans };
+  }, [previous, current]);
   return (
     <Text selectable accessibilityLabel={text} className="px-3 pb-2.5 pt-2 text-sm text-foreground">
       {spans.map((span, i) => (
@@ -300,17 +303,17 @@ export function EmailCard(props: {
     confirmed ||
     !canSend;
 
+  const needsQuietHoursClock =
+    isFocused && !confirmed && !outdated && state === undefined && !hasExecution;
   const [now, setNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the quiet-hours badge accurate across 10pm/8am ET boundaries while visible
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the quiet-hours badge accurate across 10pm/8am ET boundaries only on actionable unsent cards while visible
   useEffect(() => {
-    if (!isFocused) return;
-    const immediate = setTimeout(() => setNow(Date.now()), 0);
+    if (!needsQuietHoursClock) return;
     const timer = setInterval(() => setNow(Date.now()), QUIET_HOURS_REFRESH_MS);
     return () => {
-      clearTimeout(immediate);
       clearInterval(timer);
     };
-  }, [isFocused]);
+  }, [needsQuietHoursClock]);
   const quietHours = isEasternQuietHours(now);
 
   const stateLabel =

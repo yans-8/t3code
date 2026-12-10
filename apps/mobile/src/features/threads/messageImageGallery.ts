@@ -11,6 +11,15 @@ import { remoteAttachmentImageSource } from "../../lib/filePreviewGallery";
 import { markdownMediaHrefs } from "../../lib/markdownImageSources";
 import { resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 
+function normalizeMediaHref(value: string): string {
+  const withoutScheme = value.replace(/^file:\/\//iu, "");
+  try {
+    return decodeURIComponent(withoutScheme);
+  } catch {
+    return withoutScheme;
+  }
+}
+
 export function messageImageGallery(
   message: { readonly text: string; readonly attachments?: readonly ChatAttachment[] },
   context: {
@@ -30,9 +39,9 @@ export function messageImageGallery(
     if (preview?.kind === "image") images.push(preview.source);
   }
   // Screenshots named by path get a thumbnail strip; they page with the reply's other images.
-  const linked = new Set(hrefs.map(({ href }) => href));
+  const linked = new Set(hrefs.map(({ href }) => normalizeMediaHref(href)));
   for (const path of replyImagePaths(message.text)) {
-    if (linked.has(path)) continue;
+    if (linked.has(normalizeMediaHref(path))) continue;
     const preview = resolveMarkdownMediaPreview(viewedImageMarkdownSource(path), {
       ...context,
       imageEmbed: true,

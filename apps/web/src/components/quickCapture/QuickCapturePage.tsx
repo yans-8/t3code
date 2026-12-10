@@ -42,7 +42,17 @@ import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 
-import { ChevronDownIcon, FolderIcon, XIcon } from "lucide-react";
+import { FolderIcon, XIcon } from "lucide-react";
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectPopup,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import { QuickCaptureSurface } from "./QuickCaptureSurface";
 import {
   quickCaptureTargetKey,
@@ -140,48 +150,71 @@ export function QuickCapturePage({ voice = false }: { readonly voice?: boolean }
       current = false;
     };
   }, [voice, draftKey]);
+  const selectedTargetKey = target ? quickCaptureTargetKey(target) : "";
+  const selectedOption = allOptions.find((option) => option.key === selectedTargetKey);
+  const selectedTargetLabel = selectedOption
+    ? selectedOption.target.kind === "project"
+      ? voice
+        ? selectedOption.title
+        : gt`New thread in ${{ name: selectedOption.title }}`
+      : `${selectedOption.projectTitle} · ${selectedOption.title}`
+    : target
+      ? gt`Saved destination`
+      : gt`Choose destination`;
   const targetControl = (locked: boolean) => (
     <div className="flex min-w-0 items-center gap-2 text-xs">
-      <div className="relative flex min-w-0 items-center rounded-md border border-border bg-muted/30 text-muted-foreground hover:bg-muted/70 focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/40">
-        <FolderIcon
-          className="pointer-events-none absolute left-2.5 size-3.5 shrink-0"
-          aria-hidden
-        />
-        <select
-          className="h-7 min-w-0 max-w-52 appearance-none truncate bg-transparent pr-7 pl-8 text-xs font-medium outline-none"
-          disabled={locked}
+      <Select
+        value={selectedTargetKey}
+        disabled={locked}
+        onValueChange={(nextKey) => {
+          const option = allOptions.find((item) => item.key === nextKey);
+          if (option) {
+            setOverrideKey(option.key);
+            if (text) saveDraft(draftKey + ".target", option.key);
+          }
+        }}
+      >
+        <SelectTrigger
+          size="compact"
           aria-label={gt`Quick capture destination`}
-          value={target ? quickCaptureTargetKey(target) : ""}
-          onChange={(event) => {
-            const option = [...options.projects, ...options.threads].find(
-              (item) => item.key === event.target.value,
-            );
-            if (option) {
-              setOverrideKey(option.key);
-              if (text) saveDraft(draftKey + ".target", option.key);
-            }
-          }}
+          className="w-auto max-w-56 min-w-0"
         >
-          <option value="" disabled>
-            {gt`Choose destination`}
-          </option>
-          {target &&
-            ![...options.projects, ...options.threads].some(
-              (option) => option.key === quickCaptureTargetKey(target),
-            ) && <option value={quickCaptureTargetKey(target)}>{gt`Saved destination`}</option>}
-          {options.projects.map((option) => (
-            <option key={option.key} value={option.key}>
-              {voice ? option.title : gt`New thread in ${{ name: option.title }}`}
-            </option>
-          ))}
-          {options.threads.map((option) => (
-            <option key={option.key} value={option.key}>
-              {option.projectTitle} · {option.title}
-            </option>
-          ))}
-        </select>
-        <ChevronDownIcon className="pointer-events-none absolute right-2.5 size-3.5" aria-hidden />
-      </div>
+          <FolderIcon className="size-3.5 shrink-0" aria-hidden />
+          <SelectValue>{selectedTargetLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup align="end" matchTriggerWidth={false} className="min-w-56 max-w-72">
+          {target && !selectedOption ? (
+            <SelectItem value={selectedTargetKey}>{gt`Saved destination`}</SelectItem>
+          ) : null}
+          {options.projects.length > 0 ? (
+            <SelectGroup>
+              {options.threads.length > 0 ? (
+                <SelectGroupLabel>{gt`Projects`}</SelectGroupLabel>
+              ) : null}
+              {options.projects.map((option) => (
+                <SelectItem key={option.key} value={option.key}>
+                  <span className="truncate">
+                    {voice ? option.title : gt`New thread in ${{ name: option.title }}`}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ) : null}
+          {options.projects.length > 0 && options.threads.length > 0 ? <SelectSeparator /> : null}
+          {options.threads.length > 0 ? (
+            <SelectGroup>
+              <SelectGroupLabel>{gt`Threads`}</SelectGroupLabel>
+              {options.threads.map((option) => (
+                <SelectItem key={option.key} value={option.key}>
+                  <span className="truncate">
+                    {option.projectTitle} · {option.title}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ) : null}
+        </SelectPopup>
+      </Select>
       {source && (
         <button
           type="button"

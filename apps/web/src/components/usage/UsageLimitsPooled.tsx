@@ -114,8 +114,11 @@ function AccountChip({ email }: { readonly email: string }) {
     <span
       role="img"
       aria-label={gt`Account ${{ initials: accountInitials(email) }}`}
-      className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs leading-none font-semibold"
-      style={{ backgroundColor: `oklch(0.85 0.08 ${hue})`, color: `oklch(0.35 0.1 ${hue})` }}
+      className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-2xs leading-none font-semibold"
+      style={{
+        backgroundColor: `light-dark(oklch(0.85 0.08 ${hue}), oklch(0.32 0.08 ${hue}))`,
+        color: `light-dark(oklch(0.35 0.1 ${hue}), oklch(0.88 0.08 ${hue}))`,
+      }}
     >
       {accountInitials(email)}
     </span>
@@ -462,13 +465,13 @@ function SegmentTriggers({
     expiryLabel || globalLabel ? (
       <>
         {globalLabel ? (
-          <span className="flex items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium text-warning-foreground tabular-nums">
+          <span className="flex items-center gap-0.5 rounded-sm bg-warning/15 px-1.5 text-xs font-medium text-warning-foreground tabular-nums">
             <AlarmClockIcon className="size-3" aria-hidden />
             {globalLabel}
           </span>
         ) : null}
         {expiryLabel ? (
-          <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1 text-2xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
+          <span className="flex shrink-0 items-center gap-0.5 rounded-sm bg-warning/15 px-1.5 text-xs font-medium whitespace-nowrap text-warning-foreground tabular-nums">
             <TicketIcon className="size-3" aria-hidden />
             {expiryLabel}
           </span>
@@ -584,7 +587,7 @@ function SegmentTriggers({
             {/* Side-by-side segments have no room beside them, so their timing stays inside. */}
             {stacked ? null : expiryTag}
             {!stacked && (resetsIn || credits) ? (
-              <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
+              <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-xs whitespace-nowrap text-foreground tabular-nums">
                 {refillIn ?? ""}
                 {credits ? (
                   <>
@@ -656,7 +659,7 @@ function LegendRow({
       render={<Button variant="ghost" size="compact" />}
       className="min-w-0 @2xl/pool:hidden"
     >
-      <span className="relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-3xs leading-none font-semibold text-foreground/80 tabular-nums">
+      <span className="relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-xs leading-none font-semibold text-foreground/80 tabular-nums">
         <span
           aria-hidden
           className="absolute inset-0 rounded-sm opacity-35"
@@ -668,7 +671,7 @@ function LegendRow({
       <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
       <span className="shrink-0 font-semibold text-foreground tabular-nums">{remaining}%</span>
       {expiryTag}
-      <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-muted-foreground tabular-nums">
+      <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted-foreground tabular-nums">
         {resetsIn ?? ""}
         {credits ? (
           <>
@@ -755,7 +758,7 @@ function PoolBar({
                 gridColumn: stacked ? 1 : position + 1,
                 gridRow: stacked ? position + 1 : 1,
               }}
-              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
+              className="flex h-6 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border px-2 text-xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start"
             >
               <AccountName
                 account={member.account}
@@ -883,10 +886,7 @@ function LimitWindowRow({
     <div className={LIMIT_ROW}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
         {label && description ? (
-          <SharedTooltipTrigger
-            render={<span className="font-medium" tabIndex={0} />}
-            label={description}
-          >
+          <SharedTooltipTrigger render={<span className="font-medium" />} label={description}>
             {label}
           </SharedTooltipTrigger>
         ) : label ? (

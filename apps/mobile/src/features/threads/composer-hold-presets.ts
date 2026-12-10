@@ -1,5 +1,5 @@
 import { modelPresetOptionLabels } from "@t3tools/client-runtime/personal/model-presets";
-import type { ModelPreset, ModelSelection, ProjectId, ServerConfig } from "@t3tools/contracts";
+import type { ModelSelection, ProjectId, ServerConfig } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import { withSupportedResponseSpeed } from "../../lib/providerOptions";
@@ -68,39 +68,37 @@ export function composerHoldPresets(input: {
       selection,
     };
   });
-  const saved = (config.settings.modelPresets ?? []).flatMap(
-    (preset: ModelPreset): HoldPreset[] => {
-      if (
-        input.lockedProviderInstanceId !== undefined &&
-        preset.modelSelection.instanceId !== input.lockedProviderInstanceId
-      ) {
-        return [];
-      }
-      // A saved preset takes the bolt's current speed, so it never shows up as a speed variant.
-      const selection = preservePresetSpeed(preset.modelSelection, current, config.providers);
-      const subtitle = summary(config, selection);
-      // A saved copy of Quick, Work or Deep can differ only in options the row does not show.
-      if (
-        recommended.some(
-          (entry) =>
-            sameSelection(entry.selection, selection) ||
-            (entry.title.toLowerCase() === preset.name.trim().toLowerCase() &&
-              entry.subtitle === subtitle),
-        )
-      ) {
-        return [];
-      }
-      if (!modelPresetReadiness(config, preset, input.projectId).ready) return [];
-      return [
-        {
-          id: `saved:${preset.id}`,
-          title: preset.name,
-          subtitle,
-          selected: sameSelection(selection, current),
-          selection,
-        },
-      ];
-    },
-  );
+  const saved: HoldPreset[] = [];
+  for (const preset of config.settings.modelPresets ?? []) {
+    if (
+      input.lockedProviderInstanceId !== undefined &&
+      preset.modelSelection.instanceId !== input.lockedProviderInstanceId
+    ) {
+      continue;
+    }
+    // A saved preset takes the bolt's current speed, so it never shows up as a speed variant.
+    const selection = preservePresetSpeed(preset.modelSelection, current, config.providers);
+    const subtitle = summary(config, selection);
+    const titleKey = preset.name.trim().toLowerCase();
+    // A saved copy of Quick, Work or Deep — or a fast/standard pair collapsed by preservePresetSpeed —
+    // can differ only in options the row does not show.
+    if (
+      [...recommended, ...saved].some(
+        (entry) =>
+          sameSelection(entry.selection, selection) ||
+          (entry.title.trim().toLowerCase() === titleKey && entry.subtitle === subtitle),
+      )
+    ) {
+      continue;
+    }
+    if (!modelPresetReadiness(config, preset, input.projectId).ready) continue;
+    saved.push({
+      id: `saved:${preset.id}`,
+      title: preset.name,
+      subtitle,
+      selected: sameSelection(selection, current),
+      selection,
+    });
+  }
   return [...recommended, ...saved];
 }

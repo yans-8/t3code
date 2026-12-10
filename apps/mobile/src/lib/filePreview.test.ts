@@ -73,6 +73,8 @@ vi.mock("@react-navigation/native", () => ({
   useFocusEffect: (callback: () => (() => void) | undefined) => useEffect(callback, [callback]),
 }));
 vi.mock("react-native", () => ({
+  NativeModules: {},
+  TurboModuleRegistry: { get: () => null, getEnforcing: () => null },
   Platform: { OS: "android", select: (values: { android?: unknown }) => values.android },
   StyleSheet: { create: (styles: unknown) => styles },
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
@@ -112,7 +114,13 @@ vi.mock("../components/ui/Button", () => ({
     createElement("button", { onClick: props.onPress, disabled: props.disabled }, props.label),
 }));
 vi.mock("expo", () => ({
-  requireNativeModule: () => ({ is24HourFormat: () => true }),
+  requireNativeModule: () => ({
+    is24HourFormat: () => true,
+    EncryptionKey: function EncryptionKey() {},
+    SealedData: function SealedData() {},
+  }),
+  requireOptionalNativeModule: () => null,
+  SharedObject: function SharedObject() {},
   useEvent: (_player: unknown, _event: unknown, initial: unknown) => initial,
   useReleasingSharedObjectWithLifecycle: (
     lifecycle: {
@@ -188,6 +196,18 @@ vi.mock("../state/use-thread-selection", () => ({
 }));
 vi.mock("../state/presentation", () => ({
   useEnvironmentPresentation: () => ({ isReady: true, presentation: null }),
+  environmentPresentations: { presentationAtom: () => ({}) },
+}));
+vi.mock("../features/threads/personal/LinkPreviewCard", () => ({
+  LinkPreviewCard: () => null,
+  ReplyLinkCard: () => null,
+}));
+vi.mock("../features/threads/personal/ReplyCards", () => ({
+  ReplyFilesChangedCard: () => null,
+  ReplyImageStrip: () => null,
+}));
+vi.mock("../features/threads/personal/emailCodeBlocks", () => ({
+  emailCodeBlockRenderer: () => undefined,
 }));
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("../state/use-atom-command", () => ({}));
@@ -230,17 +250,41 @@ vi.mock("@legendapp/list/react-native", () => ({
     useEffect(() => callback({ sizeVisible: 1 }), [callback]),
 }));
 vi.mock("react-native-reanimated", () => {
-  const transition = { delay: () => transition, duration: () => transition };
+  const transition = {
+    delay: () => transition,
+    duration: () => transition,
+    reduceMotion: () => transition,
+  };
   return {
     default: { View: ({ children }: { children?: ReactNode }) => children },
     FadeIn: transition,
     FadeInDown: transition,
     FadeInUp: transition,
+    ReduceMotion: { System: "system" },
+    useAnimatedRef: () => () => {},
+    useSharedValue: <T>(initial: T) => {
+      let current = initial;
+      return {
+        get value() {
+          return current;
+        },
+        set value(next: T) {
+          current = next;
+        },
+        get: () => current,
+        set: (next: T) => {
+          current = next;
+        },
+      };
+    },
+    useAnimatedScrollHandler: () => () => {},
+    useAnimatedStyle: () => ({}),
   };
 });
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
+vi.mock("expo-constants", () => ({ default: {} }));
 vi.mock("expo-haptics", () => ({ selectionAsync: async () => {} }));
 vi.mock("expo-image", () => ({ Image: () => null }));
 vi.mock("expo/fetch", () => ({}));

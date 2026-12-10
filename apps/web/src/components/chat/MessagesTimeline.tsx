@@ -1689,6 +1689,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
+  let latestAssistantRowId: string | null = null;
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const candidate = rows[index];
+    if (candidate?.kind === "message" && candidate.message.role === "assistant") {
+      latestAssistantRowId = candidate.id;
+      break;
+    }
+  }
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
@@ -1706,7 +1714,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
             <AudioPreviewThreadContext value={citationThreadRef ?? null}>
-              <TimelineRowContent row={item} />
+              <TimelineRowContent
+                row={item}
+                isLatestAssistantRow={item.id === latestAssistantRowId}
+              />
             </AudioPreviewThreadContext>
           </AudioPreviewUnmountContext>
         </div>
@@ -1716,6 +1727,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listExtraData = {
     identity: listIdentityKey,
     rowCount: rows.length,
+    latestAssistantRowId,
     sharedState,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
@@ -2020,7 +2032,13 @@ function getItemType(item: MessagesTimelineRow) {
     : `message:${item.message.id}`;
 }
 
-const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
+const TimelineRowContent = memo(function TimelineRowContent({
+  row,
+  isLatestAssistantRow = false,
+}: {
+  row: TimelineRow;
+  isLatestAssistantRow?: boolean;
+}) {
   const isExpandedToolGroup = row.kind === "work" && row.isExpandedToolGroup;
   const isSubagentGroup = row.kind === "event" && row.projectedItem.item.type === "subagent";
   const isWorkLogRow =
@@ -2095,7 +2113,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
       {row.kind === "message" && row.message.role === "assistant" ? (
-        <AssistantTimelineRow row={row} />
+        <AssistantTimelineRow row={row} isLatestAssistantRow={isLatestAssistantRow} />
       ) : null}
       {row.kind === "assistant-meta" ? <AssistantMetaTimelineRow row={row} /> : null}
       {row.kind === "proposed-plan" ? <ProposedPlanTimelineRow row={row} /> : null}

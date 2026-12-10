@@ -23,6 +23,25 @@ export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMai
   },
 ) {}
 
+export interface CompactArchivedProjectionStorageOptions {
+  /** Only compact threads archived at least this long ago (default: 24 hours; pass 0 for all archived threads). */
+  readonly minArchiveAge?: Duration.Input;
+  /** Optional yield/duty-cycle hook run between small batches so compaction never blocks the server. */
+  readonly betweenPages?: Effect.Effect<void>;
+  /** Optional single archived thread to compact. */
+  readonly threadId?: ThreadId;
+  /** Optional cap on turn items examined in one pass so periodic background sweeps stay bounded. */
+  readonly maxItemsPerPass?: number;
+  /** Also clear completed legacy v1 thread events from orchestration_events (default: true when threadId is omitted). */
+  readonly clearCompletedLegacyEvents?: boolean;
+}
+
+export interface CompactArchivedProjectionStorageResult {
+  readonly compactedItemCount: number;
+  readonly savedBytes: number;
+  readonly deletedLegacyEventCount: number;
+}
+
 export interface ProjectionMaintenanceV2Shape {
   /**
    * Deletes events the projections already cover once they are older than the retained history,
@@ -37,6 +56,13 @@ export interface ProjectionMaintenanceV2Shape {
     },
     ProjectionMaintenanceError
   >;
+  /**
+   * Trims verbose `dynamic_tool` and `command_execution` outputs inside archived threads and
+   * clears completed legacy v1 thread events from `orchestration_events` without touching active threads.
+   */
+  readonly compactArchivedProjectionStorage: (
+    options?: CompactArchivedProjectionStorageOptions,
+  ) => Effect.Effect<CompactArchivedProjectionStorageResult, ProjectionMaintenanceError>;
   /**
    * Removes a deleted thread's conversation, and that of deleted run-fork sources it alone kept.
    * Returns the number of rows removed.
@@ -64,6 +90,98 @@ const PURGE_BATCH_SIZE = 50;
 const LEGACY_RECEIPTS_THROUGH = "legacy-receipts-through";
 // Titles default to the first message, so a tombstone cannot keep the real one.
 export const DELETED_THREAD_TITLE = "Deleted thread";
+export const ARCHIVED_TURN_ITEM_OUTPUT_MAX_CHARS = 16 * 1024;
+export const ARCHIVED_TURN_ITEM_COMPACT_MARKER = "\n… [compacted]\n";
+export const DEFAULT_ARCHIVE_COMPACTION_MIN_AGE = Duration.hours(24);
+const ARCHIVE_COMPACT_BATCH_SIZE = 25;
+const LEGACY_EVENT_DELETE_BATCH_SIZE = 100;
+
+function trimLongStringHeadTail(
+  value: string,
+  maxChars: number,
+  marker = ARCHIVED_TURN_ITEM_COMPACT_MARKER,
+): string {
+  if (value.length <= maxChars) return value;
+  const budget = maxChars - marker.length;
+  if (budget <= 0) return marker.slice(0, maxChars);
+  let headLength = Math.ceil(budget / 2);
+  let tailLength = budget - headLength;
+  if (headLength > 0) {
+    const lastHead = value.charCodeAt(headLength - 1);
+    if (lastHead >= 0xd800 && lastHead <= 0xdbff) headLength -= 1;
+  }
+  if (tailLength > 0) {
+    const firstTail = value.charCodeAt(value.length - tailLength);
+    if (firstTail >= 0xdc00 && firstTail <= 0xdfff) tailLength -= 1;
+  }
+  const head = value.slice(0, headLength);
+  const tail = tailLength > 0 ? value.slice(value.length - tailLength) : "";
+  return `${head}${marker}${tail}`;
+}
+
+function compactNestedOutputValue(
+  value: unknown,
+  maxChars: number,
+): { readonly value: unknown; readonly changed: boolean } {
+  if (typeof value === "string") {
+    if (value.length <= maxChars) return { value, changed: false };
+    return { value: trimLongStringHeadTail(value, maxChars), changed: true };
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((entry) => {
+      const compacted = compactNestedOutputValue(entry, maxChars);
+      if (compacted.changed) changed = true;
+      return compacted.value;
+    });
+    return changed ? { value: next, changed: true } : { value, changed: false };
+  }
+  if (typeof value === "object" && value !== null) {
+    let changed = false;
+    const record = value as Record<string, unknown>;
+    const next: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(record)) {
+      const compacted = compactNestedOutputValue(entry, maxChars);
+      if (compacted.changed) changed = true;
+      next[key] = compacted.value;
+    }
+    return changed ? { value: next, changed: true } : { value, changed: false };
+  }
+  return { value, changed: false };
+}
+
+/**
+ * Trims verbose output string fields inside `command_execution` and `dynamic_tool` payloads above
+ * `maxChars`, preserving JSON structure, command/tool metadata, exit codes, and head/tail excerpts.
+ * Returns null when nothing exceeds the threshold or the payload cannot be safely parsed.
+ */
+export function compactTurnItemPayloadJson(
+  type: string,
+  payloadJson: string,
+  maxChars: number = ARCHIVED_TURN_ITEM_OUTPUT_MAX_CHARS,
+): string | null {
+  if (type !== "command_execution" && type !== "dynamic_tool") return null;
+  if (payloadJson.length <= maxChars) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(payloadJson);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  if (record.type !== type) return null;
+  if (type === "command_execution") {
+    if (typeof record.output !== "string" || record.output.length <= maxChars) return null;
+    const compactedOutput = trimLongStringHeadTail(record.output, maxChars);
+    if (compactedOutput === record.output) return null;
+    return JSON.stringify({ ...record, output: compactedOutput });
+  }
+  if (!("output" in record) || record.output === undefined || record.output === null) return null;
+  const compacted = compactNestedOutputValue(record.output, maxChars);
+  if (!compacted.changed) return null;
+  return JSON.stringify({ ...record, output: compacted.value });
+}
 
 // Every thread_id table that holds conversation text. The thread row stays as the tombstone, and
 // the metadata that storage cleanup and usage history still read (checkpoints, provider sessions,
@@ -615,6 +733,203 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       ),
     );
 
-    return ProjectionMaintenanceV2.of({ pruneEventStore, purgeDeletedThread });
+    const clearCompletedLegacyThreadEvents = Effect.fnUntraced(function* (
+      betweenPages: Effect.Effect<void>,
+    ) {
+      const [v2Counts] = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count FROM orchestration_v2_projection_threads
+      `.pipe(NodeSqliteClient.readOnly);
+      if ((v2Counts?.count ?? 0) === 0) return 0;
+
+      const [importState] = yield* sql<{
+        readonly total: number;
+        readonly pending: number | null;
+      }>`
+        SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN transcript_imported_at IS NULL THEN 1 ELSE 0 END) AS pending
+        FROM orchestration_v2_legacy_imports
+      `.pipe(NodeSqliteClient.readOnly);
+      if ((importState?.total ?? 0) === 0 || (importState?.pending ?? 0) > 0) return 0;
+
+      const [unmigratedLegacy] = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count
+        FROM projection_threads AS legacy
+        WHERE legacy.deleted_at IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_threads AS v2
+            WHERE v2.thread_id = legacy.thread_id
+          )
+      `.pipe(NodeSqliteClient.readOnly);
+      if ((unmigratedLegacy?.count ?? 0) > 0) return 0;
+
+      let deletedLegacyEventCount = 0;
+      for (;;) {
+        const deleted = yield* sql<{ readonly deleted: number }>`
+          DELETE FROM orchestration_events
+          WHERE sequence IN (
+            SELECT sequence FROM orchestration_events
+              INDEXED BY idx_orchestration_events_application_sequence
+            WHERE application_event_version = 1
+              AND aggregate_kind = 'thread'
+            ORDER BY sequence ASC
+            LIMIT ${LEGACY_EVENT_DELETE_BATCH_SIZE}
+          )
+          RETURNING 1 AS deleted
+        `;
+        deletedLegacyEventCount += deleted.length;
+        yield* Effect.yieldNow;
+        yield* betweenPages;
+        if (deleted.length < LEGACY_EVENT_DELETE_BATCH_SIZE) break;
+      }
+      return deletedLegacyEventCount;
+    });
+
+    const compactArchivedProjectionStorage: ProjectionMaintenanceV2Shape["compactArchivedProjectionStorage"] =
+      Effect.fn("ProjectionMaintenance.compactArchivedProjectionStorage")(
+        function* (options: CompactArchivedProjectionStorageOptions = {}) {
+          const betweenPages = options.betweenPages ?? Effect.void;
+          const minArchiveAgeMs =
+            options.minArchiveAge !== undefined
+              ? Duration.toMillis(options.minArchiveAge)
+              : options.threadId !== undefined
+                ? 0
+                : Duration.toMillis(DEFAULT_ARCHIVE_COMPACTION_MIN_AGE);
+          const now = yield* DateTime.now;
+          const cutoffIso =
+            minArchiveAgeMs > 0
+              ? DateTime.formatIso(
+                  DateTime.makeUnsafe(DateTime.toEpochMillis(now) - minArchiveAgeMs),
+                )
+              : null;
+          const maxItems =
+            options.maxItemsPerPass !== undefined && options.maxItemsPerPass > 0
+              ? Math.floor(options.maxItemsPerPass)
+              : Number.POSITIVE_INFINITY;
+
+          let cursor = 0;
+          let examined = 0;
+          let compactedItemCount = 0;
+          let savedBytes = 0;
+          while (examined < maxItems) {
+            const batchLimit = Math.min(ARCHIVE_COMPACT_BATCH_SIZE, maxItems - examined);
+            const rows = yield* sql<{
+              readonly row_id: number;
+              readonly turn_item_id: string;
+              readonly type: string;
+              readonly payload_json: string;
+            }>`
+              SELECT
+                item.rowid AS row_id,
+                item.turn_item_id,
+                item.type,
+                item.payload_json
+              FROM orchestration_v2_projection_turn_items AS item
+              JOIN orchestration_v2_projection_threads AS thread
+                ON thread.thread_id = item.thread_id
+              WHERE item.rowid > ${cursor}
+                AND thread.archived_at IS NOT NULL
+                AND thread.deleted_at IS NULL
+                ${cutoffIso === null ? sql`` : sql`AND thread.archived_at <= ${cutoffIso}`}
+                ${options.threadId === undefined ? sql`` : sql`AND item.thread_id = ${options.threadId}`}
+                AND item.type IN ('dynamic_tool', 'command_execution')
+                AND length(item.payload_json) > ${ARCHIVED_TURN_ITEM_OUTPUT_MAX_CHARS}
+                -- Never compact a run-fork source still shown by an active (unarchived) thread.
+                AND NOT EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_threads AS child
+                  WHERE child.archived_at IS NULL
+                    AND child.deleted_at IS NULL
+                    AND json_extract(child.payload_json, '$.forkedFrom.type') = 'run'
+                    AND json_extract(child.payload_json, '$.forkedFrom.threadId') = thread.thread_id
+                )
+              ORDER BY item.rowid ASC
+              LIMIT ${batchLimit}
+            `.pipe(NodeSqliteClient.readOnly);
+            if (rows.length === 0) break;
+            examined += rows.length;
+            cursor = rows.at(-1)?.row_id ?? cursor;
+
+            const updates: Array<{
+              readonly turnItemId: string;
+              readonly previousPayloadJson: string;
+              readonly nextPayloadJson: string;
+              readonly bytesDelta: number;
+            }> = [];
+            for (const row of rows) {
+              const compacted = compactTurnItemPayloadJson(row.type, row.payload_json);
+              if (compacted === null) continue;
+              const bytesDelta = Buffer.byteLength(row.payload_json) - Buffer.byteLength(compacted);
+              if (bytesDelta <= 0) continue;
+              updates.push({
+                turnItemId: row.turn_item_id,
+                previousPayloadJson: row.payload_json,
+                nextPayloadJson: compacted,
+                bytesDelta,
+              });
+            }
+
+            yield* Effect.yieldNow;
+            if (updates.length > 0) {
+              yield* sql.withTransaction(
+                Effect.forEach(
+                  updates,
+                  (update) =>
+                    sql<{ readonly updated: number }>`
+                      UPDATE orchestration_v2_projection_turn_items
+                      SET payload_json = ${update.nextPayloadJson}
+                      WHERE turn_item_id = ${update.turnItemId}
+                        AND payload_json = ${update.previousPayloadJson}
+                        AND EXISTS (
+                          SELECT 1 FROM orchestration_v2_projection_threads AS thread
+                          WHERE thread.thread_id = orchestration_v2_projection_turn_items.thread_id
+                            AND thread.archived_at IS NOT NULL
+                            AND thread.deleted_at IS NULL
+                        )
+                      RETURNING 1 AS updated
+                    `.pipe(
+                      Effect.tap((applied) =>
+                        Effect.sync(() => {
+                          if (applied.length > 0) {
+                            compactedItemCount += 1;
+                            savedBytes += update.bytesDelta;
+                          }
+                        }),
+                      ),
+                    ),
+                  { discard: true },
+                ),
+              );
+              yield* Effect.yieldNow;
+            }
+            yield* betweenPages;
+            if (rows.length < batchLimit) break;
+          }
+
+          const shouldClearLegacy =
+            options.clearCompletedLegacyEvents ?? options.threadId === undefined;
+          const deletedLegacyEventCount = shouldClearLegacy
+            ? yield* clearCompletedLegacyThreadEvents(betweenPages)
+            : 0;
+
+          return {
+            compactedItemCount,
+            savedBytes,
+            deletedLegacyEventCount,
+          };
+        },
+        Effect.mapError(
+          (cause) =>
+            new ProjectionMaintenanceError({
+              operation: "compact archived projection storage",
+              cause,
+            }),
+        ),
+      );
+
+    return ProjectionMaintenanceV2.of({
+      pruneEventStore,
+      compactArchivedProjectionStorage,
+      purgeDeletedThread,
+    });
   }),
 );

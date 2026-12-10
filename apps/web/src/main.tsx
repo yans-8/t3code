@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { QUICK_CAPTURE_PATH } from "@t3tools/contracts";
 
-import "@fontsource-variable/inter";
 import "./index.css";
 
 import { trackKeyboardLayout } from "./keyboardLayout";
@@ -12,6 +12,16 @@ import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
 
+// Apple platforms default to -apple-system (SF Pro); only pull the bundled Inter webfont
+// eagerly on non-Apple platforms. Custom Inter choices on Apple load on demand in appInit.tsx.
+const isApplePlatform =
+  typeof navigator !== "undefined" &&
+  typeof navigator.platform === "string" &&
+  /mac|iphone|ipad|ipod/i.test(navigator.platform);
+if (!isApplePlatform) {
+  void import("@fontsource-variable/inter");
+}
+
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
@@ -21,9 +31,15 @@ const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 
 const app = <AppRoot router={router} />;
 
-// Split by runtime to keep Clerk out of local startup and clerk-js out of browser builds.
+const isQuickCaptureRoute =
+  router.state?.location?.pathname === QUICK_CAPTURE_PATH ||
+  (typeof window !== "undefined" &&
+    typeof window.location?.hash === "string" &&
+    window.location.hash.startsWith(`#${QUICK_CAPTURE_PATH}`));
+
+// Split by runtime to keep Clerk out of local startup, Quick Capture, and clerk-js out of browser builds.
 const managedAuthShellModule =
-  clerkPublishableKey && hasCloudPublicConfig()
+  !isQuickCaptureRoute && clerkPublishableKey && hasCloudPublicConfig()
     ? isElectron
       ? import("./components/clerk/ElectronManagedAuthShell")
       : import("./components/clerk/BrowserManagedAuthShell")

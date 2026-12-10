@@ -152,17 +152,13 @@ export const make = (
             ipcMain.on(channel, (event) => {
               event.returnValue = runSync(
                 Effect.gen(function* () {
-                  yield* Effect.annotateCurrentSpan({ channel });
                   // Throwing here would surface as an uncaught main-process exception.
                   if (!(yield* isTrustedSender(event))) {
                     yield* Effect.logWarning("Rejected sync IPC from an untrusted sender.");
                     return undefined;
                   }
                   return yield* handler();
-                }).pipe(
-                  Effect.annotateLogs({ channel }),
-                  Effect.withSpan("desktop.ipc.invokeSync"),
-                ),
+                }).pipe(Effect.annotateLogs({ channel })),
               );
             });
           },
@@ -330,12 +326,6 @@ export const makeSyncIpcMethod = <
 
   return {
     channel: method.channel,
-    handler: () =>
-      method
-        .handler()
-        .pipe(
-          Effect.flatMap(encode),
-          Effect.withSpan("desktop.ipc.method", { attributes: { channel: method.channel } }),
-        ),
+    handler: () => method.handler().pipe(Effect.flatMap(encode)),
   };
 };

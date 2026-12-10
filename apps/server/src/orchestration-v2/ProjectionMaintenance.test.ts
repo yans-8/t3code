@@ -3,10 +3,10 @@ import {
   EventId,
   MessageId,
   NodeId,
+  OrchestrationV2TurnItem,
   PlanId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -15,9 +15,11 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -563,4 +565,253 @@ it.effect("an interrupted purge leaves a stream that still decodes", () =>
     const stream = yield* eventStore.read({ threadId: thread.id }).pipe(Stream.runCollect);
     assert.equal(Array.from(stream).at(-1)?.event.type, "thread.deleted");
   }).pipe(Effect.provide(layerTest)),
+);
+
+const decodeTurnItemJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2TurnItem)),
+);
+
+it.effect(
+  "compactArchivedProjectionStorage compacts archived command/tool outputs idempotently while preserving active threads and schemas",
+  () =>
+    Effect.gen(function* () {
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const archivedThread = {
+        ...makeThread(ThreadId.make("thread:compact-archived"), now),
+        archivedAt: now,
+      };
+      const activeThread = makeThread(ThreadId.make("thread:compact-active"), now);
+      const hugeStdout = `HEAD-MARKER:${"a".repeat(32_000)}:TAIL-MARKER`;
+      const hugeToolText = `TOOL-HEAD:${"b".repeat(32_000)}:TOOL-TAIL`;
+
+      const makeHugeItems = (
+        threadId: ThreadId,
+        prefix: string,
+      ): Array<OrchestrationV2DomainEvent> => [
+        {
+          id: EventId.make(`event:${prefix}:cmd`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:${prefix}:cmd`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "completed",
+            title: "Run test suite",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "command_execution",
+            input: "pnpm test",
+            output: hugeStdout,
+            exitCode: 0,
+          },
+        },
+        {
+          id: EventId.make(`event:${prefix}:tool`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:${prefix}:tool`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "completed",
+            title: "Read large file",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "dynamic_tool",
+            toolName: "read_file",
+            input: { path: "/tmp/large.log" },
+            output: {
+              summary: "Read 32KB log",
+              content: [{ type: "text", text: hugeToolText }],
+            },
+          },
+        },
+      ];
+
+      yield* sink.write({
+        events: [
+          { ...threadCreated(archivedThread, now), id: EventId.make("event:compact:archived") },
+          { ...threadCreated(activeThread, now), id: EventId.make("event:compact:active") },
+          ...makeHugeItems(archivedThread.id, "archived"),
+          ...makeHugeItems(activeThread.id, "active"),
+        ],
+      });
+
+      // Default 24-hour archive grace window leaves freshly archived threads untouched.
+      const beforeAge = yield* maintenance.compactArchivedProjectionStorage();
+      assert.equal(beforeAge.compactedItemCount, 0);
+      assert.equal(beforeAge.savedBytes, 0);
+
+      // Past 24 hours, archived items compact cleanly while active items remain untouched.
+      yield* TestClock.adjust("25 hours");
+      const first = yield* maintenance.compactArchivedProjectionStorage();
+      assert.equal(first.compactedItemCount, 2);
+      assert.isAbove(first.savedBytes, 20_000);
+
+      // Re-running is strictly idempotent.
+      const second = yield* maintenance.compactArchivedProjectionStorage();
+      assert.equal(second.compactedItemCount, 0);
+      assert.equal(second.savedBytes, 0);
+
+      // Verify schema validity, preserved metadata, and head/tail markers on archived items.
+      const archivedRows = yield* sql<{
+        readonly turn_item_id: string;
+        readonly payload_json: string;
+      }>`
+        SELECT turn_item_id, payload_json
+        FROM orchestration_v2_projection_turn_items
+        WHERE thread_id = ${archivedThread.id}
+        ORDER BY ordinal ASC
+      `;
+      assert.lengthOf(archivedRows, 2);
+      const compactedCmd = decodeTurnItemJson(archivedRows[0]!.payload_json);
+      assert.equal(compactedCmd.type, "command_execution");
+      if (compactedCmd.type === "command_execution") {
+        assert.equal(compactedCmd.input, "pnpm test");
+        assert.equal(compactedCmd.exitCode, 0);
+        assert.isDefined(compactedCmd.output);
+        assert.isAtMost(
+          compactedCmd.output!.length,
+          ProjectionMaintenance.ARCHIVED_TURN_ITEM_OUTPUT_MAX_CHARS,
+        );
+        assert.isTrue(compactedCmd.output!.startsWith("HEAD-MARKER:"));
+        assert.isTrue(compactedCmd.output!.endsWith(":TAIL-MARKER"));
+        assert.include(compactedCmd.output!, "… [compacted]");
+      }
+      const compactedTool = decodeTurnItemJson(archivedRows[1]!.payload_json);
+      assert.equal(compactedTool.type, "dynamic_tool");
+      if (compactedTool.type === "dynamic_tool") {
+        assert.equal(compactedTool.toolName, "read_file");
+        const out = compactedTool.output as {
+          readonly summary: string;
+          readonly content: ReadonlyArray<{ readonly type: string; readonly text: string }>;
+        };
+        assert.equal(out.summary, "Read 32KB log");
+        assert.isAtMost(
+          out.content[0]!.text.length,
+          ProjectionMaintenance.ARCHIVED_TURN_ITEM_OUTPUT_MAX_CHARS,
+        );
+        assert.isTrue(out.content[0]!.text.startsWith("TOOL-HEAD:"));
+        assert.isTrue(out.content[0]!.text.endsWith(":TOOL-TAIL"));
+        assert.include(out.content[0]!.text, "… [compacted]");
+      }
+
+      // Active thread payloads MUST NOT be truncated.
+      const activeRows = yield* sql<{ readonly payload_json: string }>`
+        SELECT payload_json
+        FROM orchestration_v2_projection_turn_items
+        WHERE thread_id = ${activeThread.id}
+        ORDER BY ordinal ASC
+      `;
+      const activeCmd = decodeTurnItemJson(activeRows[0]!.payload_json);
+      assert.equal(activeCmd.type, "command_execution");
+      if (activeCmd.type === "command_execution") {
+        assert.equal(activeCmd.output, hugeStdout);
+      }
+      const activeTool = decodeTurnItemJson(activeRows[1]!.payload_json);
+      assert.equal(activeTool.type, "dynamic_tool");
+      if (activeTool.type === "dynamic_tool") {
+        const out = activeTool.output as {
+          readonly content: ReadonlyArray<{ readonly text: string }>;
+        };
+        assert.equal(out.content[0]!.text, hugeToolText);
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "compactArchivedProjectionStorage clears legacy v1 thread events only after legacy import is complete",
+  () =>
+    Effect.gen(function* () {
+      const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+      const sink = yield* EventSink.EventSinkV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const nowIso = DateTime.formatIso(now);
+      const thread = makeThread(ThreadId.make("thread:v2-live"), now);
+
+      yield* sink.write({
+        events: [{ ...threadCreated(thread, now), id: EventId.make("event:v2-live:created") }],
+      });
+
+      // Seed legacy v1 thread events (including an orphaned pre-cutover deleted thread) and a live project event.
+      for (const [id, kind, streamId] of [
+        ["v1:thread:1", "thread", "thread:legacy-1"],
+        ["v1:thread:orphan", "thread", "thread:legacy-orphan"],
+        ["v1:project:1", "project", thread.projectId],
+      ] as const) {
+        yield* sql`
+          INSERT INTO orchestration_events (
+            event_id, aggregate_kind, stream_id, stream_version, event_type,
+            occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+          )
+          VALUES (
+            ${id}, ${kind}, ${streamId}, 1, 'legacy.event',
+            ${nowIso}, 'server', '{}', '{}', 1
+          )
+        `;
+      }
+
+      // While a legacy import is still pending, legacy v1 events MUST remain intact.
+      yield* sql`
+        INSERT INTO orchestration_v2_legacy_imports (
+          thread_id, source_updated_at, shell_imported_at, transcript_imported_at
+        )
+        VALUES ('thread:legacy-1', ${nowIso}, ${nowIso}, NULL)
+      `;
+      const whilePending = yield* maintenance.compactArchivedProjectionStorage({
+        minArchiveAge: Duration.zero,
+      });
+      assert.equal(whilePending.deletedLegacyEventCount, 0);
+
+      // Once legacy import finishes, all legacy v1 thread events are cleared while v2 and project events survive.
+      yield* sql`
+        UPDATE orchestration_v2_legacy_imports
+        SET transcript_imported_at = ${nowIso}
+        WHERE thread_id = 'thread:legacy-1'
+      `;
+      const afterImport = yield* maintenance.compactArchivedProjectionStorage({
+        minArchiveAge: Duration.zero,
+      });
+      assert.equal(afterImport.deletedLegacyEventCount, 2);
+
+      const remaining = yield* sql<{
+        readonly aggregate_kind: string;
+        readonly application_event_version: number;
+      }>`
+        SELECT aggregate_kind, application_event_version
+        FROM orchestration_events
+        ORDER BY sequence ASC
+      `;
+      assert.deepEqual(remaining, [
+        { aggregate_kind: "thread", application_event_version: 2 },
+        { aggregate_kind: "project", application_event_version: 1 },
+      ]);
+
+      // Idempotent second run.
+      const again = yield* maintenance.compactArchivedProjectionStorage({
+        minArchiveAge: Duration.zero,
+      });
+      assert.equal(again.deletedLegacyEventCount, 0);
+    }).pipe(Effect.provide(layerTest)),
 );

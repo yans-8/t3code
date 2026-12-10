@@ -53,6 +53,7 @@ export function ComposerAttachmentButton(props: {
         if (nativeEvent.actionName === "startLiveVoice") props.onStartLiveVoice?.();
       }}
       accessibilityState={{ disabled: props.disabled }}
+      hitSlop={props.size === "large" ? { left: 8, right: 4 } : undefined}
       className="size-[44px] shrink-0 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
       disabled={props.disabled}
       onPress={hasMenu && !props.showsGallery ? undefined : () => void props.onPickMedia()}

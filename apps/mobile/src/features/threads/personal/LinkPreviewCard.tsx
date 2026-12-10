@@ -1,6 +1,8 @@
-import type {
-  LinkCardDescription,
-  LinkCardService,
+import {
+  LINK_CARD_BRAND_COLORS,
+  resolvePullRequestFacts,
+  type LinkCardDescription,
+  type LinkCardService,
 } from "@t3tools/client-runtime/personal/link-cards";
 import type { LinkPreviewEntry } from "@t3tools/client-runtime/personal/link-preview";
 import type { PublicLinkCard, PullRequestSummary } from "@t3tools/contracts";
@@ -91,27 +93,21 @@ export function LinkPreviewCard(props: {
 }
 
 /** Each service's tile: a system symbol on its brand color; plain web links get a neutral tile. */
-const LINK_CARD_TILES: Record<
-  LinkCardService,
-  { readonly icon: AppSymbolName; readonly color: string | null }
-> = {
-  "google-slides": {
-    icon: { ios: "rectangle.on.rectangle.angled", android: "desktop_windows" },
-    color: "#F4B400",
-  },
-  "google-docs": { icon: "doc.text", color: "#4285F4" },
-  "google-sheets": { icon: { ios: "tablecells", android: "public" }, color: "#0F9D58" },
-  "google-drive": { icon: "doc", color: "#1FA463" },
-  artifact: { icon: { ios: "macwindow", android: "desktop_windows" }, color: "#D97757" },
-  "github-pull": { icon: PullRequestGlyph.pullRequest, color: "#1F883D" },
-  "github-issue": { icon: "git.issue", color: "#1F883D" },
-  github: { icon: "chevron.left.forwardslash.chevron.right", color: "#24292F" },
-  vercel: { icon: { ios: "triangle.fill", android: "public" }, color: "#000000" },
-  notion: { icon: { ios: "doc.richtext", android: "edit" }, color: "#37352F" },
-  figma: { icon: "paintbrush", color: "#A259FF" },
-  loom: { icon: "play.fill", color: "#625DF5" },
-  youtube: { icon: { ios: "play.rectangle.fill", android: "public" }, color: "#FF0000" },
-  web: { icon: "globe", color: null },
+const LINK_CARD_ICONS: Record<LinkCardService, AppSymbolName> = {
+  "google-slides": { ios: "rectangle.on.rectangle.angled", android: "desktop_windows" },
+  "google-docs": "doc.text",
+  "google-sheets": { ios: "tablecells", android: "public" },
+  "google-drive": "doc",
+  artifact: { ios: "macwindow", android: "desktop_windows" },
+  "github-pull": PullRequestGlyph.pullRequest,
+  "github-issue": "git.issue",
+  github: "chevron.left.forwardslash.chevron.right",
+  vercel: { ios: "triangle.fill", android: "public" },
+  notion: { ios: "doc.richtext", android: "edit" },
+  figma: "paintbrush",
+  loom: "play.fill",
+  youtube: { ios: "play.rectangle.fill", android: "public" },
+  web: "globe",
 };
 
 /** The card's soft lift, matching the Needs you cards. */
@@ -168,46 +164,42 @@ function useLinkCardText(card: LinkCardDescription) {
  */
 function PullRequestFacts(props: { readonly summary: PullRequestSummary }) {
   const gt = useGT();
-  const { summary } = props;
+  const facts = resolvePullRequestFacts(props.summary);
   const state =
-    summary.state === "merged"
+    facts.state === "merged"
       ? { label: gt`Merged`, className: "text-adaptive-violet-700-300" }
-      : summary.state === "closed"
+      : facts.state === "closed"
         ? { label: gt`Closed`, className: "text-adaptive-rose-700-300" }
-        : summary.isDraft
+        : facts.state === "draft"
           ? { label: gt`Draft`, className: "text-foreground-muted" }
           : { label: gt`Open`, className: "text-adaptive-emerald-700-300" };
   const checks =
-    summary.state !== "open" || !summary.checksState
+    facts.checks === null
       ? null
-      : summary.checksState === "passing"
+      : facts.checks === "passing"
         ? { label: gt`Checks passed`, className: "text-adaptive-emerald-700-300" }
-        : summary.checksState === "failing"
+        : facts.checks === "failing"
           ? { label: gt`Checks failing`, className: "text-adaptive-rose-700-300" }
           : { label: gt`Checks running`, className: "text-foreground-muted" };
   const review =
-    summary.state !== "open"
-      ? null
-      : summary.reviewDecision === "approved"
-        ? gt`Approved`
-        : summary.reviewDecision === "changes-requested"
-          ? gt`Changes requested`
-          : null;
+    facts.review === "approved"
+      ? gt`Approved`
+      : facts.review === "changes-requested"
+        ? gt`Changes requested`
+        : null;
   return (
     <View className="flex-row flex-wrap items-center gap-x-1.5">
       <Text className={cn("font-t3-medium text-xs", state.className)}>{state.label}</Text>
       {checks ? (
         <Text className={cn("text-xs", checks.className)}>{`· ${checks.label}`}</Text>
       ) : null}
-      {summary.additions !== undefined || summary.deletions !== undefined ? (
+      {facts.hasDiffStats ? (
         <Text className="text-xs tabular-nums text-foreground-muted">
           {"· "}
           <Text className="text-adaptive-emerald-700-300">
-            +{formatDiffCount(summary.additions ?? 0)}
+            +{formatDiffCount(facts.additions)}
           </Text>{" "}
-          <Text className="text-adaptive-rose-700-300">
-            −{formatDiffCount(summary.deletions ?? 0)}
-          </Text>
+          <Text className="text-adaptive-rose-700-300">−{formatDiffCount(facts.deletions)}</Text>
         </Text>
       ) : null}
       {review ? <Text className="text-xs text-foreground-muted">{`· ${review}`}</Text> : null}
@@ -219,7 +211,10 @@ function PullRequestFacts(props: { readonly summary: PullRequestSummary }) {
 export function ReplyLinkCard(props: { readonly card: LinkCardDescription }) {
   const gt = useGT();
   const { card } = props;
-  const tile = LINK_CARD_TILES[card.service];
+  const tile = {
+    icon: LINK_CARD_ICONS[card.service],
+    color: LINK_CARD_BRAND_COLORS[card.service],
+  };
   const { subtitle, fallback } = useLinkCardText(card);
   const pullRequest = useKnownPullRequestSummary(
     card.service === "github-pull" && card.repo !== undefined && card.number !== undefined
@@ -273,6 +268,7 @@ export function ReplyLinkCard(props: { readonly card: LinkCardDescription }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Open ${{ title }}`}
+        hitSlop={4}
         className="min-h-9 items-center justify-center rounded-full bg-secondary px-3.5 active:opacity-70"
         onPress={open}
       >
@@ -281,6 +277,7 @@ export function ReplyLinkCard(props: { readonly card: LinkCardDescription }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Share`}
+        hitSlop={4}
         className="size-9 items-center justify-center rounded-full bg-secondary active:opacity-70"
         onPress={() => {
           void Haptics.selectionAsync();

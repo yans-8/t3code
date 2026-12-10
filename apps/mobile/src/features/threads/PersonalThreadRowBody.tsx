@@ -5,18 +5,18 @@ import { View, type TextProps } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { THREAD_TITLE_MARK_SIZE, ThreadTitleMark } from "../../components/ThreadTitleMark";
 import { cn } from "../../lib/cn";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import type {
   ThreadRowPreview,
   ThreadRowPreviewTone,
   ThreadTileState,
 } from "./personal-thread-row-preview";
 
-/** The type ramp from the Duo redesign: row title, preview and time, full and sidebar sizes. */
-const ROW_TYPE = {
-  regular: { tile: 38, radius: 11, title: 16.5, titleLine: 21, preview: 14.5, previewLine: 19 },
-  compact: { tile: 30, radius: 9, title: 14.5, titleLine: 19, preview: 12.5, previewLine: 16 },
+/** The tile sizing from the Duo redesign: full and sidebar sizes. */
+const ROW_TILE = {
+  regular: { tile: 38, radius: 11 },
+  compact: { tile: 30, radius: 9 },
 } as const;
-const TIME_SIZE = 13;
 
 const PREVIEW_TONE_CLASS_NAME: Record<ThreadRowPreviewTone, string> = {
   needsYou: "font-t3-semibold text-warning-foreground",
@@ -38,7 +38,7 @@ export function ThreadStatusTile(props: {
   /** The row's background, which the amber dot's outline cuts out of the tile. */
   readonly surfaceColor: string;
 }) {
-  const type = props.compact ? ROW_TYPE.compact : ROW_TYPE.regular;
+  const type = props.compact ? ROW_TILE.compact : ROW_TILE.regular;
   const markScale = props.compact ? 0.8 : 1;
   return (
     <View
@@ -118,7 +118,10 @@ export function PersonalThreadRowBody(props: {
   readonly belowPreview?: ReactNode;
   readonly onTitleTextLayout?: TextProps["onTextLayout"];
 }) {
-  const type = props.compact ? ROW_TYPE.compact : ROW_TYPE.regular;
+  const type = props.compact ? ROW_TILE.compact : ROW_TILE.regular;
+  const titleRole = useScaledTextRole(props.compact ? "footnote" : "body");
+  const previewRole = useScaledTextRole(props.compact ? "caption" : "footnote");
+  const timeRole = useScaledTextRole("label");
   const { preview } = props;
   const hasPreview = preview.label !== null || preview.detail !== null;
   return (
@@ -140,7 +143,7 @@ export function PersonalThreadRowBody(props: {
             )}
             numberOfLines={1}
             ellipsizeMode="tail"
-            style={{ fontSize: type.title, lineHeight: type.titleLine }}
+            style={titleRole}
             onTextLayout={props.onTitleTextLayout}
           >
             {props.title}
@@ -150,7 +153,7 @@ export function PersonalThreadRowBody(props: {
             <Text
               className={cn("shrink-0 tabular-nums", props.tertiaryClassName)}
               numberOfLines={1}
-              style={{ fontSize: TIME_SIZE, lineHeight: type.titleLine }}
+              style={{ fontSize: timeRole.fontSize, lineHeight: titleRole.lineHeight }}
             >
               {props.time}
             </Text>
@@ -162,7 +165,7 @@ export function PersonalThreadRowBody(props: {
             className={props.mutedClassName}
             numberOfLines={1}
             ellipsizeMode="tail"
-            style={{ fontSize: type.preview, lineHeight: type.previewLine, marginTop: 2 }}
+            style={[previewRole, { marginTop: 2 }]}
           >
             {preview.label !== null ? (
               <Text
@@ -170,7 +173,7 @@ export function PersonalThreadRowBody(props: {
                   props.previewToneClassName ??
                   (preview.tone === null ? undefined : PREVIEW_TONE_CLASS_NAME[preview.tone])
                 }
-                style={{ fontSize: type.preview, lineHeight: type.previewLine }}
+                style={previewRole}
               >
                 {preview.label}
               </Text>

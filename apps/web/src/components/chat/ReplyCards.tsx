@@ -54,7 +54,11 @@ const REPLY_CARD_CLASS =
 /** Each service's tile: an icon on its brand color; plain web links get a neutral tile. */
 const LINK_CARD_TILES: Record<
   LinkCardService,
-  { readonly Icon: LucideIcon; readonly color: string | null }
+  {
+    readonly Icon: LucideIcon;
+    readonly color: string | null;
+    readonly darkClassName?: string;
+  }
 > = {
   "google-slides": { Icon: PresentationIcon, color: "#F4B400" },
   "google-docs": { Icon: FileTextIcon, color: "#4285F4" },
@@ -63,9 +67,21 @@ const LINK_CARD_TILES: Record<
   artifact: { Icon: AppWindowIcon, color: "#D97757" },
   "github-pull": { Icon: PullRequestGlyph.pullRequest, color: "#1F883D" },
   "github-issue": { Icon: CircleDotIcon, color: "#1F883D" },
-  github: { Icon: CodeIcon, color: "#24292F" },
-  vercel: { Icon: TriangleIcon, color: "#000000" },
-  notion: { Icon: NotebookTextIcon, color: "#37352F" },
+  github: {
+    Icon: CodeIcon,
+    color: "#24292F",
+    darkClassName: "dark:ring-1 dark:ring-inset dark:ring-white/15",
+  },
+  vercel: {
+    Icon: TriangleIcon,
+    color: "#000000",
+    darkClassName: "dark:!bg-white dark:!text-black dark:ring-1 dark:ring-inset dark:ring-white/15",
+  },
+  notion: {
+    Icon: NotebookTextIcon,
+    color: "#37352F",
+    darkClassName: "dark:ring-1 dark:ring-inset dark:ring-white/15",
+  },
   figma: { Icon: PenToolIcon, color: "#A259FF" },
   loom: { Icon: PlayIcon, color: "#625DF5" },
   youtube: { Icon: YoutubeIcon, color: "#FF0000" },
@@ -208,6 +224,7 @@ function ReplyLinkCard({ card }: { readonly card: LinkCardDescription }) {
             tile.color === null
               ? "border border-border bg-muted text-muted-foreground"
               : "text-white",
+            tile.darkClassName,
           )}
           style={tile.color === null ? undefined : { backgroundColor: tile.color }}
         >

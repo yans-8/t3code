@@ -280,6 +280,7 @@ export function MessageScrubber({
         onResponderMove={onMove}
         onResponderRelease={onRelease}
         onResponderTerminate={onTerminate}
+        hitSlop={{ left: 10 }}
         style={{ position: "absolute", top: 0, bottom: 0, right: 0, width: RAIL_WIDTH }}
       >
         <Animated.View

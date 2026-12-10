@@ -57,7 +57,9 @@ import {
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -86,6 +88,7 @@ import * as Exit from "effect/Exit";
 import * as LocalDeviceHost from "./LocalDeviceHost.ts";
 
 export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
+export const DEFAULT_DEVICE_IDLE_SHUTDOWN_TIMEOUT = Duration.minutes(10);
 
 const isSshCommandError = Schema.is(SshCommandError);
 
@@ -297,6 +300,8 @@ export class DeviceService extends Context.Service<
       claim: DeviceSession,
       idle: Effect.Effect<boolean>,
     ) => Effect.Effect<boolean, DeviceError>;
+    /** Holds an activity lease for a live panel/proxy stream so idle shutdown waits until it closes. */
+    readonly acquireActivity?: Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/device/DeviceService") {}
 
@@ -313,6 +318,11 @@ export interface AgentDeviceLaunchers {
   readonly prune: (live: ReadonlySet<string>) => Effect.Effect<void>;
   /** Ends the agent-device session behind a launcher, which releases its claim on the device. */
   readonly release?: (launcher: string) => Effect.Effect<void>;
+}
+
+export interface DeviceServiceOptions {
+  /** Stop idle device hosts after this duration with no active sessions, streams, or calls. Null disables. */
+  readonly idleShutdownTimeout?: Duration.Input | null;
 }
 
 export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* (
@@ -338,6 +348,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     ),
   installTool?: (tool: "hub" | "agent") => Effect.Effect<unknown, DeviceError>,
   launchers?: AgentDeviceLaunchers,
+  options?: DeviceServiceOptions,
 ) {
   const settings = yield* ServerSettings.ServerSettingsService;
   const digest = yield* Digest.Digest;
@@ -451,6 +462,137 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }
     return host;
   });
+
+  const idleShutdownTimeoutMs =
+    options?.idleShutdownTimeout === null
+      ? null
+      : Duration.toMillis(options?.idleShutdownTimeout ?? DEFAULT_DEVICE_IDLE_SHUTDOWN_TIMEOUT);
+  const serviceScope = yield* Effect.serviceOption(Scope.Scope);
+  let activeStreams = 0;
+  let inFlightCalls = 0;
+  let idleShutdownFiber: Fiber.Fiber<void> | undefined;
+  let idleShutdownGeneration = 0;
+
+  const cancelIdleShutdown = Effect.suspend(() => {
+    idleShutdownGeneration += 1;
+    const fiber = idleShutdownFiber;
+    idleShutdownFiber = undefined;
+    return fiber === undefined ? Effect.void : Fiber.interrupt(fiber);
+  }).pipe(Effect.uninterruptible);
+
+  const stopIdleHosts = (generation: number) =>
+    lifecycleLock.withPermit(
+      Effect.gen(function* () {
+        if (generation !== idleShutdownGeneration) return;
+        if (activeStreams > 0 || inFlightCalls > 0) return;
+        const { state } = yield* SynchronizedRef.get(stateRef);
+        if (state.sessions.length > 0 || (state.bootingDevices?.length ?? 0) > 0) return;
+        const runningHosts: Array<DeviceHost.DeviceHost["Service"]> = [];
+        for (const host of hosts.values()) {
+          if ((yield* host.current) !== null) {
+            runningHosts.push(host);
+          }
+        }
+        if (runningHosts.length === 0) return;
+        const stoppedIds = new Set(runningHosts.map((host) => host.id));
+        yield* Effect.logInfo("Stopping idle device hosts", {
+          hostIds: [...stoppedIds],
+          idleTimeoutMs: idleShutdownTimeoutMs,
+        });
+        yield* Effect.forEach(runningHosts, (host) => host.stop.pipe(Effect.ignoreCause), {
+          concurrency: 4,
+          discard: true,
+        });
+        const enabled = yield* readDeviceSettings.pipe(
+          Effect.map((value) => value.enabled),
+          Effect.orElseSucceed(() => true),
+        );
+        yield* publish((current) => {
+          const nextStatuses = { ...current.hostStatuses };
+          for (const id of stoppedIds) {
+            if (nextStatuses[id]?.status === "ready") {
+              nextStatuses[id] = { status: "idle" };
+            }
+          }
+          return {
+            ...current,
+            ...(stoppedIds.has(LOCAL_DEVICE_HOST_ID)
+              ? {
+                  hostStatus: enabled ? "idle" : "disabled",
+                  hostStatusDetail: undefined,
+                }
+              : {}),
+            hostStatuses: nextStatuses,
+          };
+        });
+      }),
+    );
+
+  const scheduleIdleShutdownIfIdle: Effect.Effect<void> = Effect.gen(function* () {
+    if (idleShutdownTimeoutMs === null || idleShutdownTimeoutMs <= 0) return;
+    if (activeStreams > 0 || inFlightCalls > 0) return;
+    const { state } = yield* SynchronizedRef.get(stateRef);
+    if (state.sessions.length > 0 || (state.bootingDevices?.length ?? 0) > 0) return;
+    let anyRunning = false;
+    for (const host of hosts.values()) {
+      if ((yield* host.current) !== null) {
+        anyRunning = true;
+        break;
+      }
+    }
+    if (!anyRunning) return;
+    yield* cancelIdleShutdown;
+    const generation = idleShutdownGeneration;
+    const timer = Effect.sleep(Duration.millis(idleShutdownTimeoutMs)).pipe(
+      Effect.andThen(stopIdleHosts(generation)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (generation === idleShutdownGeneration) {
+            idleShutdownFiber = undefined;
+          }
+        }),
+      ),
+      Effect.ignoreCause,
+    );
+    const fiber = Option.isSome(serviceScope)
+      ? yield* Effect.forkIn(timer, serviceScope.value)
+      : yield* Effect.forkDetach(timer);
+    if (generation !== idleShutdownGeneration) {
+      yield* Fiber.interrupt(fiber);
+      return;
+    }
+    idleShutdownFiber = fiber;
+  }).pipe(Effect.uninterruptible);
+
+  if (Option.isSome(serviceScope)) {
+    yield* Scope.addFinalizer(serviceScope.value, cancelIdleShutdown);
+  }
+
+  const acquireActivity: Effect.Effect<void, never, Scope.Scope> = Effect.acquireRelease(
+    Effect.suspend(() => {
+      activeStreams += 1;
+      return cancelIdleShutdown;
+    }),
+    () =>
+      Effect.suspend(() => {
+        activeStreams = Math.max(0, activeStreams - 1);
+        return scheduleIdleShutdownIfIdle;
+      }),
+  );
+
+  const trackDeviceCall = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        inFlightCalls += 1;
+        return cancelIdleShutdown;
+      }),
+      () => effect,
+      () =>
+        Effect.suspend(() => {
+          inFlightCalls = Math.max(0, inFlightCalls - 1);
+          return scheduleIdleShutdownIfIdle;
+        }),
+    );
 
   interface ListingFailure {
     readonly detail: string;
@@ -568,6 +710,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       return { hostId: host.id, ...ready };
     },
     lifecycleLock.withPermit,
+    trackDeviceCall,
   );
 
   const readinessIfSupported: DeviceService["Service"]["readinessIfSupported"] = Effect.fn(
@@ -579,58 +722,68 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     if (summary.kind === "local" && !summary.platforms.some((platform) => platform.available))
       return null;
     return yield* readiness(host.id);
-  });
+  }, trackDeviceCall);
 
   const agentReadinessIfSupported: DeviceService["Service"]["agentReadinessIfSupported"] =
-    Effect.fn("DeviceService.agentReadinessIfSupported")(function* (hostId) {
-      const deviceSettings = yield* readDeviceSettings;
-      if (!deviceSettings.enabled || !deviceSettings.agentAccessEnabled) return null;
-      const host = yield* resolveHost(hostId);
-      const summary = yield* host.summary;
-      if (summary.kind === "local" && !summary.platforms.some((platform) => platform.available))
-        return null;
-      const ready = yield* host
-        .ensureAgentReady((phase, detail) =>
-          setHostStatus(host.id, { status: phase, detail }).pipe(Effect.asVoid),
-        )
-        .pipe(
-          Effect.tapError((error) =>
-            setHostStatus(host.id, {
-              status: "failed",
-              detail:
-                (error._tag === "DeviceHostError" && actionableHostFailure(error)) || error.message,
-            }),
-          ),
-          Effect.mapError(
-            (error) =>
-              new DeviceHostUnavailableError({
-                hostId: host.id,
-                hostLabel: host.label,
-                reason:
-                  error._tag === "NodeRuntimeUnavailableError"
-                    ? nodeRuntimeUnavailableMessage("Local device support")
-                    : error._tag === "DeviceHostTimeoutError"
-                      ? `Agent tools did not start within ${error.timeoutMs} ms.`
-                      : error._tag === "AgentDeviceStartError"
-                        ? error.message
-                        : (actionableHostFailure(error) ??
-                          `Device support failed during ${error.step}.`),
-                cause: error,
+    Effect.fn("DeviceService.agentReadinessIfSupported")(
+      function* (hostId) {
+        const deviceSettings = yield* readDeviceSettings;
+        if (!deviceSettings.enabled || !deviceSettings.agentAccessEnabled) return null;
+        const host = yield* resolveHost(hostId);
+        const summary = yield* host.summary;
+        if (summary.kind === "local" && !summary.platforms.some((platform) => platform.available))
+          return null;
+        const ready = yield* host
+          .ensureAgentReady((phase, detail) =>
+            setHostStatus(host.id, { status: phase, detail }).pipe(Effect.asVoid),
+          )
+          .pipe(
+            Effect.tapError((error) =>
+              setHostStatus(host.id, {
+                status: "failed",
+                detail:
+                  (error._tag === "DeviceHostError" && actionableHostFailure(error)) ||
+                  error.message,
               }),
-          ),
+            ),
+            Effect.mapError(
+              (error) =>
+                new DeviceHostUnavailableError({
+                  hostId: host.id,
+                  hostLabel: host.label,
+                  reason:
+                    error._tag === "NodeRuntimeUnavailableError"
+                      ? nodeRuntimeUnavailableMessage("Local device support")
+                      : error._tag === "DeviceHostTimeoutError"
+                        ? `Agent tools did not start within ${error.timeoutMs} ms.`
+                        : error._tag === "AgentDeviceStartError"
+                          ? error.message
+                          : (actionableHostFailure(error) ??
+                            `Device support failed during ${error.step}.`),
+                  cause: error,
+                }),
+            ),
+          );
+        const hostSummaries = yield* Effect.forEach(
+          hosts.values(),
+          (candidate) => candidate.summary,
         );
-      const hostSummaries = yield* Effect.forEach(hosts.values(), (candidate) => candidate.summary);
-      yield* publish((state) => ({ ...state, hosts: hostSummaries }));
-      yield* setHostStatus(host.id, { status: "ready" });
-      return { hostId: host.id, ...ready };
-    }, lifecycleLock.withPermit);
+        yield* publish((state) => ({ ...state, hosts: hostSummaries }));
+        yield* setHostStatus(host.id, { status: "ready" });
+        return { hostId: host.id, ...ready };
+      },
+      lifecycleLock.withPermit,
+      trackDeviceCall,
+    );
 
   const currentReadiness: DeviceService["Service"]["currentReadiness"] = (hostId) =>
-    resolveHost(hostId).pipe(
-      Effect.flatMap((host) =>
-        host.current.pipe(Effect.map((ready) => (ready ? { hostId: host.id, ...ready } : null))),
+    trackDeviceCall(
+      resolveHost(hostId).pipe(
+        Effect.flatMap((host) =>
+          host.current.pipe(Effect.map((ready) => (ready ? { hostId: host.id, ...ready } : null))),
+        ),
+        Effect.orElseSucceed(() => null),
       ),
-      Effect.orElseSucceed(() => null),
     );
 
   const fetchDevices = Effect.fn("DeviceService.fetchDevices")(function* (ready: DeviceReadiness) {
@@ -737,7 +890,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       { concurrency: 4 },
     );
     return (yield* SynchronizedRef.get(stateRef)).state;
-  }).pipe(Effect.withSpan("DeviceService.list"));
+  }).pipe(trackDeviceCall, Effect.withSpan("DeviceService.list"));
 
   const inspect = Effect.gen(function* () {
     yield* Effect.forEach(
@@ -801,6 +954,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       );
       return (yield* SynchronizedRef.get(stateRef)).state;
     },
+    trackDeviceCall,
   );
 
   const configure: DeviceService["Service"]["configure"] = Effect.fn("DeviceService.configure")(
@@ -831,6 +985,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
               ),
             );
           if (!nextEnabled) {
+            yield* cancelIdleShutdown;
             yield* Effect.forEach(hosts.values(), (host) => host.stop, { discard: true });
             failedListings.clear();
             discoveryDetails.clear();
@@ -855,6 +1010,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       }
       return yield* list;
     },
+    trackDeviceCall,
   );
 
   const findDevice = (
@@ -941,121 +1097,122 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }
   });
 
-  const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(
-    function* (input, context) {
-      const host = yield* resolveHost(input.hostId);
-      yield* ensurePlatform(host, input.platform);
-      const ready = yield* readiness(host.id);
-      let state = yield* refresh(ready);
-      let device = findDeviceOrBootedAvd(state, host.id, input.deviceId, input.platform);
-      if (!device) {
-        return yield* missingAfterRefresh(state, host.id, input.deviceId, input.platform);
-      }
-      // Hosts that route their own streams never encode emulator video with serve-emu's ffmpeg.
-      if (device.platform === "android" && !device.physical && !ready.upstream) {
-        // Resolve the override on the device host the way its hub does.
-        const encoders = yield* ready.run(ready.nodePath, [
-          "-e",
-          `const { spawnSync } = require("node:child_process");
+  const open: DeviceService["Service"]["open"] = Effect.fn("DeviceService.open")(function* (
+    input,
+    context,
+  ) {
+    const host = yield* resolveHost(input.hostId);
+    yield* ensurePlatform(host, input.platform);
+    const ready = yield* readiness(host.id);
+    let state = yield* refresh(ready);
+    let device = findDeviceOrBootedAvd(state, host.id, input.deviceId, input.platform);
+    if (!device) {
+      return yield* missingAfterRefresh(state, host.id, input.deviceId, input.platform);
+    }
+    // Hosts that route their own streams never encode emulator video with serve-emu's ffmpeg.
+    if (device.platform === "android" && !device.physical && !ready.upstream) {
+      // Resolve the override on the device host the way its hub does.
+      const encoders = yield* ready.run(ready.nodePath, [
+        "-e",
+        `const { spawnSync } = require("node:child_process");
   const result = spawnSync(process.env.SERVE_EMU_FFMPEG?.trim() || "ffmpeg", ["-hide_banner", "-encoders"], {
     stdio: "inherit", timeout: 10000, killSignal: "SIGKILL",
   });
   process.exitCode = result.error ? 1 : (result.status ?? 1);`,
-        ]);
-        if (encoders.code !== 0) {
-          return yield* new DevicePlatformUnavailableError({
-            hostId: host.id,
-            platform: "android",
-            reason:
-              "Android emulator video needs working ffmpeg with the libx264 encoder. Install it on the device host's PATH or set SERVE_EMU_FFMPEG there, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
-          });
-        }
-        if (!/^\s*V\S*[ \t]+libx264(?:[ \t]|$)/m.test(`${encoders.stdout}\n${encoders.stderr}`)) {
-          return yield* new DevicePlatformUnavailableError({
-            hostId: host.id,
-            platform: "android",
-            reason:
-              "Android emulator video needs the libx264 encoder. Install an ffmpeg build that includes libx264 on the device host, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
-          });
-        }
+      ]);
+      if (encoders.code !== 0) {
+        return yield* new DevicePlatformUnavailableError({
+          hostId: host.id,
+          platform: "android",
+          reason:
+            "Android emulator video needs working ffmpeg with the libx264 encoder. Install it on the device host's PATH or set SERVE_EMU_FFMPEG there, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
+        });
       }
-      if (!device.booted && input.boot !== false) {
-        const booting = { ...device, threadId: input.threadId };
-        yield* publish((current) => ({
-          ...current,
-          bootingDevices: [
-            ...(current.bootingDevices ?? []).filter(
+      if (!/^\s*V\S*[ \t]+libx264(?:[ \t]|$)/m.test(`${encoders.stdout}\n${encoders.stderr}`)) {
+        return yield* new DevicePlatformUnavailableError({
+          hostId: host.id,
+          platform: "android",
+          reason:
+            "Android emulator video needs the libx264 encoder. Install an ffmpeg build that includes libx264 on the device host, then retry opening the emulator. After changing PATH or SERVE_EMU_FFMPEG, turn device support off and on for SSH hosts, or restart the local environment server.",
+        });
+      }
+    }
+    if (!device.booted && input.boot !== false) {
+      const booting = { ...device, threadId: input.threadId };
+      yield* publish((current) => ({
+        ...current,
+        bootingDevices: [
+          ...(current.bootingDevices ?? []).filter(
+            (entry) => entry.hostId !== booting.hostId || entry.id !== booting.id,
+          ),
+          booting,
+        ],
+      }));
+      const bootedId = yield* ready.devices.boot(device, context).pipe(
+        Effect.ensuring(
+          publish((current) => ({
+            ...current,
+            bootingDevices: (current.bootingDevices ?? []).filter(
               (entry) => entry.hostId !== booting.hostId || entry.id !== booting.id,
             ),
-            booting,
+          })),
+        ),
+      );
+      state = yield* refresh(ready);
+      const bootedPlatform = device.platform;
+      const status = state.hostStatuses[host.id];
+      // Retained entries predate the boot, so only a complete listing confirms the booted device.
+      device = status?.incompletePlatforms?.includes(bootedPlatform)
+        ? undefined
+        : bootedPlatform === "android" && status?.androidDiscoveryIncomplete === true
+          ? findDevice(state, host.id, bootedId)
+          : (findDevice(state, host.id, bootedId) ?? findDevice(state, host.id, device.id));
+      if (!device) {
+        return yield* missingAfterRefresh(state, host.id, bootedId, bootedPlatform);
+      }
+    } else if (device.booted) {
+      yield* ready.devices.attach(device);
+    }
+    if (hosts.get(host.id) !== host)
+      return yield* new DeviceHostUnavailableError({
+        hostId: host.id,
+        hostLabel: host.label,
+        reason: "Host configuration changed. Retry the operation.",
+      });
+    const openedAt = DateTime.formatIso(yield* DateTime.now);
+    const session: DeviceSession = {
+      threadId: input.threadId,
+      hostId: host.id,
+      deviceId: device.id,
+      platform: device.platform,
+      openedAt,
+    };
+    yield* lifecycleLock.withPermit(
+      Effect.gen(function* () {
+        if (!(yield* readDeviceSettings).enabled)
+          return yield* new DeviceHostUnavailableError({
+            hostId: host.id,
+            hostLabel: host.label,
+            reason: "Device support was turned off while the device was opening.",
+          });
+        yield* publish((current) => ({
+          ...current,
+          sessions: [
+            ...current.sessions.filter(
+              (existing) =>
+                !(
+                  existing.threadId === session.threadId &&
+                  existing.hostId === session.hostId &&
+                  existing.deviceId === session.deviceId
+                ),
+            ),
+            session,
           ],
         }));
-        const bootedId = yield* ready.devices.boot(device, context).pipe(
-          Effect.ensuring(
-            publish((current) => ({
-              ...current,
-              bootingDevices: (current.bootingDevices ?? []).filter(
-                (entry) => entry.hostId !== booting.hostId || entry.id !== booting.id,
-              ),
-            })),
-          ),
-        );
-        state = yield* refresh(ready);
-        const bootedPlatform = device.platform;
-        const status = state.hostStatuses[host.id];
-        // Retained entries predate the boot, so only a complete listing confirms the booted device.
-        device = status?.incompletePlatforms?.includes(bootedPlatform)
-          ? undefined
-          : bootedPlatform === "android" && status?.androidDiscoveryIncomplete === true
-            ? findDevice(state, host.id, bootedId)
-            : (findDevice(state, host.id, bootedId) ?? findDevice(state, host.id, device.id));
-        if (!device) {
-          return yield* missingAfterRefresh(state, host.id, bootedId, bootedPlatform);
-        }
-      } else if (device.booted) {
-        yield* ready.devices.attach(device);
-      }
-      if (hosts.get(host.id) !== host)
-        return yield* new DeviceHostUnavailableError({
-          hostId: host.id,
-          hostLabel: host.label,
-          reason: "Host configuration changed. Retry the operation.",
-        });
-      const openedAt = DateTime.formatIso(yield* DateTime.now);
-      const session: DeviceSession = {
-        threadId: input.threadId,
-        hostId: host.id,
-        deviceId: device.id,
-        platform: device.platform,
-        openedAt,
-      };
-      yield* lifecycleLock.withPermit(
-        Effect.gen(function* () {
-          if (!(yield* readDeviceSettings).enabled)
-            return yield* new DeviceHostUnavailableError({
-              hostId: host.id,
-              hostLabel: host.label,
-              reason: "Device support was turned off while the device was opening.",
-            });
-          yield* publish((current) => ({
-            ...current,
-            sessions: [
-              ...current.sessions.filter(
-                (existing) =>
-                  !(
-                    existing.threadId === session.threadId &&
-                    existing.hostId === session.hostId &&
-                    existing.deviceId === session.deviceId
-                  ),
-              ),
-              session,
-            ],
-          }));
-        }),
-      );
-      return session;
-    },
-  );
+      }),
+    );
+    return session;
+  }, trackDeviceCall);
 
   const refreshAfterShutdown = (ready: DeviceReadiness) =>
     refresh(ready).pipe(
@@ -1080,75 +1237,75 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     }));
   });
 
-  const close: DeviceService["Service"]["close"] = Effect.fn("DeviceService.close")(
-    function* (input) {
-      // Open publishes under the same lock; an old close must not release a reopened claim.
-      const closing = yield* lifecycleLock.withPermit(
-        Effect.gen(function* () {
-          const { state } = yield* SynchronizedRef.get(stateRef);
-          const closing = state.sessions.filter(
-            (session) =>
-              session.threadId === input.threadId &&
-              (input.hostId === undefined || session.hostId === input.hostId) &&
-              (input.deviceId === undefined || session.deviceId === input.deviceId),
-          );
-          const ending = input.shutdown
-            ? state.sessions.filter((session) =>
-                closing.some(
-                  (closed) =>
-                    closed.hostId === session.hostId && closed.deviceId === session.deviceId,
-                ),
-              )
-            : closing;
-          for (const session of ending) {
-            const host = yield* resolveHost(session.hostId);
-            const ready = yield* host.current;
-            // A lost SSH tunnel does not establish that the remote daemon stopped.
-            if (!ready && (yield* host.summary).kind === "ssh")
+  const close: DeviceService["Service"]["close"] = Effect.fn("DeviceService.close")(function* (
+    input,
+  ) {
+    // Open publishes under the same lock; an old close must not release a reopened claim.
+    const closing = yield* lifecycleLock.withPermit(
+      Effect.gen(function* () {
+        const { state } = yield* SynchronizedRef.get(stateRef);
+        const closing = state.sessions.filter(
+          (session) =>
+            session.threadId === input.threadId &&
+            (input.hostId === undefined || session.hostId === input.hostId) &&
+            (input.deviceId === undefined || session.deviceId === input.deviceId),
+        );
+        const ending = input.shutdown
+          ? state.sessions.filter((session) =>
+              closing.some(
+                (closed) =>
+                  closed.hostId === session.hostId && closed.deviceId === session.deviceId,
+              ),
+            )
+          : closing;
+        for (const session of ending) {
+          const host = yield* resolveHost(session.hostId);
+          const ready = yield* host.current;
+          // A lost SSH tunnel does not establish that the remote daemon stopped.
+          if (!ready && (yield* host.summary).kind === "ssh")
+            return yield* new DeviceHostUnavailableError({
+              hostId: session.hostId,
+              hostLabel: host.label,
+              reason: "Device host is reconnecting. Retry close after it reconnects.",
+            });
+          if (ready?.releaseAgentSession) {
+            const name = yield* agentDeviceSession(
+              session.threadId,
+              session.hostId,
+              session.deviceId,
+            ).pipe(Effect.provideService(Digest.Digest, digest));
+            yield* ready.releaseAgentSession(name, session.deviceId);
+          }
+        }
+        if (input.shutdown) yield* releaseLaunchers(ending);
+        if (input.shutdown) {
+          for (const session of closing) {
+            const ready = yield* currentReadiness(session.hostId);
+            if (!ready)
               return yield* new DeviceHostUnavailableError({
                 hostId: session.hostId,
-                hostLabel: host.label,
-                reason: "Device host is reconnecting. Retry close after it reconnects.",
+                reason: "Device host is not running. Reconnect before retrying close.",
               });
-            if (ready?.releaseAgentSession) {
-              const name = yield* agentDeviceSession(
-                session.threadId,
-                session.hostId,
-                session.deviceId,
-              ).pipe(Effect.provideService(Digest.Digest, digest));
-              yield* ready.releaseAgentSession(name, session.deviceId);
-            }
+            yield* shutdownDevice(ready, session.deviceId, session.platform);
           }
-          if (input.shutdown) yield* releaseLaunchers(ending);
-          if (input.shutdown) {
-            for (const session of closing) {
-              const ready = yield* currentReadiness(session.hostId);
-              if (!ready)
-                return yield* new DeviceHostUnavailableError({
-                  hostId: session.hostId,
-                  reason: "Device host is not running. Reconnect before retrying close.",
-                });
-              yield* shutdownDevice(ready, session.deviceId, session.platform);
-            }
-          }
-          yield* publish((current) => ({
-            ...current,
-            sessions: current.sessions.filter((session) => !ending.includes(session)),
-          }));
-          return closing;
-        }),
+        }
+        yield* publish((current) => ({
+          ...current,
+          sessions: current.sessions.filter((session) => !ending.includes(session)),
+        }));
+        return closing;
+      }),
+    );
+    if (input.shutdown)
+      yield* Effect.forEach(
+        closing,
+        (session) =>
+          currentReadiness(session.hostId).pipe(
+            Effect.flatMap((ready) => (ready ? refreshAfterShutdown(ready) : Effect.void)),
+          ),
+        { discard: true },
       );
-      if (input.shutdown)
-        yield* Effect.forEach(
-          closing,
-          (session) =>
-            currentReadiness(session.hostId).pipe(
-              Effect.flatMap((ready) => (ready ? refreshAfterShutdown(ready) : Effect.void)),
-            ),
-          { discard: true },
-        );
-    },
-  );
+  }, trackDeviceCall);
 
   // Sessions retire before the power-off, while their agent-device sessions can still close the app;
   // agent-device keeps a claim whose app close fails.
@@ -1165,6 +1322,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       yield* shutdownDevice(ready, input.deviceId, input.platform);
       yield* refreshAfterShutdown(ready);
     },
+    trackDeviceCall,
   );
 
   const screenshot: DeviceService["Service"]["screenshot"] = Effect.fn("DeviceService.screenshot")(
@@ -1181,6 +1339,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       }
       return { device, png };
     },
+    trackDeviceCall,
   );
 
   const resolveDevice = Effect.fn("DeviceService.resolveDevice")(function* (
@@ -1196,27 +1355,27 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     return { ready, device };
   });
 
-  const detail: DeviceService["Service"]["detail"] = Effect.fn("DeviceService.detail")(
-    function* (input) {
-      const { ready, device } = yield* resolveDevice(input.hostId, input.deviceId);
-      const read = yield* readDeviceDetail(ready, device.platform, device.id);
-      return {
-        hostId: ready.hostId,
-        deviceId: device.id,
-        settings: read.settings,
-        foregroundApp: read.foregroundApp,
-        readAt: DateTime.formatIso(yield* DateTime.now),
-      };
-    },
-  );
+  const detail: DeviceService["Service"]["detail"] = Effect.fn("DeviceService.detail")(function* (
+    input,
+  ) {
+    const { ready, device } = yield* resolveDevice(input.hostId, input.deviceId);
+    const read = yield* readDeviceDetail(ready, device.platform, device.id);
+    return {
+      hostId: ready.hostId,
+      deviceId: device.id,
+      settings: read.settings,
+      foregroundApp: read.foregroundApp,
+      readAt: DateTime.formatIso(yield* DateTime.now),
+    };
+  }, trackDeviceCall);
 
-  const action: DeviceService["Service"]["action"] = Effect.fn("DeviceService.action")(
-    function* (input) {
-      const { ready, device } = yield* resolveDevice(input.hostId, input.deviceId);
-      yield* runDeviceAction(ready, device.platform, input);
-      return yield* detail({ hostId: ready.hostId, deviceId: device.id });
-    },
-  );
+  const action: DeviceService["Service"]["action"] = Effect.fn("DeviceService.action")(function* (
+    input,
+  ) {
+    const { ready, device } = yield* resolveDevice(input.hostId, input.deviceId);
+    yield* runDeviceAction(ready, device.platform, input);
+    return yield* detail({ hostId: ready.hostId, deviceId: device.id });
+  }, trackDeviceCall);
 
   const sessionsForThread: DeviceService["Service"]["sessionsForThread"] = (threadId) =>
     SynchronizedRef.get(stateRef).pipe(
@@ -1267,7 +1426,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         return true;
       }),
     );
-  });
+  }, trackDeviceCall);
 
   const locate = <T extends { readonly hostId: DeviceHostId }>(
     state: DeviceServiceState,
@@ -1392,60 +1551,64 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         );
       }),
       agentTarget: Effect.fn("DeviceService.agentTarget")(function* (input) {
-        const host = yield* resolveHost(input.hostId);
-        const ready = yield* agentReadinessIfSupported(input.hostId);
-        if (!ready)
-          return yield* new DeviceHostUnavailableError({
-            hostId: host.id,
-            hostLabel: host.label,
-            reason:
-              "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
-          });
-        const { configPath, agentDeviceId, boundSession, installDirectory } =
-          yield* lifecycleLock.withPermit(
-            Effect.gen(function* () {
-              if (hosts.get(host.id) !== host)
-                return yield* new DeviceHostUnavailableError({
-                  hostId: host.id,
-                  hostLabel: host.label,
-                  reason: "Host configuration changed. Retry the operation.",
-                });
-              if (ready.devices.agentEndpoint) {
-                const endpoint = yield* ready.devices.agentEndpoint(input.deviceId);
-                return {
-                  configPath: yield* configureAgent(input.hostId, endpoint, input.deviceId),
-                  agentDeviceId: endpoint.agentDeviceId,
-                  boundSession: endpoint.session,
-                  installDirectory: endpoint.installDirectory,
-                };
-              }
-              if (!ready.agentDevice)
-                return yield* new DeviceHostUnavailableError({
-                  hostId: host.id,
-                  hostLabel: host.label,
-                  reason: "This host has no agent-device daemon.",
-                });
-              return {
-                configPath: yield* configureAgent(input.hostId, ready.agentDevice),
-                agentDeviceId: input.deviceId,
-                boundSession: undefined,
-                installDirectory: undefined,
-              };
-            }),
-          );
-        const ownSession = yield* agentDeviceSession(
-          input.threadId,
-          input.hostId,
-          input.deviceId,
-        ).pipe(Effect.provideService(Digest.Digest, digest));
-        if (boundSession) hostSessionLaunchers.add(ownSession);
-        const session = boundSession ?? ownSession;
-        return {
-          agentDeviceId,
-          session,
-          args: ["--config", configPath, "--session", session],
-          installDirectory,
-        };
+        return yield* trackDeviceCall(
+          Effect.gen(function* () {
+            const host = yield* resolveHost(input.hostId);
+            const ready = yield* agentReadinessIfSupported(input.hostId);
+            if (!ready)
+              return yield* new DeviceHostUnavailableError({
+                hostId: host.id,
+                hostLabel: host.label,
+                reason:
+                  "Agent device access requires enabled device support, agent access, and an available simulator platform on this host.",
+              });
+            const { configPath, agentDeviceId, boundSession, installDirectory } =
+              yield* lifecycleLock.withPermit(
+                Effect.gen(function* () {
+                  if (hosts.get(host.id) !== host)
+                    return yield* new DeviceHostUnavailableError({
+                      hostId: host.id,
+                      hostLabel: host.label,
+                      reason: "Host configuration changed. Retry the operation.",
+                    });
+                  if (ready.devices.agentEndpoint) {
+                    const endpoint = yield* ready.devices.agentEndpoint(input.deviceId);
+                    return {
+                      configPath: yield* configureAgent(input.hostId, endpoint, input.deviceId),
+                      agentDeviceId: endpoint.agentDeviceId,
+                      boundSession: endpoint.session,
+                      installDirectory: endpoint.installDirectory,
+                    };
+                  }
+                  if (!ready.agentDevice)
+                    return yield* new DeviceHostUnavailableError({
+                      hostId: host.id,
+                      hostLabel: host.label,
+                      reason: "This host has no agent-device daemon.",
+                    });
+                  return {
+                    configPath: yield* configureAgent(input.hostId, ready.agentDevice),
+                    agentDeviceId: input.deviceId,
+                    boundSession: undefined,
+                    installDirectory: undefined,
+                  };
+                }),
+              );
+            const ownSession = yield* agentDeviceSession(
+              input.threadId,
+              input.hostId,
+              input.deviceId,
+            ).pipe(Effect.provideService(Digest.Digest, digest));
+            if (boundSession) hostSessionLaunchers.add(ownSession);
+            const session = boundSession ?? ownSession;
+            return {
+              agentDeviceId,
+              session,
+              args: ["--config", configPath, "--session", session],
+              installDirectory,
+            };
+          }),
+        );
       }),
       agentLauncher: Effect.fn("DeviceService.agentLauncher")(function* ({
         targetArgs,
@@ -1480,7 +1643,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         );
       }),
       state: SynchronizedRef.get(stateRef).pipe(Effect.map(({ state }) => state)),
-      subscribe: PubSub.subscribe(statePubSub),
+      subscribe: acquireActivity.pipe(Effect.andThen(PubSub.subscribe(statePubSub))),
       configure,
       list,
       open,
@@ -1498,6 +1661,7 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       sessionsForThread,
       agentClaims,
       releaseIdleClaim,
+      acquireActivity,
     }),
     setHostStatus,
     withLifecycleLock: lifecycleLock.withPermit,

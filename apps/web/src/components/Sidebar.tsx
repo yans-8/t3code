@@ -4824,21 +4824,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             </li>,
                           );
                         }
-                        for (const kind of NEEDS_YOU_KINDS) {
-                          const group = needsYouEntries.filter(({ entry }) => entry.kind === kind);
-                          if (group.length === 0) continue;
-                          items.push(
-                            <li
-                              key={`needs-you-${kind}`}
-                              className="px-2.5 pt-1 text-xs text-sidebar-muted-foreground"
-                            >
-                              {kind === "decision"
-                                ? gt`Needs a decision`
-                                : kind === "review"
-                                  ? gt`Ready to review`
-                                  : gt`No recent progress`}
-                            </li>,
-                          );
+                        const activeNeedsYouGroups = NEEDS_YOU_KINDS.map((kind) => ({
+                          kind,
+                          group: needsYouEntries.filter(({ entry }) => entry.kind === kind),
+                        })).filter(({ group }) => group.length > 0);
+                        for (const { kind, group } of activeNeedsYouGroups) {
+                          if (!(activeNeedsYouGroups.length === 1 && kind === "review")) {
+                            items.push(
+                              <li
+                                key={`needs-you-${kind}`}
+                                className="px-2.5 pt-1 text-xs text-sidebar-muted-foreground"
+                              >
+                                {kind === "decision"
+                                  ? gt`Needs a decision`
+                                  : kind === "review"
+                                    ? gt`Ready to review`
+                                    : gt`No recent progress`}
+                              </li>,
+                            );
+                          }
                           for (const { entry, thread } of group) {
                             items.push(
                               renderThreadRow(

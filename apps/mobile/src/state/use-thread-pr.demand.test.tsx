@@ -65,6 +65,12 @@ vi.mock("./server", async () => {
     serverEnvironment: { configValueAtom: () => config },
   };
 });
+vi.mock("./threads", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentThreadShells: { threadShellsAtom: Atom.make([]) },
+  };
+});
 
 import { ThreadPrDemandProvider } from "./thread-pr-demand";
 import { useThreadPr } from "./use-thread-pr";

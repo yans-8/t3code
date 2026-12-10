@@ -19,6 +19,7 @@ export interface MarkdownIslandOptions {
 const VOID_ELEMENTS = new Set(
   "area base br col embed hr img input link meta source track wbr".split(" "),
 );
+const STREAMING_TAIL_WORDS = 24;
 
 const jsxOptions = (components: Partial<Components>) =>
   ({
@@ -162,17 +163,31 @@ function renderContent(
     const text = element.children
       .map((child) => (child.type === "text" ? child.value : ""))
       .join("");
-    return createElement(
-      element.tagName,
-      props,
-      ...text
-        .split(/(\s+)/)
-        .map((word, index) =>
-          !word || /^\s+$/.test(word)
-            ? word
-            : createElement("span", { key: index, "data-stream-word": "" }, word),
-        ),
-    );
+    const tokens = text.split(/(\s+)/);
+    let tailStartIndex = 0;
+    let wordCount = 0;
+    for (let index = tokens.length - 1; index >= 0; index -= 1) {
+      const token = tokens[index];
+      if (!token || /^\s+$/.test(token)) continue;
+      wordCount += 1;
+      if (wordCount === STREAMING_TAIL_WORDS) {
+        tailStartIndex = index;
+        break;
+      }
+    }
+    const children: ReactNode[] = [];
+    if (tailStartIndex > 0) {
+      children.push(tokens.slice(0, tailStartIndex).join(""));
+    }
+    for (let index = tailStartIndex; index < tokens.length; index += 1) {
+      const token = tokens[index]!;
+      children.push(
+        !token || /^\s+$/.test(token)
+          ? token
+          : createElement("span", { key: index, "data-stream-word": "" }, token),
+      );
+    }
+    return createElement(element.tagName, props, ...children);
   }
   if (plan.ancestors.has(node)) {
     return createElement(

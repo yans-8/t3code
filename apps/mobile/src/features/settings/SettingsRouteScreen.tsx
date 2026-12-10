@@ -296,7 +296,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
         page("SettingsAppearance", "paintbrush", gt`Appearance`),
         ...(!PERSONAL_SHELL ? [page("SettingsThreadRows", "text.alignleft", gt`Thread rows`)] : []),
         page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
-        page("SettingsPersonal", "person.crop.circle", gt`Personal`),
+        page("SettingsPersonal", "house", gt`Personal`),
         ...(!PERSONAL_SHELL
           ? [page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`)]
           : []),

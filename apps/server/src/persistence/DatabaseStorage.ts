@@ -139,8 +139,8 @@ const make = Effect.gen(function* () {
 
   // Even a pass that deletes nothing scans the event store. Persist completion
   // so restarting does not trigger another scan before the six-hour interval.
-  // Versioned: a stamp from before passes purged deleted threads must not delay the first purge.
-  const compactedAtPath = path.join(path.dirname(config.dbPath), "compacted-at-v2");
+  // Versioned: a stamp from before passes compacted archived turn items must not delay the first pass.
+  const compactedAtPath = path.join(path.dirname(config.dbPath), "compacted-at-v3");
   const compact = Effect.gen(function* () {
     let sliceStarted = yield* Clock.monotonicTimeNanos;
     const betweenPages = Effect.gen(function* () {
@@ -151,14 +151,20 @@ const make = Effect.gen(function* () {
       sliceStarted = yield* Clock.monotonicTimeNanos;
     });
     const result = yield* maintenance.pruneEventStore(betweenPages);
+    const archived = yield* maintenance.compactArchivedProjectionStorage({
+      betweenPages,
+      maxItemsPerPass: 200,
+    });
     const completedAt = yield* Clock.currentTimeMillis;
     yield* fs.writeFileString(compactedAtPath, String(completedAt)).pipe(Effect.ignore);
     if (
       result.deletedEventCount > 0 ||
       result.deletedReceiptCount > 0 ||
-      result.purgedRowCount > 0
+      result.purgedRowCount > 0 ||
+      archived.compactedItemCount > 0 ||
+      archived.deletedLegacyEventCount > 0
     ) {
-      yield* Effect.logInfo("Compacted orchestration history", result);
+      yield* Effect.logInfo("Compacted orchestration history", { ...result, ...archived });
     }
   }).pipe(
     Effect.catch((cause) =>

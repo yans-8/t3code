@@ -2,6 +2,7 @@ import { part, plural, useGT } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CopyIcon,
   ExternalLinkIcon,
   MailIcon,
@@ -9,8 +10,9 @@ import {
 } from "lucide-react";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { use, useId, useState, Fragment, type ReactNode } from "react";
+import { use, useId, useState, Fragment, type KeyboardEvent, type ReactNode } from "react";
 import { DirectEmailSendResult, type ScopedThreadRef } from "@t3tools/contracts";
+import { emailBodyParts } from "@t3tools/client-runtime/personal/email-cards";
 import { directEmailEnvelope } from "@t3tools/shared/superhumanReceipt";
 import { mcpAppEnvironment } from "../../state/mcpApps";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -85,17 +87,6 @@ function RevisionText({ previous, current }: { previous: string | undefined; cur
       {change.after}
     </>
   );
-}
-
-function emailBodyParts(body: string) {
-  return body
-    .split(/(<strong>[^<>]+<\/strong>|\*\*[^*\r\n]+\*\*|<br\s*\/?>)/gi)
-    .map((part, index) => {
-      if (index % 2 === 0) return { text: part, bold: false };
-      if (part.startsWith("**")) return { text: part.slice(2, -2), bold: true };
-      if (/^<strong>/i.test(part)) return { text: part.slice(8, -9), bold: true };
-      return { text: "\n", bold: false };
-    });
 }
 
 function EmailBody({ previous, current }: { previous?: string | undefined; current: string }) {
@@ -331,6 +322,21 @@ export function EmailCard({
     );
   };
 
+  const handleEditKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) setEditing(null);
+      return;
+    }
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) saveEdit();
+    }
+  };
+
   const copyLabel = isCopied ? gt`Copied` : gt`Copy email body`;
 
   return (
@@ -338,8 +344,10 @@ export function EmailCard({
       <section
         dir="ltr"
         className={cn(
-          "my-[0.65rem] overflow-hidden rounded-lg text-start leading-snug",
-          detailsVisible ? "border border-border/70 bg-card/70" : "bg-muted/40",
+          "my-[0.65rem] overflow-hidden rounded-xl text-start leading-snug",
+          detailsVisible
+            ? "border border-border/70 bg-card shadow-xs/5 not-dark:bg-clip-padding"
+            : "border border-border/50 bg-muted/40",
         )}
         aria-label={draft.title ?? (draft.subject || gt`Email draft`)}
         data-email-card={key}
@@ -470,7 +478,7 @@ export function EmailCard({
               <EmailBody previous={previous?.body} current={draft.body} />
             </div>
           ) : (
-            <div className="flex flex-col gap-2 px-3 pt-2 pb-2.5">
+            <div className="flex flex-col gap-2 px-3 pt-2 pb-2.5" onKeyDown={handleEditKeyDown}>
               <Input
                 size="sm"
                 aria-label={gt({ context: "email subject field" })`Subject`}
@@ -485,8 +493,14 @@ export function EmailCard({
             </div>
           )}
           {previous && detailsVisible && !editing && !confirmed ? (
-            <details className="mx-3 mb-2 text-xs text-muted-foreground">
-              <summary className="cursor-pointer">{gt`Compare with previous draft`}</summary>
+            <details className="group/compare mx-3 mb-2 text-xs text-muted-foreground">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm py-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                <ChevronRightIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 transition-transform duration-150 group-open/compare:rotate-90"
+                />
+                <span>{gt`Compare with previous draft`}</span>
+              </summary>
               <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
                 <EmailField label={gt({ context: "email recipients field" })`To`}>
                   {previous.to.join(", ")}
@@ -619,7 +633,7 @@ export function EmailCard({
       </section>
       {onSend && pendingAtlas.length >= 2 ? (
         <div
-          className="my-[0.65rem] flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-card/70 px-3 py-2 text-xs text-muted-foreground"
+          className="my-[0.65rem] flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-3 py-2 text-xs text-muted-foreground shadow-xs/5 not-dark:bg-clip-padding"
           data-thread-find-ignore=""
         >
           <span>

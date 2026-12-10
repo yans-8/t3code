@@ -49,7 +49,7 @@ export function AnswerButtonRow(props: {
               "inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full font-medium outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-50",
               props.size === "card" ? "h-7 px-2.5 text-xs" : "h-8 px-3.5 text-sm",
               primary
-                ? "bg-foreground text-background hover:opacity-85"
+                ? "bg-foreground text-background hover:opacity-85 dark:bg-foreground/15 dark:text-foreground dark:ring-1 dark:ring-inset dark:ring-foreground/20 dark:hover:bg-foreground/22 dark:hover:opacity-100"
                 : "bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.11]",
             )}
           >
@@ -58,7 +58,9 @@ export function AnswerButtonRow(props: {
                 aria-hidden
                 className={cn(
                   "shrink-0 text-xs tabular-nums",
-                  primary ? "text-background/60" : "text-muted-foreground",
+                  primary
+                    ? "text-background/60 dark:text-muted-foreground"
+                    : "text-muted-foreground",
                 )}
               >
                 {shortcut}

@@ -39,7 +39,7 @@ export const NAVIGATION_TAB_ICONS = {
   workflows: "point.3.connected.trianglepath.dotted",
   usage: "chart.bar.xaxis",
   needsYou: { ios: "tray", android: "bolt" },
-  session: "square.split.2x1",
+  session: "rectangle.stack",
 } as const satisfies Readonly<Record<NavigationTab, AppSymbolName>>;
 
 export function iosNavigationTabSymbol(tab: NavigationTab): string {

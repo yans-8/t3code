@@ -41,7 +41,7 @@ export function BarMeta({
   readonly children?: React.ReactNode;
 }) {
   return (
-    <span className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-2 text-2xs leading-tight tabular-nums">
+    <span className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-2 text-xs leading-tight tabular-nums">
       <span className="min-w-0">
         {when ? <span className="block text-foreground">{when}</span> : null}
         {countdown ? <span className="block text-muted-foreground">{countdown}</span> : null}

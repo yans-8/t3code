@@ -41,7 +41,13 @@ import { MessageFavoriteButton } from "./MessageFavoriteButton";
 import { formatEmailReceiptTime, SuperhumanReceipts } from "./EmailSendOutcome";
 import { messageFavoritesKey, useIsMessageFavorite } from "./messageFavorites";
 
-export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
+export function AssistantTimelineRow({
+  row,
+  isLatestAssistantRow = false,
+}: {
+  row: Extract<TimelineRow, { kind: "message" }>;
+  isLatestAssistantRow?: boolean;
+}) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   // The timeline holds a streaming message's row while only its text grows.
@@ -99,7 +105,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             lastOfRun={row.showAssistantMeta}
           />
         )}
-        {ctx.threadRef &&
+        {isLatestAssistantRow &&
+        ctx.threadRef &&
         ctx.canOperateThread &&
         !row.message.streaming &&
         row.projectedItem?.item.type === "assistant_message" ? (

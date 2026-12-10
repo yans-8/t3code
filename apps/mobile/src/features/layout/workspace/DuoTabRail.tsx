@@ -1,6 +1,12 @@
 import { useGT, useMessages } from "gt-react-native";
-import { type ComponentRef, useRef, useState } from "react";
-import { type GestureResponderEvent, Pressable, View } from "react-native";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
+import {
+  type GestureResponderEvent,
+  Pressable,
+  Switch,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText } from "../../../components/ui/AppText";
@@ -14,7 +20,7 @@ import { DUO_TAB_RAIL_EDGE_INSET, DUO_TAB_RAIL_WIDTH, duoTabRailBottom } from ".
 import { NAVIGATION_TAB_ICONS, WORKSPACE_TAB_LABELS } from "./navigation-tabs";
 import type { NavigationTab } from "./navigation-tab-order";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
-import { useSettingsQuickMenu } from "./useSettingsQuickMenu";
+import { QUICK_TEXT_SIZES, useSettingsQuickMenu } from "./useSettingsQuickMenu";
 
 const ITEM = 56;
 const PADDING = 4;
@@ -23,7 +29,7 @@ const EDGE_INSET = DUO_TAB_RAIL_EDGE_INSET;
 const SELECTED_ICONS: Partial<Record<RailTab, string>> = {
   threads: "text.bubble.fill",
   needsYou: "tray.fill",
-  session: "square.split.2x1.fill",
+  session: "rectangle.stack.fill",
   settings: "gearshape.fill",
 };
 const LONG_PRESS_MS = 450;
@@ -42,6 +48,7 @@ export function DuoTabRail(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { bottom: safeAreaBottom } = useSafeAreaInsets();
   const bottom = duoTabRailBottom(useNativeLayoutMetrics()?.bottomBarInset, safeAreaBottom);
   const badges = usePersonalTabBadges();
@@ -54,9 +61,24 @@ export function DuoTabRail(props: {
   const [quickOpen, setQuickOpen] = useState(false);
   const dragIndex = useRef(-1);
   const railView = useRef<ComponentRef<typeof View>>(null);
-  const origin = useRef({ x: 0, y: 0 });
+  const origin = useRef({ x: 0, y: 0, measured: false });
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heldOpen = useRef(false);
+
+  const measureOrigin = () => {
+    railView.current?.measureInWindow((x, y) => {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        origin.current = { x, y, measured: true };
+      }
+    });
+  };
+  // Re-measure after fold/unfold, rotation, or tab count changes so hits never drift.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps cached window coordinates aligned after screen geometry changes
+  useEffect(() => {
+    origin.current.measured = false;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the screen geometry values are the trigger: the rail moves in the window without its own layout changing
+    measureOrigin();
+  }, [windowWidth, windowHeight, count, bottom, props.edge]);
 
   const indexAt = (x: number, y: number) => {
     if (x < -12 || x > WIDTH + 12 || y < 0 || y >= height) return -1;
@@ -66,6 +88,13 @@ export function DuoTabRail(props: {
     if (holdTimer.current !== null) clearTimeout(holdTimer.current);
     holdTimer.current = null;
   };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears any pending long-press timer when the rail unmounts
+  useEffect(
+    () => () => {
+      if (holdTimer.current !== null) clearTimeout(holdTimer.current);
+    },
+    [],
+  );
   const enter = (index: number, pressed: boolean) => {
     setPreviewIndex(index);
     clearHold();
@@ -101,9 +130,18 @@ export function DuoTabRail(props: {
   };
 
   // Page coordinates, because a touch's location is relative to whichever icon it started on.
-  const pointAt = (event: GestureResponderEvent) =>
-    indexAt(event.nativeEvent.pageX - origin.current.x, event.nativeEvent.pageY - origin.current.y);
+  // Before measureInWindow settles after a fold/rotation, fall back to the rail's anchored frame.
+  const pointAt = (event: GestureResponderEvent) => {
+    const originX = origin.current.measured
+      ? origin.current.x
+      : props.edge === "left"
+        ? EDGE_INSET
+        : windowWidth - EDGE_INSET - WIDTH;
+    const originY = origin.current.measured ? origin.current.y : windowHeight - bottom - height;
+    return indexAt(event.nativeEvent.pageX - originX, event.nativeEvent.pageY - originY);
+  };
   const track = (event: GestureResponderEvent, pressed: boolean) => {
+    if (pressed) measureOrigin();
     const index = pointAt(event);
     if (!pressed && index === dragIndex.current) return;
     dragIndex.current = index;
@@ -115,12 +153,14 @@ export function DuoTabRail(props: {
   };
 
   const side = props.edge === "left" ? { left: EDGE_INSET } : { right: EDGE_INSET };
+  const popoverWidth = Math.min(300, Math.max(220, windowWidth - (EDGE_INSET + WIDTH + 24)));
   return (
     <>
       {quickOpen ? (
         <Pressable
           accessibilityLabel={gt`Close quick settings`}
           className="absolute inset-0"
+          style={{ backgroundColor: "rgba(0, 0, 0, 0.22)" }}
           onPress={() => setQuickOpen(false)}
         />
       ) : null}
@@ -131,11 +171,7 @@ export function DuoTabRail(props: {
             accessibilityRole="tablist"
             collapsable={false}
             style={{ width: WIDTH, height, paddingVertical: PADDING }}
-            onLayout={() =>
-              railView.current?.measureInWindow((x, y) => {
-                origin.current = { x, y };
-              })
-            }
+            onLayout={measureOrigin}
             // Claims the touch on press-down so the first icon clicks at once, then follows the finger.
             onStartShouldSetResponder={() => true}
             onResponderTerminationRequest={() => false}
@@ -208,7 +244,7 @@ export function DuoTabRail(props: {
             style={{
               bottom: PADDING,
               ...(props.edge === "left" ? { left: WIDTH + 8 } : { right: WIDTH + 8 }),
-              width: 300,
+              width: popoverWidth,
             }}
           >
             <GlassSurface tintColor={null} fallbackClassName="bg-card" className="py-1.5">
@@ -229,11 +265,11 @@ export function DuoTabRail(props: {
               />
               <TextSizeRow />
               <View className="mx-4 my-1 border-b border-border-subtle" />
-              <QuickRow
-                icon="bolt.horizontal.circle"
+              <QuickSwitchRow
+                icon="waveform.badge.mic"
                 label={gt`Keep AirPods mic ready`}
-                checked={quick.warm}
-                onPress={() => quick.select("warm")}
+                value={quick.warm}
+                onToggle={() => quick.select("warm")}
               />
               <QuickRow
                 icon="waveform"
@@ -251,24 +287,17 @@ export function DuoTabRail(props: {
   );
 }
 
-// Body sizes for S, M, L and XL; M is the app default (16 pt).
-const TEXT_SIZES = [
-  { size: 14, label: "S" },
-  { size: 16, label: "M" },
-  { size: 18, label: "L" },
-  { size: 20, label: "XL" },
-] as const;
-
 function TextSizeRow() {
   const gt = useGT();
   const { appearance, setBaseFontSize } = useAppearancePreferences();
   return (
-    <View className="flex-row items-center gap-3 px-4 py-1">
+    <View className="flex-row items-center gap-3 px-4 py-1.5">
       <SymbolView name="textformat.size" size={17} tintColorClassName="accent-foreground" />
       <AppText className="flex-1 text-base text-foreground">{gt`Text size`}</AppText>
-      <View className="flex-row rounded-full bg-subtle p-0.5">
-        {TEXT_SIZES.map((option) => {
+      <View className="flex-row items-center gap-0.5 rounded-full bg-subtle p-0.5">
+        {QUICK_TEXT_SIZES.map((option) => {
           const selected = appearance.baseFontSize === option.size;
+          const fontSize = option.size - 2;
           return (
             <Pressable
               key={option.size}
@@ -276,7 +305,7 @@ function TextSizeRow() {
               accessibilityLabel={gt`Text size` + " " + option.label}
               accessibilityState={{ checked: selected }}
               className={
-                "h-9 min-w-9 items-center justify-center rounded-full px-1.5 active:opacity-60 " +
+                "h-10 min-w-10 items-center justify-center rounded-full px-1.5 active:opacity-60 " +
                 (selected ? "bg-card" : "")
               }
               hitSlop={4}
@@ -287,7 +316,7 @@ function TextSizeRow() {
             >
               <AppText
                 className={selected ? "font-t3-semibold text-foreground" : "text-foreground-muted"}
-                style={{ fontSize: option.size - 2 }}
+                style={{ fontSize, lineHeight: Math.round(fontSize * 1.2) }}
               >
                 {option.label}
               </AppText>
@@ -296,6 +325,37 @@ function TextSizeRow() {
         })}
       </View>
     </View>
+  );
+}
+
+function QuickSwitchRow(props: {
+  readonly icon: string;
+  readonly label: string;
+  readonly value: boolean;
+  readonly onToggle: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={props.label}
+      accessibilityState={{ checked: props.value }}
+      className="min-h-11 flex-row items-center gap-3 px-4 py-1 active:opacity-60"
+      onPress={() => {
+        void Haptics.selectionAsync();
+        props.onToggle();
+      }}
+    >
+      <SymbolView name={props.icon as never} size={17} tintColorClassName="accent-foreground" />
+      <AppText className="flex-1 text-base text-foreground">{props.label}</AppText>
+      <Switch
+        value={props.value}
+        onValueChange={() => {
+          void Haptics.selectionAsync();
+          props.onToggle();
+        }}
+        accessible={false}
+      />
+    </Pressable>
   );
 }
 

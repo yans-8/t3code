@@ -183,6 +183,15 @@ export interface TaskProgress {
   readonly current: string | null;
 }
 
+export {
+  LINK_CARD_BRAND_COLORS,
+  resolvePullRequestFacts,
+  type PullRequestFactChecks,
+  type PullRequestFactReview,
+  type PullRequestFacts,
+  type PullRequestFactState,
+} from "./linkCards.ts";
+
 /** Done of total for the agent's task list; null when the list is empty. */
 export function taskProgress(
   steps: ReadonlyArray<{

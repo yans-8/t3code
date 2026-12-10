@@ -96,6 +96,9 @@ vi.mock("expo-file-system", () => {
 vi.mock("../native/composerAttachmentGallery", () => ({
   getComposerAttachmentGallery: () => ({ pickAttachmentGallery: mocks.pickGallery }),
 }));
+vi.mock("../state/offline-voice-vocabulary", () => ({
+  readOfflineVocabularyHints: async () => [],
+}));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("expo-device", () => ({
   get isDevice() {

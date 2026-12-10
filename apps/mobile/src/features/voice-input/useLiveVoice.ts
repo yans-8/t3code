@@ -14,7 +14,7 @@ import {
   type VoiceLiveStartInput,
 } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -107,14 +107,15 @@ function canReadWithCommand(environmentId: EnvironmentId): boolean {
   );
 }
 
-/** One controller per composer; it reads the composer's current props through `latest`. */
-function createLiveVoiceController(latest: { readonly current: LiveVoiceInput }) {
+/** One controller per composer; it reads the composer's current props through a synced box. */
+function createLiveVoiceController(initialInput: LiveVoiceInput) {
+  let current = initialInput;
   // The thread a session started in: its transcript goes there even if the composer moved on.
   let session: { environmentId: EnvironmentId; threadId: ThreadId | null; key: string } | null =
     null;
-  return new LiveVoiceController({
+  const controller = new LiveVoiceController({
     startSession: async (startInput: VoiceLiveStartInput) => {
-      const { environmentId, threadId, threadKey } = latest.current;
+      const { environmentId, threadId, threadKey } = current;
       session = { environmentId, threadId, key: `live-voice:${threadKey ?? ""}` };
       const result = await runAtomCommand(
         appAtomRegistry,
@@ -151,7 +152,7 @@ function createLiveVoiceController(latest: { readonly current: LiveVoiceInput })
       });
     },
     readReplyAloud: (markdown, onEnd) => {
-      const environmentId = session?.environmentId ?? latest.current.environmentId;
+      const environmentId = session?.environmentId ?? current.environmentId;
       const key = session?.key ?? "live-voice:";
       readAloud({
         key,
@@ -165,14 +166,21 @@ function createLiveVoiceController(latest: { readonly current: LiveVoiceInput })
       });
       return () => void stopReadingFor(key);
     },
-    sendToAgent: (text) => latest.current.sendToAgent(text),
-    readLatestReply: () => latest.current.readLatestReply(),
+    sendToAgent: (text) => current.sendToAgent(text),
+    readLatestReply: () => current.readLatestReply(),
     openConnection: openLiveVoiceConnection,
     acquireAudio: (onLost) => {
       const token = acquireAudioSession("recording", onLost);
       return () => void releaseAudioSession(token).catch(() => {});
     },
   });
+  return {
+    controller,
+    getInput: () => current,
+    setInput: (next: LiveVoiceInput) => {
+      current = next;
+    },
+  };
 }
 
 /**
@@ -183,11 +191,11 @@ function createLiveVoiceController(latest: { readonly current: LiveVoiceInput })
 export function useLiveVoice(input: LiveVoiceInput) {
   const activeThread = useLiveVoiceThread();
   const enabled = input.threadKey !== null && activeThread === input.threadKey;
-  const latest = useRef(input);
-  // oxlint-disable-next-line react/refs -- the controller reads the ref from WebRTC and timer callbacks, never during render.
-  latest.current = input;
-  // oxlint-disable-next-line react/refs -- the controller reads the ref only from callbacks, never during render.
-  const [controller] = useState(() => createLiveVoiceController(latest));
+  const [{ controller, getInput, setInput }] = useState(() => createLiveVoiceController(input));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps WebRTC and timer callbacks pointed at the latest composer props without mutating a ref during render
+  useLayoutEffect(() => {
+    setInput(input);
+  }, [setInput, input]);
   const { state, nowMs } = useSyncExternalStore(
     controller.subscribe,
     controller.getSnapshot,
@@ -198,7 +206,7 @@ export function useLiveVoice(input: LiveVoiceInput) {
   useEffect(() => {
     if (enabled && !controller.isActive()) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const current = latest.current;
+      const current = getInput();
       void controller.start(
         liveVoiceThreadContext(current.threadTitle, current.readLatestReply()?.text ?? null),
       );
@@ -206,16 +214,16 @@ export function useLiveVoice(input: LiveVoiceInput) {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       controller.stop();
     }
-  }, [enabled, controller]);
+  }, [enabled, controller, getInput]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a session that ended itself (idle, length cap, failure, dictation taking the microphone) clears the thread menu's check
   useEffect(() => {
     if (state.phase !== "off" && state.phase !== "failed") return;
-    const threadKey = latest.current.threadKey;
+    const threadKey = getInput().threadKey;
     if (threadKey !== null && liveVoiceThreadKey === threadKey && !controller.isActive()) {
       if (state !== LIVE_VOICE_OFF) setLiveVoiceThread(null);
     }
-  }, [state, controller]);
+  }, [state, controller, getInput]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a failed start or dropped connection is shown once
   useEffect(() => {

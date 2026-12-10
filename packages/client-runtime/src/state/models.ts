@@ -218,6 +218,8 @@ export interface EnvironmentThreadShell {
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
   /** Guest messages waiting for the owner to send or dismiss. */
   readonly pendingGuestMessageCount?: number;
+  /** The server's question and answer labels for a thread awaiting a reply; absent from older servers. */
+  readonly awaitingReplyPreview?: OrchestrationV2ThreadShell["awaitingReplyPreview"];
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: ReadonlyArray<
     NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number]
@@ -394,6 +396,9 @@ export function presentThreadShell(
         : null,
     pendingSubagentRequest,
     pendingGuestMessageCount: thread.pendingGuestMessageCount ?? 0,
+    ...(thread.awaitingReplyPreview === undefined
+      ? {}
+      : { awaitingReplyPreview: thread.awaitingReplyPreview }),
     hasActionableProposedPlan: thread.hasActionableProposedPlan,
     pendingBackgroundTasks: thread.pendingBackgroundTasks ?? [],
     runningSubagentCount:

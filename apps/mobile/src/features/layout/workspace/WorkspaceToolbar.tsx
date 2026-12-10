@@ -319,9 +319,7 @@ export function WorkspaceToolbar(props: {
       {workspace.settingsOpen ? (
         <Toolbar placement="right">
           {searchButton}
-          {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
           {createNativeHeaderMenu(settingsMenu)}
-          {nativeToolbarCompose || headerCompose ? composeButton : null}
           {sidebarWidthButton}
         </Toolbar>
       ) : (

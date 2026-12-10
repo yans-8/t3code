@@ -63,6 +63,10 @@ export const DEFAULT_SIGNAL_EXPORT: SignalExport = {
   exportIntervalMs: 10_000,
 };
 
+/** Default rotated local trace log caps: 5 MiB active + 3 rotated files (<= 20 MiB total). */
+export const DEFAULT_TRACE_MAX_BYTES = 5 * 1024 * 1024;
+export const DEFAULT_TRACE_MAX_FILES = 3;
+
 const FLUSH_BUFFER_THRESHOLD = 256;
 
 export type TraceAttributes = Readonly<Record<string, unknown>>;

@@ -5,6 +5,7 @@ import { AuthOrchestrationReadScope, AuthOrchestrationOperateScope } from "@t3to
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import {
   HttpClient,
@@ -141,6 +142,7 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
   upstreamUrl: string,
   invalidated: Effect.Effect<void>,
   extraHeaders: Readonly<Record<string, string>> = {},
+  acquireActivity?: Effect.Effect<void, never, Scope.Scope>,
 ) {
   const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
   const method = request.method;
@@ -184,7 +186,16 @@ const proxyHttp = Effect.fn("DeviceHubProxy.proxyHttp")(function* (
   const body = headers["content-type"]?.startsWith("multipart/x-mixed-replace")
     ? repeatStillFrame(response.stream)
     : response.stream;
-  return HttpServerResponse.stream(body.pipe(Stream.interruptWhen(invalidated)), {
+  const trackedBody =
+    acquireActivity === undefined
+      ? body.pipe(Stream.interruptWhen(invalidated))
+      : Stream.unwrap(
+          Effect.gen(function* () {
+            yield* acquireActivity;
+            return body.pipe(Stream.interruptWhen(invalidated));
+          }),
+        ).pipe(Stream.scoped);
+  return HttpServerResponse.stream(trackedBody, {
     status: response.status,
     headers,
     ...(headers["content-type"] ? { contentType: headers["content-type"] } : {}),
@@ -253,18 +264,26 @@ const handler = Effect.gen(function* () {
   const upstreamHeaders =
     routed?.headers ??
     (ready.hub.token === undefined ? undefined : { authorization: `Bearer ${ready.hub.token}` });
+  const acquireActivity = Object.hasOwn(devices, "acquireActivity")
+    ? devices.acquireActivity
+    : undefined;
   if (upgrade) {
-    return yield* Effect.raceFirst(
-      proxyWebSocket(
-        request,
-        upstreamUrl.replace(/^http/, "ws"),
-        routed?.protocols,
-        upstreamHeaders,
-      ),
-      invalidated.pipe(Effect.as(HttpServerResponse.empty())),
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        if (acquireActivity) yield* acquireActivity;
+        return yield* Effect.raceFirst(
+          proxyWebSocket(
+            request,
+            upstreamUrl.replace(/^http/, "ws"),
+            routed?.protocols,
+            upstreamHeaders,
+          ),
+          invalidated.pipe(Effect.as(HttpServerResponse.empty())),
+        );
+      }),
     );
   }
-  return yield* proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders);
+  return yield* proxyHttp(request, upstreamUrl, invalidated, upstreamHeaders, acquireActivity);
 });
 
 export const layer = HttpRouter.add("*", `${DeviceService.DEVICE_HUB_ROUTE_PREFIX}/*`, handler);

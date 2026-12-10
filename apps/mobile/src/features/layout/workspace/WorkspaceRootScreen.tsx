@@ -4,7 +4,8 @@ import { SharedSlotTitle } from "./SharedSlotTitle";
 import { WORKSPACE_TAB_LABELS, useEnabledNavigationTabs } from "./navigation-tabs";
 import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
 import { WorkspaceSettingsList } from "../../settings/SettingsRouteScreen";
-import { WorkspaceSectionToolbar, useSectionHeaderCompose } from "./WorkspaceSectionToolbar";
+import { WorkspaceSectionToolbar } from "./WorkspaceSectionToolbar";
+import { createNativeHeaderMenuWithPrimary } from "../../../components/ui/nativeHeaderMenu.ios";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
@@ -57,8 +58,8 @@ import {
   useSystemWorkspaceTabBar,
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
-import { withNativeGlassHeaderItem } from "../native-glass-header-items";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { useSettingsQuickMenu } from "./useSettingsQuickMenu";
 import { PERSONAL_SHELL } from "../../personal/personal-shell";
 import { NeedsYouScreen } from "../../personal/NeedsYouScreen";
 import { SessionRouteScreen } from "../../personal/session/SessionRouteScreen";
@@ -67,6 +68,7 @@ const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
 function WorkspaceRootTitle(props: {
   readonly columnWidth: number;
+  readonly showPersonalLogo: boolean;
   readonly onOpenEnvironments: () => void;
 }) {
   const gt = useGT();
@@ -90,13 +92,13 @@ function WorkspaceRootTitle(props: {
     );
     return (
       <View className="flex-row items-center gap-1" style={{ width: maxWidth }}>
-        <PersonalSettingsLogo />
+        {props.showPersonalLogo ? <PersonalSettingsLogo /> : null}
         {state.selectedTab === "needsYou" ? (
           title
         ) : (
           <WorkspaceConnectionTitle
             brand={title}
-            maxWidth={Math.max(0, maxWidth - 48)}
+            maxWidth={Math.max(0, maxWidth - (props.showPersonalLogo ? 48 : 0))}
             onPress={props.onOpenEnvironments}
           />
         )}
@@ -183,9 +185,15 @@ function WorkspaceRootContent() {
     !workspaceUsesColumns(state.selectedTab) &&
     state.selectedTab === "session";
   const workspaceState = useAtomValueWhileVisible(workspaceStateAtom, needsSectionConnectionTitle);
+  const duoRail = nativeMetrics !== null && nativeMetrics.verticalBarEdge !== "none";
+  const selectTab = useSelectWorkspaceTab();
+  const quickSettings = useSettingsQuickMenu();
+  const headerSettings = PERSONAL_SHELL && !layout.usesSplitView && !systemTabBar && !settingsOpen;
+  const showPersonalLogo = !headerSettings && !duoRail;
   const renderHeaderTitle = () => (
     <WorkspaceRootTitle
       columnWidth={width}
+      showPersonalLogo={showPersonalLogo}
       onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
     />
   );
@@ -225,21 +233,6 @@ function WorkspaceRootContent() {
     ...controls,
     bottomClearance: bottomClearance + (hasDockSearch ? WORKSPACE_PHONE_SEARCH_CLEARANCE : 0),
   };
-  const sectionCompose = useSectionHeaderCompose();
-  // Without a sidebar or a system tab bar (portrait iPad and Duo, iPhone) the personal dock has
-  // no Settings tab, so Settings sits at the top of the screen instead.
-  const selectTab = useSelectWorkspaceTab();
-  const headerSettings = PERSONAL_SHELL && !layout.usesSplitView && !systemTabBar && !settingsOpen;
-  const usageComposeButton =
-    sectionCompose !== null ? (
-      <Toolbar.Button
-        identifier="workspace-compose"
-        accessibilityLabel={sectionCompose.label}
-        icon="square.and.pencil"
-        onPress={sectionCompose.onPress}
-        separateBackground
-      />
-    ) : undefined;
 
   return (
     <WorkspaceTabsContext value={context}>
@@ -253,6 +246,7 @@ function WorkspaceRootContent() {
             enabled.length,
             showSectionConnectionTitle,
             headerSettings,
+            showPersonalLogo,
           ]}
           options={{
             title: settingsOpen
@@ -269,23 +263,11 @@ function WorkspaceRootContent() {
             ...(enabled.length === 0
               ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
               : {}),
-            unstable_headerLeftItems: () =>
-              headerSettings
-                ? [
-                    withNativeGlassHeaderItem({
-                      type: "button" as const,
-                      identifier: "workspace-settings",
-                      label: gt`Settings`,
-                      accessibilityLabel: gt`Settings`,
-                      icon: { type: "sfSymbol" as const, name: "gearshape" },
-                      onPress: () => selectTab("settings"),
-                    }),
-                  ]
-                : [],
             // Beside a detail column the tab bar names the tab and the detail header the page,
-            // so the sidebar keeps the brand. Single-page personal tabs surface connection issues.
+            // so the sidebar keeps the brand. Single-page personal tabs surface connection issues,
+            // while Personal Settings lets the native "Settings" title display cleanly.
             headerTitle:
-              sidebarNavigation ||
+              (sidebarNavigation && !(PERSONAL_SHELL && settingsOpen)) ||
               (!settingsOpen && (PERSONAL_SHELL || workspaceUsesColumns(state.selectedTab)))
                 ? renderHeaderTitle
                 : showSectionConnectionTitle
@@ -293,6 +275,15 @@ function WorkspaceRootContent() {
                   : undefined,
           }}
         />
+        <Toolbar placement="left">
+          {headerSettings
+            ? createNativeHeaderMenuWithPrimary(quickSettings.headerMenu, {
+                onPress: () => selectTab("settings"),
+                identifier: "workspace-settings",
+                label: gt`Settings`,
+              })
+            : null}
+        </Toolbar>
         <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
           {/* Usage draws its own header, and skips its body itself. */}
           {headerOnly && (settingsOpen || state.selectedTab !== "usage") ? null : settingsOpen ? (
@@ -310,10 +301,7 @@ function WorkspaceRootContent() {
           ) : state.selectedTab === "issues" ? (
             <IssuesScreen />
           ) : (
-            <WorkspaceExtraTab
-              tab={state.selectedTab}
-              headerTrailing={state.selectedTab === "usage" ? usageComposeButton : undefined}
-            />
+            <WorkspaceExtraTab tab={state.selectedTab} />
           )}
         </SafeAreaInsetsContext>
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (

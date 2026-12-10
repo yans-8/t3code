@@ -42,8 +42,11 @@ export function ThreadReopenHandoff(props: {
       : []),
   ];
   const previousResult =
-    props.resultDate && handoff.done && handoff.done !== handoff.next ? handoff.done : null;
-  if (!previousResult && waiting.length === 0 && running.length === 0 && handoff.next === null)
+    !props.replyAlreadyInView && props.resultDate && handoff.done && handoff.done !== handoff.next
+      ? handoff.done
+      : null;
+  const nextStep = props.replyAlreadyInView ? null : handoff.next;
+  if (!previousResult && waiting.length === 0 && running.length === 0 && nextStep === null)
     return null;
 
   return (
@@ -59,7 +62,7 @@ export function ThreadReopenHandoff(props: {
               <span className="font-semibold">
                 {gt`Latest reply · ${{ date: props.resultDate }}`}
               </span>
-              {props.replyAlreadyInView ? null : <span>{previousResult}</span>}
+              <span>{previousResult}</span>
               {props.onOpenReply && (
                 <Button
                   size="xs"
@@ -79,12 +82,12 @@ export function ThreadReopenHandoff(props: {
               <span className="min-w-0 break-words">{waiting.join(" · ")}</span>
             </div>
           )}
-          {handoff.next !== null && (
+          {nextStep !== null && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
                 {gt({ context: "next step" })`Next`}
               </span>
-              <span className="min-w-0 break-words">{handoff.next}</span>
+              <span className="min-w-0 break-words">{nextStep}</span>
               {props.onOpenReply ? (
                 <Button size="xs" variant="ghost-muted" onClick={() => props.onOpenReply?.()}>
                   {gt`Open latest reply`}

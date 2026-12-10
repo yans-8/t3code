@@ -10,14 +10,14 @@ export type NativeHeaderScrollEdgeEffects = {
 
 function nativeTopScrollEdgeEffect(
   os: string,
-  _version: number | string,
+  version: number | string,
 ): NativeTopScrollEdgeEffect {
   if (os !== "ios") {
     return "automatic";
   }
 
-  // On iOS 27, soft uses a local overlay rather than sampling edge-to-edge app content.
-  return "automatic";
+  // On iOS 27+, soft uses a local overlay rather than sampling edge-to-edge app content.
+  return Number.parseInt(String(version), 10) >= 27 ? "automatic" : "soft";
 }
 
 export function nativeHeaderScrollEdgeEffects(

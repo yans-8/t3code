@@ -30,6 +30,7 @@ import { voiceTranscriberWithOfflineFallback } from "./voiceTranscriberWithOffli
 import {
   readAvailableAppleInputs,
   takeBuiltInMicRequest,
+  hasAskT3Capture,
   readLiveSpeechLevel,
   readWarmBluetoothReady,
   canPrewarmBluetoothAudio,
@@ -115,6 +116,14 @@ export const voiceInputAtom = Atom.make((get) => {
   let disposed = false;
   const warmAllowed = () => !disposed && warmPreference && warmFocused && appActive;
   let warmMicrophoneOrder: string | undefined;
+  let cachedVocabularyHints: readonly string[] = [];
+  const refreshVocabularyHintsCache = () => {
+    void readOfflineVocabularyHints(registry)
+      .then((hints) => {
+        cachedVocabularyHints = hints;
+      })
+      .catch(() => {});
+  };
   const releaseIdleWarm = async (nativeTakeover = false) => {
     const token = audioToken;
     if (!token || !isWarmAudioSession(token)) return;
@@ -181,26 +190,31 @@ export const voiceInputAtom = Atom.make((get) => {
       );
     },
     requestPermission: () =>
-      // An existing foreground input queue already owns a granted mic permission.
-      readWarmBluetoothReady()
+      // An existing foreground input queue or Ask T3 native capture already owns a granted mic permission.
+      readWarmBluetoothReady() || hasAskT3Capture()
         ? Promise.resolve({ granted: true, canAskAgain: true })
         : permission.requestPermission(),
     configureRecording: async () => {
       stopReading();
+      const askT3BuiltIn = Platform.OS === "ios" && takeBuiltInMicRequest();
+      const adoptingAskT3 = askT3BuiltIn && hasAskT3Capture();
       const current = registry.get(mobilePreferencesAtom);
       const preferences = AsyncResult.isSuccess(current)
         ? current.value
-        : await Effect.runPromise(
-            AtomRegistry.getResult(registry, mobilePreferencesAtom).pipe(
-              Effect.orElseSucceed(() => null),
-            ),
-          );
+        : adoptingAskT3
+          ? null
+          : await Effect.runPromise(
+              AtomRegistry.getResult(registry, mobilePreferencesAtom).pipe(
+                Effect.orElseSucceed(() => null),
+              ),
+            );
       warmPreference = Platform.OS === "ios" && preferences?.warmBluetoothDictation === true;
       // A press during the one-time route open joins that operation rather than opening twice.
-      await warmOpening;
-      if (!(warmAllowed() && readWarmBluetoothReady()))
-        await setWarmBluetoothEnabled(warmAllowed());
-      const askT3BuiltIn = Platform.OS === "ios" && takeBuiltInMicRequest();
+      if (!adoptingAskT3) {
+        await warmOpening;
+        if (!(warmAllowed() && readWarmBluetoothReady()))
+          await setWarmBluetoothEnabled(warmAllowed());
+      }
       const previous = audioToken;
       const reused =
         !askT3BuiltIn &&
@@ -225,7 +239,10 @@ export const voiceInputAtom = Atom.make((get) => {
             builtInIndex !== -1 &&
             (bluetoothIndex === -1 || builtInIndex < bluetoothIndex));
         const allowBluetoothRecording = !builtInBeforeBluetooth;
-        if (!reused) await activateAudioSession(token, { allowBluetoothRecording });
+        // Ask T3's App Intent already activated AVAudioSession on the built-in mic; skip re-activating.
+        if (!reused && !adoptingAskT3) {
+          await activateAudioSession(token, { allowBluetoothRecording });
+        }
         if (Platform.OS === "ios") {
           const inputs = readAvailableAppleInputs();
           let preferredInputUid: string | null = null;
@@ -247,7 +264,10 @@ export const voiceInputAtom = Atom.make((get) => {
             preferredInputUid =
               inputs.find((input) => input.type === "MicrophoneBuiltIn")?.uid ?? null;
           }
-          const hints = await readOfflineVocabularyHints(registry);
+          const hints = adoptingAskT3
+            ? (refreshVocabularyHintsCache(), cachedVocabularyHints)
+            : await readOfflineVocabularyHints(registry);
+          if (!adoptingAskT3) cachedVocabularyHints = hints;
           setLiveSpeechAudioConfig({
             allowBluetoothRecording,
             preferredInputUid,
@@ -387,6 +407,7 @@ export const voiceInputAtom = Atom.make((get) => {
   });
   get.subscribe(mobilePreferencesAtom, (result) => {
     if (!AsyncResult.isSuccess(result)) return;
+    if (Platform.OS === "ios") refreshVocabularyHintsCache();
     const enabled = Platform.OS === "ios" && result.value.warmBluetoothDictation === true;
     const nextOrder = JSON.stringify(result.value.microphones ?? []);
     const orderChanged = warmMicrophoneOrder !== undefined && warmMicrophoneOrder !== nextOrder;

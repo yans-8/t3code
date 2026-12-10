@@ -56,31 +56,31 @@ export function AskT3Pill(props: {
           fallbackClassName="bg-card"
           style={{ borderRadius: ASK_T3_PILL_HEIGHT / 2 }}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={gt`Ask T3`}
-            accessibilityHint={gt`Starts a new thread`}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              props.onNewThread();
-            }}
+          <View
             className="flex-row items-center"
-            style={({ pressed }) => ({
-              height: ASK_T3_PILL_HEIGHT,
-              paddingLeft: 18,
-              paddingRight: 7,
-              gap: 10,
-              opacity: pressed ? 0.7 : 1,
-            })}
+            style={{ height: ASK_T3_PILL_HEIGHT, paddingRight: 7, gap: 6 }}
           >
-            <SymbolView name="plus" size={18} tintColorClassName="accent-foreground-muted" />
-            <Text
-              className="flex-1 text-foreground-tertiary"
-              numberOfLines={1}
-              style={{ fontSize: 16 }}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Ask T3`}
+              accessibilityHint={gt`Starts a new thread`}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                props.onNewThread();
+              }}
+              className="min-w-0 flex-1 flex-row items-center"
+              style={({ pressed }) => ({
+                height: ASK_T3_PILL_HEIGHT,
+                paddingLeft: 18,
+                gap: 10,
+                opacity: pressed ? 0.7 : 1,
+              })}
             >
-              {gt({ context: "placeholder of the floating new-thread pill" })`Ask T3`}
-            </Text>
+              <SymbolView name="plus" size={18} tintColorClassName="accent-foreground-muted" />
+              <Text className="flex-1 text-base text-foreground-tertiary" numberOfLines={1}>
+                {gt({ context: "placeholder of the floating new-thread pill" })`Ask T3`}
+              </Text>
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Ask T3 by voice`}
@@ -105,7 +105,7 @@ export function AskT3Pill(props: {
                 weight="semibold"
               />
             </Pressable>
-          </Pressable>
+          </View>
         </GlassSurface>
       </View>
     </>

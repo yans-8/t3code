@@ -26,6 +26,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -2110,6 +2111,180 @@ describe("Android boot and stream readiness", () => {
         deviceId: avd.id,
         reason: "launch_failed",
       });
+    }),
+  );
+});
+
+describe("DeviceService idle shutdown", () => {
+  const makeIdleFixture = Effect.fn("makeIdleFixture")(function* (
+    idleShutdownTimeout: Duration.Input = Duration.seconds(30),
+  ) {
+    const settings = yield* Ref.make({
+      ...DEFAULT_SERVER_SETTINGS,
+      enableDeviceSupport: true,
+    });
+    let running = false;
+    let startCount = 0;
+    let stopCount = 0;
+    const ready: DeviceHost.DeviceHostReady = {
+      hub: { origin: "http://device.test" },
+      devices: {
+        list: Effect.succeed({
+          devices: [
+            {
+              id: DeviceId.make("sim-1"),
+              name: "iPhone 16",
+              platform: "ios",
+              version: "iOS 18",
+              booted: true,
+              physical: false,
+            },
+          ],
+          detail: undefined,
+        }),
+        boot: (device) => Effect.succeed(device.id),
+        attach: () => Effect.void,
+        shutdown: () => Effect.void,
+        screenshot: () => Effect.succeed(minimalPng),
+      },
+      nodePath: "node",
+      run: () => Effect.succeed({ stdout: "", stderr: "", code: 0 }),
+      helpers: { serveSimAxSettings: null, serveSimCli: null },
+    };
+    const host: DeviceHost.DeviceHost["Service"] = {
+      id: LOCAL_DEVICE_HOST_ID,
+      label: "This Mac",
+      summary: Effect.succeed({
+        id: LOCAL_DEVICE_HOST_ID,
+        kind: "local",
+        label: "This Mac",
+        platforms: [{ platform: "ios", available: true }],
+        hubInstalled: true,
+        agentDeviceInstalled: true,
+      }),
+      platformAvailability: (platform) => Effect.succeed({ platform, available: true }),
+      ensureReady: () =>
+        Effect.sync(() => {
+          if (!running) {
+            running = true;
+            startCount += 1;
+          }
+          return ready;
+        }),
+      ensureAgentReady: () =>
+        Effect.sync(() => {
+          if (!running) {
+            running = true;
+            startCount += 1;
+          }
+          return {
+            ...ready,
+            agentDevice: { baseUrl: "http://agent.test", token: "tok", entryPath: "/agent" },
+          };
+        }),
+      current: Effect.sync(() => (running ? ready : null)),
+      stopAgent: Effect.void,
+      stop: Effect.sync(() => {
+        if (running) {
+          running = false;
+          stopCount += 1;
+        }
+      }),
+    };
+    const service = yield* DeviceService.makeWithHosts(
+      new Map([[host.id, host]]),
+      undefined,
+      () => Effect.succeed("/host.json"),
+      undefined,
+      undefined,
+      { idleShutdownTimeout },
+    ).pipe(
+      Effect.provide(NodeCrypto.layer),
+      Effect.provideService(
+        ServerSettings.ServerSettingsService,
+        ServerSettings.ServerSettingsService.of({
+          updateVoiceVocabulary: () => Effect.die("Unexpected vocabulary update"),
+          updateProviderInstance: () => Effect.die("Unexpected provider mutation"),
+          updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
+          withSettingsSnapshot: (use) => Effect.flatMap(Ref.get(settings), use),
+          start: Effect.void,
+          ready: Effect.void,
+          getSettings: Ref.get(settings),
+          updateSettings: (patch) =>
+            Ref.updateAndGet(settings, (current) => ({
+              ...current,
+              enableDeviceSupport: patch.enableDeviceSupport ?? current.enableDeviceSupport,
+              enableAgentDeviceAccess:
+                patch.enableAgentDeviceAccess ?? current.enableAgentDeviceAccess,
+              deviceOnboardingCompleted:
+                patch.deviceOnboardingCompleted ?? current.deviceOnboardingCompleted,
+            })),
+          streamChanges: Stream.empty,
+          subscribeChanges: Effect.succeed(Stream.empty),
+        }),
+      ),
+    );
+    return {
+      service,
+      counts: () => ({ running, startCount, stopCount }),
+    };
+  });
+
+  it.effect("stops idle hosts after inactivity once sessions close and resets status to idle", () =>
+    Effect.gen(function* () {
+      const { service, counts } = yield* makeIdleFixture(Duration.seconds(30));
+
+      yield* service.open({
+        threadId: ThreadId.make("thread:idle-1"),
+        hostId: LOCAL_DEVICE_HOST_ID,
+        deviceId: DeviceId.make("sim-1"),
+        platform: "ios",
+      });
+      expect(counts()).toEqual({ running: true, startCount: 1, stopCount: 0 });
+
+      // Active session keeps the host alive past the idle timeout.
+      yield* TestClock.adjust(Duration.seconds(60));
+      expect(counts()).toEqual({ running: true, startCount: 1, stopCount: 0 });
+
+      // Closing the last session starts the single idle shutdown timer.
+      yield* service.close({ threadId: ThreadId.make("thread:idle-1") });
+      yield* TestClock.adjust(Duration.seconds(29));
+      expect(counts()).toEqual({ running: true, startCount: 1, stopCount: 0 });
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      expect(counts()).toEqual({ running: false, startCount: 1, stopCount: 1 });
+      const state = yield* service.state;
+      expect(state.hostStatus).toBe("idle");
+      expect(state.hostStatuses[LOCAL_DEVICE_HOST_ID]?.status).toBe("idle");
+    }),
+  );
+
+  it.effect("cancels the pending idle timer on reuse and holds while panel streams are open", () =>
+    Effect.gen(function* () {
+      const { service, counts } = yield* makeIdleFixture(Duration.seconds(30));
+
+      yield* service.list;
+      expect(counts()).toEqual({ running: true, startCount: 1, stopCount: 0 });
+
+      // Activity before expiry cancels the previous timer and starts a fresh window.
+      yield* TestClock.adjust(Duration.seconds(20));
+      yield* service.list;
+      yield* TestClock.adjust(Duration.seconds(20));
+      expect(counts()).toEqual({ running: true, startCount: 1, stopCount: 0 });
+
+      // Opening a panel subscription cancels the idle timer for the stream's lifetime.
+      const panelScope = yield* Scope.make();
+      yield* service.subscribe.pipe(Effect.provideService(Scope.Scope, panelScope));
+      yield* TestClock.adjust(Duration.seconds(60));
+      expect(counts()).toEqual({ running: true, startCount: 1, stopCount: 0 });
+
+      // Closing the panel stream arms the idle timer; host stops after the full timeout.
+      yield* Scope.close(panelScope, Exit.void);
+      yield* TestClock.adjust(Duration.seconds(29));
+      expect(counts()).toEqual({ running: true, startCount: 1, stopCount: 0 });
+
+      yield* TestClock.adjust(Duration.seconds(1));
+      expect(counts()).toEqual({ running: false, startCount: 1, stopCount: 1 });
     }),
   );
 });

@@ -4,20 +4,46 @@ import { Atom } from "effect/reactivity";
 
 import { readDesktopSecondaryBootstraps } from "./desktopLocal";
 
-const DESKTOP_LOCAL_BOOTSTRAP_POLL_MS = 2_000;
+const DESKTOP_LOCAL_BOOTSTRAP_FALLBACK_POLL_MS = 15_000;
 
 /**
- * The bridge exposes no change event, so this re-reads on an interval while
- * anything reads it; failed reads retain the latest successful snapshot, while
- * a successful empty read clears it. The reader returns the same array while
- * nothing changed, so an unchanged poll notifies no one.
+ * Reads local desktop bootstraps once and updates via the push IPC channel when
+ * available. Falls back to a slower visibility-gated poll only when running
+ * against a bridge that lacks `onLocalEnvironmentBootstrapsChanged`.
  */
 const desktopLocalBootstrapsAtom = Atom.make((get) => {
-  const interval = setInterval(
-    () => get.setSelf(readDesktopSecondaryBootstraps()),
-    DESKTOP_LOCAL_BOOTSTRAP_POLL_MS,
-  );
-  get.addFinalizer(() => clearInterval(interval));
+  const refresh = () => get.setSelf(readDesktopSecondaryBootstraps());
+  const subscribePush =
+    typeof window !== "undefined"
+      ? window.desktopBridge?.onLocalEnvironmentBootstrapsChanged
+      : undefined;
+
+  if (subscribePush !== undefined) {
+    const unsubscribe = subscribePush(refresh);
+    get.addFinalizer(unsubscribe);
+  } else {
+    const onVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        refresh();
+      }
+    };
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        return;
+      }
+      refresh();
+    }, DESKTOP_LOCAL_BOOTSTRAP_FALLBACK_POLL_MS);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    get.addFinalizer(() => {
+      clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+    });
+  }
+
   return readDesktopSecondaryBootstraps();
 }).pipe(Atom.withLabel("desktop-local-bootstraps"));
 

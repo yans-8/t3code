@@ -12,6 +12,7 @@ import { useControlTheme } from "../../components/ui/useControlTheme";
 import { useProject, useQuietThreadShell } from "../../state/entities";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { ThreadStatusTile } from "../threads/PersonalThreadRowBody";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { openThreadDetail, stillWorkingAtom } from "./needs-you-state";
 
 /**
@@ -20,6 +21,8 @@ import { openThreadDetail, stillWorkingAtom } from "./needs-you-state";
  */
 export function StillWorkingSection(props: { readonly visible: boolean }) {
   const gt = useGT();
+  const sectionTitleRole = useScaledTextRole("title");
+  const countRole = useScaledTextRole("label");
   const navigation = useNavigation();
   const working = useAtomValueWhileVisible(stillWorkingAtom, props.visible);
   if (working.length === 0) return null;
@@ -34,11 +37,11 @@ export function StillWorkingSection(props: { readonly visible: boolean }) {
         <Text
           accessibilityRole="header"
           className="font-t3-bold text-foreground"
-          style={{ fontSize: 20, lineHeight: 25, letterSpacing: -0.2 }}
+          style={[sectionTitleRole, { letterSpacing: -0.2 }]}
         >
           {gt`Still working`}
         </Text>
-        <Text className="text-foreground-tertiary" style={{ fontSize: 13, lineHeight: 17 }}>
+        <Text className="text-foreground-tertiary" style={countRole}>
           {String(working.length)}
         </Text>
       </View>
@@ -54,6 +57,9 @@ const StillWorkingRow = memo(function StillWorkingRow(props: {
   readonly onPeek: (entry: StillWorkingEntry) => void;
 }) {
   const gt = useGT();
+  const titleRole = useScaledTextRole("body");
+  const timeRole = useScaledTextRole("label");
+  const projectRole = useScaledTextRole("footnote");
   const { colors } = useControlTheme();
   const thread = useQuietThreadShell(props.entry.ref);
   const project = useProject(
@@ -81,22 +87,19 @@ const StillWorkingRow = memo(function StillWorkingRow(props: {
         <View className="flex-row items-baseline gap-2">
           <Text
             className="min-w-0 flex-1 font-t3-bold text-foreground"
-            style={{ fontSize: 16.5, lineHeight: 21 }}
+            style={titleRole}
             numberOfLines={1}
           >
             {displayTitle}
           </Text>
-          <Text
-            className="shrink-0 text-foreground-tertiary"
-            style={{ fontSize: 13, lineHeight: 17 }}
-          >
+          <Text className="shrink-0 text-foreground-tertiary" style={timeRole}>
             <RelativeTime timestamp={new Date(props.entry.sinceMs).toISOString()} />
           </Text>
         </View>
         {projectName ? (
           <Text
             className="text-foreground-muted"
-            style={{ fontSize: 14.5, lineHeight: 19, marginTop: 2 }}
+            style={[projectRole, { marginTop: 2 }]}
             numberOfLines={1}
           >
             {projectName}

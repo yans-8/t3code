@@ -2,6 +2,7 @@ import { Pressable, ScrollView, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { cn } from "../../lib/cn";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 
 export interface AnswerButton {
   readonly key: string;
@@ -23,7 +24,7 @@ export function AnswerButtonRow(props: {
   /** Whether the first button is the filled one; false keeps every button gray. */
   readonly primaryFirst?: boolean;
 }) {
-  const fontSize = props.size === "card" ? 14 : 13.5;
+  const labelRole = useScaledTextRole(props.size === "card" ? "footnote" : "label");
   const primaryFirst = props.primaryFirst ?? true;
   const buttons = props.buttons.map((button, index) => {
     const primary = primaryFirst && index === 0;
@@ -41,13 +42,13 @@ export function AnswerButtonRow(props: {
           primary ? "bg-foreground" : "bg-subtle",
           props.disabled && "opacity-50",
         )}
-        style={{ borderRadius: 16, minHeight: 34 }}
+        style={{ borderRadius: 18, minHeight: 36 }}
         onPress={button.onPress}
       >
         <Text
           numberOfLines={1}
           className={cn("font-t3-medium", primary ? "text-screen" : "text-foreground")}
-          style={{ fontSize, lineHeight: fontSize + 4 }}
+          style={labelRole}
         >
           {button.label}
         </Text>
@@ -59,11 +60,11 @@ export function AnswerButtonRow(props: {
       horizontal
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ alignItems: "center", gap: 8, paddingVertical: 4 }}
+      contentContainerStyle={{ alignItems: "center", gap: 10, paddingVertical: 4 }}
     >
       {buttons}
     </ScrollView>
   ) : (
-    <View className="flex-row flex-wrap gap-2">{buttons}</View>
+    <View className="flex-row flex-wrap gap-2.5">{buttons}</View>
   );
 }

@@ -249,6 +249,10 @@ export const layer = Layer.effect(
       },
     );
 
+    const notifyBootstrapsChanged =
+      desktopWindow.dispatchLocalEnvironmentBootstrapsChanged?.pipe(Effect.ignoreCause) ??
+      Effect.void;
+
     const primary = yield* DesktopBackendManager.makeBackendInstance({
       id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
       // Resolve lazily: startup loads persisted settings after pool initialization.
@@ -269,6 +273,7 @@ export const layer = Layer.effect(
         FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid)).pipe(
           Effect.andThen(reloadStaleMain),
           Effect.andThen(desktopWindow.handleBackendReady(httpBaseUrl)),
+          Effect.andThen(notifyBootstrapsChanged),
           // Only once the main window exists, so the recovery window never closes into nothing.
           Effect.andThen(SubscriptionRef.set(primaryBackendStartup, { _tag: "Ready" })),
           Effect.catch((error) =>
@@ -283,6 +288,7 @@ export const layer = Layer.effect(
       onShutdown: () =>
         FiberHandle.clear(updateMarkerWait).pipe(
           Effect.andThen(desktopWindow.handleBackendNotReady),
+          Effect.andThen(notifyBootstrapsChanged),
         ),
       onPreflightFailed: handlePrimaryPreflightFailure,
       onStateDirOwned: () =>
@@ -334,7 +340,22 @@ export const layer = Layer.effect(
             return Effect.gen(function* () {
               // Provide the child Scope last so the captured pool Scope cannot shadow it and orphan stop/restart finalizers.
               const instanceScope = yield* Scope.fork(layerScope, "sequential");
-              const instance = yield* DesktopBackendManager.makeBackendInstance(spec).pipe(
+              const wrappedSpec: BackendInstanceSpec = {
+                ...spec,
+                onReady: (httpBaseUrl, pid) =>
+                  (spec.onReady?.(httpBaseUrl, pid) ?? Effect.void).pipe(
+                    Effect.ensuring(notifyBootstrapsChanged),
+                  ),
+                onShutdown: () =>
+                  (spec.onShutdown?.() ?? Effect.void).pipe(
+                    Effect.ensuring(notifyBootstrapsChanged),
+                  ),
+                onPreflightFailed: (failure) =>
+                  (spec.onPreflightFailed?.(failure) ?? Effect.succeed(false)).pipe(
+                    Effect.tap(() => notifyBootstrapsChanged),
+                  ),
+              };
+              const instance = yield* DesktopBackendManager.makeBackendInstance(wrappedSpec).pipe(
                 Scope.provide(instanceScope),
                 Effect.provide(factoryContext),
               );
@@ -353,7 +374,7 @@ export const layer = Layer.effect(
         ).pipe(
           Effect.flatMap((result) =>
             result._tag === "Registered"
-              ? Effect.succeed(result.instance)
+              ? notifyBootstrapsChanged.pipe(Effect.as(result.instance))
               : Deferred.await(result.done).pipe(Effect.andThen(register(spec))),
           ),
         ),
@@ -406,7 +427,11 @@ export const layer = Layer.effect(
           undefined,
           next as ReadonlyMap<BackendInstanceId, RegisteredInstance>,
         ] as const);
-      }).pipe(Effect.andThen(Deferred.succeed(done, undefined)), Effect.asVoid);
+      }).pipe(
+        Effect.andThen(notifyBootstrapsChanged),
+        Effect.andThen(Deferred.succeed(done, undefined)),
+        Effect.asVoid,
+      );
       yield* Option.match(action.entry.scope, {
         onNone: () => Effect.void,
         onSome: (scope) => Scope.close(scope, Exit.void).pipe(Effect.ignore),

@@ -51,6 +51,7 @@ import { NeedsYouCard } from "./NeedsYouCard";
 import { useQueueMailApprovals, type FocusedApprovalTarget } from "./focused-approval-target";
 import { useRestartStuckThread } from "./useRestartStuckThread";
 import { PERSONAL_SHELL } from "./personal-shell";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 
 /** Finger-sized, like every control on the phone layout. */
 const TOUCH_TARGET = 44;
@@ -81,11 +82,18 @@ export function NeedsYouList(props: {
   readonly visible?: boolean;
 }) {
   const gt = useGT();
+  const largeTitleRole = useScaledTextRole("display");
+  const cardTitleRole = useScaledTextRole("body");
+  const bodyRole = useScaledTextRole("footnote");
   const navigation = useNavigation();
   const { width: windowWidth } = useWindowDimensions();
   const listVisible = props.visible ?? true;
   const [listed, setListed] = useState(() => props.queue.map((entry) => entry.key));
-  const visible = listed.flatMap((key) => props.queue.find((entry) => entry.key === key) ?? []);
+  const queueByKey = new Map(props.queue.map((entry) => [entry.key, entry]));
+  const visible = listed.flatMap((key) => {
+    const entry = queueByKey.get(key);
+    return entry ? [entry] : [];
+  });
   const hasList = visible.length > 0;
   const fresh = hasList ? props.queue.length - visible.length : 0;
   if (!hasList && props.queue.length > 0) setListed(props.queue.map((entry) => entry.key));
@@ -171,16 +179,12 @@ export function NeedsYouList(props: {
           className="active:opacity-70"
           onPress={() => review(approval)}
         >
-          <Text
-            className="font-t3-bold text-foreground"
-            style={{ fontSize: 16.5, lineHeight: 21 }}
-            numberOfLines={1}
-          >
+          <Text className="font-t3-bold text-foreground" style={cardTitleRole} numberOfLines={1}>
             {approval.threadTitle}
           </Text>
           <Text
             className="text-foreground"
-            style={{ fontSize: 14.5, lineHeight: 21, marginTop: 8, marginBottom: 10 }}
+            style={[bodyRole, { marginTop: 8, marginBottom: 10 }]}
             numberOfLines={3}
           >
             {approval.reviewState === "check"
@@ -328,11 +332,11 @@ export function NeedsYouList(props: {
       <Text
         accessibilityRole="header"
         className="font-t3-bold text-foreground"
-        style={{ fontSize: 34, lineHeight: 41, letterSpacing: -0.6 }}
+        style={[largeTitleRole, { letterSpacing: -0.6 }]}
       >
         {gt`Needs you`}
       </Text>
-      <Text className="text-foreground-muted" style={{ fontSize: 14, lineHeight: 19 }}>
+      <Text className="text-foreground-muted" style={bodyRole}>
         {gt`${{ count: waitingCount }} waiting`}
         {Number.isFinite(oldestWaitMs) ? (
           <>

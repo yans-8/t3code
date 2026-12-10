@@ -73,10 +73,13 @@ import {
   readTranscriptRecords,
 } from "./usageTranscriptReader.ts";
 import {
+  cachedFileEquals,
   decodeScanCache,
   dedupeWithinFile,
   LEGACY_SCAN_CACHE_FILE_NAMES,
+  makeScanCacheDirtyTracker,
   makeScanCacheWriter,
+  pruneMissingScanCacheEntries,
   SCAN_CACHE_FILE_NAME,
   type CachedFile,
   type ScanCache,
@@ -848,6 +851,7 @@ export const make = Effect.gen(function* () {
   });
 
   let scanCacheLoaded = false;
+  const scanCacheDirtyTracker = makeScanCacheDirtyTracker();
   // Share first loads so concurrent readers cannot scan against a still-empty cache.
   const ensureScanCacheLoaded = yield* Effect.cached(
     Effect.gen(function* () {
@@ -883,6 +887,12 @@ export const make = Effect.gen(function* () {
           for (const [key, since] of Object.entries(sources.value.coveredSince ?? {}))
             coveredSince.set(key, since);
         }
+      }
+      if (current && !cacheDirty) {
+        scanCacheDirtyTracker.markPersisted(fileCache, {
+          sources: Object.fromEntries(sourceCache),
+          coveredSince: Object.fromEntries(coveredSince),
+        });
       }
     }),
   );
@@ -1083,31 +1093,36 @@ export const make = Effect.gen(function* () {
     if (cacheDirty) {
       cacheDirty = false;
       const snapshotFileCacheVersion = fileCacheVersion;
-      yield* Effect.sync(() =>
-        writeScanCache(fileCache, {
-          sources: Object.fromEntries(sourceCache),
-          coveredSince: Object.fromEntries(coveredSince),
-        }),
-      ).pipe(
-        Effect.flatMap((contents) => writeCacheFile(scanCachePath, contents)),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            persistedFileCacheVersion = snapshotFileCacheVersion;
-          }),
-        ),
-        Effect.andThen(
-          Effect.suspend(() => {
-            if (supersededFilesRemoved) return Effect.void;
-            supersededFilesRemoved = true;
-            return removeSupersededCacheFiles;
-          }),
-        ),
-        Effect.catchCause(() =>
-          Effect.sync(() => {
-            cacheDirty = true;
-          }),
-        ),
-      );
+      const extra = {
+        sources: Object.fromEntries(sourceCache),
+        coveredSince: Object.fromEntries(coveredSince),
+      };
+      if (!scanCacheDirtyTracker.isDirty(fileCache, extra)) {
+        persistedFileCacheVersion = snapshotFileCacheVersion;
+      } else {
+        const snapshotCache: ScanCache = new Map(fileCache);
+        yield* Effect.sync(() => writeScanCache(snapshotCache, extra)).pipe(
+          Effect.flatMap((contents) => writeCacheFile(scanCachePath, contents)),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              scanCacheDirtyTracker.markPersisted(snapshotCache, extra);
+              persistedFileCacheVersion = snapshotFileCacheVersion;
+            }),
+          ),
+          Effect.andThen(
+            Effect.suspend(() => {
+              if (supersededFilesRemoved) return Effect.void;
+              supersededFilesRemoved = true;
+              return removeSupersededCacheFiles;
+            }),
+          ),
+          Effect.catchCause(() =>
+            Effect.sync(() => {
+              cacheDirty = true;
+            }),
+          ),
+        );
+      }
     }
     if (
       summaryCacheDirty &&
@@ -1421,8 +1436,10 @@ export const make = Effect.gen(function* () {
             records: correctedBatch(update.entry.records),
             tailRecords: correctedBatch(update.entry.tailRecords),
           };
-          setFileCache(path, stored);
-          cacheDirty = true;
+          if (!cachedFileEquals(current, stored)) {
+            setFileCache(path, stored);
+            cacheDirty = true;
+          }
           return { path, records, malformedRecords, cached: stored };
         }
         return { path, records, malformedRecords };
@@ -2226,6 +2243,29 @@ export const make = Effect.gen(function* () {
         Effect.sync(() => {
           if (settings.usageHistoryRetentionDays === currentSettings.usageHistoryRetentionDays) {
             let pruned = 0;
+            for (const { provider, dir, walked, status } of fromMemory ? [] : scannedDirs) {
+              if (walked === undefined || status === "partial" || status === "failed") continue;
+              const within = withinDir(dir);
+              const existingPaths = new Set(walked);
+              const result = pruneMissingScanCacheEntries(fileCache, {
+                existingPaths,
+                predicate: (filePath, entry) => entry.provider === provider && within(filePath),
+                retainRecordsSinceMs: retentionCutoffMs,
+                onDelete: (filePath) => {
+                  if (deleteFileCache(filePath)) {
+                    pruned += 1;
+                    scanFileCacheVersion += 1;
+                  }
+                },
+                onUpdate: (filePath, entry) => {
+                  setFileCache(filePath, entry);
+                  scanFileCacheVersion += 1;
+                },
+              });
+              if (result.prunedPaths.length > 0 || result.compactedPaths.length > 0) {
+                cacheDirty = true;
+              }
+            }
             for (const [filePath, entry] of fileCache) {
               if (entry.mtimeMs < retentionCutoffMs && deleteFileCache(filePath)) {
                 pruned += 1;

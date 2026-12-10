@@ -14,22 +14,45 @@ export interface ClockStore<A> {
 // setTimeout fires immediately for delays beyond a signed 32-bit int.
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-function makeTickStore<A>(read: () => A, periodMs: number): ClockStore<A> {
+// Read through globalThis so packages built without the DOM lib (relay, server) still compile.
+interface VisibilityDocument {
+  readonly visibilityState: string;
+  addEventListener(type: "visibilitychange", listener: () => void): void;
+  removeEventListener(type: "visibilitychange", listener: () => void): void;
+}
+const visibilityDocument = (): VisibilityDocument | undefined =>
+  (globalThis as { readonly document?: VisibilityDocument }).document;
+
+function makeTickStore<A>(
+  read: () => A,
+  periodMs: number,
+  options?: { readonly pauseWhenHidden?: boolean },
+): ClockStore<A> {
+  const pauseWhenHidden = options?.pauseWhenHidden === true;
   let value = read();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let listeningVisibility = false;
   const listeners = new Set<() => void>();
+
+  const isDocumentHidden = () =>
+    pauseWhenHidden && visibilityDocument()?.visibilityState === "hidden";
+
+  const notifyIfChanged = () => {
+    const next = read();
+    if (next !== value) {
+      value = next;
+      for (const listener of listeners) listener();
+    }
+  };
 
   // Each tick lands on a wall-clock boundary so every subscriber updates in
   // the same frame instead of each drifting on its own phase.
   const schedule = () => {
+    if (isDocumentHidden()) return;
     timer = setTimeout(
       () => {
         timer = undefined;
-        const next = read();
-        if (next !== value) {
-          value = next;
-          for (const listener of listeners) listener();
-        }
+        notifyIfChanged();
         // Listeners may unsubscribe (stopping the clock) or resubscribe (arming
         // a fresh timer) while notified; only continue a clock nobody re-armed.
         if (listeners.size > 0 && timer === undefined) schedule();
@@ -38,10 +61,26 @@ function makeTickStore<A>(read: () => A, periodMs: number): ClockStore<A> {
     );
   };
 
+  const handleVisibilityChange = () => {
+    if (listeners.size === 0) return;
+    if (isDocumentHidden()) {
+      clearTimeout(timer);
+      timer = undefined;
+      return;
+    }
+    notifyIfChanged();
+    if (listeners.size > 0 && timer === undefined) schedule();
+  };
+
   return {
     subscribe: (listener) => {
       if (listeners.size === 0) {
         value = read();
+        const doc = visibilityDocument();
+        if (pauseWhenHidden && doc !== undefined && !listeningVisibility) {
+          doc.addEventListener("visibilitychange", handleVisibilityChange);
+          listeningVisibility = true;
+        }
         schedule();
       }
       listeners.add(listener);
@@ -50,6 +89,10 @@ function makeTickStore<A>(read: () => A, periodMs: number): ClockStore<A> {
         if (listeners.size === 0) {
           clearTimeout(timer);
           timer = undefined;
+          if (listeningVisibility) {
+            visibilityDocument()?.removeEventListener("visibilitychange", handleVisibilityChange);
+            listeningVisibility = false;
+          }
         }
       };
     },
@@ -64,6 +107,7 @@ function makeTickStore<A>(read: () => A, periodMs: number): ClockStore<A> {
 export const secondTick: ClockStore<number> = makeTickStore(
   () => Math.floor(Date.now() / 1000) * 1000,
   1000,
+  { pauseWhenHidden: true },
 );
 
 /** ISO timestamp truncated to the minute (`YYYY-MM-DDTHH:mm`). */

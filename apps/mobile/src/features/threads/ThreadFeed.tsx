@@ -443,6 +443,26 @@ const REFLOW_ANCHOR_TTL_MS = 1_000;
 const FEED_PADDING_TOP = 12;
 const VIEWED_IMAGE_GAP = 8;
 const USER_BUBBLE_HORIZONTAL_PADDING = 3.5 * 3.5;
+function AssistantReplyImageStrip(props: {
+  readonly markdown: string;
+  readonly renderMarkdownImage: MarkdownImageRenderer;
+}) {
+  const paths = useMemo(() => replyImagePaths(props.markdown), [props.markdown]);
+  if (paths.length === 0) return null;
+  return (
+    <ReplyImageStrip
+      paths={paths}
+      renderThumbnail={(path) =>
+        props.renderMarkdownImage({
+          href: viewedImageMarkdownSource(path),
+          alt: path.slice(path.lastIndexOf("/") + 1),
+          title: null,
+        })
+      }
+    />
+  );
+}
+
 const PROMPT_ENTERING = FadeInDown.duration(220).reduceMotion(ReduceMotion.System);
 const REPLY_ENTERING = FadeIn.duration(220).reduceMotion(ReduceMotion.System);
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
@@ -3044,15 +3064,9 @@ function renderFeedEntry(
           </MarkdownImageAvailableWidthContext>
         ) : null}
         {PERSONAL_SHELL && !message.streaming ? (
-          <ReplyImageStrip
-            paths={replyImagePaths(renderedText)}
-            renderThumbnail={(path) =>
-              props.renderMarkdownImage({
-                href: viewedImageMarkdownSource(path),
-                alt: path.slice(path.lastIndexOf("/") + 1),
-                title: null,
-              })
-            }
+          <AssistantReplyImageStrip
+            markdown={renderedText}
+            renderMarkdownImage={props.renderMarkdownImage}
           />
         ) : null}
         <MessageAttachmentList

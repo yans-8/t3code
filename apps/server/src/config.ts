@@ -13,6 +13,8 @@ import { sweepStalePendingAttachments } from "./attachmentStore.ts";
 import { markNoCopyOnWrite } from "./noCopyOnWrite.ts";
 import {
   DEFAULT_SIGNAL_EXPORT,
+  DEFAULT_TRACE_MAX_BYTES,
+  DEFAULT_TRACE_MAX_FILES,
   nodeProcessRuntimeAttributes,
   processServiceInstanceId,
   type SignalExport,
@@ -243,8 +245,8 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
     traceMinLevel: "Info",
     traceTimingEnabled: true,
     traceBatchWindowMs: 200,
-    traceMaxBytes: 10 * 1024 * 1024,
-    traceMaxFiles: 10,
+    traceMaxBytes: DEFAULT_TRACE_MAX_BYTES,
+    traceMaxFiles: DEFAULT_TRACE_MAX_FILES,
     otlpTracesUrl: undefined,
     otlpMetricsUrl: undefined,
     otlpLogsUrl: undefined,

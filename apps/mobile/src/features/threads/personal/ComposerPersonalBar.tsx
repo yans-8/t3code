@@ -461,10 +461,7 @@ export function ComposerPersonalBar(props: {
                     if (nativeEvent.event === "dismiss") dismissPrediction();
                   }}
                 >
-                  <View
-                    accessibilityElementsHidden
-                    className="h-11 w-8 items-center justify-center"
-                  >
+                  <View accessibilityElementsHidden className="size-11 items-center justify-center">
                     <SymbolView
                       name="ellipsis"
                       size={14}

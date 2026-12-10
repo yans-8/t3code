@@ -72,6 +72,22 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
   );
 });
 
+it.effect("applies memory and mmap pragmas on database open", () => {
+  const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sqlite-pragmas-"));
+  const dbPath = NodePath.join(tempDir, "state.sqlite");
+
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const cacheSize = yield* sql<{ readonly cache_size: number }>`PRAGMA cache_size;`;
+    const mmapSize = yield* sql<{ readonly mmap_size: number }>`PRAGMA mmap_size;`;
+    assert.strictEqual(cacheSize[0]?.cache_size, -64_000);
+    assert.strictEqual(mmapSize[0]?.mmap_size, 268_435_456);
+  }).pipe(
+    Effect.provide(SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer))),
+    Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
+  );
+});
+
 const ownT3Home = Effect.fn(function* () {
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   // An empty home, so no boot service installed on this machine is read.

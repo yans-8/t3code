@@ -389,26 +389,34 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
         : "",
     [markdown, textLinkRegex],
   );
-  const linkUrls = textLinkKey
-    ? [...new Set([...parsedLinkUrls, ...textLinkKey.split("\n")])]
-    : parsedLinkUrls;
+  const linkUrls = useMemo(
+    () =>
+      textLinkKey ? [...new Set([...parsedLinkUrls, ...textLinkKey.split("\n")])] : parsedLinkUrls,
+    [parsedLinkUrls, textLinkKey],
+  );
   const { linkVariants, linkPillContent } = useEnrichedLinkVariants(linkUrls, props, fileHrefs);
   const linkRecognition = useMemo(() => ({ text: textLinkRegex ?? undefined }), [textLinkRegex]);
   const [activeMenu, setActiveMenu] = useState<{
     url: string;
     menu: NonNullable<ReturnType<NonNullable<typeof props.fileContextMenu>>>;
   } | null>(null);
-  const { fileContextMenu, onFileContextMenuAction } = props;
+  const {
+    fileContextMenu,
+    onFileContextMenuAction,
+    onLinkPress: propOnLinkPress,
+    onImagePress: propOnImagePress,
+    models: propModels,
+  } = props;
   const onLinkPress = (url: string) => {
-    const model = enrichedModelReference(url, props.models);
+    const model = enrichedModelReference(url, propModels);
     if (model) {
       Dialog.alert(model.label, enrichedModelDetails(model));
       return;
     }
-    (fileHrefs.has(url) ? (props.onImagePress ?? props.onLinkPress) : props.onLinkPress)?.(url);
+    (fileHrefs.has(url) ? (propOnImagePress ?? propOnLinkPress) : propOnLinkPress)?.(url);
   };
   const modelContextMenu = (url: string) => {
-    const model = enrichedModelReference(url, props.models);
+    const model = enrichedModelReference(url, propModels);
     return model
       ? {
           title: model.label,
@@ -426,7 +434,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     else onFileContextMenuAction?.(url, actionId);
   };
   const linkContextMenuItems =
-    Platform.OS === "ios" && (fileContextMenu || props.onLinkPress || props.onImagePress)
+    Platform.OS === "ios" && (fileContextMenu || propOnLinkPress || propOnImagePress)
       ? Object.fromEntries(
           linkUrls.map((url) => {
             const menu = modelContextMenu(url) ??

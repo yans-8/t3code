@@ -197,7 +197,7 @@ it("toggles only the selected iPhone chat table and keeps links in both views", 
       Number(container.querySelector('[data-pinned="true"]')?.getAttribute("data-cell-width")),
     ).toBeLessThanOrEqual(328 * 0.3);
     expect(container.querySelector('[data-align="right"]')?.textContent).toBe("Size");
-    const preview = container.querySelector('[data-lines="2"]');
+    const preview = container.querySelector('[data-lines="6"]');
     expect(preview?.textContent).toContain("You already picked IINA");
     expect(container.textContent).not.toContain(explanation);
     act(() => preview?.closest("button")?.click());

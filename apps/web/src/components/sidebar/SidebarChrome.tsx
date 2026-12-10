@@ -272,7 +272,6 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             <SidebarUtilityItem
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
-              showLabel
               onClick={handleUsageClick}
             />
           ) : null}

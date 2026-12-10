@@ -463,7 +463,7 @@ export function WorkspaceNativeTabs(props: {
                       : tab === "needsYou"
                         ? { type: "sfSymbol", name: "tray.fill" }
                         : tab === "session"
-                          ? { type: "sfSymbol", name: "square.split.2x1.fill" }
+                          ? { type: "sfSymbol", name: "rectangle.stack.fill" }
                           : undefined,
                   overrideScrollViewContentInsetAdjustmentBehavior: false,
                 }}

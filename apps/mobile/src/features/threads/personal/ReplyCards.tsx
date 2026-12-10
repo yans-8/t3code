@@ -59,7 +59,7 @@ export function ReplyFilesChangedCard(props: {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Review ${{ count }} changed files`}
-        className="min-h-9 flex-row items-center gap-2 active:opacity-70"
+        className="min-h-11 flex-row items-center gap-2 active:opacity-70"
         onPress={openReview}
       >
         <SymbolView name="doc.text" size={15} tintColorClassName="accent-foreground-muted" />
@@ -79,7 +79,7 @@ export function ReplyFilesChangedCard(props: {
           key={file.path}
           accessibilityRole="button"
           accessibilityLabel={gt`${{ name: file.name }}, ${{ additions: file.additions }} added, ${{ deletions: file.deletions }} removed`}
-          className="min-h-9 flex-row items-center gap-2 border-t border-border/60 active:opacity-70"
+          className="min-h-11 flex-row items-center gap-2 border-t border-border/60 active:opacity-70"
           onPress={openReview}
         >
           <View className="min-w-0 flex-1">
@@ -117,7 +117,7 @@ export function ReplyFilesChangedCard(props: {
       {card.hiddenCount > 0 ? (
         <Pressable
           accessibilityRole="button"
-          className="min-h-8 justify-center border-t border-border/60 active:opacity-70"
+          className="min-h-11 justify-center border-t border-border/60 active:opacity-70"
           onPress={openReview}
         >
           <Text className="text-xs text-foreground-muted">

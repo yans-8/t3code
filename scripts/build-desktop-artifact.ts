@@ -3228,6 +3228,8 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     }),
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
+  // Patches were already applied during staging install; drop them so they are not packed into server.asar.
+  yield* fs.remove(path.join(serverStageDir, "patches"), { recursive: true, force: true });
 
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
@@ -4156,6 +4158,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     }),
     { label: "vp install --prod", verbose: options.verbose },
   );
+  // Patches were already applied during staging install; drop them so they are not packed into app.asar.
+  yield* fs.remove(path.join(stageAppDir, "patches"), { recursive: true, force: true });
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
 

@@ -5,12 +5,15 @@ import {
   needsYouAnswers,
   needsYouQuestionText,
 } from "@t3tools/client-runtime/personal/needs-you";
-import { latestAssistantReplyText } from "@t3tools/client-runtime/personal/quick-replies";
+import {
+  latestAssistantReplyText,
+  quickReplySendText,
+} from "@t3tools/client-runtime/personal/quick-replies";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { newMessageId } from "~/lib/utils";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
@@ -41,8 +44,11 @@ export function NeedsYouCardAnswers(props: {
   const { thread } = props;
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const awaitingReply = isAwaitingReply(thread);
+  // The server sends the question and answers on the shell row, so the card never loads the
+  // thread's transcript. Older servers omit it; then the card reads the reply while on screen.
+  const preview = thread.awaitingReplyPreview;
   const replyText = useAtomValue(
-    props.visible && awaitingReply
+    props.visible && awaitingReply && preview == null
       ? environmentThreadDetails.visibleTurnItemsAtom(ref)
       : NO_ITEMS_ATOM,
     selectReplyText,
@@ -52,8 +58,18 @@ export function NeedsYouCardAnswers(props: {
   const [sent, setSent] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const answers = sent || !awaitingReply ? [] : needsYouAnswers(replyText);
-  const question = awaitingReply && answers.length > 0 ? needsYouQuestionText(replyText) : null;
+  const answers =
+    sent || !awaitingReply
+      ? []
+      : preview != null
+        ? preview.answers.map((label) => ({ label, sendText: quickReplySendText(label) }))
+        : needsYouAnswers(replyText);
+  const question =
+    awaitingReply && answers.length > 0
+      ? preview != null
+        ? preview.question
+        : needsYouQuestionText(replyText)
+      : null;
   const line = question ?? props.fallback;
 
   const send = (text: string) => {
@@ -86,6 +102,9 @@ export function NeedsYouCardAnswers(props: {
     );
   };
 
+  const sendOnShortcut = useEffectEvent((text: string) => {
+    send(text);
+  });
   const answerCount = answers.length;
   const sendTexts = answers.map((answer) => answer.sendText).join("\u0000");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- number keys press a card's buttons while focus is on that card
@@ -100,11 +119,11 @@ export function NeedsYouCardAnswers(props: {
       if (index === null) return;
       event.preventDefault();
       event.stopPropagation();
-      send(texts[index]!);
+      sendOnShortcut(texts[index]!);
     };
     root.addEventListener("keydown", onKeyDown);
     return () => root.removeEventListener("keydown", onKeyDown);
-  });
+  }, [answerCount, rootRef, sendTexts]);
 
   if (line === null && answers.length === 0) return null;
   return (

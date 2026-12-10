@@ -8,7 +8,10 @@ import {
   needsYouQuestionText,
   oneTapStructuredQuestion,
 } from "@t3tools/client-runtime/personal/needs-you";
-import { latestAssistantReplyText } from "@t3tools/client-runtime/personal/quick-replies";
+import {
+  latestAssistantReplyText,
+  quickReplySendText,
+} from "@t3tools/client-runtime/personal/quick-replies";
 import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
@@ -32,6 +35,7 @@ import * as Haptics from "../../lib/appHaptics";
 import { uuidv4 } from "../../lib/uuid";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { AnswerButtonRow, type AnswerButton } from "./AnswerButtonRow";
 
 const NO_ITEMS_ATOM = Atom.make<OrchestrationV2ThreadProjection["visibleTurnItems"]>(
@@ -76,6 +80,9 @@ export function NeedsYouCard(props: {
   readonly onPeek: () => void;
 }) {
   const gt = useGT();
+  const titleRole = useScaledTextRole("body");
+  const timeRole = useScaledTextRole("label");
+  const bodyRole = useScaledTextRole("footnote");
   const { thread, entry } = props;
   const ref = scopeThreadRef(thread.environmentId, thread.id);
   const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
@@ -93,8 +100,10 @@ export function NeedsYouCard(props: {
     entry.heldReason === undefined &&
     !thread.hasPendingApprovals &&
     (thread.hasPendingUserInput || awaitingReply);
+  // The server sends the question and answers on the shell row; older servers omit it.
+  const preview = thread.awaitingReplyPreview;
   const replyText = useAtomValue(
-    readsThread && awaitingReply
+    readsThread && awaitingReply && preview == null
       ? environmentThreadDetails.timelineVisibleTurnItemsAtom(ref)
       : NO_ITEMS_ATOM,
     selectReplyText,
@@ -109,7 +118,11 @@ export function NeedsYouCard(props: {
 
   const question =
     userInput?.questions[0]?.question ??
-    (awaitingReply ? needsYouQuestionText(replyText) : null) ??
+    (awaitingReply
+      ? preview != null
+        ? preview.question
+        : needsYouQuestionText(replyText)
+      : null) ??
     props.reasonText;
 
   const fail = (title: string, error?: unknown) => {
@@ -178,7 +191,10 @@ export function NeedsYouCard(props: {
           onPress: () => answerStructured(option.value ?? option.label),
         }))
       : awaitingReply && userInput === null
-        ? needsYouAnswers(replyText).map((answer) => ({
+        ? (preview != null
+            ? preview.answers.map((label) => ({ label, sendText: quickReplySendText(label) }))
+            : needsYouAnswers(replyText)
+          ).map((answer) => ({
             key: answer.label,
             label: answer.label,
             onPress: () => sendReply(answer.sendText),
@@ -239,21 +255,18 @@ export function NeedsYouCard(props: {
         <View className="flex-row items-baseline gap-2">
           <Text
             className="min-w-0 flex-1 font-t3-bold text-foreground"
-            style={{ fontSize: 16.5, lineHeight: 21 }}
+            style={titleRole}
             numberOfLines={1}
           >
             <ThreadTitleMark mark={mark} /> {displayTitle}
           </Text>
-          <Text
-            className="shrink-0 text-foreground-tertiary"
-            style={{ fontSize: 13, lineHeight: 17 }}
-          >
+          <Text className="shrink-0 text-foreground-tertiary" style={timeRole}>
             <RelativeTime timestamp={new Date(entry.sinceMs).toISOString()} />
           </Text>
         </View>
         <Text
           className={props.stuck !== null ? "text-danger-foreground" : "text-foreground"}
-          style={{ fontSize: 14.5, lineHeight: 21, marginTop: 8, marginBottom: 10 }}
+          style={[bodyRole, { marginTop: 8, marginBottom: 10 }]}
           numberOfLines={3}
         >
           {question}

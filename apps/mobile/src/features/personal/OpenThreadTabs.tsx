@@ -44,7 +44,7 @@ const TAB_HEIGHT = 30;
 const TAB_GAP = 6;
 const STRIP_PADDING = 12;
 const MAX_TAB_WIDTH = 200;
-const CLOSE_WIDTH = 26;
+const CLOSE_WIDTH = 32;
 // The strip's opaque mask already hides scrolled text, so UIKit's edge effect would only add a rule.
 const MASKED_SCROLL_EDGE_EFFECTS = {
   top: "hidden",
@@ -226,7 +226,13 @@ function OpenThreadTabStrip(props: { readonly activeKey: string; readonly divide
     }
   };
 
+  const [contentWidth, setContentWidth] = useState(0);
+  const scrollable = stripWidth > 0 && contentWidth > stripWidth + 1;
+
   const pan = usePanGesture({
+    // Only claim horizontal swipes for neighbor-tab switching when the strip fits without scrolling,
+    // so horizontal tab scrolling never fights neighbor-tab swipes.
+    enabled: !scrollable,
     activeOffsetX: [-20, 20],
     failOffsetY: [-12, 12],
     onDeactivate: (event) => {
@@ -249,8 +255,10 @@ function OpenThreadTabStrip(props: { readonly activeKey: string; readonly divide
         <ScrollView
           ref={scrollRef}
           horizontal
+          scrollEnabled={scrollable}
           showsHorizontalScrollIndicator={false}
           onLayout={(event) => setStripWidth(event.nativeEvent.layout.width)}
+          onContentSizeChange={(width) => setContentWidth(width)}
           contentContainerStyle={{
             alignItems: "center",
             gap: TAB_GAP,

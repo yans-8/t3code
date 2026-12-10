@@ -9,6 +9,7 @@ import {
   registerWarmBluetoothController,
   getLiveSpeechAudioConfig,
   registerAvailableAppleInputsReader,
+  registerAskT3CaptureChecker,
   registerAskT3CaptureDropper,
   registerLiveSpeechLevelReader,
   type AppleAudioInput,
@@ -46,6 +47,7 @@ interface AppleSpeechModule {
   setWarmBluetoothEnabled?: (enabled: boolean) => Promise<void>;
   stopWarmBluetoothAudio?: () => Promise<void>;
   getAvailableAudioInputs?: () => ReadonlyArray<AppleAudioInput>;
+  hasAskT3Capture?: () => boolean;
   dropAskT3Capture?: () => Promise<void>;
   beginAppleLiveAudio?: (
     id: number,
@@ -90,6 +92,17 @@ if (
 
 if (native?.dropAskT3Capture) {
   registerAskT3CaptureDropper(native.dropAskT3Capture.bind(native));
+}
+
+if (native?.hasAskT3Capture) {
+  const checkAskT3 = native.hasAskT3Capture.bind(native);
+  registerAskT3CaptureChecker(() => {
+    try {
+      return checkAskT3();
+    } catch {
+      return false;
+    }
+  });
 }
 
 if (native?.getLiveSpeechLevel) {

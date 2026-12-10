@@ -26,6 +26,14 @@ import { toastManager } from "../ui/toast";
 
 const SHOWN_MESSAGES = 3;
 
+function safeUrlHostname(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
 function SourceIcon({ source }: { readonly source: string }) {
   const className = "size-3.5 shrink-0 text-secondary-label";
   switch (source) {
@@ -97,7 +105,7 @@ function LinkPreviewCard({
         : source === "linkedin"
           ? "LinkedIn"
           : ((entry.status === "ready" ? entry.preview.siteName : undefined) ??
-            new URL(entry.url).hostname);
+            safeUrlHostname(entry.url));
   const openLink = () => {
     void ensureLocalApi()
       .shell.openExternal(entry.url)
@@ -146,6 +154,9 @@ function LinkPreviewCard({
           alt=""
           width={48}
           height={48}
+          decoding="async"
+          loading="lazy"
+          referrerPolicy="no-referrer"
           className="size-12 shrink-0 self-center rounded-md object-cover"
           onError={(event) => {
             event.currentTarget.hidden = true;
@@ -167,15 +178,20 @@ function LinkPreviewCard({
         }
       />
       {onDismiss ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          onClick={onDismiss}
-          aria-label={gt`Remove link preview`}
-        >
-          <XIcon />
-        </Button>
+        <SharedTooltipTrigger
+          label={gt`Remove link preview`}
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={onDismiss}
+              aria-label={gt`Remove link preview`}
+            >
+              <XIcon />
+            </Button>
+          }
+        />
       ) : null}
     </div>
   );

@@ -35,6 +35,8 @@ import {
 } from "./modelSwitch.ts";
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2AppThreadLineage,
+  OrchestrationV2AwaitingReplyPreview,
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointScope,
   OrchestrationV2ExecutionNode,
@@ -65,6 +67,7 @@ import type {
 import {
   IDLE_COMPACTION_TEXT,
   idleCompactionOf,
+  isListedThreadLineage,
   isProviderNativeSubagentThread,
   isQueuedProviderThreadPlaceholder,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
@@ -118,6 +121,7 @@ import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
+import { extractAwaitingReplyPreview } from "./awaitingReplyPreview.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
   DEFERRED_COMMAND_MESSAGE_CONDITION,
@@ -2032,6 +2036,82 @@ const waitsOnUser = (
 const linkCardStillAsks = (item: OrchestrationV2TurnItem, movedOnAt: DateTime.Utc | null) =>
   movedOnAt === null || !DateTime.isGreaterThan(movedOnAt, item.startedAt ?? item.updatedAt);
 
+const isThreadAwaitingReplyForShell = (input: {
+  readonly archivedAt: DateTime.Utc | null;
+  readonly deletedAt: DateTime.Utc | null;
+  readonly settledOverride: OrchestrationV2ThreadShell["settledOverride"];
+  readonly settledAt: DateTime.Utc | null;
+  readonly lineage: OrchestrationV2AppThreadLineage;
+  readonly latestRunId: RunId | null;
+  readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
+  readonly latestRunCompletedAt: DateTime.Utc | null;
+  readonly activeRunId: RunId | null;
+  readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly pendingBackgroundTasks: ReadonlyArray<unknown>;
+  readonly latestUserMessageAt: DateTime.Utc | null;
+}): boolean => {
+  if (input.archivedAt !== null || input.deletedAt !== null) return false;
+  if (!isListedThreadLineage(input.lineage)) return false;
+  if (input.settledOverride === "settled") return false;
+  if (input.settledOverride !== "active" && input.settledAt !== null) return false;
+  if (input.latestRunId === null || input.latestRunStatus !== "completed") return false;
+  if (input.activeRunId === input.latestRunId) return false;
+  if (input.pendingRuntimeRequest !== null) return false;
+  if (input.pendingBackgroundTasks.length > 0) return false;
+  if (
+    input.latestUserMessageAt !== null &&
+    input.latestRunCompletedAt !== null &&
+    DateTime.toEpochMillis(input.latestUserMessageAt) >
+      DateTime.toEpochMillis(input.latestRunCompletedAt)
+  ) {
+    return false;
+  }
+  return true;
+};
+
+const latestFinalAssistantReplyTextFromItems = (
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+): string | null => {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (
+      item === undefined ||
+      item.type !== "assistant_message" ||
+      item.phase === "commentary" ||
+      item.delivery !== undefined
+    ) {
+      continue;
+    }
+    return item.text;
+  }
+  return null;
+};
+
+const candidateAwaitingReplyThreadIds = (
+  rows: ReadonlyArray<ShellThreadRow>,
+  targetThreadIds?: ReadonlySet<ThreadId>,
+): ReadonlyArray<ThreadId> => {
+  const candidates: Array<ThreadId> = [];
+  for (const row of rows) {
+    const threadId = ThreadId.make(row.thread_id);
+    if (targetThreadIds !== undefined && !targetThreadIds.has(threadId)) continue;
+    if (row.latest_run_status !== "completed" || row.latest_run_id === null) continue;
+    if (row.active_run_id === row.latest_run_id) continue;
+    if (row.pending_request_payload_json !== null) continue;
+    if (row.pending_secret_request_payload_json !== null) continue;
+    if (
+      row.latest_user_message_at !== null &&
+      row.latest_run_completed_at !== null &&
+      DateTime.toEpochMillis(DateTime.makeUnsafe(row.latest_user_message_at)) >
+        DateTime.toEpochMillis(DateTime.makeUnsafe(row.latest_run_completed_at))
+    ) {
+      continue;
+    }
+    candidates.push(threadId);
+  }
+  return candidates;
+};
+
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
 ): OrchestrationV2ThreadShell {
@@ -2206,6 +2286,28 @@ export function threadShellFromProjection(
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
+    awaitingReplyPreview: isThreadAwaitingReplyForShell({
+      archivedAt: projection.thread.archivedAt,
+      deletedAt: projection.thread.deletedAt,
+      settledOverride: projection.thread.settledOverride,
+      settledAt: projection.thread.settledAt,
+      lineage: projection.thread.lineage,
+      latestRunId: latestRun?.id ?? null,
+      latestRunStatus: latestRun?.status ?? "idle",
+      latestRunCompletedAt: latestRun?.completedAt ?? null,
+      activeRunId: activeRun?.id ?? null,
+      pendingRuntimeRequest,
+      pendingBackgroundTasks,
+      latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
+    })
+      ? extractAwaitingReplyPreview(
+          latestFinalAssistantReplyTextFromItems(
+            projection.visibleTurnItems.length > 0
+              ? projection.visibleTurnItems.map((entry) => entry.item)
+              : projection.turnItems,
+          ),
+        )
+      : null,
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
     hasActionableProposedPlan: projection.plans.some(
@@ -2347,6 +2449,7 @@ type ShellThreadState = {
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly awaitingReplyPreview: OrchestrationV2AwaitingReplyPreview | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -2537,6 +2640,7 @@ function shellFromState(input: {
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
+    awaitingReplyPreview: input.state.awaitingReplyPreview,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
@@ -11247,6 +11351,35 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
       );
 
+    const selectShellLatestAssistantReplyTexts = (threadIds: ReadonlyArray<ThreadId>) =>
+      sql<{ readonly thread_id: string; readonly text: string | null }>`
+        SELECT
+          t.thread_id,
+          (
+            SELECT json_extract(item.payload_json, '$.text')
+            FROM orchestration_v2_projection_turn_items AS item
+              INDEXED BY orchestration_v2_projection_turn_items_thread_ordinal_idx
+            WHERE item.thread_id = t.thread_id
+              AND item.type = 'assistant_message'
+              AND json_extract(item.payload_json, '$.phase') IS NOT 'commentary'
+              AND json_extract(item.payload_json, '$.delivery') IS NULL
+            ORDER BY item.ordinal DESC, item.turn_item_id DESC
+            LIMIT 1
+          ) AS text
+        FROM orchestration_v2_projection_threads AS t
+        WHERE t.thread_id IN ${sql.in(threadIds)}
+          AND t.archived_at IS NULL
+          AND t.deleted_at IS NULL
+          AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
+          AND (
+            json_extract(t.payload_json, '$.settledOverride') = 'active'
+            OR json_extract(t.payload_json, '$.settledAt') IS NULL
+          )
+          AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+          AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
+          AND json_extract(t.payload_json, '$.lineage.workflowStep') IS NOT 1
+      `;
+
     const shellThreadStateFromRow =
       /* Runs once per shell row; the enclosing snapshot or thread read owns the span. */
       Effect.fnUntraced(function* (input: {
@@ -11265,6 +11398,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ThreadId,
           ReadonlyArray<ShellPendingTurnItem>
         >;
+        readonly latestAssistantReplyTextByThreadId?: ReadonlyMap<ThreadId, string | null>;
       }) {
         const {
           row,
@@ -11273,6 +11407,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           shellItemCountsByThreadId,
           providerThreadsByThreadId,
           pendingTurnItemsByThreadId,
+          latestAssistantReplyTextByThreadId,
         } = input;
         const thread = yield* decodeThreadPayload(row.payload_json);
         const latestUserAuthoredMessageAt =
@@ -11430,6 +11565,29 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           ),
           pendingRuntimeRequest,
+          awaitingReplyPreview:
+            latestAssistantReplyTextByThreadId !== undefined &&
+            isThreadAwaitingReplyForShell({
+              archivedAt: thread.archivedAt,
+              deletedAt: thread.deletedAt,
+              settledOverride: thread.settledOverride,
+              settledAt: thread.settledAt,
+              lineage: thread.lineage,
+              latestRunId,
+              latestRunStatus,
+              latestRunCompletedAt,
+              activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
+              pendingRuntimeRequest,
+              pendingBackgroundTasks,
+              latestUserMessageAt:
+                row.latest_user_message_at === null
+                  ? null
+                  : DateTime.makeUnsafe(row.latest_user_message_at),
+            })
+              ? extractAwaitingReplyPreview(
+                  latestAssistantReplyTextByThreadId.get(thread.id) ?? null,
+                )
+              : null,
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null
@@ -11493,6 +11651,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const threadRows = [...rowsByThreadId.values()];
       const threadIds = [...rowsByThreadId.keys()];
       const forkSourceIds = shellForkSourceIds(threadRows);
+      const awaitingReplyCandidateIds = candidateAwaitingReplyThreadIds(
+        threadRows,
+        targetThreadIds,
+      );
       const readForThreadIds = <A>(
         read: (ids: ReadonlyArray<ThreadId>) => Effect.Effect<ReadonlyArray<A>, unknown>,
         ids: ReadonlyArray<ThreadId> = threadIds,
@@ -11504,6 +11666,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         sequenceRows,
         providerThreadRows,
         pendingTurnItemRows,
+        awaitingAssistantReplyRows,
       ] = yield* Effect.all([
         readForThreadIds(selectShellRunRows, forkSourceIds),
         readForThreadIds(selectShellRunItemCounts, forkSourceIds),
@@ -11525,6 +11688,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ),
           ),
         ),
+        readForThreadIds(selectShellLatestAssistantReplyTexts, awaitingReplyCandidateIds),
       ]);
       return {
         targetThreadIds,
@@ -11535,6 +11699,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         sequenceRows,
         providerThreadRows,
         pendingTurnItemRows,
+        awaitingAssistantReplyRows,
       };
     });
 
@@ -11547,6 +11712,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sequenceRows,
       providerThreadRows,
       pendingTurnItemRows,
+      awaitingAssistantReplyRows,
     }: Effect.Success<ReturnType<typeof readShellSnapshotRows>>) {
       const { runsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
         runRows,
@@ -11555,6 +11721,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const shellItemCountsByThreadId = shellItemCountMap(shellItemCountRows);
       const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
         yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+      const latestAssistantReplyTextByThreadId = new Map<ThreadId, string | null>(
+        awaitingAssistantReplyRows.map((entry) => [ThreadId.make(entry.thread_id), entry.text]),
+      );
       const states = yield* Effect.forEach(threadRows, (row) =>
         shellThreadStateFromRow({
           row,
@@ -11563,6 +11732,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           shellItemCountsByThreadId,
           providerThreadsByThreadId,
           pendingTurnItemsByThreadId,
+          latestAssistantReplyTextByThreadId,
         }),
       );
       const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
@@ -12121,12 +12291,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
             const threadIds = [...rowsByThreadId.keys()];
             const forkSourceIds = shellForkSourceIds([...rowsByThreadId.values()]);
+            const awaitingReplyCandidateIds = candidateAwaitingReplyThreadIds([
+              rowsByThreadId.get(threadId)!,
+            ]);
             const [
               runRows,
               itemCountRows,
               shellItemCountRows,
               providerThreadRows,
               pendingTurnItemRows,
+              awaitingAssistantReplyRows,
             ] = yield* Effect.all([
               forkSourceIds.length === 0
                 ? Effect.succeed([] as ReadonlyArray<ShellRunRow>)
@@ -12144,6 +12318,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     : [],
                 ),
               ),
+              awaitingReplyCandidateIds.length === 0
+                ? Effect.succeed(
+                    [] as ReadonlyArray<{
+                      readonly thread_id: string;
+                      readonly text: string | null;
+                    }>,
+                  )
+                : selectShellLatestAssistantReplyTexts(awaitingReplyCandidateIds),
             ]);
             const { runsByThreadId, itemCountsByThreadId } = runMapsByThreadId({
               runRows,
@@ -12152,6 +12334,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             const shellItemCountsByThreadId = shellItemCountMap(shellItemCountRows);
             const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
               yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+            const latestAssistantReplyTextByThreadId = new Map<ThreadId, string | null>(
+              awaitingAssistantReplyRows.map((entry) => [
+                ThreadId.make(entry.thread_id),
+                entry.text,
+              ]),
+            );
 
             const states = yield* Effect.forEach([...rowsByThreadId.values()], (row) =>
               shellThreadStateFromRow({
@@ -12161,6 +12349,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 shellItemCountsByThreadId,
                 providerThreadsByThreadId,
                 pendingTurnItemsByThreadId,
+                latestAssistantReplyTextByThreadId,
               }),
             );
             const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));

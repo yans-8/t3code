@@ -1,4 +1,5 @@
 import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
 import { ThreadTitleIcon } from "./threadTitleIcon";
 
@@ -45,14 +46,15 @@ export function ThreadStatusTile(props: {
       <ThreadTitleIcon title={props.title} />
       {state === "running" || state === "waiting" ? (
         <svg
+          ref={observeVisibleAnimation}
           data-thread-tile-ring
           viewBox="0 0 20 20"
           className={cn(
             "pointer-events-none absolute inset-0 size-5",
             // Waiting turns like Working, gray and slower, so it reads as calmer (Yan, 2026-12-09).
             state === "running"
-              ? "text-info motion-safe:animate-spin"
-              : "text-muted-foreground/70 motion-safe:animate-spin-slow",
+              ? "text-info motion-safe:visible-animate-spin"
+              : "text-muted-foreground/70 motion-safe:visible-animate-spin-slow",
           )}
         >
           <circle

@@ -60,9 +60,13 @@ export function QuickCaptureSurface({
       if (!event.repeat && ready) onSubmit();
       return;
     }
-    if (event.key === "Escape" && !dictating) {
+    if (event.key === "Escape") {
       event.preventDefault();
-      if (!locked || retryOpen) onClose();
+      if (dictating) {
+        speech?.cancel();
+      } else if (!locked || retryOpen) {
+        onClose();
+      }
     }
   };
   const placeholder =
@@ -131,7 +135,7 @@ export function QuickCaptureSurface({
             ref={previewRef}
             role="status"
             aria-live="off"
-            className="absolute inset-x-0 top-3 bottom-3 overflow-y-auto whitespace-pre-wrap break-words text-base leading-relaxed"
+            className="pointer-events-none absolute inset-x-0 top-3 bottom-3 overflow-y-auto whitespace-pre-wrap break-words text-base leading-relaxed"
           >
             {text && <span>{text} </span>}
             <span>{preview?.committed}</span>
@@ -181,7 +185,7 @@ export function QuickCaptureSurface({
             <ArrowUpIcon aria-hidden className="size-4" />
             {submitLabel ?? gt`Send`}
             <span aria-hidden className="rounded border border-current/25 px-1 text-xs opacity-80">
-              {mac ? "⌘↵" : "Ctrl↵"}
+              {voice ? (mac ? "⌘↵" : "Ctrl↵") : "↵"}
             </span>
           </Button>
         </div>

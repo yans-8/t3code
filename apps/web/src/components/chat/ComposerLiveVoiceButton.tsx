@@ -5,6 +5,7 @@ import type { PointerEvent } from "react";
 import type { LiveCaption } from "@t3tools/client-runtime/personal/live-voice-transcript";
 
 import { formatLiveVoiceCost, type LiveVoiceStatus } from "../../speech/liveVoice";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -84,12 +85,17 @@ export function ComposerLiveVoiceButton(props: {
       data-live-voice-status={props.status}
     >
       <span
+        ref={
+          props.status === "speaking" || props.status === "agent-working"
+            ? observeVisibleAnimation
+            : undefined
+        }
         aria-hidden
         className={
           props.status === "speaking"
-            ? "size-2 shrink-0 animate-pulse rounded-full bg-success"
+            ? "size-2 shrink-0 motion-safe:visible-animate-pulse rounded-full bg-success"
             : props.status === "agent-working"
-              ? "size-2 shrink-0 animate-pulse rounded-full bg-warning"
+              ? "size-2 shrink-0 motion-safe:visible-animate-pulse rounded-full bg-warning"
               : props.status === "listening"
                 ? "size-2 shrink-0 rounded-full bg-info"
                 : props.status === "standby"

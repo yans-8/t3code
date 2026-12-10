@@ -9,7 +9,9 @@ import UIKit
 public class T3VoiceTranscriptionModule: Module {
   @MainActor private var activeCapture: AnyObject?
   @MainActor private var preparedSpeech: AnyObject?
+  @MainActor private var lastPreparedLocale: String?
   @MainActor private var warmQueue: AnyObject?
+  @MainActor private var warmIdleTimer: Task<Void, Never>?
   @MainActor private var warmEnabled = false
   @MainActor private var captureHapticsBefore: Bool?
   @MainActor private var warmObservers: [NSObjectProtocol] = []
@@ -18,11 +20,13 @@ public class T3VoiceTranscriptionModule: Module {
   private let warmReady = OSAllocatedUnfairLock<Bool>(initialState: false)
   private let liveLevel = T3VoiceTranscriptionModule.sharedLiveLevel
   private static let captionCaptureId = -1
+  private static let warmIdleTimeoutSeconds = 180
   private static let sharedLiveLevel = OSAllocatedUnfairLock<Double?>(initialState: nil)
 
   // Ask T3 opens the built-in microphone from its App Intent, before React Native is ready.
   // The next built-in-mic dictation adopts it; unadopted audio is dropped after 15 seconds.
   private static let askT3CaptureId = -3
+  private static let askT3Ready = OSAllocatedUnfairLock<Bool>(initialState: false)
   @MainActor private static var askT3Capture: AnyObject?
   @MainActor private static var askT3Expiry: Task<Void, Never>?
   @MainActor private static var askT3ErrorSink: (@MainActor (String, String) -> Void)?
@@ -55,6 +59,7 @@ public class T3VoiceTranscriptionModule: Module {
       return
     }
     askT3Capture = capture
+    askT3Ready.withLock { $0 = true }
     askT3Expiry = Task { @MainActor in
       try? await Task.sleep(for: .seconds(15))
       guard !Task.isCancelled else { return }
@@ -66,6 +71,7 @@ public class T3VoiceTranscriptionModule: Module {
     askT3Expiry?.cancel()
     askT3Expiry = nil
     askT3ErrorSink = nil
+    askT3Ready.withLock { $0 = false }
     guard #available(iOS 26, *), let capture = askT3Capture as? LiveAppleSpeechCapture else { return }
     askT3Capture = nil
     capture.discardAudio()
@@ -89,6 +95,7 @@ public class T3VoiceTranscriptionModule: Module {
       return nil
     }
     Self.askT3Capture = nil
+    Self.askT3Ready.withLock { $0 = false }
     Self.askT3Expiry?.cancel()
     Self.askT3Expiry = nil
     Self.askT3ErrorSink = onError
@@ -101,6 +108,7 @@ public class T3VoiceTranscriptionModule: Module {
 
   @available(iOS 26, *)
   @MainActor private func prewarmSpeech(locale: String) {
+    lastPreparedLocale = locale
     let previous = preparedSpeech as? LiveAppleSpeechAnalyzer
     guard previous?.locale != locale else { return }
     previous?.preparation?.cancel()
@@ -133,6 +141,8 @@ public class T3VoiceTranscriptionModule: Module {
   @available(iOS 26, *)
   @MainActor private func dropWarmQueue(notify: Bool = true, nativeTakeover: Bool = false) {
     warmGeneration += 1
+    warmIdleTimer?.cancel()
+    warmIdleTimer = nil
     clearWarmObservers()
     let queue = warmQueue as? LivePCMInputQueue
     warmQueue = nil
@@ -153,6 +163,11 @@ public class T3VoiceTranscriptionModule: Module {
     enableCaptureHaptics()
     warmQueue = queue
     warmReady.withLock { $0 = true }
+    warmIdleTimer = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(Self.warmIdleTimeoutSeconds))
+      guard !Task.isCancelled else { return }
+      self?.dropWarmQueue(notify: true)
+    }
     let inputUID = input.uid
     let center = NotificationCenter.default
     warmObservers = [
@@ -175,8 +190,8 @@ public class T3VoiceTranscriptionModule: Module {
   }
 
   @available(iOS 26, *)
-  @MainActor private func stopWarmAudio(nativeTakeover: Bool = false) async {
-    dropWarmQueue(nativeTakeover: nativeTakeover)
+  @MainActor private func stopWarmAudio(notify: Bool = false, nativeTakeover: Bool = false) async {
+    dropWarmQueue(notify: notify, nativeTakeover: nativeTakeover)
     // Explicit playback or navigation waits for an in-flight hardware open to unwind.
     _ = await pendingWarmTask?.value
   }
@@ -196,21 +211,22 @@ public class T3VoiceTranscriptionModule: Module {
         MainActor.assumeIsolated { self?.warmGeneration += 1 }
       }
       defer { NotificationCenter.default.removeObserver(observer) }
-      let capture = LiveAppleSpeechCapture(
-        id: -2, allowBluetoothRecording: true, preferredInputUid: preferredInputUid,
-        liveLevel: self.liveLevel, deactivatesAudio: false)
       do {
-        guard let queue = try capture.makeIdleBluetoothQueue() else { return false }
-        // Hardware activation can take a second. Never block the conversation's UI.
-        try await Task.detached(priority: .userInitiated) {
+        // Both AVAudioSession routing and AudioQueue hardware activation can block for
+        // hundreds of milliseconds; run them off @MainActor so the UI never hitches.
+        guard let queue = try await Task.detached(priority: .userInitiated) { () throws -> LivePCMInputQueue? in
+          guard let queue = try LiveAppleSpeechCapture.makeIdleBluetoothQueue(
+            preferredInputUid: preferredInputUid
+          ) else { return nil }
           do {
             try queue.prepare()
             try queue.start()
+            return queue
           } catch {
             queue.stop()
             throw error
           }
-        }.value
+        }.value else { return false }
         guard self.warmGeneration == generation, self.warmEnabled,
           self.activeCapture == nil, UIApplication.shared.applicationState == .active,
           self.retainWarmQueue(queue) else {
@@ -228,6 +244,8 @@ public class T3VoiceTranscriptionModule: Module {
 
   @available(iOS 26, *)
   @MainActor private func takeWarmQueue() -> LivePCMInputQueue? {
+    warmIdleTimer?.cancel()
+    warmIdleTimer = nil
     clearWarmObservers()
     let queue = warmQueue as? LivePCMInputQueue
     warmQueue = nil
@@ -303,6 +321,7 @@ public class T3VoiceTranscriptionModule: Module {
         onError: onError
       )
     }
+    lastPreparedLocale = locale
     let prepared = preparedSpeech as? LiveAppleSpeechAnalyzer
     let speech: LiveAppleSpeechAnalyzer
     if let prepared, prepared.locale == locale {
@@ -316,8 +335,16 @@ public class T3VoiceTranscriptionModule: Module {
     } catch {
       await capture.cancel()
       restoreCaptureHaptics()
-      if activeCapture === capture { activeCapture = nil }
+      if activeCapture === capture {
+        activeCapture = nil
+        Self.askT3ErrorSink = nil
+      }
       liveLevel.withLock { $0 = nil }
+      if preparedSpeech == nil, UIApplication.shared.applicationState == .active,
+        let locale = lastPreparedLocale
+      {
+        prewarmSpeech(locale: locale)
+      }
       throw error
     }
   }
@@ -327,8 +354,16 @@ public class T3VoiceTranscriptionModule: Module {
     guard let capture = activeCapture as? LiveAppleSpeechCapture, capture.id == id else { return "" }
     defer {
       if warmQueue == nil { restoreCaptureHaptics() }
-      if activeCapture === capture { activeCapture = nil }
+      if activeCapture === capture {
+        activeCapture = nil
+        Self.askT3ErrorSink = nil
+      }
       liveLevel.withLock { $0 = nil }
+      if preparedSpeech == nil, UIApplication.shared.applicationState == .active,
+        let locale = lastPreparedLocale
+      {
+        prewarmSpeech(locale: locale)
+      }
     }
     do {
       return try await capture.finish(retainQueue: id == Self.captionCaptureId ? nil : { [weak self] queue in
@@ -345,8 +380,16 @@ public class T3VoiceTranscriptionModule: Module {
     guard let capture = activeCapture as? LiveAppleSpeechCapture, capture.id == id else { return }
     await capture.cancel()
     if warmQueue == nil { restoreCaptureHaptics() }
-    if activeCapture === capture { activeCapture = nil }
+    if activeCapture === capture {
+      activeCapture = nil
+      Self.askT3ErrorSink = nil
+    }
     liveLevel.withLock { $0 = nil }
+    if preparedSpeech == nil, UIApplication.shared.applicationState == .active,
+      let locale = lastPreparedLocale
+    {
+      prewarmSpeech(locale: locale)
+    }
   }
 
   // The native picker shares the same active capture as the React Native composer.
@@ -362,7 +405,7 @@ public class T3VoiceTranscriptionModule: Module {
   ) async throws {
     let supported = try await AppleSpeechEngine.prepare(locale.identifier(.bcp47))
     try Task.checkCancellation()
-    await stopWarmAudio(nativeTakeover: true)
+    await stopWarmAudio(notify: true, nativeTakeover: true)
     try Task.checkCancellation()
     try await beginCapture(
       id: Self.captionCaptureId,
@@ -390,8 +433,12 @@ public class T3VoiceTranscriptionModule: Module {
     Events("appleSpeechPartial", "appleSpeechError", "warmBluetoothLost")
 
     AsyncFunction("dropAskT3Capture") { () async in
-      await MainActor.run { Self.dropAskT3Capture(deactivate: false) }
+      await MainActor.run {
+        Self.dropAskT3Capture(deactivate: self.activeCapture == nil && self.warmQueue == nil)
+      }
     }
+
+    Function("hasAskT3Capture") { Self.askT3Ready.withLock { $0 } }
 
     Function("hasWarmBluetoothAudio") { self.warmReady.withLock { $0 } }
 
@@ -706,10 +753,13 @@ private final class LiveAudioTapBridge: @unchecked Sendable {
 @available(iOS 26, *)
 @MainActor
 private final class LiveAppleSpeechAnalyzer {
+  // Long custom vocabulary lists dilute Apple's DictationTranscriber and discard the prewarmed
+  // fastResults SpeechTranscriber; host cleanup already handles full vocabulary normalization.
+  private static let maxVocabularyTerms = 30
   let locale: String
   let transcriber: any SpeechModule
   let analyzer: SpeechAnalyzer
-  let preparation: Task<AVAudioFormat?, Never>?
+  private(set) var preparation: Task<AVAudioFormat?, Never>?
   let collect: (@escaping @MainActor (String) -> Void) async throws -> String
 
   convenience init(locale: String, prewarm: Bool) {
@@ -746,7 +796,16 @@ private final class LiveAppleSpeechAnalyzer {
       }
       return final.isEmpty ? lastVolatile : AppleSpeechEngine.joinTranscriptSegments(final)
     }
-    preparation = prewarm ? Task {
+    if prewarm {
+      startPrewarm()
+    }
+  }
+
+  func startPrewarm() {
+    guard preparation == nil else { return }
+    let transcriber = self.transcriber
+    let analyzer = self.analyzer
+    preparation = Task {
       guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(
         compatibleWith: [transcriber]
       ), !Task.isCancelled else { return nil }
@@ -756,7 +815,7 @@ private final class LiveAppleSpeechAnalyzer {
       } catch {
         return nil
       }
-    } : nil
+    }
   }
 
   @MainActor private static var vocabularyModelDownload: Task<Void, Never>?
@@ -764,7 +823,7 @@ private final class LiveAppleSpeechAnalyzer {
   static func withVocabulary(locale: String, terms: [String]) async -> LiveAppleSpeechAnalyzer? {
     let phrases = Array(terms.lazy.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
       .filter { !$0.isEmpty })
-    guard !phrases.isEmpty,
+    guard !phrases.isEmpty, phrases.count <= Self.maxVocabularyTerms,
       let supported = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: locale))
     else { return nil }
     let transcriber = DictationTranscriber(locale: supported, preset: .progressiveLongDictation)
@@ -777,6 +836,7 @@ private final class LiveAppleSpeechAnalyzer {
       context.contextualStrings = [.general: phrases]
       do {
         try await speech.analyzer.setContext(context)
+        speech.startPrewarm()
         return speech
       } catch {
         return nil
@@ -1009,9 +1069,23 @@ private final class LiveAppleSpeechCapture {
     startupTiming["ioBufferMs"] = session.ioBufferDuration * 1000
   }
 
-  func makeIdleBluetoothQueue() throws -> LivePCMInputQueue? {
-    try configureAudioSession()
+  nonisolated static func makeIdleBluetoothQueue(preferredInputUid: String?) throws -> LivePCMInputQueue? {
     let session = AVAudioSession.sharedInstance()
+    let options: AVAudioSession.CategoryOptions = [
+      .defaultToSpeaker, .allowBluetoothHFP, .bluetoothHighQualityRecording,
+    ]
+    if session.category != .playAndRecord || session.mode != .default || session.categoryOptions != options {
+      try session.setCategory(.playAndRecord, mode: .default, options: options)
+    }
+    if let uid = preferredInputUid,
+      let preferred = session.availableInputs?.first(where: { $0.uid == uid })
+    {
+      if session.preferredInput?.uid != preferred.uid && session.currentRoute.inputs.first?.uid != preferred.uid {
+        try? session.setPreferredInput(preferred)
+      }
+    } else if session.preferredInput != nil {
+      try? session.setPreferredInput(nil)
+    }
     guard session.currentRoute.inputs.first?.portType == .bluetoothHFP else { return nil }
     return try LivePCMInputQueue(sampleRate: session.sampleRate, bridge: nil)
   }

@@ -573,8 +573,9 @@ const loadSecondaryConnectionRegistration = Effect.fn(
   };
 });
 
-// The bridge has no topology event. Cache registrations until bearer credentials near expiry.
+// Fallback polling when the push channel is absent, and periodic refresh for secondary bearer expiry.
 const PLATFORM_POLL_INTERVAL = "3 seconds";
+const PLATFORM_PUSH_REFRESH_INTERVAL = "30 seconds";
 const SECONDARY_BEARER_REFRESH_SKEW_MS = 5_000;
 
 function secondaryBearerExpiresAtEpochMs(
@@ -865,10 +866,32 @@ const layerPlatformConnectionSource = Layer.effect(
       return registrations as ReadonlyArray<PlatformConnectionRegistration>;
     }).pipe(Effect.provide(FetchHttpClient.layer));
 
+    const subscribePush =
+      typeof window !== "undefined"
+        ? window.desktopBridge?.onLocalEnvironmentBootstrapsChanged
+        : undefined;
+    const triggers: Stream.Stream<void> =
+      subscribePush !== undefined
+        ? Stream.mergeAll(
+            [
+              Stream.tick(PLATFORM_PUSH_REFRESH_INTERVAL),
+              Stream.callback<void>((queue) =>
+                Effect.acquireRelease(
+                  Effect.sync(() =>
+                    subscribePush(() => {
+                      Queue.offerUnsafe(queue, undefined);
+                    }),
+                  ),
+                  (unsubscribe) => Effect.sync(unsubscribe),
+                ).pipe(Effect.asVoid),
+              ),
+            ],
+            { concurrency: "unbounded" },
+          )
+        : Stream.tick(PLATFORM_POLL_INTERVAL);
+
     return PlatformConnectionSource.PlatformConnectionSource.of({
-      registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
-        Stream.mapEffect(() => buildPlatformRegistrations),
-      ),
+      registrations: triggers.pipe(Stream.mapEffect(() => buildPlatformRegistrations)),
     });
   }),
 );

@@ -60,6 +60,8 @@ const DAEMON_READY_TIMEOUT_MS = 30_000;
 const DAEMON_POLL_MS = 100;
 const HUB_RESTART_STABLE_UPTIME_MS = 60_000;
 const HUB_RESTART_MAX_DELAY_MS = 30_000;
+/** Safety-net idle timeout for the detached agent-device daemon if the server exits abruptly. */
+export const DEFAULT_LOCAL_AGENT_DEVICE_IDLE_TIMEOUT_MS = 30 * 60 * 1_000;
 
 // Persist hub state so restarts without finalizers can clean up orphaned loopback listeners.
 const HubStateFile = Schema.Struct({
@@ -249,7 +251,13 @@ const hubEnvironment = Effect.fn("LocalDeviceHost.hubEnvironment")(function* (
 const hubPlatformArguments = (hostPlatform: NodeJS.Platform) =>
   hostPlatform === "darwin" ? [] : ["--platform", "android"];
 
-export const make = Effect.fn("LocalDeviceHost.make")(function* () {
+export interface LocalDeviceHostOptions {
+  readonly agentDeviceIdleTimeoutMs?: number;
+}
+
+export const make = Effect.fn("LocalDeviceHost.make")(function* (
+  options: LocalDeviceHostOptions = {},
+) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const config = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
@@ -601,8 +609,10 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
       ...(yield* currentHostEnvironment),
       AGENT_DEVICE_STATE_DIR: stateDir,
       AGENT_DEVICE_DAEMON_SERVER_MODE: "http",
-      // Disable the five-minute idle timeout; the server owns shutdown.
-      AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: "0",
+      // DeviceService stops both hub and daemon on idle; keep a bounded backstop on the detached daemon.
+      AGENT_DEVICE_DAEMON_IDLE_TIMEOUT_MS: String(
+        options.agentDeviceIdleTimeoutMs ?? DEFAULT_LOCAL_AGENT_DEVICE_IDLE_TIMEOUT_MS,
+      ),
       AGENT_DEVICE_NO_UPDATE_NOTIFIER: "1",
       FORCE_COLOR: "0",
       NO_COLOR: "1",

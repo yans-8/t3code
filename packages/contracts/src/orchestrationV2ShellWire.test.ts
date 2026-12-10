@@ -105,6 +105,7 @@ function makeFullThreadShell(
     pendingRuntimeRequest: null,
     pendingGuestMessageCount: 0,
     latestVisibleMessage: null,
+    awaitingReplyPreview: null,
     latestUserMessageAt: null,
     latestUserAuthoredMessageAt: null,
     hasActionableProposedPlan: false,
@@ -606,5 +607,46 @@ describe("compact shell wire codec", () => {
     if (decodedUpdated.kind === "thread.updated") {
       expect(decodedUpdated.thread.pullRequests).toBeUndefined();
     }
+  });
+
+  it("omits null awaitingReplyPreview on compact wire (0 bytes) and round-trips active previews and patch clears", () => {
+    const idle = makeFullThreadShell("thread:preview-idle");
+    const awaiting = makeFullThreadShell("thread:preview-awaiting", {
+      status: "completed",
+      awaitingReplyPreview: {
+        question: "Should I deploy the fix to staging now?",
+        answers: ["Yes, deploy the fix to staging now", "No"],
+      },
+    });
+    const snapshot: OrchestrationV2ShellHttpSnapshot = {
+      schemaVersion: 1,
+      snapshotSequence: 15,
+      projects: [makeProjectShell(projectA)],
+      threads: [idle, awaiting],
+      archivedThreads: [],
+    };
+
+    const compactWire = JSON.parse(
+      JSON.stringify(encodeHttp({ ...snapshot, compactShell: true, idTable: true })),
+    ) as { readonly threads: ReadonlyArray<Record<string, unknown>> };
+    expect("awaitingReplyPreview" in compactWire.threads[0]!).toBe(false);
+    expect(compactWire.threads[1]?.awaitingReplyPreview).toEqual({
+      question: "Should I deploy the fix to staging now?",
+      answers: ["Yes, deploy the fix to staging now", "No"],
+    });
+
+    const decoded = decodeHttp(compactWire);
+    expect(decoded).toEqual(snapshot);
+
+    const clearPatch = {
+      kind: "thread.patched",
+      sequence: 16,
+      location: "active",
+      threadId: awaiting.id,
+      patch: { awaitingReplyPreview: null },
+    } as const satisfies OrchestrationV2ShellStreamItem;
+    expect(decodeStreamItem(JSON.parse(JSON.stringify(encodeStreamItem(clearPatch))))).toEqual(
+      clearPatch,
+    );
   });
 });

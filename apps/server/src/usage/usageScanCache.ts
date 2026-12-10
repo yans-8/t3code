@@ -156,13 +156,13 @@ function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile 
   };
 }
 
-/** Yields the document in pieces so large caches never become one string; growing intern tables preserve indexes, retaining unused strings until restart. */
+/** Yields the document in pieces so large caches never become one string; fresh intern tables drop deleted models/sessions on every write. */
 export function makeScanCacheWriter(): (
   cache: ScanCache,
   extra: Readonly<Record<string, unknown>>,
 ) => Iterable<string> {
-  const tables = makeInternTables();
   function* encode(entries: readonly (readonly [string, CachedFile])[], extra: object) {
+    const tables = makeInternTables();
     yield '{"files":{';
     for (const [index, [path, entry]] of entries.entries()) {
       yield `${index === 0 ? "" : ","}${JSON.stringify(path)}:${JSON.stringify(serializeFile(entry, tables))}`;
@@ -178,6 +178,175 @@ export function makeScanCacheWriter(): (
   }
   // Snapshot now: the encoding runs later, while the file is written.
   return (cache, extra) => encode([...cache], extra);
+}
+
+function usageRecordEquals(left: UsageRecord, right: UsageRecord): boolean {
+  return (
+    left === right ||
+    (left.provider === right.provider &&
+      left.timestampMs === right.timestampMs &&
+      left.model === right.model &&
+      left.rateModel === right.rateModel &&
+      left.sessionId === right.sessionId &&
+      left.reportedCostUsd === right.reportedCostUsd &&
+      left.speed === right.speed &&
+      left.dedupeKey === right.dedupeKey &&
+      left.cacheCreation1hTokens === right.cacheCreation1hTokens &&
+      left.modelCalls === right.modelCalls &&
+      left.unresolvedServiceTierTurnId === right.unresolvedServiceTierTurnId &&
+      left.totals.uncachedInputTokens === right.totals.uncachedInputTokens &&
+      left.totals.cachedInputTokens === right.totals.cachedInputTokens &&
+      left.totals.cacheCreationTokens === right.totals.cacheCreationTokens &&
+      left.totals.outputTokens === right.totals.outputTokens &&
+      left.totals.reasoningTokens === right.totals.reasoningTokens)
+  );
+}
+
+function recordArrayEquals(left: readonly UsageRecord[], right: readonly UsageRecord[]): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (!usageRecordEquals(left[i]!, right[i]!)) return false;
+  }
+  return true;
+}
+
+function numberArrayEquals(left: readonly number[], right: readonly number[]): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+export function cachedFileEquals(left: CachedFile | undefined, right: CachedFile): boolean {
+  if (left === right) return true;
+  if (left === undefined) return false;
+  if (
+    left.size !== right.size ||
+    left.mtimeMs !== right.mtimeMs ||
+    left.provider !== right.provider ||
+    left.position.fileId !== right.position.fileId ||
+    left.position.resumeOffset !== right.position.resumeOffset ||
+    left.position.guardLength !== right.position.guardLength ||
+    left.position.guardHash !== right.position.guardHash
+  ) {
+    return false;
+  }
+  if (!recordArrayEquals(left.records, right.records)) return false;
+  if (!recordArrayEquals(left.tailRecords, right.tailRecords)) return false;
+  if (!numberArrayEquals(left.malformedRecords, right.malformedRecords)) return false;
+  if (left.position.state === right.position.state) return true;
+  return JSON.stringify(left.position.state) === JSON.stringify(right.position.state);
+}
+
+export interface ScanCacheDirtyTracker {
+  /** Records the given cache and metadata as the state currently on disk. */
+  readonly markPersisted: (cache: ScanCache, extra: Readonly<Record<string, unknown>>) => void;
+  /** True when the cache or metadata differs from the last persisted snapshot. */
+  readonly isDirty: (cache: ScanCache, extra: Readonly<Record<string, unknown>>) => boolean;
+}
+
+export function makeScanCacheDirtyTracker(): ScanCacheDirtyTracker {
+  let persistedEntries: readonly (readonly [string, CachedFile])[] | null = null;
+  let persistedExtraJson: string | null = null;
+
+  return {
+    markPersisted(cache, extra) {
+      persistedEntries = [...cache];
+      persistedExtraJson = JSON.stringify(extra);
+    },
+    isDirty(cache, extra) {
+      if (persistedEntries === null || persistedExtraJson === null) {
+        return cache.size > 0 || Object.keys(extra).length > 0;
+      }
+      if (cache.size !== persistedEntries.length) return true;
+      if (JSON.stringify(extra) !== persistedExtraJson) return true;
+      let index = 0;
+      for (const [path, entry] of cache) {
+        const previous = persistedEntries[index];
+        if (previous === undefined || previous[0] !== path) return true;
+        if (!cachedFileEquals(previous[1], entry)) return true;
+        index += 1;
+      }
+      return false;
+    },
+  };
+}
+
+export interface PruneMissingScanCacheEntriesOptions {
+  /** Source file paths confirmed to exist on disk. */
+  readonly existingPaths: ReadonlySet<string>;
+  /** Optional filter restricting pruning to entries within a scanned provider/directory. */
+  readonly predicate?: (filePath: string, entry: CachedFile) => boolean;
+  /**
+   * When finite, missing files that still hold usage or malformed records with
+   * `mtimeMs >= retainRecordsSinceMs` are kept (with dead incremental parser state cleared),
+   * while empty or older missing files are removed. Defaults to `Infinity` (prune all missing).
+   */
+  readonly retainRecordsSinceMs?: number;
+  readonly onDelete?: (filePath: string) => void;
+  readonly onUpdate?: (filePath: string, entry: CachedFile) => void;
+}
+
+export interface PruneMissingScanCacheEntriesResult {
+  readonly prunedPaths: readonly string[];
+  readonly compactedPaths: readonly string[];
+}
+
+const EMPTY_POSITION: TranscriptParsePosition = {
+  resumeOffset: 0,
+  guardLength: 0,
+  guardHash: 0,
+  state: null,
+};
+
+/**
+ * Removes cache entries whose source files are missing/deleted from disk (respecting an optional
+ * retention cutoff for non-empty usage history) and strips dead incremental resume state from any
+ * retained deleted entries so the cache does not grow monotonically.
+ */
+export function pruneMissingScanCacheEntries(
+  cache: ScanCache,
+  options: PruneMissingScanCacheEntriesOptions,
+): PruneMissingScanCacheEntriesResult {
+  const retainRecordsSinceMs = options.retainRecordsSinceMs ?? Number.POSITIVE_INFINITY;
+  const remove = options.onDelete ?? ((filePath: string) => cache.delete(filePath));
+  const update =
+    options.onUpdate ?? ((filePath: string, entry: CachedFile) => cache.set(filePath, entry));
+  const prunedPaths: string[] = [];
+  const compactedPaths: string[] = [];
+
+  // A snapshot: remove() may delete from the cache while the loop runs.
+  for (const [filePath, entry] of Array.from(cache)) {
+    if (options.predicate && !options.predicate(filePath, entry)) continue;
+    if (options.existingPaths.has(filePath)) continue;
+
+    const hasRetainedData =
+      entry.records.length > 0 || entry.tailRecords.length > 0 || entry.malformedRecords.length > 0;
+    if (!hasRetainedData || entry.mtimeMs < retainRecordsSinceMs) {
+      remove(filePath);
+      prunedPaths.push(filePath);
+      continue;
+    }
+
+    if (
+      entry.position.state !== null ||
+      entry.position.resumeOffset !== 0 ||
+      entry.position.guardLength !== 0 ||
+      entry.position.guardHash !== 0 ||
+      entry.position.fileId !== undefined
+    ) {
+      update(filePath, {
+        ...entry,
+        position: EMPTY_POSITION,
+      });
+      compactedPaths.push(filePath);
+    }
+  }
+
+  return { prunedPaths, compactedPaths };
 }
 
 function isRecordArray(value: unknown): value is readonly unknown[] {

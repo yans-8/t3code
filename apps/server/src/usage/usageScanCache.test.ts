@@ -2,7 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   decodeScanCache,
+  makeScanCacheDirtyTracker,
   makeScanCacheWriter,
+  pruneMissingScanCacheEntries,
   type CachedFile,
   type ScanCache,
 } from "./usageScanCache.ts";
@@ -353,5 +355,80 @@ describe("scan cache round trip", () => {
     expect(
       decodeScanCache({ version: 999, models: [], sessions: [], files: {} }, TEST_FORMAT_MAP).size,
     ).toBe(0);
+  });
+
+  it("drops removed session and model strings from intern tables on subsequent writes", () => {
+    const write = makeScanCacheWriter();
+    const cache = cacheWith([
+      ["/a.jsonl", 100, [record({ sessionId: "session-keep", model: "claude-fable-5" })]],
+      ["/b.jsonl", 200, [record({ sessionId: "session-gone", model: "claude-opus-5-5" })]],
+    ]);
+    const first = parse(write(cache, {}));
+    expect(first.sessions).toContain("session-gone");
+
+    cache.delete("/b.jsonl");
+    const second = parse(write(cache, {}));
+    expect(second.sessions).toEqual(["session-keep"]);
+    expect(second.models).toEqual(["claude-fable-5"]);
+  });
+
+  it("tracks dirty state accurately to avoid rewriting unchanged scan caches", () => {
+    const tracker = makeScanCacheDirtyTracker();
+    const cache = cacheWith([["/a.jsonl", 100, [record()]]]);
+    const extra = { sources: { "claude\u0000/p": { dir: "/p", volumeId: "1" } }, coveredSince: {} };
+
+    expect(tracker.isDirty(cache, extra)).toBe(true);
+    tracker.markPersisted(cache, extra);
+    expect(tracker.isDirty(cache, extra)).toBe(false);
+
+    // Identical cloned entry should still not mark the cache dirty.
+    const clonedEntry: CachedFile = {
+      ...cache.get("/a.jsonl")!,
+      records: [record()],
+      position: position(),
+    };
+    cache.set("/a.jsonl", clonedEntry);
+    expect(tracker.isDirty(cache, extra)).toBe(false);
+
+    // Changing metadata or records marks the cache dirty.
+    expect(tracker.isDirty(cache, { ...extra, coveredSince: { "claude\u0000/p": 50 } })).toBe(true);
+    cache.set("/a.jsonl", { ...clonedEntry, size: clonedEntry.size + 10 });
+    expect(tracker.isDirty(cache, extra)).toBe(true);
+  });
+
+  it("prunes missing source files and strips dead parser state from retained deleted transcripts", () => {
+    const cache = cacheWith([
+      ["/dir/live.jsonl", 500, [record()]],
+      ["/dir/deleted-empty.jsonl", 500, []],
+      ["/dir/deleted-expired.jsonl", 100, [record({ sessionId: "expired" })]],
+      ["/dir/deleted-retained.jsonl", 500, [record({ sessionId: "retained" })]],
+    ]);
+    cache.set("/dir/deleted-retained.jsonl", {
+      ...cache.get("/dir/deleted-retained.jsonl")!,
+      position: position({ state: { sessionId: "retained", cursor: 999 } }),
+    });
+
+    const result = pruneMissingScanCacheEntries(cache, {
+      existingPaths: new Set(["/dir/live.jsonl"]),
+      retainRecordsSinceMs: 300,
+    });
+
+    expect(result.prunedPaths).toEqual(["/dir/deleted-empty.jsonl", "/dir/deleted-expired.jsonl"]);
+    expect(result.compactedPaths).toEqual(["/dir/deleted-retained.jsonl"]);
+    expect([...cache.keys()]).toEqual(["/dir/live.jsonl", "/dir/deleted-retained.jsonl"]);
+    expect(cache.get("/dir/deleted-retained.jsonl")!.position).toEqual({
+      resumeOffset: 0,
+      guardLength: 0,
+      guardHash: 0,
+      state: null,
+    });
+    expect(cache.get("/dir/deleted-retained.jsonl")!.records).toHaveLength(1);
+
+    // Without a retention window, all missing files are pruned.
+    const prunedAll = pruneMissingScanCacheEntries(cache, {
+      existingPaths: new Set(["/dir/live.jsonl"]),
+    });
+    expect(prunedAll.prunedPaths).toEqual(["/dir/deleted-retained.jsonl"]);
+    expect([...cache.keys()]).toEqual(["/dir/live.jsonl"]);
   });
 });

@@ -3,6 +3,7 @@
  * readable title for it, worked out from the URL alone (no fetches). The app turns the
  * service into its translated subtitle and icon.
  */
+import type { PullRequestSummary } from "@t3tools/contracts";
 import type { Link, RootContent } from "mdast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
@@ -39,6 +40,82 @@ export interface LinkCardDescription {
 
 /** Cards shown under one reply; further links stay inline only. */
 export const LINK_CARDS_PER_MESSAGE = 3;
+
+/** Brand background hex per link-card service; plain web links use a neutral surface (`null`). */
+export const LINK_CARD_BRAND_COLORS: Readonly<Record<LinkCardService, string | null>> = {
+  "google-slides": "#F4B400",
+  "google-docs": "#4285F4",
+  "google-sheets": "#0F9D58",
+  "google-drive": "#1FA463",
+  artifact: "#D97757",
+  "github-pull": "#1F883D",
+  "github-issue": "#1F883D",
+  github: "#24292F",
+  vercel: "#000000",
+  notion: "#37352F",
+  figma: "#A259FF",
+  loom: "#625DF5",
+  youtube: "#FF0000",
+  web: null,
+};
+
+export type PullRequestFactState = "merged" | "closed" | "draft" | "open";
+export type PullRequestFactChecks = "passing" | "failing" | "running";
+export type PullRequestFactReview = "approved" | "changes-requested";
+
+export interface PullRequestFacts {
+  readonly state: PullRequestFactState;
+  readonly checks: PullRequestFactChecks | null;
+  readonly review: PullRequestFactReview | null;
+  readonly hasDiffStats: boolean;
+  readonly additions: number;
+  readonly deletions: number;
+}
+
+/**
+ * Classifies a stored pull request summary into display facts (state, checks, review, diff size)
+ * without making any host request.
+ */
+export function resolvePullRequestFacts(
+  summary: Pick<
+    PullRequestSummary,
+    "state" | "isDraft" | "checksState" | "reviewDecision" | "additions" | "deletions"
+  >,
+): PullRequestFacts {
+  const state: PullRequestFactState =
+    summary.state === "merged"
+      ? "merged"
+      : summary.state === "closed"
+        ? "closed"
+        : summary.isDraft
+          ? "draft"
+          : "open";
+  const checks: PullRequestFactChecks | null =
+    summary.state !== "open" || !summary.checksState
+      ? null
+      : summary.checksState === "passing"
+        ? "passing"
+        : summary.checksState === "failing"
+          ? "failing"
+          : "running";
+  const review: PullRequestFactReview | null =
+    summary.state !== "open"
+      ? null
+      : summary.reviewDecision === "approved"
+        ? "approved"
+        : summary.reviewDecision === "changes-requested"
+          ? "changes-requested"
+          : null;
+  const hasDiffStats = summary.additions !== undefined || summary.deletions !== undefined;
+  return {
+    state,
+    checks,
+    review,
+    hasDiffStats,
+    additions: summary.additions ?? 0,
+    deletions: summary.deletions ?? 0,
+  };
+}
 
 const hostIs = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 

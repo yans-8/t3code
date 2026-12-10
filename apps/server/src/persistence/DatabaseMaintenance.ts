@@ -1,6 +1,7 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -270,6 +271,9 @@ const make = Effect.gen(function* () {
         const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
         yield* onStep("prune-events");
         const summary = yield* maintenance.pruneEventStore();
+        const archived = yield* maintenance.compactArchivedProjectionStorage({
+          minArchiveAge: Duration.zero,
+        });
         yield* onStep("vacuum");
         // VACUUM is required to enable incremental auto_vacuum on existing databases.
         yield* sql`PRAGMA auto_vacuum = INCREMENTAL`;
@@ -278,7 +282,10 @@ const make = Effect.gen(function* () {
         yield* rebuildMessageSearch(sql);
         yield* onStep("checkpoint");
         yield* sql`PRAGMA wal_checkpoint(TRUNCATE)`;
-        return summary;
+        return {
+          ...summary,
+          deletedEventCount: summary.deletedEventCount + archived.deletedLegacyEventCount,
+        };
       }).pipe(
         Effect.provide(
           ProjectionMaintenance.layer.pipe(
