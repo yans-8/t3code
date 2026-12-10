@@ -30,3 +30,22 @@ export function saveUsagePagePreferences(preferences: UsagePagePreferences): voi
     console.error("Could not save Usage page preferences.", error);
   }
 }
+
+const PLAN_DETAILS_KEY = "t3code:usage-plan-details-open:v1";
+
+/** Whether Limits' Plan details disclosure is open; closed unless the viewer opened it. */
+export function readPlanDetailsOpen(): boolean {
+  try {
+    return getLocalStorageItem(PLAN_DETAILS_KEY, Schema.Boolean) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+export function savePlanDetailsOpen(open: boolean): void {
+  try {
+    setLocalStorageItem(PLAN_DETAILS_KEY, open, Schema.Boolean);
+  } catch (error) {
+    console.error("Could not save the Plan details state.", error);
+  }
+}

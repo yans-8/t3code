@@ -14,8 +14,9 @@ import {
   pickModelSelection,
 } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import type { ApiGrantRow } from "@t3tools/shared/apiGrants";
-import { T, useGT, useMessages } from "gt-react";
+import { SONAM_CODEX_ACCOUNT } from "@t3tools/shared/usageLimits";
+import { apiGrantBar, type ApiGrantRow } from "@t3tools/shared/apiGrants";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { randomUUID } from "~/lib/utils";
@@ -55,6 +56,16 @@ import {
   rankModelPresetAccounts,
 } from "./recommendModelPreset";
 import { UsageCapacityQueue } from "./UsageCapacityQueue";
+import { capacityDate } from "./capacityCopy";
+import { capacityAlerts } from "./usageCapacityAlerts";
+import {
+  type CapacityRow,
+  UsageCapacityAlerts,
+  UsageCapacitySummary,
+  UsagePlanDetails,
+} from "./UsageCapacityOverview";
+import { barColor } from "./UsageLimits";
+import { nextBankedResetExpiry } from "./usageResetDeadlines";
 
 interface UsageDefaultModelProps {
   readonly children?: ReactNode;
@@ -64,6 +75,8 @@ interface UsageDefaultModelProps {
   readonly recommendationAccounts?: ReadonlySet<ProviderInstanceId>;
   readonly environmentLabel?: string | undefined;
   readonly apiGrants?: readonly ApiGrantRow[] | undefined;
+  /** Secondary controls and warnings shown inside Plan details. */
+  readonly details?: ReactNode;
 }
 
 export function UsageDefaultModel(props: UsageDefaultModelProps) {
@@ -82,8 +95,10 @@ function DefaultModelControls({
   now: limitsNow,
   recommendationAccounts,
   apiGrants,
+  details,
 }: UsageDefaultModelProps) {
   const gt = useGT();
+  const locale = useLocale();
   const m = useMessages();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -241,6 +256,100 @@ function DefaultModelControls({
           })
           .sort((a, b) => a.endsAt - b.endsAt);
 
+  // The calm view: capacity rows and critical alerts up top, the queue and plan in Plan details.
+  // Rows keep a fixed order (Yan's Codex, Sonam's Codex, then the rest) so they do not jump as
+  // ranking changes; the Use next badge carries the ranking.
+  const rowOrder = (id: string) => (id === "codex" ? 0 : id === SONAM_CODEX_ACCOUNT ? 1 : 2);
+  const shownAccounts = capacityAccounts
+    .filter(({ duplicate }) => !duplicate)
+    .toSorted((a, b) => rowOrder(a.entry.instanceId) - rowOrder(b.entry.instanceId));
+  const nextId = capacityAccounts.find((row) => isCapacityCandidate(row))?.entry.instanceId;
+  const yanGrant = apiGrants?.find((grant) => grant.id === "yan" && grant.remainingUsd !== null);
+  const grantDay = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const grantDollars = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+  const capacityRows: CapacityRow[] = [
+    ...shownAccounts.map(({ entry, capacity }) => {
+      const { remaining, paceSpare, refill, status } = capacity;
+      return {
+        key: entry.instanceId,
+        label: entry.displayName,
+        value:
+          remaining === null
+            ? gt`Unverified`
+            : status === "stale"
+              ? gt`${{ percent: remaining }}% last reported`
+              : gt`${{ percent: remaining }}% left`,
+        percent: remaining,
+        timeLeft: remaining !== null && paceSpare !== null ? remaining - paceSpare : null,
+        when:
+          refill === null || now === undefined || refill <= now
+            ? null
+            : gt`Refills ${{ date: capacityDate(refill, locale) }}`,
+        next: entry.instanceId === nextId,
+        color: barColor(entry.driverKind),
+      };
+    }),
+    ...(yanGrant && yanGrant.remainingUsd !== null && now !== undefined
+      ? [
+          {
+            key: "api:yan",
+            label: gt`Yan API credit`,
+            value: gt`${{ amount: grantDollars.format(yanGrant.remainingUsd) }} left`,
+            percent: apiGrantBar(yanGrant, yanGrant.totalUsd ?? 0, now).remaining,
+            timeLeft: apiGrantBar(yanGrant, yanGrant.totalUsd ?? 0, now).timeLeft,
+            when:
+              yanGrant.endsAt === null
+                ? null
+                : gt`Ends ${{ date: grantDay.format(yanGrant.endsAt) }}`,
+            next: false,
+            color: "var(--color-success)",
+          },
+        ]
+      : []),
+  ];
+  const alerts =
+    now === undefined
+      ? []
+      : capacityAlerts(
+          shownAccounts.map(({ entry, capacity, ready }) => ({
+            id: entry.instanceId,
+            label: entry.displayName,
+            reliable:
+              ready &&
+              capacity.status !== "stale" &&
+              capacity.status !== "unknown" &&
+              capacity.status !== "unavailable",
+            refill: capacity.refill,
+            paceSpare: capacity.paceSpare,
+            bankedResetExpiry: nextBankedResetExpiry(entry.snapshot.usageLimits?.resetCredits, now),
+            // An announced reset matters only when it lands before the account's own refill.
+            globalReset:
+              capacity.globalReset !== null &&
+              (capacity.refill === null || capacity.globalReset < capacity.refill)
+                ? capacity.globalReset
+                : null,
+          })),
+          yanGrant
+            ? [
+                {
+                  id: yanGrant.id,
+                  label: yanGrant.label,
+                  endsAt: yanGrant.endsAt,
+                  unusedUsd: yanGrant.projection?.unusedUsd ?? null,
+                },
+              ]
+            : [],
+          now,
+        );
+
   const save = (value: ModelSelection | null) => {
     const reason = value ? disabledReason(value.instanceId, value.model) : null;
     if (reason) {
@@ -257,52 +366,61 @@ function DefaultModelControls({
   return (
     <div className="flex flex-col gap-4">
       {now !== undefined ? (
-        <UsageCapacityQueue
-          accounts={capacityAccounts.map(({ entry, capacity, route, duplicate, ready }) => ({
-            id: entry.instanceId,
-            label: entry.displayName,
-            model: route
-              ? (entry.models.find(({ slug }) => slug === route.model)?.name ?? route.model)
-              : null,
-            capacity,
-            duplicate,
-            ready,
-            bankedCount: entry.snapshot.usageLimits?.resetCredits?.availableCount ?? 0,
-          }))}
-          credits={credits}
-          environmentLabel={environmentLabel}
-          presetPicker={
-            capacityPreset && slots.length > 1 ? (
-              <Select value={capacityPreset.id} onValueChange={setCapacityPresetId}>
-                <SelectTrigger size="compact" aria-label={gt`Capacity preset`}>
-                  <SelectValue>{capacityPreset.name}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup alignItemWithTrigger={false}>
-                  {slots.map(({ id, name }) => (
-                    <SelectItem key={id} value={id}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            ) : (
-              capacityPreset?.name
-            )
-          }
-          onPick={
-            writable && !savingPreset
-              ? (id) => {
-                  const row = capacityAccounts.find((account) => account.entry.instanceId === id);
-                  if (!row || !isCapacityCandidate(row)) return;
-                  loadPreset(
-                    null,
-                    row.route.preset?.modelSelection ??
-                      pickModelSelection(selection, row.entry.instanceId, row.route.model),
-                  );
-                }
-              : undefined
-          }
-        />
+        <>
+          <UsageCapacityAlerts alerts={alerts} />
+          <UsageCapacitySummary rows={capacityRows} environmentLabel={environmentLabel} />
+          <UsagePlanDetails>
+            <UsageCapacityQueue
+              accounts={capacityAccounts.map(({ entry, capacity, route, duplicate, ready }) => ({
+                id: entry.instanceId,
+                label: entry.displayName,
+                model: route
+                  ? (entry.models.find(({ slug }) => slug === route.model)?.name ?? route.model)
+                  : null,
+                capacity,
+                duplicate,
+                ready,
+                bankedCount: entry.snapshot.usageLimits?.resetCredits?.availableCount ?? 0,
+              }))}
+              credits={credits}
+              environmentLabel={environmentLabel}
+              presetPicker={
+                capacityPreset && slots.length > 1 ? (
+                  <Select value={capacityPreset.id} onValueChange={setCapacityPresetId}>
+                    <SelectTrigger size="compact" aria-label={gt`Capacity preset`}>
+                      <SelectValue>{capacityPreset.name}</SelectValue>
+                    </SelectTrigger>
+                    <SelectPopup alignItemWithTrigger={false}>
+                      {slots.map(({ id, name }) => (
+                        <SelectItem key={id} value={id}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectPopup>
+                  </Select>
+                ) : (
+                  capacityPreset?.name
+                )
+              }
+              onPick={
+                writable && !savingPreset
+                  ? (id) => {
+                      const row = capacityAccounts.find(
+                        (account) => account.entry.instanceId === id,
+                      );
+                      if (!row || !isCapacityCandidate(row)) return;
+                      loadPreset(
+                        null,
+                        row.route.preset?.modelSelection ??
+                          pickModelSelection(selection, row.entry.instanceId, row.route.model),
+                      );
+                    }
+                  : undefined
+              }
+            />
+            {details}
+          </UsagePlanDetails>
+        </>
       ) : null}
       {children}
       <section className="space-y-3 border-t border-border/60 pt-3">
