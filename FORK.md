@@ -62,6 +62,7 @@ Each catch-up checks these stay dropped.
 | Global pending-question digit interception (#50222) | Reverse `1009c3294c`, preserving subsequent independent keyboard handling | Ordinary number typing should not trigger answer selection | 2026-12-07 |
 | Mobile model picker alignment (#50416) | Keep the fork model sheet and both model settings row implementations instead of `53f0eb7e8f` | Does not benefit the customized model UI | 2026-12-07 |
 | Immediate mobile model apply (#49794) | Keep fork pending selection/Use button instead of `0c623088b1` | Preserves Yan’s deliberate confirm workflow and dock | 2026-12-07 |
+| ChatGPT-connection note wording on the Mac Usage card (#50456) | `UsageLimitsPooled.tsx` keeps "View usage in ChatGPT with your connected account."; upstream's server message text still lands | Fork Usage card wording (the fork test locks it) | 2026-12-10 |
 
 ## Upstream features visible after the 2026-12-06 catch-up
 
