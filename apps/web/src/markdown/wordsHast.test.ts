@@ -85,6 +85,47 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
   ],
 ];
 
+describe("spaced local paths", () => {
+  it("renders absolute local images and links whose paths contain spaces", () => {
+    expect(wordsHtml("![shot](/Users/me/Session Work/T3 shots/x.png)")).toBe(
+      '<p><img src="/Users/me/Session%20Work/T3%20shots/x.png" alt="shot" data-standalone></p>',
+    );
+    expect(wordsHtml("Open [notes](/Users/me/Session Work/notes.md) now")).toBe(
+      '<p dir="ltr">Open <a href="/Users/me/Session%20Work/notes.md">notes</a> now</p>',
+    );
+  });
+
+  it("keeps paths without spaces, https images and code as they were", () => {
+    expect(wordsHtml("![shot](/Users/me/SessionWork/x.png)")).toBe(
+      '<p><img src="/Users/me/SessionWork/x.png" alt="shot" data-standalone></p>',
+    );
+    expect(wordsHtml("![remote](https://example.com/a.png)")).toBe(
+      '<p><img src="https://example.com/a.png" alt="remote" data-standalone></p>',
+    );
+    expect(wordsHtml("```\n![a](/x y/a.png)\n```")).toBe(
+      "<pre><code>![a](/x y/a.png)\n</code></pre>",
+    );
+    expect(wordsHtml("`![a](/x y/a.png)`")).toBe(
+      '<p><code data-inline-code="" dir="ltr">![a](/x y/a.png)</code></p>',
+    );
+  });
+
+  it("keeps positions in the message as written", () => {
+    const text = "![a](/x y/a.png) and ![b](/x y/b.png)";
+    const images: Element[] = [];
+    const collect = (node: Root | Element) => {
+      for (const child of node.children) {
+        if (child.type !== "element") continue;
+        if (child.tagName === "img") images.push(child);
+        collect(child);
+      }
+    };
+    collect(wordsHast(text, ASSISTANT));
+    expect(images.map((image) => image.position?.start.offset)).toEqual([0, text.indexOf("![b]")]);
+    expect(images[1]?.position?.end.offset).toBe(text.length);
+  });
+});
+
 describe("wordsHast", () => {
   it.each(CASES)("renders %j as the remark pipeline did", (markdown, html) => {
     expect(wordsHtml(markdown)).toBe(html);

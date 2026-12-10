@@ -628,6 +628,10 @@
       "types": "./src/proposedPlanText.ts",
       "import": "./src/proposedPlanText.ts"
     },
+    "./markdownSpacedPaths": {
+      "types": "./src/markdownSpacedPaths.ts",
+      "import": "./src/markdownSpacedPaths.ts"
+    },
     "./markdownWindowsPaths": {
       "types": "./src/markdownWindowsPaths.ts",
       "import": "./src/markdownWindowsPaths.ts"

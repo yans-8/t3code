@@ -16,6 +16,11 @@ import { expandIndentedCodeTabs } from "@t3tools/shared/markdownListIndentation"
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
 import { absoluteFilePathMatches } from "@t3tools/shared/markdownLinks";
 import {
+  hasSpacedLocalPathDestination,
+  type SpacedPathSource,
+  wrapSpacedLocalPathDestinations,
+} from "@t3tools/shared/markdownSpacedPaths";
+import {
   rehypeNormalizeLocalFileLinks,
   rehypePreserveImageSourceMeta,
   sanitizeChatHast,
@@ -1046,6 +1051,24 @@ interface InsightSource {
  * neither open nor close one, and an opening Words does not read as a quote's first line, as in
  * an HTML block or a quote's lazy line, stays text.
  */
+/** The text with spaced local image and link paths made parseable, or null when it has none. */
+function spacedPathSource(text: string, options: RenderOptions): SpacedPathSource | null {
+  if (!hasSpacedLocalPathDestination(text)) return null;
+  const code: Array<readonly [number, number]> = [];
+  const findCode = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      if (child.tagName === "pre" && child.position) {
+        code.push([child.position.start.offset!, child.position.end.offset!]);
+      } else findCode(child);
+    }
+  };
+  findCode(parse(text, options));
+  return wrapSpacedLocalPathDestinations(text, (offset) =>
+    code.some(([start, end]) => offset >= start && offset < end),
+  );
+}
+
 function insightSource(text: string, options: RenderOptions): InsightSource | null {
   if (!text.includes("★ Insight")) return null;
   const code: Array<readonly [number, number]> = [];
@@ -1362,8 +1385,10 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
       ? { skipHtml: true }
       : { escapeHtml: options.escapeHtml }),
   };
-  const insights = options.insights ? insightSource(text, renderOptions) : null;
-  const source = insights?.source ?? text;
+  const spaced = spacedPathSource(text, renderOptions);
+  const written = spaced?.source ?? text;
+  const insights = options.insights ? insightSource(written, renderOptions) : null;
+  const source = insights?.source ?? written;
   const tree = insights?.tree ?? parse(source, renderOptions);
   let documentDefinitions: string[] | undefined;
   const walk: Walk = {
@@ -1390,10 +1415,14 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   preserveImageSourceMeta(tree as never);
   normalizeLocalFileLinks(tree as never);
   const hast = sanitizeChatHast(tree);
-  if (insights) {
-    restorePositions(hast, insights.toOriginal);
+  const toOriginal =
+    insights && spaced
+      ? (offset: number) => spaced.toOriginal(insights.toOriginal(offset))
+      : (insights?.toOriginal ?? spaced?.toOriginal);
+  if (toOriginal) {
+    restorePositions(hast, toOriginal);
     // Stashed math sits outside the tree, and its wrapper copies the offsets when restored.
-    restorePositions({ type: "root", children: [...walk.math.values()] }, insights.toOriginal);
+    restorePositions({ type: "root", children: [...walk.math.values()] }, toOriginal);
   }
   if (walk.math.size > 0) restoreMath(hast, walk.math);
   if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);
