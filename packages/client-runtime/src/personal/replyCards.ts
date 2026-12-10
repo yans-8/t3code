@@ -3,6 +3,7 @@
  * the screenshots it points at, and the agent's task progress while it runs. Pure; the apps
  * draw them from data they already hold (checkpoint summaries, plan steps, the reply text).
  */
+import { wrapSpacedLocalPathDestinations } from "@t3tools/shared/markdownSpacedPaths";
 import {
   repositoryFilePath,
   turnChanges,
@@ -105,8 +106,9 @@ export const REPLY_IMAGES_PER_STRIP = 8;
 
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|heic|heif|avif|bmp|tiff?)$/iu;
 const FENCE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[^\S\n]*(?:\n|$)|$)/gmu;
-const EMBEDDED_IMAGE = /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/gu;
-const LINK_TARGET = /(?<!!)\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/gu;
+// A destination is `<…>`, which may hold spaces, or a run without spaces.
+const EMBEDDED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>\n]+>|[^)\s>]+)(?:\s+"[^"]*")?\s*\)/gu;
+const LINK_TARGET = /(?<!!)\[[^\]]*\]\(\s*(<[^>\n]+>|[^)\s>]+)(?:\s+"[^"]*")?\s*\)/gu;
 const CODE_SPAN = /`([^`\n]+)`/gu;
 // A bare path: starts a word, runs without spaces, ends in an image extension.
 const BARE_PATH =
@@ -114,6 +116,7 @@ const BARE_PATH =
 
 /** A local image file reference, without `file://`, a `:line` suffix or angle brackets; else null. */
 function localImagePath(raw: string): string | null {
+  const angled = /^<.*>$/su.test(raw.trim());
   let value = raw.trim().replace(/^<|>$/gu, "");
   if (/^[a-z][a-z0-9+.-]*:/iu.test(value) && !/^file:\/\//iu.test(value)) return null;
   value = value.replace(/^file:\/\//iu, "");
@@ -123,7 +126,10 @@ function localImagePath(raw: string): string | null {
     // Keep the path as written.
   }
   value = value.replace(/:\d+(?::\d+)?$/u, "").replace(/[#?].*$/u, "");
-  if (value.startsWith("~") || /\s/u.test(value) || !IMAGE_FILE.test(value)) return null;
+  // Only a `<…>` destination can hold a path with spaces.
+  if (value.startsWith("~") || (!angled && /\s/u.test(value)) || !IMAGE_FILE.test(value)) {
+    return null;
+  }
   // A bare name such as `logo.png` says nothing about where the file is.
   if (!value.includes("/")) return null;
   return value;
@@ -136,7 +142,11 @@ function localImagePath(raw: string): string | null {
  */
 export function replyImagePaths(markdown: string, limit = REPLY_IMAGES_PER_STRIP): string[] {
   if (!/\.(?:png|jpe?g|gif|webp|heic|heif|avif|bmp|tiff?)\b/iu.test(markdown)) return [];
-  const prose = markdown.replace(FENCE, "\n");
+  // Spaced local paths read as `<…>` destinations, as the chat renders them.
+  const prose = (wrapSpacedLocalPathDestinations(markdown)?.source ?? markdown).replace(
+    FENCE,
+    "\n",
+  );
   const embedded = new Set<string>();
   for (const match of prose.matchAll(EMBEDDED_IMAGE)) {
     const path = localImagePath(match[1]!);

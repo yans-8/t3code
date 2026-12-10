@@ -15,6 +15,7 @@ import {
   inlineCodeFilePathCandidate,
   parseMarkdownSandboxFileLink,
 } from "@t3tools/shared/markdownLinks";
+import { wrapSpacedLocalPathDestinations } from "@t3tools/shared/markdownSpacedPaths";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
 import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
@@ -535,7 +536,11 @@ function blockFileLinkSources(
   cwd: string | undefined,
   imageBaseDir: string | undefined,
 ): BlockFileLinkSources {
-  const hrefs = extractMarkdownLinkHrefs(renderCodexInlineDirectivesAsMarkdown(text))
+  const markdown = renderCodexInlineDirectivesAsMarkdown(text);
+  // Spaced local paths parse only as `<…>` destinations, as the renderer reads them.
+  const hrefs = extractMarkdownLinkHrefs(
+    wrapSpacedLocalPathDestinations(markdown)?.source ?? markdown,
+  )
     .filter((href) => !parseComposerContextHref(href))
     .map((href) => encodeMarkdownLinkBoundaryWhitespace(decodeMarkdownLinkEscapes(href), false))
     .map(normalizeMarkdownLinkHrefKey)
