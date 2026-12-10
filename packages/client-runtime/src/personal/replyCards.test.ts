@@ -69,6 +69,17 @@ describe("changedFilesCard", () => {
 });
 
 describe("replyImagePaths", () => {
+  it("reads local image paths with spaces as the reply renders them", () => {
+    const spaced = "/Users/yan/Session Work/T3 shots/after.png";
+    // Embedded, so it renders in the reply and no fragment of it becomes a thumbnail.
+    expect(replyImagePaths(`![shot](${spaced})`)).toEqual([]);
+    expect(replyImagePaths(`![shot](<${spaced}>)`)).toEqual([]);
+    expect(replyImagePaths(`See [the shot](${spaced}).`)).toEqual([spaced]);
+    expect(replyImagePaths("![remote](https://example.com/a.png) and /tmp/b.png")).toEqual([
+      "/tmp/b.png",
+    ]);
+  });
+
   it("collects local image paths from code spans, links and plain text in order", () => {
     expect(
       replyImagePaths(
