@@ -34,6 +34,7 @@ export function ThreadStatusTile(props: {
   readonly state: ThreadTileState;
 }) {
   const { state } = props;
+  const ringed = state === "running" || state === "waiting";
   return (
     <span
       aria-hidden
@@ -43,8 +44,18 @@ export function ThreadStatusTile(props: {
         state === "offline" && "opacity-45",
       )}
     >
-      <ThreadTitleIcon title={props.title} />
-      {state === "running" || state === "waiting" ? (
+      {/* The icon shrinks inside the ring so the arc circles it with a clear gap instead of
+          crossing its artwork (Yan, 2026-12-10). */}
+      <span
+        data-thread-tile-icon
+        className={cn(
+          "inline-flex transition-transform duration-200 ease-out motion-reduce:transition-none",
+          ringed && "scale-[0.7]",
+        )}
+      >
+        <ThreadTitleIcon title={props.title} />
+      </span>
+      {ringed ? (
         <svg
           ref={observeVisibleAnimation}
           data-thread-tile-ring
@@ -60,12 +71,22 @@ export function ThreadStatusTile(props: {
           <circle
             cx="10"
             cy="10"
-            r="9.1"
+            r="9.2"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.6"
+            strokeWidth="1.5"
+            strokeOpacity="0.18"
+          />
+          <circle
+            data-thread-tile-arc
+            cx="10"
+            cy="10"
+            r="9.2"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
             strokeLinecap="round"
-            strokeDasharray="38 100"
+            strokeDasharray="22 100"
           />
         </svg>
       ) : null}

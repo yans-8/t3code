@@ -25,8 +25,10 @@ describe("ThreadStatusTile", () => {
       Number.parseFloat(working.animationDuration),
     );
     expect(waiting.color).not.toBe(working.color);
-    expect(ring("waiting").querySelector("circle")?.getAttribute("stroke-dasharray")).toBe(
-      ring("running").querySelector("circle")?.getAttribute("stroke-dasharray"),
+    expect(
+      ring("waiting").querySelector("[data-thread-tile-arc]")?.getAttribute("stroke-dasharray"),
+    ).toBe(
+      ring("running").querySelector("[data-thread-tile-arc]")?.getAttribute("stroke-dasharray"),
     );
   });
 });
