@@ -1,5 +1,5 @@
-import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
 import {
+  crossProviderSwapModels,
   modelPresetHasStaleOptions,
   modelPresetOptionLabels,
 } from "@t3tools/client-runtime/personal/model-presets";
@@ -14,7 +14,6 @@ import {
   type ServerConfig,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { getProviderOptionCurrentValue, getProviderOptionStatedValue } from "@t3tools/shared/model";
 import * as Schema from "effect/Schema";
 
 import { resolveSelectableModelSelection } from "../../lib/modelOptions";
@@ -87,21 +86,6 @@ export function swapSelectionSummary(config: ServerConfig, selection: ModelSelec
   ].join(" · ");
 }
 
-function presetMode(name: string) {
-  switch (name.trim().toLowerCase()) {
-    case "quick":
-      return "quick";
-    case "work":
-    case "build":
-      return "build";
-    case "deep":
-    case "deep build":
-      return "deep build";
-    default:
-      return null;
-  }
-}
-
 function isSelectionReady(
   config: ServerConfig,
   selection: ModelSelection,
@@ -131,26 +115,10 @@ export function planThreadAccountSwap(input: {
 }): SwapPreviewEntry[] {
   const { source, destination, config, presets } = input;
   if (source.instanceId === destination?.instanceId) return [];
-  const tierMatches = (before: ModelSelection, preset: ModelSelection) => {
-    if (before.model !== preset.model) return false;
-    const reasoning =
-      source.models
-        .find(({ slug }) => slug === before.model)
-        ?.capabilities?.optionDescriptors?.filter(isReasoningControl) ?? [];
-    const value = (descriptor: (typeof reasoning)[number], selection: ModelSelection) =>
-      getProviderOptionStatedValue(descriptor.id, selection) ??
-      getProviderOptionCurrentValue(descriptor, selection);
-    return reasoning.every((descriptor) => value(descriptor, before) === value(descriptor, preset));
-  };
-  const providerPresets = (account: ServerProvider) =>
-    presets.filter(({ modelSelection }) =>
-      config.providers.some(
-        (entry) =>
-          entry.instanceId === modelSelection.instanceId && entry.driver === account.driver,
-      ),
-    );
-  const sourcePresets = providerPresets(source);
-  const targetPresets = destination ? providerPresets(destination) : [];
+  const crossProviderModel =
+    destination && source.driver !== destination.driver
+      ? crossProviderSwapModels(source, destination, config.providers, presets)
+      : undefined;
 
   return input.threads.flatMap((thread): SwapPreviewEntry[] => {
     const before = thread.modelSelection;
@@ -173,31 +141,9 @@ export function planThreadAccountSwap(input: {
 
     if (!destination) return [{ id, title, before, after: null, reason: "choose-destination" }];
 
-    let after: ModelSelection | undefined;
-    if (source.driver === destination.driver) {
-      after = { ...before, instanceId: destination.instanceId };
-    } else {
-      // Across providers, a thread keeps its Quick, Work or Deep tier when exactly one applies.
-      const modes = new Set(
-        sourcePresets
-          .filter(({ modelSelection }) => tierMatches(before, modelSelection))
-          .map(({ name }) => presetMode(name))
-          .filter((mode) => mode !== null),
-      );
-      if (modes.size === 1) {
-        const options = targetPresets.filter(({ name }) => {
-          const mode = presetMode(name);
-          return mode !== null && modes.has(mode);
-        });
-        const preferred = options.filter(
-          ({ modelSelection }) => modelSelection.instanceId === destination.instanceId,
-        );
-        const matches = preferred.length > 0 ? preferred : options;
-        if (matches.length === 1 && matches[0]) {
-          after = { ...matches[0].modelSelection, instanceId: destination.instanceId };
-        }
-      }
-    }
+    const after = crossProviderModel
+      ? crossProviderModel(before.model)
+      : { ...before, instanceId: destination.instanceId };
     if (after === undefined || !isSelectionReady(config, after, thread.projectId))
       return [{ id, title, before, after: null, reason: "unmatched" }];
     return [{ id, title, before, after, reason: null }];

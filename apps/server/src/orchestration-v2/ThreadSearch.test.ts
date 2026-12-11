@@ -246,6 +246,22 @@ it.effect("Mac apps finds the live cleanup thread and preserves history results"
     );
     assert.strictEqual(archivedMatch.results[0]?.messageId, MessageId.make("archived-message"));
 
+    const longThread = ThreadId.make("thread:shipping");
+    yield* projections.apply(thread(longThread, project, { title: "Shipping model and webinar" }));
+    yield* projections.apply(
+      message(longThread, "webinar-question", "user", "What did Allie say in the webinar?"),
+    );
+    yield* projections.apply(
+      message(longThread, "shipping-follow-up", "user", "Back to shipping rates.", { minute: 5 }),
+    );
+    const passage = yield* searchCombined(
+      { query: "webinar", liveOnly: true },
+      environmentId,
+      search.searchThreads,
+      () => Effect.die("a live-only search must skip the transcript index"),
+    );
+    assert.strictEqual(passage.results[0]?.messageId, MessageId.make("webinar-question"));
+
     const withStaleCopy = yield* searchCombined(query, environmentId, search.searchThreads, () =>
       Effect.succeed({ results: [{ ...archived, url, title: "Old title" }, archived] }),
     );

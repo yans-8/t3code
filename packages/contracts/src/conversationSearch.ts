@@ -14,6 +14,8 @@ export const ConversationSearchInput = Schema.Struct({
   ),
   /** Skip the external transcript index when another host already searched it. */
   liveOnly: Schema.optionalKey(Schema.Boolean),
+  /** Fetch the transcript index separately so live matches can be shown first. */
+  indexedOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type ConversationSearchInput = typeof ConversationSearchInput.Type;
 

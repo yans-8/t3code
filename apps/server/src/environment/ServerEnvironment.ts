@@ -250,6 +250,7 @@ export const make = Effect.gen(function* () {
       secretSourceCheck: true,
       conversationSearch: true,
       conversationSearchLiveOnly: true,
+      conversationSearchIndexedOnly: true,
       linkPreview: true,
       voiceReading: true,
       voiceLive: true,

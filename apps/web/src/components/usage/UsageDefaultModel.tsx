@@ -75,8 +75,6 @@ interface UsageDefaultModelProps {
   readonly recommendationAccounts?: ReadonlySet<ProviderInstanceId>;
   readonly environmentLabel?: string | undefined;
   readonly apiGrants?: readonly ApiGrantRow[] | undefined;
-  /** Secondary controls and warnings shown inside Plan details. */
-  readonly details?: ReactNode;
 }
 
 export function UsageDefaultModel(props: UsageDefaultModelProps) {
@@ -95,7 +93,6 @@ function DefaultModelControls({
   now: limitsNow,
   recommendationAccounts,
   apiGrants,
-  details,
 }: UsageDefaultModelProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -426,7 +423,6 @@ function DefaultModelControls({
                   : undefined
               }
             />
-            {details}
           </UsagePlanDetails>
         </>
       ) : null}

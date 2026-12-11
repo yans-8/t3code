@@ -147,13 +147,14 @@ export const searchCombined = Effect.fn("ConversationSearch.searchCombined")(fun
   liveSearch: ThreadSearch["Service"]["searchThreads"],
   indexedSearch: ConversationSearch["Service"]["search"],
 ) {
-  const liveInput = { query: input.query, includeArchived: true };
+  const liveInput = { query: input.query, includeArchived: true, withMessageAnchors: true };
   if (input.liveOnly === true) {
     const live = yield* liveSearch(liveInput).pipe(
       Effect.mapError((cause) => new ConversationSearchError({ reason: "failed", cause })),
     );
     return mergeResults(environmentId, live.matches, []);
   }
+  if (input.indexedOnly === true) return yield* indexedSearch(input);
   const [live, indexed] = yield* Effect.all(
     [
       liveSearch(liveInput).pipe(

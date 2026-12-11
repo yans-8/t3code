@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   canSearchConversations,
   conversationSearchResultAction,
+  rankConversationSearchEntries,
   searchableConversationQuery,
 } from "@t3tools/client-runtime/personal/conversation-search";
 import {
@@ -521,7 +522,7 @@ export function ConversationSearchPanel(props: {
   };
 
   const shown = run !== null && run.query === query ? run : null;
-  const showEnvironment = new Set(shown?.entries.map((entry) => entry.environmentId)).size > 1;
+  const ranked = shown ? rankConversationSearchEntries(shown.entries, shown.query) : [];
 
   return (
     <View className="px-4 pb-2 pt-1">
@@ -570,7 +571,7 @@ export function ConversationSearchPanel(props: {
       ) : null}
       {shown !== null && shown.entries.length > 0 ? (
         <View className="mt-2 overflow-hidden rounded-xl bg-card">
-          {shown.entries.map((entry, index) => {
+          {ranked.map((entry, index) => {
             const { result } = entry;
             const action = conversationSearchResultAction(result, entry.environmentId);
             const isWebLink = action.kind === "link" && WEB_URL_RE.test(action.url);
@@ -616,19 +617,14 @@ export function ConversationSearchPanel(props: {
                     <Text className="text-xs tabular-nums text-foreground-muted">{when}</Text>
                   )}
                 </View>
-                {result.source || showEnvironment || result.snippet ? (
+                {result.snippet || (action.kind !== "thread" && result.source) ? (
                   <View className="flex-row items-center gap-1.5">
-                    {result.source ? (
+                    {!result.snippet && action.kind !== "thread" && result.source ? (
                       <View className="rounded bg-secondary px-1.5 py-0.5">
                         <Text className="text-2xs font-t3-medium text-foreground-secondary">
                           {result.source}
                         </Text>
                       </View>
-                    ) : null}
-                    {showEnvironment ? (
-                      <Text className="text-2xs text-foreground-muted" numberOfLines={1}>
-                        {entry.environmentLabel}
-                      </Text>
                     ) : null}
                     {result.snippet ? (
                       <Text

@@ -1,11 +1,106 @@
-import type { ModelPreset, ModelSelection, ProviderOptionDescriptor } from "@t3tools/contracts";
+import type {
+  ModelPreset,
+  ModelSelection,
+  ProviderOptionDescriptor,
+  ServerProvider,
+} from "@t3tools/contracts";
 import {
   getProviderOptionCurrentValue,
   isRetiredSpeedChoice,
+  modelSelectionsEqual,
   normalizeRetiredSpeedChoice,
 } from "@t3tools/shared/model";
 
 import { isReasoningControl } from "../modelTraits.ts";
+
+export function modelPresetMode(name: string) {
+  switch (name.trim().toLowerCase()) {
+    case "quick":
+      return "quick";
+    case "work":
+    case "build":
+      return "build";
+    case "deep":
+    case "deep build":
+      return "deep build";
+    default:
+      return null;
+  }
+}
+
+const SONNET = /^claude-sonnet-\d+(?:-\d+)*$/;
+const SOL = /^gpt-\d+(?:\.\d+)*-sol$/;
+const modelVersions = new Intl.Collator("en", { numeric: true });
+
+export function crossProviderSwapModels(
+  source: ServerProvider,
+  destination: ServerProvider,
+  providers: readonly ServerProvider[],
+  presets: readonly ModelPreset[],
+): (model: string) => ModelSelection | undefined {
+  const presetsFor = (driver: ServerProvider["driver"]) =>
+    presets.filter(({ modelSelection }) =>
+      providers.some(
+        ({ instanceId, driver: kind }) =>
+          instanceId === modelSelection.instanceId && kind === driver,
+      ),
+    );
+  const sourcePresets = presetsFor(source.driver);
+  const targetPresets = presetsFor(destination.driver);
+
+  const preferredSelection = (matches: readonly ModelPreset[]): ModelSelection | undefined => {
+    const accountPresets = matches.filter(
+      ({ modelSelection }) => modelSelection.instanceId === destination.instanceId,
+    );
+    const selections = (accountPresets.length ? accountPresets : matches).map(
+      ({ modelSelection }) => ({
+        ...modelSelection,
+        instanceId: destination.instanceId,
+      }),
+    );
+    const first = selections[0];
+    if (!first || selections.some(({ model }) => model !== first.model)) return undefined;
+    return selections.every((selection) => modelSelectionsEqual(selection, first))
+      ? first
+      : { instanceId: destination.instanceId, model: first.model };
+  };
+
+  const pair =
+    source.driver === "claudeAgent" && destination.driver === "codex"
+      ? { from: SONNET, to: SOL }
+      : source.driver === "codex" && destination.driver === "claudeAgent"
+        ? { from: SOL, to: SONNET }
+        : null;
+  const target =
+    pair &&
+    destination.models
+      .filter(({ slug }) => pair.to.test(slug))
+      .sort((a, b) => modelVersions.compare(b.slug, a.slug))[0];
+  const pairedSelection = target
+    ? (preferredSelection(
+        targetPresets.filter(
+          ({ modelSelection }) =>
+            modelSelection.model === target.slug &&
+            !modelPresetHasStaleOptions(
+              modelSelection,
+              target.capabilities?.optionDescriptors ?? [],
+            ),
+        ),
+      ) ?? { instanceId: destination.instanceId, model: target.slug })
+    : undefined;
+
+  return (model) => {
+    if (pair?.from.test(model.replace(/\[1m\]$/, ""))) return pairedSelection;
+
+    const modes = new Set(
+      sourcePresets
+        .filter(({ modelSelection }) => modelSelection.model === model)
+        .map(({ name }) => modelPresetMode(name)),
+    );
+    modes.delete(null);
+    return preferredSelection(targetPresets.filter(({ name }) => modes.has(modelPresetMode(name))));
+  };
+}
 
 /** Reasoning always shows; other options only when they differ from the model's default. */
 export function modelPresetOptionLabels(

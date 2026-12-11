@@ -1006,7 +1006,7 @@ export function UsageLimitsPooled({
 }: {
   /** Off when the page already recommends an account by capacity. */
   readonly showSpare?: boolean | undefined;
-  /** Off when the page shows its own capacity alerts and keeps shared-login warnings in Plan details. */
+  /** Off when the page shows its own capacity alerts. */
   readonly inlineAlerts?: boolean | undefined;
   readonly hiddenLimits?: readonly string[] | undefined;
   readonly onHiddenLimitsChange?: (keys: readonly string[]) => void;
@@ -1180,17 +1180,15 @@ export function UsageLimitsPooled({
   return (
     <div className="flex flex-col gap-4">
       {inlineAlerts ? (
-        <>
-          <UsageResetWarnings
-            deadlines={collectUsageResetDeadlines(
-              visibleAccounts,
-              quotaSources,
-              (account, window) => !hidden.has(limitWindowKey(account.driver, window)),
-            )}
-          />
-          <SharedLoginWarnings presentations={presentations} />
-        </>
+        <UsageResetWarnings
+          deadlines={collectUsageResetDeadlines(
+            visibleAccounts,
+            quotaSources,
+            (account, window) => !hidden.has(limitWindowKey(account.driver, window)),
+          )}
+        />
       ) : null}
+      <SharedLoginWarnings presentations={presentations} />
       {showSpare ? <CapacitySummary verdict={verdict} expiring={expiringResets} now={now} /> : null}
       {pools.length === 0 &&
       notices.length === 0 &&
@@ -1336,7 +1334,7 @@ export function UsageLimitsPooled({
   );
 }
 
-export function SharedLoginWarnings({
+function SharedLoginWarnings({
   presentations,
 }: {
   readonly presentations: Parameters<typeof collectSharedLogins>[0];

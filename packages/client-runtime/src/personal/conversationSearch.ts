@@ -4,7 +4,8 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { messageMatcher } from "@t3tools/shared/paletteSearch";
+import { parseThreadLinkHref, threadLinkHref } from "@t3tools/shared/threadLinks";
 
 /** The query as it is sent: trimmed and cut to the server's limit. */
 export function searchableConversationQuery(query: string): string {
@@ -45,4 +46,43 @@ export function conversationSearchResultAction(
     };
   }
   return { kind: "link", url: result.url };
+}
+
+/** Rank passages and titles together, across hosts and providers. */
+export function rankConversationSearchEntries<
+  Entry extends { environmentId: EnvironmentId; result: ConversationSearchResult },
+>(entries: ReadonlyArray<Entry>, query: string): Entry[] {
+  const match = messageMatcher(query);
+  const unique = new Map<string, { entry: Entry; quality: number }>();
+  for (const entry of entries) {
+    const { result } = entry;
+    const action = conversationSearchResultAction(result, entry.environmentId);
+    const key =
+      action.kind === "thread"
+        ? threadLinkHref(action)
+        : (result.url ?? result.id ?? JSON.stringify([result.title, result.snippet, result.date]));
+    const quality = Math.max(
+      match(result.title)?.quality ?? 0,
+      result.snippet ? (match(result.snippet)?.quality ?? 0) : 0,
+    );
+    const previous = unique.get(key);
+    const anchored = Boolean(result.messageId);
+    const previousAnchored = Boolean(previous?.entry.result.messageId);
+    if (
+      previous === undefined ||
+      (anchored && !previousAnchored) ||
+      (anchored === previousAnchored && quality > previous.quality)
+    ) {
+      unique.set(key, { entry, quality });
+    }
+  }
+  return [...unique.values()]
+    .sort(
+      (left, right) =>
+        right.quality - left.quality ||
+        Number(Boolean(right.entry.result.messageId)) -
+          Number(Boolean(left.entry.result.messageId)) ||
+        (right.entry.result.date ?? "").localeCompare(left.entry.result.date ?? ""),
+    )
+    .map(({ entry }) => entry);
 }
