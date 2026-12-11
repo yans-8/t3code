@@ -46,7 +46,7 @@ import { UsageApiGrants } from "./UsageApiGrants";
 import { useApiGrants } from "./useApiGrants";
 import { openThreadAccountSwap } from "../ThreadAccountSwapDialog";
 import { UsageDefaultModel } from "./UsageDefaultModel";
-import { SharedLoginWarnings, UsageLimitsPooled } from "./UsageLimitsPooled";
+import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { filterLimitPresentations } from "./usageLimitVisibility";
 import { swapAccountEnvironments } from "./usageSwapEnvironments";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
@@ -462,7 +462,6 @@ export function UsageLimitsSection({
         ))}
       </div>
     ) : null;
-  // With a capacity view, alerts sit above it and secondary controls move into Plan details.
   const calm = Boolean(defaultEnvironmentId && defaultEnvironment?.serverConfig);
   const limits = (
     <div className="flex flex-col gap-4">
@@ -475,7 +474,7 @@ export function UsageLimitsSection({
         inlineAlerts={!calm}
       />
       {!hiddenProviders.has("codex") && <UsageApiGrants now={now} />}
-      {calm ? null : swapButtons}
+      {swapButtons}
     </div>
   );
   if (!defaultEnvironmentId || !defaultEnvironment?.serverConfig) return limits;
@@ -497,12 +496,6 @@ export function UsageLimitsSection({
         )
       }
       environmentLabel={selected.size > 1 ? defaultEnvironment.entry.target.label : undefined}
-      details={
-        <>
-          <SharedLoginWarnings presentations={scoped} />
-          {swapButtons}
-        </>
-      }
     >
       {limits}
     </UsageDefaultModel>

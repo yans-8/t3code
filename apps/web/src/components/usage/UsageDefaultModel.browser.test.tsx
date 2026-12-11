@@ -743,7 +743,6 @@ it("shows capacity rows and only critical alerts, with the plan closed until ope
       providers={snapshots}
       now={observedAt}
       apiGrants={[grant]}
-      details={<p>Swap thread accounts</p>}
     />,
   );
 
@@ -760,11 +759,9 @@ it("shows capacity rows and only critical alerts, with the plan closed until ope
   await expect
     .element(screen.getByRole("region", { name: "Account capacity queue" }))
     .not.toBeInTheDocument();
-  await expect.element(screen.getByText("Swap thread accounts")).not.toBeInTheDocument();
 
   await screen.getByText("Plan details").click();
   await expect.element(screen.getByRole("region", { name: "Action plan" })).toBeVisible();
-  await expect.element(screen.getByText("Swap thread accounts")).toBeVisible();
   expect(localStorage.getItem(PLAN_DETAILS_KEY)).toBe("true");
 });
 
