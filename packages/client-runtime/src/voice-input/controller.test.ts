@@ -556,7 +556,7 @@ describe("VoiceInputController", () => {
     expect(releaseRecording).toHaveBeenCalledOnce();
   });
 
-  it("cancels preparation when the app reaches the background", async () => {
+  it("quietly cancels preparation when the app reaches the background", async () => {
     const preparation = deferred<PreparedVoiceTranscription>();
     const preparationEntered = deferred<AbortSignal>();
     const harness = createHarness({
@@ -575,7 +575,8 @@ describe("VoiceInputController", () => {
     await starting;
 
     expect(harness.recorder.record).not.toHaveBeenCalled();
-    expect(harness.controller.currentState.error).toContain("background");
+    expect(harness.controller.currentState.phase).toBe("idle");
+    expect(harness.controller.currentState.error).toBeNull();
   });
 
   it("latches stop during preparing and finishes once recording begins", async () => {
