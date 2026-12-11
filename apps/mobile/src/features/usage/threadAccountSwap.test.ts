@@ -242,6 +242,89 @@ describe("planThreadAccountSwaps", () => {
     expect(reverse.map(({ after }) => after)).toEqual([claudeQuick]);
   });
 
+  it("covers every model on the three bars and allows a different return model", () => {
+    const gemini = ProviderInstanceId.make("antigravity");
+    const claudeModels = [
+      "claude-fable-5-2",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-haiku-5-5",
+    ];
+    const codexModels = ["gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6-luna"];
+    const geminiModels = ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen"];
+    const providers = [
+      provider(claude, "claudeAgent", claudeModels),
+      provider(yan, "codex", codexModels),
+      provider(sonam, "codex", codexModels),
+      provider(gemini, "antigravity", geminiModels),
+    ];
+    const sources = [
+      {
+        instanceId: claude,
+        models: claudeModels,
+        targets: [
+          [yan, ["gpt-6.2-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"]],
+          [gemini, ["gemini-4-neon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-4-hydrogen"]],
+        ],
+      },
+      {
+        instanceId: yan,
+        models: codexModels,
+        targets: [
+          [
+            claude,
+            ["claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+          ],
+          [gemini, ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-hydrogen"]],
+        ],
+      },
+      {
+        instanceId: gemini,
+        models: geminiModels,
+        targets: [
+          [claude, ["claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5-5"]],
+          [yan, ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"]],
+        ],
+      },
+    ] as const;
+    for (const { instanceId, models, targets } of sources) {
+      for (const [to, expected] of targets) {
+        const base = {
+          threads: models.map((model) => thread(model, { instanceId, model })),
+          from: instanceId,
+          to,
+          config: config(providers),
+          project: "",
+          folder: "",
+        };
+        expect(planThreadAccountSwaps(base).map(({ after }) => after?.model)).toEqual(expected);
+        const destinationModels = providers.find(({ instanceId }) => instanceId === to)!.models;
+        for (const { slug } of destinationModels) {
+          expect(
+            planThreadAccountSwaps({ ...base, destinationModel: slug }).map(
+              ({ after }) => after?.model,
+            ),
+          ).toEqual(models.map(() => slug));
+        }
+        expect(
+          planThreadAccountSwaps({ ...base, destinationModel: "unavailable-model" }).map(
+            ({ reason }) => reason,
+          ),
+        ).toEqual(models.map(() => "unmatched"));
+      }
+    }
+    expect(
+      planThreadAccountSwaps({
+        from: gemini,
+        to: sonam,
+        project: "",
+        folder: "",
+        config: config(providers),
+        threads: [thread("older-neon", { instanceId: gemini, model: "gemini-4-neon-high" })],
+      })[0]?.after,
+    ).toEqual({ instanceId: sonam, model: "gpt-6.2-sol" });
+  });
+
   it("refuses a destination that is signed out", () => {
     const preview = planThreadAccountSwaps({
       threads: [thread("a", onSonam)],

@@ -40,7 +40,10 @@ function provider(instanceId: ProviderInstanceId, displayName: string): ServerPr
     status: "ready",
     auth: { status: "authenticated" },
     checkedAt: "2026-12-02T16:00:00Z",
-    models: [{ slug: before.model, name: "GPT-6.2 Sol", isCustom: false, capabilities: null }],
+    models: [
+      { slug: before.model, name: "GPT-6.2 Sol", isCustom: false, capabilities: null },
+      { slug: "gpt-6.2-astra", name: "GPT-6.2 Astra", isCustom: false, capabilities: null },
+    ],
     slashCommands: [],
     skills: [],
   };
@@ -176,5 +179,35 @@ it("lists the source before a destination is picked and swaps from all other acc
   await expect.element(dialog.getByText("Yan audit")).toBeVisible();
   await expect.element(dialog.getByText("Selected audit")).not.toBeInTheDocument();
   await expect.element(dialog.getByRole("button", { name: "Swap 1 thread" })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Close" }).click();
+});
+
+it("applies the explicitly selected destination model shown in the preview", async () => {
+  dispatch.mockClear();
+  await using screen = await render(
+    <>
+      <button onClick={() => openThreadAccountSwap({ environmentId, from: yan })}>Open swap</button>
+      <ThreadAccountSwapDialogHost />
+    </>,
+  );
+  await screen.getByRole("button", { name: "Open swap" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "To account" }).selectOptions(sonam);
+  const model = dialog.getByRole("combobox", { name: "To model" });
+  await expect.element(model).toHaveValue("");
+  await model.selectOptions("gpt-6.2-astra");
+  await expect.element(dialog.getByRole("listitem").getByText(/Astra/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Swap 1 thread" }).click();
+  await expect.element(dialog.getByText("Switched 1 thread.")).toBeVisible();
+  expect(dispatch).toHaveBeenCalledWith({
+    environmentId,
+    input: {
+      threadId: "Yan audit",
+      modelSelection: { instanceId: sonam, model: "gpt-6.2-astra" },
+      expectedModelSelection: after,
+    },
+  });
+  await dialog.getByRole("button", { name: "Undo last swap" }).click();
+  await expect.element(dialog.getByText("Restored 1 thread.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
 });

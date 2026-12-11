@@ -5,7 +5,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import { threadFolderIdOf } from "@t3tools/client-runtime/state/thread-folders";
-import { crossProviderSwapModels } from "@t3tools/client-runtime/personal/model-presets";
+import { accountSwapModels } from "@t3tools/client-runtime/personal/model-presets";
 import * as Schema from "effect/Schema";
 
 import { resolveModelPresetState } from "./modelPresets";
@@ -35,6 +35,7 @@ export function planThreadAccountSwap(input: {
   threads: readonly OrchestrationV2ThreadShell[];
   source: ProviderInstanceEntry;
   destination: ProviderInstanceEntry | undefined;
+  destinationModel?: string;
   accounts: readonly ProviderInstanceEntry[];
   presets: readonly ModelPreset[];
   project: string;
@@ -43,15 +44,15 @@ export function planThreadAccountSwap(input: {
 }) {
   const { source, destination, accounts, presets } = input;
   if (source.instanceId === destination?.instanceId) return [];
-  const crossProviderModel =
-    destination && source.driverKind !== destination.driverKind
-      ? crossProviderSwapModels(
-          source.snapshot,
-          destination.snapshot,
-          accounts.map(({ snapshot }) => snapshot),
-          presets,
-        )
-      : undefined;
+  const targetSelection = destination
+    ? accountSwapModels(
+        source.snapshot,
+        destination.snapshot,
+        accounts.map(({ snapshot }) => snapshot),
+        presets,
+        input.destinationModel,
+      )
+    : undefined;
 
   return input.threads.flatMap<
     | (SwapEntry & { reason: null })
@@ -80,9 +81,7 @@ export function planThreadAccountSwap(input: {
 
     if (!destination) return [{ id, title, before, after: null, reason: "choose-destination" }];
 
-    const after = crossProviderModel
-      ? crossProviderModel(before.model)
-      : { ...before, instanceId: destination.instanceId };
+    const after = targetSelection?.(before);
     if (
       after === undefined ||
       resolveModelPresetState({
