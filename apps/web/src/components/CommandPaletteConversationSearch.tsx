@@ -109,8 +109,7 @@ export function useCommandPaletteConversationSearch(input: {
     (environment) =>
       environment.connection.phase === "connected" &&
       environment.serverConfig?.environment.capabilities.conversationSearch === true &&
-      (environment.serverConfig.environment.capabilities.conversationSearchLiveOnly === true ||
-        environment.serverConfig.settings.conversationSearchCommand !== ""),
+      environment.serverConfig.settings.conversationSearchCommand !== "",
   );
   const permitted = useEnvironmentsWithScope(configured, AuthOrchestrationOperateScope);
   const searchable = configured.filter((environment) => permitted.has(environment.environmentId));
@@ -184,8 +183,6 @@ export function useCommandPaletteConversationSearch(input: {
     await Promise.all(
       targets.flatMap((environment) => {
         const config = environment.serverConfig!;
-        const hasIndex = config.settings.conversationSearchCommand !== "";
-        if (!hasIndex) return [read(environment, { query, liveOnly: true })];
         if (config.environment.capabilities.conversationSearchIndexedOnly !== true)
           return [read(environment, { query })];
         return [
