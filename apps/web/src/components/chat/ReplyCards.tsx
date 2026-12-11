@@ -113,7 +113,7 @@ function useLinkCardText(card: LinkCardDescription) {
     case "github":
       return { subtitle: gt`GitHub`, fallback: repo };
     case "vercel":
-      return { subtitle: gt`Vercel`, fallback: card.host };
+      return { subtitle: card.host, fallback: card.host };
     case "notion":
       return { subtitle: gt`Notion`, fallback: gt`Notion page` };
     case "figma":

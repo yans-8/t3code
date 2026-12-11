@@ -125,21 +125,47 @@ describe("selectLinkCards", () => {
 });
 
 describe("replyLinkCards", () => {
-  it("cards written links and bare URLs in order, skipping code and numbered sources", () => {
+  it("cards links that stand on their own line, written or bare, skipping code and sources", () => {
     const cards = replyLinkCards(
       [
-        "Opened [the deck](https://docs.google.com/presentation/d/1AbCdEf/edit).",
-        "PR: https://github.com/pingdotgg/t3code/pull/412",
-        "`https://example.com/in-code` and a source [1](https://example.com/source).",
+        "[The deck](https://docs.google.com/presentation/d/1AbCdEf/edit)",
+        "",
+        "**https://github.com/pingdotgg/t3code/pull/412**",
+        "",
+        "- [Revenue timeline](https://oc-atlas.vercel.app/revenue).",
+        "",
+        "[1](https://example.com/source)",
+        "",
         "```",
         "https://example.com/fenced",
         "```",
       ].join("\n"),
     );
     expect(cards.map((card) => [card.service, card.title])).toEqual([
-      ["google-slides", "the deck"],
+      ["google-slides", "The deck"],
       ["github-pull", "pingdotgg/t3code#412"],
+      ["vercel", "Revenue timeline"],
     ]);
+  });
+
+  it("leaves links that sit beside their context inline", () => {
+    expect(
+      replyLinkCards(
+        [
+          "Opened [the deck](https://docs.google.com/presentation/d/1AbCdEf/edit) for you.",
+          "",
+          "It's at **https://oc-atlas.vercel.app/revenue**.",
+          "",
+          "| Where | What to buy |",
+          "|---|---|",
+          "| Doors | Brush sweeps, $19.99 [Amazon](https://amazon.com/dp/B0EXAMPLE) |",
+          "",
+          "- Foam gasket: [Amazon](https://amazon.com/dp/B0OTHER)",
+          "",
+          "[One](https://example.com/a) and [two](https://example.com/b)",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
   });
 
   it("returns nothing without a web link", () => {

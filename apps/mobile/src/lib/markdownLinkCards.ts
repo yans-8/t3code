@@ -5,6 +5,7 @@ import { unified } from "unified";
 import {
   describeLinkCard,
   replyLinkCards,
+  standaloneLinksIn,
   type LinkCardCandidate,
   type LinkCardDescription,
 } from "@t3tools/client-runtime/personal/link-cards";
@@ -25,13 +26,6 @@ function plainText(node: RootContent): string {
   return "children" in node
     ? (node.children as RootContent[]).map((child) => plainText(child)).join("")
     : "";
-}
-
-function linksIn(node: RootContent): Link[] {
-  if (node.type === "link") return [node];
-  return "children" in node
-    ? (node.children as RootContent[]).flatMap((child) => linksIn(child))
-    : [];
 }
 
 const candidate = (link: Link): LinkCardCandidate => ({ url: link.url, label: plainText(link) });
@@ -81,7 +75,7 @@ export function splitMarkdownLinkCards(
     const end = node.position?.end.offset;
     if (start === undefined || end === undefined || node.type === "definition") continue;
     const cards: Array<{ link: Link; card: LinkCardDescription }> = [];
-    for (const link of linksIn(node)) {
+    for (const link of standaloneLinksIn(node)) {
       const { url, label } = candidate(link);
       const card = describeLinkCard(url, label);
       if (!card || !allowed.has(card.url) || seen.has(card.url)) continue;

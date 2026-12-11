@@ -252,16 +252,47 @@ function plainText(node: RootContent): string {
     : "";
 }
 
-function linksIn(node: RootContent): Link[] {
-  if (node.type === "link") return [node];
+/** Text around a standalone link may only be punctuation or spacing. */
+const FILLER = /^[\s.,:;!?()–—-]*$/u;
+
+/**
+ * The link a paragraph consists of, when it is one link and nothing else (bold or italic around
+ * it is fine). A link inside a sentence, list line or table cell already has its context beside
+ * it, so it stays inline and gets no card.
+ */
+function standaloneLink(nodes: ReadonlyArray<RootContent>): Link | null {
+  let found: Link | null = null;
+  for (const node of nodes) {
+    if (node.type === "text" && FILLER.test(node.value)) continue;
+    if (node.type === "break") continue;
+    const link =
+      node.type === "link"
+        ? node
+        : node.type === "strong" || node.type === "emphasis"
+          ? standaloneLink(node.children as RootContent[])
+          : null;
+    if (!link || found) return null;
+    found = link;
+  }
+  return found;
+}
+
+/** Links in this block that stand on their own line; only these get cards. */
+export function standaloneLinksIn(node: RootContent): Link[] {
+  if (node.type === "paragraph") {
+    const link = standaloneLink(node.children as RootContent[]);
+    return link ? [link] : [];
+  }
+  if (node.type === "code" || node.type === "table" || node.type === "heading") return [];
   return "children" in node
-    ? (node.children as RootContent[]).flatMap((child) => linksIn(child))
+    ? (node.children as RootContent[]).flatMap((child) => standaloneLinksIn(child))
     : [];
 }
 
 /**
- * The cards one reply gets, from its markdown: written links and bare URLs alike, code left
- * out, chosen by `selectLinkCards`.
+ * The cards one reply gets, from its markdown: links that stand on their own line (written or
+ * bare), chosen by `selectLinkCards`. Links inside sentences, lists with other text and tables
+ * stay inline only, so a card never repeats a link the reader already sees next to its context.
  */
 export function replyLinkCards(
   markdown: string,
@@ -270,7 +301,9 @@ export function replyLinkCards(
   if (!/https?:\/\//iu.test(markdown)) return [];
   const root = linkParser.parse(markdown);
   return selectLinkCards(
-    root.children.flatMap(linksIn).map((link) => ({ url: link.url, label: plainText(link) })),
+    root.children
+      .flatMap(standaloneLinksIn)
+      .map((link) => ({ url: link.url, label: plainText(link) })),
     limit,
   );
 }

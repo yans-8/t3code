@@ -8,13 +8,10 @@ const split = (markdown: string) =>
   );
 
 describe("splitMarkdownLinkCards", () => {
-  it("puts cards under the paragraph that links them and keeps the inline link", () => {
+  it("leaves a link inside a sentence inline, with no card", () => {
     const deck = "https://docs.google.com/presentation/d/1AbC/edit";
-    expect(split(`I made the [Q1 deck](${deck}) for you.\n\nAnything else?`)).toEqual([
-      `I made the [Q1 deck](${deck}) for you.`,
-      [deck],
-      "Anything else?",
-    ]);
+    const markdown = `I made the [Q1 deck](${deck}) for you.\n\nAnything else?`;
+    expect(split(markdown)).toEqual([markdown]);
   });
 
   it("replaces a paragraph that is only the link", () => {
@@ -25,14 +22,15 @@ describe("splitMarkdownLinkCards", () => {
     ]);
   });
 
-  it("dedupes within a reply, caps at three and leaves code alone", () => {
+  it("cards standalone list links under their list, dedupes, caps at three, skips code", () => {
     const markdown = [
-      "See https://youtu.be/a and [again](https://youtu.be/a).",
+      "See https://youtu.be/a inline.",
+      "[Again](https://youtu.be/a)",
       "`https://example.com/in-code` stays text.",
       "- https://notion.so/One\n- https://loom.com/share/two\n- https://example.com/four",
     ].join("\n\n");
     expect(split(markdown)).toEqual([
-      "See https://youtu.be/a and [again](https://youtu.be/a).",
+      "See https://youtu.be/a inline.",
       ["https://youtu.be/a"],
       `\`https://example.com/in-code\` stays text.\n\n- https://notion.so/One\n- https://loom.com/share/two\n- https://example.com/four`,
       ["https://notion.so/One", "https://loom.com/share/two"],

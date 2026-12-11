@@ -102,8 +102,9 @@ describe("AssistantReplyCards", () => {
       withRow(
         <AssistantReplyCards
           text={[
-            "Deck: [Venus call deck](https://docs.google.com/presentation/d/1AbCdEf/edit)",
-            "PR: https://github.com/pingdotgg/t3code/pull/412",
+            "[Venus call deck](https://docs.google.com/presentation/d/1AbCdEf/edit)",
+            "https://github.com/pingdotgg/t3code/pull/412",
+            "Bought from [Amazon](https://amazon.com/dp/B0EXAMPLE), no card for that one.",
           ].join("\n\n")}
           runId={null}
           lastOfRun={false}
