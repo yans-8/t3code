@@ -1,4 +1,5 @@
 import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
+import { modelPresetMode } from "@t3tools/client-runtime/personal/model-presets";
 import type {
   ModelPreset,
   ModelSelection,
@@ -192,20 +193,7 @@ export function moveModelPreset<T extends { readonly id: string }>(
   return next;
 }
 
-export function modelPresetMode(name: string) {
-  switch (name.trim().toLowerCase()) {
-    case "quick":
-      return "quick";
-    case "work":
-    case "build":
-      return "build";
-    case "deep":
-    case "deep build":
-      return "deep build";
-    default:
-      return null;
-  }
-}
+export { modelPresetMode };
 
 export function modelPresetSlots(
   presets: readonly ModelPreset[],

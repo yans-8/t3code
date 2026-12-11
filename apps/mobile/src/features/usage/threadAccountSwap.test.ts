@@ -185,6 +185,63 @@ describe("planThreadAccountSwaps", () => {
     ]);
   });
 
+  it("pairs Sonnet and Sol regardless of the source effort or preset name", () => {
+    const sol = "gpt-6.2-sol";
+    const sonnet = "claude-sonnet-5-5";
+    const claudeQuick = {
+      instanceId: claude,
+      model: sonnet,
+      options: [{ id: "effort", value: "medium" }],
+    } satisfies ModelSelection;
+    const solWork = {
+      instanceId: yan,
+      model: sol,
+      options: [{ id: "reasoningEffort", value: "high" }],
+    } satisfies ModelSelection;
+    const base = {
+      config: config(
+        [
+          provider(claude, "claudeAgent", [sonnet]),
+          provider(yan, "codex", ["gpt-6.1-terra", sol]),
+          provider(sonam, "codex", [sol]),
+        ],
+        [
+          { id: "claude-quick", name: "Quick", modelSelection: claudeQuick },
+          {
+            id: "codex-quick",
+            name: "Quick",
+            modelSelection: { instanceId: yan, model: "gpt-6.1-terra" },
+          },
+          { id: "codex-work", name: "Work", modelSelection: solWork },
+        ],
+      ),
+      project: "",
+      folder: "",
+    };
+    const preview = planThreadAccountSwaps({
+      ...base,
+      from: SWAP_ALL_ACCOUNTS,
+      to: sonam,
+      threads: [
+        thread("default-high", { instanceId: claude, model: sonnet }),
+        thread("medium", claudeQuick),
+        thread("explicit-high", { ...claudeQuick, options: [{ id: "effort", value: "high" }] }),
+      ],
+    });
+    expect(preview.map(({ after }) => after)).toEqual([
+      { ...solWork, instanceId: sonam },
+      { ...solWork, instanceId: sonam },
+      { ...solWork, instanceId: sonam },
+    ]);
+    const reverse = planThreadAccountSwaps({
+      ...base,
+      from: yan,
+      to: claude,
+      threads: [thread("sol", solWork)],
+    });
+    expect(reverse.map(({ after }) => after)).toEqual([claudeQuick]);
+  });
+
   it("refuses a destination that is signed out", () => {
     const preview = planThreadAccountSwaps({
       threads: [thread("a", onSonam)],

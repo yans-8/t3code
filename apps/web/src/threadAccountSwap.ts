@@ -5,11 +5,10 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import { threadFolderIdOf } from "@t3tools/client-runtime/state/thread-folders";
-import { isReasoningControl } from "@t3tools/client-runtime/model-traits";
-import { getProviderOptionCurrentValue, getProviderOptionStatedValue } from "@t3tools/shared/model";
+import { crossProviderSwapModels } from "@t3tools/client-runtime/personal/model-presets";
 import * as Schema from "effect/Schema";
 
-import { modelPresetMode, resolveModelPresetState } from "./modelPresets";
+import { resolveModelPresetState } from "./modelPresets";
 import type { ProviderInstanceEntry } from "./providerInstances";
 
 const SwapEntry = Schema.Struct({
@@ -44,26 +43,15 @@ export function planThreadAccountSwap(input: {
 }) {
   const { source, destination, accounts, presets } = input;
   if (source.instanceId === destination?.instanceId) return [];
-  const tierMatches = (before: ModelSelection, preset: ModelSelection) => {
-    if (before.model !== preset.model) return false;
-    const reasoning =
-      source.models
-        .find(({ slug }) => slug === before.model)
-        ?.capabilities?.optionDescriptors?.filter(isReasoningControl) ?? [];
-    const value = (descriptor: (typeof reasoning)[number], selection: ModelSelection) =>
-      getProviderOptionStatedValue(descriptor.id, selection) ??
-      getProviderOptionCurrentValue(descriptor, selection);
-    return reasoning.every((descriptor) => value(descriptor, before) === value(descriptor, preset));
-  };
-  const providerPresets = (account: ProviderInstanceEntry) =>
-    presets.filter(({ modelSelection }) =>
-      accounts.some(
-        (entry) =>
-          entry.instanceId === modelSelection.instanceId && entry.driverKind === account.driverKind,
-      ),
-    );
-  const sourcePresets = providerPresets(source);
-  const targetPresets = destination ? providerPresets(destination) : [];
+  const crossProviderModel =
+    destination && source.driverKind !== destination.driverKind
+      ? crossProviderSwapModels(
+          source.snapshot,
+          destination.snapshot,
+          accounts.map(({ snapshot }) => snapshot),
+          presets,
+        )
+      : undefined;
 
   return input.threads.flatMap<
     | (SwapEntry & { reason: null })
@@ -92,30 +80,9 @@ export function planThreadAccountSwap(input: {
 
     if (!destination) return [{ id, title, before, after: null, reason: "choose-destination" }];
 
-    let after: ModelSelection | undefined;
-    if (source.driverKind === destination.driverKind) {
-      after = { ...before, instanceId: destination.instanceId };
-    } else {
-      const modes = new Set(
-        sourcePresets
-          .filter(({ modelSelection }) => tierMatches(before, modelSelection))
-          .map(({ name }) => modelPresetMode(name))
-          .filter((mode) => mode !== null),
-      );
-      if (modes.size === 1) {
-        const options = targetPresets.filter(({ name }) => {
-          const mode = modelPresetMode(name);
-          return mode !== null && modes.has(mode);
-        });
-        const preferred = options.filter(
-          ({ modelSelection }) => modelSelection.instanceId === destination.instanceId,
-        );
-        const matches = preferred.length > 0 ? preferred : options;
-        if (matches.length === 1 && matches[0]) {
-          after = { ...matches[0].modelSelection, instanceId: destination.instanceId };
-        }
-      }
-    }
+    const after = crossProviderModel
+      ? crossProviderModel(before.model)
+      : { ...before, instanceId: destination.instanceId };
     if (
       after === undefined ||
       resolveModelPresetState({
