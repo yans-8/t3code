@@ -421,10 +421,15 @@ export function UsageLimitsSection({
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
     [...hiddenProviders].map((provider) => PROVIDER_PRESENTATION[provider].driverKind),
   );
-  const selected =
-    selectedEnvironmentIds === null
-      ? presentations
-      : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
+  // This Mac's environment goes first: when one login is shared across Macs, the merged bar keeps
+  // the name this Mac gives it (another Mac may call Yan's login "Sonam's Codex").
+  const selected = new Map(
+    [...presentations]
+      .filter(([id]) => selectedEnvironmentIds === null || selectedEnvironmentIds.has(id))
+      .toSorted(
+        ([a], [b]) => Number(b === primaryEnvironmentId) - Number(a === primaryEnvironmentId),
+      ),
+  );
   const [defaultEnvironmentId, defaultEnvironment] =
     [...selected].find(
       ([id, presentation]) => id === primaryEnvironmentId && presentation.serverConfig,
