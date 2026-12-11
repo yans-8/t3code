@@ -1,4 +1,5 @@
 import type { MenuAction } from "@react-native-menu/menu";
+import { accountSwapDestinationModels } from "@t3tools/client-runtime/personal/model-presets";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -114,6 +115,7 @@ export function ThreadAccountSwapSheet(props: {
 
   const [from, setFrom] = useState(props.initialFrom);
   const [to, setTo] = useState("");
+  const [destinationModel, setDestinationModel] = useState("");
   const [project, setProject] = useState("");
   const [folder, setFolder] = useState("");
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -143,9 +145,20 @@ export function ThreadAccountSwapSheet(props: {
   }
 
   const accounts = config?.providers ?? [];
+  const destinationModels = accountSwapDestinationModels(
+    accounts.find(({ instanceId }) => instanceId === to),
+  );
   const folders = config?.settings.threadFolders ?? [];
   const preview = config
-    ? planThreadAccountSwaps({ threads: [...threads.values()], from, to, config, project, folder })
+    ? planThreadAccountSwaps({
+        threads: [...threads.values()],
+        from,
+        to,
+        destinationModel,
+        config,
+        project,
+        folder,
+      })
     : [];
   const selected = preview.flatMap(({ id, title, before, after }) =>
     after && !excluded.has(id) ? [{ id, title, before, after }] : [],
@@ -246,7 +259,10 @@ export function ThreadAccountSwapSheet(props: {
               const next = fromMenuId(id);
               setFrom(next);
               setExcluded(new Set());
-              if (to === next) setTo("");
+              if (to === next) {
+                setTo("");
+                setDestinationModel("");
+              }
             }}
           />
           <PickerRow
@@ -259,9 +275,28 @@ export function ThreadAccountSwapSheet(props: {
               .map((account) => choice(account.instanceId, providerAccountLabel(account), to))}
             onSelect={(id) => {
               setTo(fromMenuId(id));
+              setDestinationModel("");
               setExcluded(new Set());
             }}
           />
+          {destinationModels.length > 0 || destinationModel ? (
+            <PickerRow
+              label={gt`To model`}
+              value={
+                destinationModel
+                  ? (destinationModels.find(({ slug }) => slug === destinationModel)?.name ??
+                    destinationModel)
+                  : gt`Automatic`
+              }
+              disabled={busy}
+              separated
+              actions={[
+                choice("", gt`Automatic`, destinationModel),
+                ...destinationModels.map(({ slug, name }) => choice(slug, name, destinationModel)),
+              ]}
+              onSelect={(id) => setDestinationModel(fromMenuId(id))}
+            />
+          ) : null}
           <PickerRow
             label={gt`Project`}
             value={project ? (projectLabels.get(project) ?? project) : gt`All projects`}

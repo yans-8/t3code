@@ -1,5 +1,5 @@
 import {
-  crossProviderSwapModels,
+  accountSwapModels,
   modelPresetHasStaleOptions,
   modelPresetOptionLabels,
 } from "@t3tools/client-runtime/personal/model-presets";
@@ -107,6 +107,7 @@ export function planThreadAccountSwap(input: {
   readonly threads: readonly OrchestrationV2ThreadShell[];
   readonly source: ServerProvider;
   readonly destination: ServerProvider | undefined;
+  readonly destinationModel?: string;
   readonly config: ServerConfig;
   readonly presets: readonly ModelPreset[];
   readonly project: string;
@@ -115,10 +116,9 @@ export function planThreadAccountSwap(input: {
 }): SwapPreviewEntry[] {
   const { source, destination, config, presets } = input;
   if (source.instanceId === destination?.instanceId) return [];
-  const crossProviderModel =
-    destination && source.driver !== destination.driver
-      ? crossProviderSwapModels(source, destination, config.providers, presets)
-      : undefined;
+  const targetSelection = destination
+    ? accountSwapModels(source, destination, config.providers, presets, input.destinationModel)
+    : undefined;
 
   return input.threads.flatMap((thread): SwapPreviewEntry[] => {
     const before = thread.modelSelection;
@@ -141,9 +141,7 @@ export function planThreadAccountSwap(input: {
 
     if (!destination) return [{ id, title, before, after: null, reason: "choose-destination" }];
 
-    const after = crossProviderModel
-      ? crossProviderModel(before.model)
-      : { ...before, instanceId: destination.instanceId };
+    const after = targetSelection?.(before);
     if (after === undefined || !isSelectionReady(config, after, thread.projectId))
       return [{ id, title, before, after: null, reason: "unmatched" }];
     return [{ id, title, before, after, reason: null }];
@@ -155,6 +153,7 @@ export function planThreadAccountSwaps(input: {
   readonly threads: readonly OrchestrationV2ThreadShell[];
   readonly from: string;
   readonly to: string;
+  readonly destinationModel?: string;
   readonly config: ServerConfig;
   readonly project: string;
   readonly folder: string;
@@ -170,6 +169,7 @@ export function planThreadAccountSwaps(input: {
         threads: input.threads,
         source,
         destination,
+        ...(input.destinationModel ? { destinationModel: input.destinationModel } : {}),
         config,
         presets: config.settings.modelPresets ?? [],
         project: input.project,

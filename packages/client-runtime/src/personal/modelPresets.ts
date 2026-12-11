@@ -3,6 +3,7 @@ import type {
   ModelSelection,
   ProviderOptionDescriptor,
   ServerProvider,
+  ServerProviderModel,
 } from "@t3tools/contracts";
 import {
   getProviderOptionCurrentValue,
@@ -28,16 +29,72 @@ export function modelPresetMode(name: string) {
   }
 }
 
-const SONNET = /^claude-sonnet-\d+(?:-\d+)*$/;
-const SOL = /^gpt-\d+(?:\.\d+)*-sol$/;
+const swapModelFamilies = {
+  fable: { driver: "claudeAgent", slug: /^claude-fable-\d+(?:-\d+)*$/ },
+  opus: { driver: "claudeAgent", slug: /^claude-opus-\d+(?:-\d+)*$/ },
+  sonnet: { driver: "claudeAgent", slug: /^claude-sonnet-\d+(?:-\d+)*$/ },
+  haiku: { driver: "claudeAgent", slug: /^claude-haiku-\d+(?:-\d+)*$/ },
+  astra: { driver: "codex", slug: /^gpt-\d+(?:\.\d+)*-astra$/ },
+  terra: { driver: "codex", slug: /^gpt-\d+(?:\.\d+)*-terra$/ },
+  sol: { driver: "codex", slug: /^gpt-\d+(?:\.\d+)*-sol$/ },
+  luna: { driver: "codex", slug: /^gpt-\d+(?:\.\d+)*-luna$/ },
+  carbon: { driver: "antigravity", slug: /^gemini-\d+-carbon$/ },
+  neon: { driver: "antigravity", slug: /^gemini-\d+-neon$/ },
+  hydrogen: { driver: "antigravity", slug: /^gemini-\d+-hydrogen$/ },
+} as const;
+type SwapFamily = keyof typeof swapModelFamilies;
+type SwapPlatform = (typeof swapModelFamilies)[SwapFamily]["driver"];
+
+const defaultSwapFamilies: Record<SwapFamily, Partial<Record<SwapPlatform, SwapFamily>>> = {
+  fable: { codex: "astra", antigravity: "neon" },
+  opus: { codex: "astra", antigravity: "neon" },
+  sonnet: { codex: "sol", antigravity: "hydrogen" },
+  haiku: { codex: "luna", antigravity: "hydrogen" },
+  astra: { claudeAgent: "opus", antigravity: "neon" },
+  terra: { claudeAgent: "sonnet", antigravity: "hydrogen" },
+  sol: { claudeAgent: "sonnet", antigravity: "neon" },
+  luna: { claudeAgent: "haiku", antigravity: "hydrogen" },
+  carbon: { claudeAgent: "opus", codex: "astra" },
+  neon: { claudeAgent: "opus", codex: "sol" },
+  hydrogen: { claudeAgent: "sonnet", codex: "terra" },
+};
+
+const swapFamilies = Object.keys(swapModelFamilies) as SwapFamily[];
 const modelVersions = new Intl.Collator("en", { numeric: true });
 
-export function crossProviderSwapModels(
+function isSwapPlatform(driver: string): driver is SwapPlatform {
+  return driver === "claudeAgent" || driver === "codex" || driver === "antigravity";
+}
+
+function destinationSwapFamilies(provider: ServerProvider | undefined) {
+  return new Map(
+    swapFamilies.flatMap((family) => {
+      const { driver, slug } = swapModelFamilies[family];
+      if (provider?.driver !== driver) return [];
+      const model = provider.models
+        .filter((model) => slug.test(model.slug))
+        .sort((a, b) => modelVersions.compare(b.slug, a.slug))[0];
+      return model ? [[family, model] as const] : [];
+    }),
+  );
+}
+
+export function accountSwapDestinationModels(provider: ServerProvider | undefined) {
+  return [...destinationSwapFamilies(provider).values()];
+}
+
+export function accountSwapModels(
   source: ServerProvider,
   destination: ServerProvider,
   providers: readonly ServerProvider[],
   presets: readonly ModelPreset[],
-): (model: string) => ModelSelection | undefined {
+  destinationModel?: string,
+): (before: ModelSelection) => ModelSelection | undefined {
+  const sameProvider = source.driver === destination.driver;
+  if (sameProvider && !destinationModel) {
+    return (before) => ({ ...before, instanceId: destination.instanceId });
+  }
+
   const presetsFor = (driver: ServerProvider["driver"]) =>
     presets.filter(({ modelSelection }) =>
       providers.some(
@@ -65,32 +122,42 @@ export function crossProviderSwapModels(
       : { instanceId: destination.instanceId, model: first.model };
   };
 
-  const pair =
-    source.driver === "claudeAgent" && destination.driver === "codex"
-      ? { from: SONNET, to: SOL }
-      : source.driver === "codex" && destination.driver === "claudeAgent"
-        ? { from: SOL, to: SONNET }
-        : null;
-  const target =
-    pair &&
-    destination.models
-      .filter(({ slug }) => pair.to.test(slug))
-      .sort((a, b) => modelVersions.compare(b.slug, a.slug))[0];
-  const pairedSelection = target
-    ? (preferredSelection(
-        targetPresets.filter(
-          ({ modelSelection }) =>
-            modelSelection.model === target.slug &&
-            !modelPresetHasStaleOptions(
-              modelSelection,
-              target.capabilities?.optionDescriptors ?? [],
-            ),
-        ),
-      ) ?? { instanceId: destination.instanceId, model: target.slug })
-    : undefined;
+  const forModel = (target: ServerProviderModel) =>
+    preferredSelection(
+      targetPresets.filter(
+        ({ modelSelection }) =>
+          modelSelection.model === target.slug &&
+          !modelPresetHasStaleOptions(modelSelection, target.capabilities?.optionDescriptors ?? []),
+      ),
+    ) ?? { instanceId: destination.instanceId, model: target.slug };
 
-  return (model) => {
-    if (pair?.from.test(model.replace(/\[1m\]$/, ""))) return pairedSelection;
+  const targetModels = destinationSwapFamilies(destination);
+  if (destinationModel) {
+    const target = [...targetModels.values()].find(({ slug }) => slug === destinationModel);
+    const selection = target ? forModel(target) : undefined;
+    return (before) =>
+      sameProvider && before.model === selection?.model
+        ? { ...before, instanceId: destination.instanceId }
+        : selection;
+  }
+
+  const sourceFamilies = swapFamilies.filter(
+    (family) => swapModelFamilies[family].driver === source.driver,
+  );
+  const platform: string = destination.driver;
+  const defaultSelections = new Map(
+    [...targetModels].map(([family, model]) => [family, forModel(model)] as const),
+  );
+
+  return ({ model }) => {
+    const baseModel =
+      source.driver === "antigravity"
+        ? model.replace(/-(?:low|medium|high)$/, "")
+        : model.replace(/\[1m\]$/, "");
+    const family = sourceFamilies.find((family) => swapModelFamilies[family].slug.test(baseModel));
+    const target =
+      family && isSwapPlatform(platform) ? defaultSwapFamilies[family][platform] : undefined;
+    if (target) return defaultSelections.get(target);
 
     const modes = new Set(
       sourcePresets

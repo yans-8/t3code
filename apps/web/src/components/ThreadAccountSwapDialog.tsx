@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { accountSwapDestinationModels } from "@t3tools/client-runtime/personal/model-presets";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -101,6 +102,7 @@ function ThreadAccountSwapDialog({
 
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState("");
+  const [destinationModel, setDestinationModel] = useState("");
   const [project, setProject] = useState("");
   const [folder, setFolder] = useState("");
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -138,6 +140,7 @@ function ThreadAccountSwapDialog({
   const scopedThreads = [...threads.values()];
   const folderIds = new Set(folders.map(({ id }) => id));
   const destination = accounts.find(({ instanceId }) => instanceId === to);
+  const destinationModels = accountSwapDestinationModels(destination?.snapshot);
   const preview = accounts
     .filter(({ instanceId }) => from === ALL_ACCOUNTS || instanceId === from)
     .flatMap((source) =>
@@ -145,6 +148,7 @@ function ThreadAccountSwapDialog({
         threads: scopedThreads,
         source,
         destination,
+        destinationModel,
         accounts,
         presets,
         project,
@@ -221,7 +225,10 @@ function ThreadAccountSwapDialog({
               onChange={(value) => {
                 setFrom(value);
                 setExcluded(new Set());
-                if (to === value) setTo("");
+                if (to === value) {
+                  setTo("");
+                  setDestinationModel("");
+                }
               }}
             >
               <option value="">{gt`Choose an account`}</option>
@@ -237,6 +244,7 @@ function ThreadAccountSwapDialog({
               value={to}
               onChange={(value) => {
                 setTo(value);
+                setDestinationModel("");
                 setExcluded(new Set());
               }}
             >
@@ -252,6 +260,28 @@ function ThreadAccountSwapDialog({
                   </option>
                 ))}
             </Filter>
+            {destinationModels.length > 0 || destinationModel ? (
+              <div className="col-span-2">
+                <Filter
+                  label={gt`To model`}
+                  value={destinationModel}
+                  onChange={setDestinationModel}
+                >
+                  <option value="">{gt`Automatic`}</option>
+                  {destinationModel &&
+                  !destinationModels.some(({ slug }) => slug === destinationModel) ? (
+                    <option value={destinationModel} disabled>
+                      {destinationModel}
+                    </option>
+                  ) : null}
+                  {destinationModels.map(({ slug, name }) => (
+                    <option key={slug} value={slug}>
+                      {name}
+                    </option>
+                  ))}
+                </Filter>
+              </div>
+            ) : null}
             <Filter label={<T>Project</T>} value={project} onChange={setProject}>
               <option value="">{gt`All projects`}</option>
               {[...projectLabels].map(([id, title]) => (
