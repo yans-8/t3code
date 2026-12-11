@@ -13,7 +13,7 @@ Choosing the program and running a search both need a connection that can run ta
 
 - On Mac, type in the command palette (`Cmd+K`) and choose **Search all conversations for “…”**, or open **Search all conversations** and type there. On iPhone, enter the query in Threads search and submit it with the keyboard’s Search key or **Search all conversations**.
 - The program runs only when you press `Enter` or click the search row, never while you type, because each search may cost time or money in the tools it calls.
-- Choose a result to open it. On desktop, a T3 Code message match opens Find at the matching message when its location is available. Web links follow **Settings → Browser**, and the desktop app opens Codex thread links (`codex://threads/<id>`) in Codex. A result with only an ID copies the ID. An unsupported link is copied.
+- Choose a result or press Enter on the selected row. Results are ranked together across connected hosts. The desktop shows live matches as each host responds, and opens a T3 Code hit at its matching message when available. Web links follow **Settings → Browser**, and the desktop app opens Codex thread links (`codex://threads/<id>`) in Codex. A result with only an ID copies the ID. An unsupported link is copied.
 - On desktop, **Retry search** reruns the query on hosts that failed and keeps the results from successful hosts.
 
 ## Output contract

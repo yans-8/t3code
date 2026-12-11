@@ -94,14 +94,23 @@ export function useThreadFind({
   );
   const count = remote.data?.totalMatches ?? 0;
   const activeIndex = localSelection?.activeIndex ?? remote.data?.activeIndex ?? 0;
-  const selectedMatch = localSelection?.match ?? remote.data?.match;
+  const searchResultAnchor =
+    state.highlightQuery && state.offset === 0 && localSelection === null ? state.start : undefined;
+  const selected = localSelection?.match ?? remote.data?.match;
+  // A conversation result already identifies the row. Reveal it while Find
+  // loads, and keep it if the indexed wording differs from the rendered text.
+  const selectedMatch =
+    searchResultAnchor && selected?.entryId !== searchResultAnchor.entryId
+      ? { entryId: searchResultAnchor.entryId, runId: null, occurrence: 0 }
+      : selected;
   const entryId = selectedMatch?.entryId;
   const runId = selectedMatch?.runId;
   const occurrence = selectedMatch?.occurrence;
   const counting = remote.data?.complete === false;
-  const navigationId = localSelection?.navigationId ?? remote.navigationId;
+  const navigationId =
+    localSelection?.navigationId ?? (searchResultAnchor ? state.navigationId : remote.navigationId);
   const findExpanded = isOpen && state.query.trim().length > 0;
-  const findQuery = isOpen && remote.data?.match ? state.query : "";
+  const findQuery = isOpen && selectedMatch ? state.query : "";
   const nextTimeline: TimelineFields = {
     findOpen: isOpen,
     findExpanded,

@@ -73,19 +73,21 @@ const environments: EnvironmentPresentation[] = [
 ];
 
 const searchConversations = vi.hoisted(() => vi.fn());
+let presentedEnvironments = environments;
 
 vi.mock(import("../state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: () => ({
     isReady: true,
     networkStatus: "online" as const,
-    environments,
+    environments: presentedEnvironments,
     presentationById: new Map(),
   }),
 }));
 vi.mock(import("../state/session"), async (original) => ({
   ...(await original()),
-  useEnvironmentsWithScope: () => new Set([environmentId]),
+  useEnvironmentsWithScope: () =>
+    new Set(presentedEnvironments.map((entry) => entry.environmentId)),
 }));
 vi.mock(import("../state/use-atom-command"), async (original) => {
   const actual = await original();
@@ -204,6 +206,102 @@ describe("Search all conversations", () => {
       highlightQuery: "ShipSage minimum",
       start: { entryId: messageId, occurrence: 0 },
     });
+  });
+
+  it("opens the matching exchange with Enter while other Macs are still searching history", async () => {
+    using _restore = {
+      [Symbol.dispose]() {
+        closeThreadFind();
+        presentedEnvironments = environments;
+      },
+    };
+    useCommandPaletteStore.setState(useCommandPaletteStore.getInitialState(), true);
+    const remoteId = EnvironmentId.make("other-mac");
+    const splitSearchConfig = {
+      ...config,
+      environment: {
+        ...config.environment,
+        capabilities: {
+          ...config.environment.capabilities,
+          conversationSearchLiveOnly: true,
+          conversationSearchIndexedOnly: true,
+        },
+      },
+    };
+    presentedEnvironments = [
+      {
+        ...environments[0]!,
+        environmentId: remoteId,
+        label: "Other Mac",
+        serverConfig: splitSearchConfig,
+      },
+      { ...environments[0]!, serverConfig: splitSearchConfig },
+    ];
+    const messageId = MessageId.make("webinar-in-the-middle");
+    const staleResult = {
+      ...found.results[0]!,
+      title: "YouTube Video Key Points",
+      snippet: "Allie discussed the webinar",
+    };
+    const olderResult = {
+      ...found.results[1]!,
+      title: "Atlas planning",
+      date: "2026-06-20T10:00:00.000Z",
+      snippet: "Prep for the DOSS webinar",
+    };
+    const unfinished =
+      Promise.withResolvers<ReturnType<typeof AsyncResult.success<ConversationSearchResults>>>();
+    searchConversations.mockReset();
+    searchConversations.mockImplementation(
+      ({
+        environmentId: host,
+        input,
+      }: {
+        environmentId: EnvironmentId;
+        input: { liveOnly?: boolean };
+      }) =>
+        host === remoteId
+          ? Promise.resolve(
+              AsyncResult.success({ results: input.liveOnly ? [] : [olderResult, staleResult] }),
+            )
+          : input.liveOnly
+            ? Promise.resolve(
+                AsyncResult.success({
+                  results: [
+                    {
+                      ...staleResult,
+                      title: "Deal Revenue Forecast Dashboard",
+                      messageId,
+                      date: "2026-12-10T10:00:00.000Z",
+                      snippet: "Allie said on the webinar that they moved DTC in July",
+                    },
+                  ],
+                }),
+              )
+            : unfinished.promise,
+    );
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "allie webinar" });
+    await page
+      .getByRole("option", { name: "Search all conversations for “allie webinar”" })
+      .click();
+    await expect
+      .element(page.getByRole("option", { name: /Deal Revenue Forecast Dashboard/ }))
+      .toBeVisible();
+    await expect.element(page.getByRole("option", { name: /Atlas planning/ })).toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: /YouTube Video Key Points/ }))
+      .not.toBeInTheDocument();
+    expect(searchConversations).toHaveBeenCalledTimes(4);
+
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => screen.router?.state.location.pathname).toBe("/desk/thread-1");
+    expect(useThreadFindStore.getState()).toMatchObject({
+      highlightQuery: "allie webinar",
+      start: { entryId: messageId },
+    });
+    unfinished.resolve(AsyncResult.success({ results: [] }));
   });
 
   it("retries a failed conversation query without changing it", async () => {

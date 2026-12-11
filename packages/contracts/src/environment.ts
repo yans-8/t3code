@@ -127,6 +127,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Serves `server.searchConversations` and honors `conversationSearchCommand`. */
   conversationSearch: Schema.optionalKey(Schema.Boolean),
   conversationSearchLiveOnly: Schema.optionalKey(Schema.Boolean),
+  conversationSearchIndexedOnly: Schema.optionalKey(Schema.Boolean),
   /** Serves `linkPreview.fetch` and honors `linkPreviewCommand`. */
   linkPreview: Schema.optionalKey(Schema.Boolean),
   /** Serves `voiceReading.synthesize` and honors `voiceReadingCommand`. */

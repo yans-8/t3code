@@ -555,6 +555,7 @@ export class ThreadSearch extends Context.Service<
       input: OrchestrationSearchThreadsInput & {
         readonly projectId?: ProjectId | undefined;
         readonly includeArchived?: boolean | undefined;
+        readonly withMessageAnchors?: boolean | undefined;
       },
     ) => Effect.Effect<{ readonly matches: ReadonlyArray<ThreadSearchHit> }, ThreadSearchError>;
     /**
@@ -735,11 +736,13 @@ export const make = Effect.gen(function* () {
       readonly excludedThreadIds?: ReadonlySet<ThreadId>;
       /** Off for an agent's search, which has no use for the user's picks. */
       readonly picks?: boolean;
+      /** At equal relevance, open a conversation at the earlier matching exchange. */
+      readonly preferEarlierMessage?: boolean;
     },
   ) {
     // One message per thread: the best word match, then what the user wrote,
-    // since that is what they remember asking, then the newest by when it was
-    // written. Row order is not age: imported histories arrive in one batch.
+    // since that is what they remember asking, then by when it was written.
+    // Row order is not age: imported histories arrive in one batch.
     type Hit = {
       readonly row: typeof SearchRow.Type;
       /** The message as it reads, links as their text. */
@@ -752,7 +755,7 @@ export const make = Effect.gen(function* () {
     const compareHits = (left: Hit, right: Hit) =>
       right.quality - left.quality ||
       Number(left.row.source !== "user") - Number(right.row.source !== "user") ||
-      newer(left, right);
+      (input.preferEarlierMessage ? newer(right, left) : newer(left, right));
     const limit = input.limit ?? 50;
     const rows = yield* read(
       Effect.gen(function* () {
@@ -952,7 +955,7 @@ export const make = Effect.gen(function* () {
       limit: 50,
       projectIds: input.projectId === undefined ? null : [input.projectId],
       includeArchived: input.includeArchived ?? false,
-      excludedThreadIds: shown,
+      ...(input.withMessageAnchors ? { preferEarlierMessage: true } : { excludedThreadIds: shown }),
       picks: false,
     });
     const messageHits = matches
@@ -961,6 +964,15 @@ export const make = Effect.gen(function* () {
         ...match,
         title: titleById.get(match.threadId)!,
       }));
+    if (input.withMessageAnchors) {
+      const anchored = new Set(messageHits.map(({ threadId }) => threadId));
+      return {
+        matches: [...messageHits, ...titleHits.filter((hit) => !anchored.has(hit.threadId))].slice(
+          0,
+          limit,
+        ),
+      };
+    }
     // Titles come first, but a fifth of the slots stay for message matches,
     // as the palette keeps its "In messages" section.
     const messageSlots = Math.min(messageHits.length, Math.floor(limit / 5));

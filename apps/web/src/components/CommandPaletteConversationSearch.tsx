@@ -1,12 +1,14 @@
 import {
   AuthOrchestrationOperateScope,
   CONVERSATION_SEARCH_QUERY_MAX_LENGTH,
+  type ConversationSearchInput,
   type ConversationSearchResult,
   type EnvironmentId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { rankConversationSearchEntries } from "@t3tools/client-runtime/personal/conversation-search";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -53,7 +55,6 @@ export const CONVERSATION_SEARCH_GROUP = "conversation-search";
 
 interface ConversationSearchEntry {
   readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
   readonly result: ConversationSearchResult;
 }
 
@@ -72,22 +73,18 @@ const searchableQuery = (query: string) =>
 function ConversationSearchResultLine(props: {
   readonly entry: ConversationSearchEntry;
   readonly query: string;
-  readonly showEnvironment: boolean;
 }) {
   const { result } = props.entry;
-  const context = [result.source, props.showEnvironment ? props.entry.environmentLabel : null]
-    .filter(Boolean)
-    .join(" · ");
   return (
     <span className="block truncate">
-      {context}
-      {context && result.snippet ? " · " : null}
       {result.snippet ? (
         <HighlightedSearchText
           text={result.snippet}
           ranges={findSearchTokenRanges(result.snippet, props.query)}
         />
-      ) : null}
+      ) : (
+        result.source
+      )}
     </span>
   );
 }
@@ -112,7 +109,8 @@ export function useCommandPaletteConversationSearch(input: {
     (environment) =>
       environment.connection.phase === "connected" &&
       environment.serverConfig?.environment.capabilities.conversationSearch === true &&
-      environment.serverConfig.settings.conversationSearchCommand !== "",
+      (environment.serverConfig.environment.capabilities.conversationSearchLiveOnly === true ||
+        environment.serverConfig.settings.conversationSearchCommand !== ""),
   );
   const permitted = useEnvironmentsWithScope(configured, AuthOrchestrationOperateScope);
   const searchable = configured.filter((environment) => permitted.has(environment.environmentId));
@@ -145,43 +143,58 @@ export function useCommandPaletteConversationSearch(input: {
       entries: retainedEntries,
       failures: retainedFailures,
     });
-    const responses = await Promise.all(
-      targets.map(async (environment) => ({
-        environment,
-        response: await searchConversations({
-          environmentId: environment.environmentId,
-          input: { query },
-        }),
-      })),
-    );
-    const entries: ConversationSearchEntry[] = [...retainedEntries];
-    const failures = [...retainedFailures];
-    for (const { environment, response } of responses) {
+    const read = async (
+      environment: (typeof targets)[number],
+      request: ConversationSearchInput,
+    ) => {
+      const { environmentId } = environment;
+      const response = await searchConversations({ environmentId, input: request });
       if (response._tag === "Success") {
-        for (const result of response.value.results) {
-          entries.push({
-            environmentId: environment.environmentId,
-            environmentLabel: environment.label,
-            result,
-          });
-        }
-        continue;
+        setRun((previous) =>
+          previous?.token === token
+            ? {
+                ...previous,
+                entries: [
+                  ...previous.entries,
+                  ...response.value.results.map((result) => ({ environmentId, result })),
+                ],
+              }
+            : previous,
+        );
+        return;
       }
       const message = isAtomCommandInterrupted(response)
         ? gt`The search was interrupted.`
         : (thrownErrorMessage(squashAtomCommandFailure(response), m) ??
           gt`The search could not be run.`);
-      failures.push({
-        environmentId: environment.environmentId,
+      const failure = {
+        environmentId,
         message:
           searchable.length > 1
             ? gt`${{ environment: environment.label }}: ${{ message }}`
             : message,
-      });
-    }
-    setRun((previous) =>
-      previous?.token === token ? { token, query, pending: false, entries, failures } : previous,
+      };
+      setRun((previous) =>
+        previous?.token === token &&
+        !previous.failures.some((entry) => entry.environmentId === environmentId)
+          ? { ...previous, failures: [...previous.failures, failure] }
+          : previous,
+      );
+    };
+    await Promise.all(
+      targets.flatMap((environment) => {
+        const config = environment.serverConfig!;
+        const hasIndex = config.settings.conversationSearchCommand !== "";
+        if (!hasIndex) return [read(environment, { query, liveOnly: true })];
+        if (config.environment.capabilities.conversationSearchIndexedOnly !== true)
+          return [read(environment, { query })];
+        return [
+          read(environment, { query, liveOnly: true }),
+          read(environment, { query, indexedOnly: true }),
+        ];
+      }),
     );
+    setRun((previous) => (previous?.token === token ? { ...previous, pending: false } : previous));
   };
 
   const openEntry = async (entry: ConversationSearchEntry, query: string): Promise<void> => {
@@ -211,15 +224,22 @@ export function useCommandPaletteConversationSearch(input: {
         params: buildThreadRouteParams(threadRef),
       });
       const { snippet, messageId } = entry.result;
-      if (snippet) {
-        if (findSearchTokenRanges(snippet, query).length > 0) {
-          openThreadFindOnQuery(scopedThreadKey(threadRef), {
-            ...findForMessageMatch({ snippet, ...(messageId ? { messageId } : {}) }, query),
-            highlightQuery: query,
-          });
-        } else if (snippet.toLowerCase().includes(query.toLowerCase())) {
-          openThreadFindOnQuery(scopedThreadKey(threadRef), { query });
-        }
+      if (messageId || snippet) {
+        // For indexed results without a native location, use an excerpt to
+        // distinguish this passage from other mentions of the same keywords.
+        const excerpt = snippet
+          ?.replace(/^(?:user|assistant):\s+/i, "")
+          .split(/\s…\s|\n/u)
+          .map((part) => part.trim())
+          .sort((left, right) => right.length - left.length)[0];
+        const find =
+          !messageId && excerpt
+            ? { query: excerpt.split(/\s+/).slice(0, 12).join(" ") }
+            : findForMessageMatch(
+                { snippet: snippet ?? "", ...(messageId ? { messageId } : {}) },
+                query,
+              );
+        openThreadFindOnQuery(scopedThreadKey(threadRef), { ...find, highlightQuery: query });
       }
       return;
     }
@@ -330,9 +350,7 @@ export function useCommandPaletteConversationSearch(input: {
   // Always present, so the open view keeps a group to be recognized by.
   groups.push({ value: CONVERSATION_SEARCH_GROUP, label: "", items: actionItems });
 
-  const entries = showsCurrentQuery ? run.entries : [];
-  const environmentIds = new Set(entries.map((entry) => entry.environmentId));
-  const showEnvironment = environmentIds.size > 1;
+  const entries = showsCurrentQuery ? rankConversationSearchEntries(run.entries, run.query) : [];
   if (entries.length > 0 && run !== null) {
     groups.push({
       value: "conversation-search:results",
@@ -348,15 +366,9 @@ export function useCommandPaletteConversationSearch(input: {
           value: `conversation-search:result:${entry.environmentId}:${result.url ?? result.id ?? index}`,
           title: result.title,
           searchTerms: [],
-          ...(result.source || result.snippet
+          ...(result.snippet || (!isThread && result.source)
             ? {
-                description: (
-                  <ConversationSearchResultLine
-                    entry={entry}
-                    query={run.query}
-                    showEnvironment={showEnvironment}
-                  />
-                ),
+                description: <ConversationSearchResultLine entry={entry} query={run.query} />,
               }
             : {}),
           ...(timestamp ? { timestamp } : {}),
