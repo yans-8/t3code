@@ -533,42 +533,19 @@ it("gives each Windows notification for a thread its own tag and closes the prev
   });
 });
 
-it("follows this tab's project filter without replaying suppressed alerts", async () => {
+it("still delivers and retains alerts outside the sidebar project filter", async () => {
   await using app = setup();
-  app.start();
-  const completed = (turnId: string, completedAt: string) =>
-    shell({ latestTurn: { turnId, state: "completed", completedAt } });
-  const titles = () => TestNotification.sent.map(({ title }) => title);
-
+  state.mode = "notifications-and-sound";
   useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
-  state.shells.set("one", completed("turn", "2026-09-13T07:00:01.000Z"));
-  expect(titles()).toEqual([]);
-  expect(state.sound).not.toHaveBeenCalled();
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Approval needed"]);
+  expect(state.sound).toHaveBeenCalledOnce();
+  expect(state.badge).toHaveBeenLastCalledWith(1);
 
   useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
-  expect(titles()).toEqual([]);
-
-  state.shells.set(
-    "one",
-    shell({ latestTurn: { turnId: "next", state: "running", completedAt: null } }),
-  );
-  state.shells.set("one", completed("next", "2026-09-13T07:00:05.000Z"));
-  expect(titles()).toEqual(["Thread completed"]);
-
   useUiStateStore.setState({ sidebarProjectScopeKeys: ["one:/repo/other"] });
-  expect(TestNotification.sent[0]!.close).toHaveBeenCalled();
-  expect(state.badge).toHaveBeenLastCalledWith(0);
-});
-
-it("notifies like the sidebar when the filtered project has not loaded", async () => {
-  await using app = setup();
-  useUiStateStore.setState({ sidebarProjectScopeKeys: ["offline:/repo/elsewhere"] });
-  app.start();
-  state.shells.set(
-    "one",
-    shell({
-      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
-    }),
-  );
-  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+  expect(TestNotification.sent).toHaveLength(1);
+  expect(TestNotification.sent[0]!.close).not.toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(1);
 });

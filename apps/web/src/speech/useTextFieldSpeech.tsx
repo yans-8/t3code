@@ -106,7 +106,6 @@ export function TextFieldSpeechControls({
       {speech.state.phase === "recording" || speech.state.phase === "transcribing" ? (
         // Fork: text fields keep a live level beside the mic, as the old recording pill did.
         <ComposerDictationLevel
-          size="pill"
           ownerKey={speech.ownerKey}
           live={speech.state.phase === "recording"}
         />

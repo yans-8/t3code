@@ -50,6 +50,8 @@ Each catch-up checks these stay hidden.
 | Duo compose moved into the sidebar and search bar (#49673) | Not taken on the Duo; the fork keeps compose in the detail bar. iPad split view gets upstream's sidebar compose. | 2026-12-10 |
 | iPhone settings search "read aloud" / "text to speech" keywords (#50681) | Removed with the other upstream read-aloud UI. | 2026-12-10 |
 
+| T3 Connect sign-in from Welcome | The phone install QR remains. The Welcome page does not mount the sign-in step or run its tunnel reachability timer. | 2026-12-11 |
+
 ## Dropped upstream changes
 
 Each catch-up checks these stay dropped.
@@ -63,6 +65,10 @@ Each catch-up checks these stay dropped.
 | Mobile model picker alignment (#50416) | Keep the fork model sheet and both model settings row implementations instead of `53f0eb7e8f` | Does not benefit the customized model UI | 2026-12-07 |
 | Immediate mobile model apply (#49794) | Keep fork pending selection/Use button instead of `0c623088b1` | Preserves Yan’s deliberate confirm workflow and dock | 2026-12-07 |
 | ChatGPT-connection note wording on the Mac Usage card (#50456) | `UsageLimitsPooled.tsx` keeps "View usage in ChatGPT with your connected account."; upstream's server message text still lands | Fork Usage card wording (the fork test locks it) | 2026-12-10 |
+
+| Joined mic and Send on Mac and web (#52979, #53176) | Separate mic and Send buttons, with the fork's red timer and live transcript during dictation | Match the fork's iPhone composer and keep recording feedback visible | 2026-12-11 |
+| Project-scoped web notifications (#51172) | Sidebar project selection filters the list only | Approvals and other thread alerts must reach Yan across projects | 2026-12-11 |
+| Inline prompt suggestions on mobile (#52781) | Remove the inline hint, Space acceptance and thread-open request in both mobile clients | Preserve the composer layout and avoid an automatic suggestion request | 2026-12-11 |
 
 ## Upstream features visible after the 2026-12-06 catch-up
 
@@ -105,6 +111,12 @@ To review with Yan; hide any he doesn't want.
 - "Repositories" checkbox in the thread details show/hide menu (#50033).
 - Option/Alt+digit picks a pending-question answer while the answer box is focused (#37353); bare digits still type normally (#50222 stays dropped).
 - iPhone: faster cold reopen (#51419, preload before screens mount, no SQLite schema DDL on reopen); "syncing" dims stale rows instead of a stale "Done".
+
+## Upstream features visible after the 2026-12-11 catch-up
+
+- The reviewed range is 617 commits, `e3798e71f5..1afc29bef5`.
+- Voice settings use the upstream Advanced section while retaining the fork's reading, pace and microphone controls. The command palette keeps its `Ctrl+1` shortcut label.
+- A scheduled task can run an optional gate script in its thread's worktree before dispatching a scheduled model run. Existing tasks run as before unless a script is set.
 
 ## Fork-sized test limits
 

@@ -15,7 +15,6 @@ export type { ComposerChip, ComposerEditorState };
 
 interface NativeProps extends SharedViewProps {
   placeholder?: string;
-  placeholderHint?: string;
   textColor?: string;
   placeholderColor?: string;
   fontSize?: number;
@@ -41,9 +40,6 @@ const NativeHost = registerView("ComposerEditorView", () => new NativeComposerEd
   ...viewPropsSetters,
   placeholder: (view, value) => {
     view.placeholder = value ?? "";
-  },
-  placeholderHint: (view, value) => {
-    view.placeholderHint = value ?? "";
   },
   textColor: (view, value) => {
     view.textColor = value ?? "";
@@ -99,8 +95,6 @@ export interface ComposerEditorHandle {
 
 export interface ComposerEditorProps extends Pick<SharedViewProps, "layout" | "style"> {
   readonly placeholder: string;
-  /** Follows the placeholder, dimmed; the placeholder then wraps to show whole. */
-  readonly placeholderHint?: string | undefined;
   readonly textColor: string;
   readonly placeholderColor: string;
   readonly fontSize: number;
@@ -177,7 +171,6 @@ export function ComposerEditor(props: ComposerEditorProps) {
       layout={props.layout}
       style={props.style}
       placeholder={props.placeholder}
-      placeholderHint={props.placeholderHint ?? ""}
       textColor={props.textColor}
       placeholderColor={props.placeholderColor}
       fontSize={props.fontSize}
