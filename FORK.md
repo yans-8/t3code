@@ -50,7 +50,7 @@ Each catch-up checks these stay hidden.
 | Duo compose moved into the sidebar and search bar (#49673) | Not taken on the Duo; the fork keeps compose in the detail bar. iPad split view gets upstream's sidebar compose. | 2026-12-10 |
 | iPhone settings search "read aloud" / "text to speech" keywords (#50681) | Removed with the other upstream read-aloud UI. | 2026-12-10 |
 
-| T3 Connect sign-in from Welcome | The phone install QR remains. The Welcome page does not mount the sign-in step or run its tunnel reachability timer. | 2026-12-11 |
+| T3 Connect sign-in as the first desktop setup step (#53061) | The desktop Welcome route opens directly to agent setup. The existing Phone section and Settings sign-in remain available. | 2026-12-11 |
 
 ## Dropped upstream changes
 
