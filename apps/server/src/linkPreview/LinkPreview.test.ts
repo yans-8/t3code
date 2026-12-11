@@ -202,7 +202,7 @@ describe("LinkPreview", () => {
           ["#!/bin/sh", `printf '{"title":"%s","source":"args-%s"}' "$1" "$#"`, ""].join("\n"),
         );
         yield* fs.chmod(program, 0o755);
-        const url = `https://www.linkedin.com/in/someone?x=$(touch${"${IFS}"}${marker})`;
+        const url = `https://www.linkedin.com/in/someone?x=$(touch\${IFS}${marker})`;
         const result = yield* fetchPreview(url, {
           command: program,
           runner: ProcessRunner.layer,

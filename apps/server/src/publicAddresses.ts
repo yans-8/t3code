@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - DNS and IP address validation.
 import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

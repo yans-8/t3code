@@ -3,8 +3,8 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 import {
-  ComposerSpeechButton,
-  ComposerSpeechRecordingPill,
+  ComposerDictationLevel,
+  ComposerSpeechControls,
 } from "~/components/chat/ComposerSpeechButton";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -41,6 +41,7 @@ export function useTextFieldSpeech(input: {
     persistentDraft: input.persistentDraft,
     disabled: input.disabled,
     offerSetup: false,
+    readsActivity: false,
     readDraft: () => {
       const field = latest.current.textareaRef.current;
       const cursor = field?.selectionStart ?? latest.current.text.length;
@@ -84,7 +85,7 @@ export function useTextFieldSpeech(input: {
     modelPickerOpen: false,
     targetRef: input.textareaRef,
   });
-  return { ...speech, shortcutLabel };
+  return { ...speech, shortcutLabel, ownerKey: input.ownerKey };
 }
 
 export type TextFieldSpeech = ReturnType<typeof useTextFieldSpeech>;
@@ -92,46 +93,34 @@ export type TextFieldSpeech = ReturnType<typeof useTextFieldSpeech>;
 export function TextFieldSpeechControls({
   speech,
   disabled = false,
-  showPreview = true,
   size = "compact",
 }: {
   speech: TextFieldSpeech;
   disabled?: boolean;
+  /** Text fields no longer read the live transcript, so there is no preview to show. */
   showPreview?: boolean;
   size?: "default" | "compact";
 }) {
   return (
     <>
-      {showPreview && speech.preview ? (
-        <p
-          role="status"
-          className="order-first max-h-24 w-full overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-sm break-words whitespace-pre-wrap"
-        >
-          {speech.preview.committed}
-          <span className="text-muted-foreground">{speech.preview.tentative}</span>
-        </p>
+      {speech.state.phase === "recording" || speech.state.phase === "transcribing" ? (
+        // Fork: text fields keep a live level beside the mic, as the old recording pill did.
+        <ComposerDictationLevel
+          size="pill"
+          ownerKey={speech.ownerKey}
+          live={speech.state.phase === "recording"}
+        />
       ) : null}
-      <ComposerSpeechRecordingPill
-        size={size}
-        state={speech.state}
-        progress={null}
-        level={speech.level}
-        recordingStartedAt={speech.recordingStartedAt}
-        finishShortcutLabel={speech.shortcutLabel}
-        cancelShortcutLabel="Esc"
-        disabled={disabled}
-        onStart={() => void speech.start()}
-        onStop={() => void speech.stop()}
-        onCancel={speech.cancel}
-        onSkipPostProcessing={speech.skipPostProcessing}
-      />
-      {speech.available ? (
-        <ComposerSpeechButton
-          state={speech.state}
+      {speech.available || speech.state.phase !== "idle" ? (
+        <ComposerSpeechControls
           size={size}
+          state={speech.state}
           shortcutLabel={speech.shortcutLabel}
           disabled={disabled}
           onStart={() => void speech.start()}
+          onStop={() => void speech.stop()}
+          onCancel={speech.cancel}
+          onSkipPostProcessing={speech.skipPostProcessing}
         />
       ) : null}
       <VoiceInputSetup

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- Node built-ins are needed at this boundary.
 import * as NodePath from "node:path";
 
 import {

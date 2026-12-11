@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- temporary filesystem fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- temporary filesystem fixtures.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

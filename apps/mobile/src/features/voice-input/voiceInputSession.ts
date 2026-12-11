@@ -1,5 +1,4 @@
 import {
-  VOICE_RECORDING_LIMIT_SECONDS,
   VoiceInputController,
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
@@ -11,6 +10,7 @@ import {
 import { saveInterruptedWords } from "./interruptedWords";
 import { m } from "../../i18n/messages";
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
+import { resolvePendingDictationSend } from "./voiceInputPresentation";
 
 const VOICE_METERING_INTERVAL_MS = 80;
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -36,6 +36,10 @@ export type VoiceInputSnapshot = {
   readonly partialText: string;
   readonly focusedOwners: ReadonlySet<string>;
   readonly warmFocusedOwners: ReadonlySet<string>;
+  /** The owner whose send is waiting for this dictation's transcript. */
+  readonly pendingSendOwnerKey: string | null;
+  /** The draft already held text when this recording began, so its meter must not cover it. */
+  readonly draftHadText: boolean;
 };
 
 export type VoiceRecordingSample = {
@@ -81,6 +85,11 @@ export class VoiceInputSession {
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
   private startText: string | null = null;
+  private pendingSend: {
+    readonly ownerKey: string;
+    readonly send: () => void;
+    committed: boolean;
+  } | null = null;
   private snapshot: VoiceInputSnapshot = {
     state: IDLE_STATE,
     ownerKey: null,
@@ -89,6 +98,8 @@ export class VoiceInputSession {
     partialText: "",
     focusedOwners: new Set(),
     warmFocusedOwners: new Set(),
+    pendingSendOwnerKey: null,
+    draftHadText: false,
   };
   private readonly listeners = new Set<() => void>();
   private readonly levelListeners = new Set<(level: number) => void>();
@@ -127,7 +138,10 @@ export class VoiceInputSession {
         const draft = this.target?.readDraft() ?? null;
         return draft?.text === this.startText ? draft : null;
       },
-      commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      commitDraft: (text, selection) => {
+        this.target?.commitDraft(text, selection);
+        if (this.pendingSend?.ownerKey === this.ownerKey) this.pendingSend.committed = true;
+      },
       commitLiveTranscript: (transcript) =>
         this.target?.commitLiveTranscript?.(transcript) ?? false,
     });
@@ -156,9 +170,13 @@ export class VoiceInputSession {
 
   setOwnerFocused(ownerKey: string, focused: boolean, prewarm = false): void {
     const warmFocused = focused && prewarm;
+    // A draft the user left never sends on its own; its transcript still lands in it.
+    const dropsSend = !focused && this.pendingSend?.ownerKey === ownerKey;
+    if (dropsSend) this.pendingSend = null;
     if (
       this.snapshot.focusedOwners.has(ownerKey) === focused &&
-      this.snapshot.warmFocusedOwners.has(ownerKey) === warmFocused
+      this.snapshot.warmFocusedOwners.has(ownerKey) === warmFocused &&
+      !dropsSend
     )
       return;
     const focusedOwners = new Set(this.snapshot.focusedOwners);
@@ -167,7 +185,12 @@ export class VoiceInputSession {
     else focusedOwners.delete(ownerKey);
     if (warmFocused) warmFocusedOwners.add(ownerKey);
     else warmFocusedOwners.delete(ownerKey);
-    this.publish({ ...this.snapshot, focusedOwners, warmFocusedOwners });
+    this.publish({
+      ...this.snapshot,
+      focusedOwners,
+      warmFocusedOwners,
+      pendingSendOwnerKey: this.pendingSend?.ownerKey ?? null,
+    });
   }
 
   cancel(ownerKey: string | null): void {
@@ -178,8 +201,25 @@ export class VoiceInputSession {
     return this.target ? this.start(this.target) : Promise.resolve();
   }
 
+  /** Finishes the owner's dictation and calls `send` once its transcript is in the draft. */
+  queueSend(ownerKey: string, send: () => void): boolean {
+    const phase = this.controller.currentState.phase;
+    if (
+      this.ownerKey !== ownerKey ||
+      this.pendingSend !== null ||
+      (phase !== "recording" && phase !== "transcribing" && phase !== "post-processing")
+    ) {
+      return false;
+    }
+    this.pendingSend = { ownerKey, send, committed: false };
+    this.publish({ ...this.snapshot, pendingSendOwnerKey: ownerKey });
+    if (phase === "recording") void this.controller.stop();
+    return true;
+  }
+
   start(target: VoiceInputTarget): Promise<void> {
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
+    this.pendingSend = null;
     this.target = target;
     this.startupAt = Date.now();
     this.startupTiming = {
@@ -189,10 +229,12 @@ export class VoiceInputSession {
         : {}),
     };
     this.startText = target.readDraft()?.text ?? null;
+    this.publish({ ...this.snapshot, draftHadText: (this.startText?.trim().length ?? 0) > 0 });
     return this.controller.start();
   }
 
   dispose(): void {
+    this.pendingSend = null;
     this.controller.dispose();
     this.stopRecordingActivity();
     this.listeners.clear();
@@ -232,6 +274,15 @@ export class VoiceInputSession {
         elapsedSeconds = 0;
       }
     }
+    const pendingSend = this.pendingSend;
+    const sendStep = pendingSend
+      ? resolvePendingDictationSend({
+          phase: state.phase,
+          committed: pendingSend.committed,
+          sameOwner: pendingSend.ownerKey === this.ownerKey,
+        })
+      : null;
+    if (sendStep === "send" || sendStep === "clear") this.pendingSend = null;
     this.publish({
       ...this.snapshot,
       state,
@@ -239,7 +290,9 @@ export class VoiceInputSession {
       label: this.label,
       elapsedSeconds,
       partialText,
+      pendingSendOwnerKey: this.pendingSend?.ownerKey ?? null,
     });
+    if (sendStep === "send") pendingSend?.send();
     if (capturesAudio(state.phase) && !capturesAudio(previousPhase)) {
       this.startRecordingActivity();
     }
@@ -283,18 +336,12 @@ export class VoiceInputSession {
     // The native tap can already be capturing while speech-model setup is pending.
     if (phase === "preparing") return;
 
-    const elapsedSeconds = Math.min(
-      VOICE_RECORDING_LIMIT_SECONDS,
-      Math.max(
-        0,
-        Math.floor((sample?.durationMillis ?? Date.now() - this.recordingStartedAt) / 1_000),
-      ),
+    const elapsedSeconds = Math.max(
+      0,
+      Math.floor((sample?.durationMillis ?? Date.now() - this.recordingStartedAt) / 1_000),
     );
     if (elapsedSeconds !== this.snapshot.elapsedSeconds) {
       this.publish({ ...this.snapshot, elapsedSeconds });
-    }
-    if (sample?.durationMillis === undefined && elapsedSeconds >= VOICE_RECORDING_LIMIT_SECONDS) {
-      void this.controller.stop();
     }
   }
 

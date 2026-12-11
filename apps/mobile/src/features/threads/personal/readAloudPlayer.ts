@@ -150,7 +150,7 @@ function speakWithDeviceVoice(
       const voices = await Speech.getAvailableVoicesAsync();
       const mapped = voices.map((voice) => ({
         name:
-          voice.quality === "Enhanced" && !/enhanced|premium/i.test(voice.name)
+          voice.quality === Speech.VoiceQuality.Enhanced && !/enhanced|premium/i.test(voice.name)
             ? `${voice.name} (Enhanced)`
             : voice.name,
         lang: voice.language,

@@ -77,7 +77,7 @@ export const make = Effect.gen(function* () {
         ),
       )
       .pipe(
-        Effect.mapError(() => new VoiceLiveError({ reason: "failed" })),
+        Effect.mapError((cause) => new VoiceLiveError({ reason: "failed", cause })),
         Effect.timeoutOrElse({
           duration: TIMEOUT,
           orElse: () => Effect.fail(new VoiceLiveError({ reason: "timed-out" })),

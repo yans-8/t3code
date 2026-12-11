@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Owns the menu-bar Dot panel and its bounded call-start wait.
 import {
   app,
   BrowserWindow,

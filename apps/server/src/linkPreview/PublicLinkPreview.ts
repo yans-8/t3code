@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - HTTP must connect to the same addresses we validated.
+// oxlint-disable effecttsgo/node-builtin-import -- HTTP must connect to the same addresses we validated.
 import * as NodeBuffer from "node:buffer";
 import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";

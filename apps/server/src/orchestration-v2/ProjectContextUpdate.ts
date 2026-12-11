@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- atomic file replacement and file metadata are needed at the filesystem boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- atomic file replacement and file metadata are needed at the filesystem boundary.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";

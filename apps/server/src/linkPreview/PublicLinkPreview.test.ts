@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Mock the native HTTP response and its compressed body.
+// oxlint-disable effecttsgo/node-builtin-import -- Mock the native HTTP response and its compressed body.
 import * as NodeBuffer from "node:buffer";
 import * as NodeHttps from "node:https";
 import * as NodeStream from "node:stream";

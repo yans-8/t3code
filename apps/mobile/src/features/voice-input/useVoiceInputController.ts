@@ -278,7 +278,8 @@ export function useVoiceInputController(input: {
     return result.draft;
   }, [session]);
 
-  const state = global.ownerKey === input.ownerKey ? global.state : IDLE_STATE;
+  const owns = global.ownerKey === input.ownerKey;
+  const state = owns ? global.state : IDLE_STATE;
   const owner = input.ownerKey;
   const recovered = useSyncExternalStore(
     (listener) => (owner ? subscribeDeviceMark(recoveryKey(owner), listener) : () => {}),
@@ -304,7 +305,7 @@ export function useVoiceInputController(input: {
     state,
     audioLevels: global.audioLevels,
     elapsedSeconds: global.elapsedSeconds,
-    partialText: global.ownerKey === input.ownerKey ? global.partialText : "",
+    partialText: owns ? global.partialText : "",
     /** The live transcript so far, read outside render. */
     readPartialText: () => {
       const snapshot = session.getSnapshot();
@@ -313,6 +314,7 @@ export function useVoiceInputController(input: {
         : "";
     },
     subscribeLevel: session.subscribeLevel,
+    draftHadText: owns && global.draftHadText,
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
@@ -329,5 +331,10 @@ export function useVoiceInputController(input: {
     stop: () =>
       owner !== null && session.ownerKey === owner ? session.controller.stop() : Promise.resolve(),
     cancel,
+    sendPending:
+      global.pendingSendOwnerKey !== null && global.pendingSendOwnerKey === input.ownerKey,
+    /** Finishes dictation and calls `send` once the transcript is in the draft. */
+    queueSend: (send: () => void) =>
+      input.ownerKey !== null && session.queueSend(input.ownerKey, send),
   };
 }

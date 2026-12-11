@@ -27,8 +27,9 @@ export const readSuperwhisperVocabulary = Effect.fn("voiceVocabulary.readSuperwh
   );
   const content = yield* fileSystem.readFileString(settingsPath).pipe(
     Effect.mapError(
-      () =>
+      (cause) =>
         new SuperwhisperVocabularyError({
+          cause,
           message:
             "Could not read Superwhisper settings on this host. Check that Superwhisper is installed and its settings are available.",
         }),
@@ -36,8 +37,9 @@ export const readSuperwhisperVocabulary = Effect.fn("voiceVocabulary.readSuperwh
   );
   const { vocabulary } = yield* decodeVocabulary(content).pipe(
     Effect.mapError(
-      () =>
+      (cause) =>
         new SuperwhisperVocabularyError({
+          cause,
           message: "The Superwhisper vocabulary could not be read.",
         }),
     ),

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off -- Evaluated in an isolated Chromium page, not in the Effect runtime.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Evaluated in an isolated Chromium page, not in the Effect runtime.
 export interface GrantAccount {
   readonly email: string;
   readonly amount: number;

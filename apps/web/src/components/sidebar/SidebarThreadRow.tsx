@@ -92,7 +92,6 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
-import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
 import { continuedRunAtom, threadEnvironment } from "../../state/threads";
 import {
@@ -131,9 +130,7 @@ import {
 } from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
-  LINKED_ITEMS_PREVIEW_LIMIT,
-  LinkedItemsOverflow,
-  ThreadLinkBadge,
+  ThreadLinkedIssueBadgeControl,
   ThreadPullRequestBadgeControl,
   ThreadPullRequestsMiniList,
   ThreadWorktreeIndicator,
@@ -151,7 +148,6 @@ import { NeedsYouCardAnswers } from "./NeedsYouCardAnswers";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
-import { preloadThreadPullRequestsPanel } from "../chat/rightPanelSurfacePreload";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
@@ -177,8 +173,6 @@ import {
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
-import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
-import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -273,6 +267,8 @@ function terminalProcessLabel(count: number, resolve: MessageResolver): string {
 
 // A clipped line keeps a little room past its right edge, so a badge on its last item is not cut.
 const LINE_BADGE_ROOM_CLASS_NAME = "-mr-0.75 pr-0.75";
+const DIMMED_PROJECT_ICON_CLASS_NAME =
+  "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0";
 
 function SidebarThreadTooltip({
   thread,
@@ -391,7 +387,12 @@ function SidebarThreadTooltip({
                 className="size-3 shrink-0"
               />
             ) : null}
-            <div className="min-w-0 truncate text-foreground/75">{projectDisplayName}</div>
+            <div
+              className="min-w-0 truncate text-foreground/75"
+              dir={textDirection(projectDisplayName)}
+            >
+              {projectDisplayName}
+            </div>
           </div>
         ) : null}
         {environmentLabel ? (
@@ -678,11 +679,9 @@ type SidebarThreadRowProps = {
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it;
   // "needs-you" says under the title what the user must do, with the project;
-  // "outline" is a row under a thread group. Its layout holds only what differs in the group.
+  // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "needs-you" | "outline";
   needsYouEntry?: NeedsYouEntry | undefined;
-  /** Outline rows: the group names its model when members use different ones. */
-  showsModelName?: boolean | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1476,7 +1475,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       onCommit={() => onCommitRename(threadRef, renamingTitle)}
       onCancel={onCancelRename}
       // Card lines clip their overflow, so only padded slim and folder rows can let the frame bleed.
-      className={variant === "card" ? undefined : "-mx-1"}
+      // Stretched, so a spacer on the title's line cannot take half the field.
+      className={cn(
+        sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, true),
+        variant !== "card" && "-mx-1",
+      )}
     />
   ) : (
     <span
@@ -1549,63 +1552,28 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         side="right"
       />
     ) : null;
-  const firstIssue = thread.issues?.[0];
-  const issueCount = thread.issues?.length ?? 0;
-  const issueState = useSidebarLinkedIssueState(
-    thread.environmentId,
-    leaseLiveStatus ? thread.issues : undefined,
-  );
-  const issueStatus = issueState === null ? null : issueStatePresentation(issueState);
-  const issueLabel =
-    issueCount === 1 && firstIssue
-      ? issueStatus
-        ? gt`Issue ${{ key: firstIssue.displayKey }}: ${{ title: firstIssue.title }}, ${{ state: issueStatus.label }}`
-        : gt`Issue ${{ key: firstIssue.displayKey }}: ${{ title: firstIssue.title }}`
-      : gt`${plural(
-          { count: issueCount },
-          {
-            one: part`${{ count: issueCount }} linked issue`,
-            other: part`${{ count: issueCount }} linked issues`,
-          },
-        )}`;
-  const issueBadge = firstIssue ? (
-    <ThreadLinkBadge
-      control={
-        <InlineButton
-          // Starts from the old capped width (icon and 4rem of key) and grows only into room the
-          // line's text (grow-[100]) leaves over, so a long key never squeezes a label.
-          className="min-w-0 max-w-max shrink basis-[4.875rem] grow"
-          aria-label={issueLabel}
-          onPointerEnter={preloadThreadPullRequestsPanel}
-          onFocus={preloadThreadPullRequestsPanel}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            openLinkedItems();
-          }}
-        />
-      }
-      Icon={issueStatus?.Icon ?? IssueGlyph.issue}
-      toneClassName={issueStatus?.toneClassName ?? "text-muted-foreground"}
-      text={issueCount === 1 ? firstIssue.displayKey.replace(/^#/, "") : `+${issueCount}`}
-      capText={false}
-      side="right"
-    >
-      <ThreadDetailsIssueRows
-        links={(thread.issues ?? []).slice(0, LINKED_ITEMS_PREVIEW_LIMIT)}
+  // The line folds on rows with no issues, so the badge must stay null outside the component.
+  const issueBadge =
+    (thread.issues?.length ?? 0) > 0 ? (
+      <ThreadLinkedIssueBadgeControl
+        render={
+          <InlineButton
+            // Starts from the old capped width (icon and 4rem of key) and grows only into room the
+            // line's text (grow-[100]) leaves over, so a long key never squeezes a label.
+            className="min-w-0 max-w-max shrink basis-[4.875rem] grow"
+          />
+        }
+        environmentId={thread.environmentId}
         threadRef={threadRef}
-        compact={false}
-        mountScope="sidebar-tooltip"
-        onOpen={() => {
+        issues={thread.issues ?? []}
+        liveStatus={leaseLiveStatus}
+        onOpenList={openLinkedItems}
+        side="right"
+        onActivate={() => {
           if (!props.isRouteThread) onThreadActivate(threadRef);
         }}
       />
-      <LinkedItemsOverflow
-        hidden={issueCount - LINKED_ITEMS_PREVIEW_LIMIT}
-        onShowAll={openLinkedItems}
-      />
-    </ThreadLinkBadge>
-  ) : null;
+    ) : null;
   const terminalStatusIcon = (
     <ThreadTerminalStatusButton
       threadRef={threadRef}
@@ -1694,7 +1662,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     <ProjectFavicon
       project={props.project}
       fallbackProjects={projectIconFallbacks}
-      className="size-4 shrink-0"
+      className={cn(
+        "size-4 shrink-0",
+        variant === "outline" &&
+          variantAction === "unsettle" &&
+          `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
+      )}
     />
   ) : null;
   const compactEnvironment =
@@ -1863,15 +1836,18 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       case "issues":
         return issueBadge;
       case "agents":
-        // The model lives in the hover card; the row's status is on its emoji. A thread group's
-        // rows name the model when its members use different ones.
-        return props.showsModelName ? (
-          <span aria-hidden className="pointer-events-none inline-flex min-w-0 items-center">
-            <span className="truncate text-secondary-label text-xs">{modelLabel}</span>
-          </span>
-        ) : null;
+        // The model lives in the hover card; the row's status is on its emoji.
+        return null;
       case "spacer":
-        return <span className={sidebarRowItemFlexClassName(token, titleStretches)} />;
+        return (
+          <span
+            className={cn(
+              sidebarRowItemFlexClassName(token, titleStretches),
+              // An empty spacer still adds a gap, which would cut a truncated title short.
+              variant === "card" && "-ml-1.5",
+            )}
+          />
+        );
       case "time":
         // No passive age in the row, so an empty time lets its line fold.
         return timeNode === null ? null : (
@@ -1924,6 +1900,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     variant === "folder" || variant === "folder-multiline" || variant === "outline";
   // Folder and outline rows sit under a heading and draw the title themselves: the title's line
   // keeps its other items, and every other line joins one line under it.
+  // An outline row ends the line under its title with its pull request and provider icon.
+  const endsOutline = (token: SidebarRowToken) =>
+    variant === "outline" && (token.id === "pullRequest" || token.id === "agents");
   const withoutFolderItems = (tokens: ReadonlyArray<SidebarRowToken>) =>
     tokens.filter(
       // Folder rows show the time in their own slot.
@@ -1931,7 +1910,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         token.id !== "projectIcon" &&
         token.id !== "projectName" &&
         token.id !== "title" &&
-        token.id !== "time",
+        token.id !== "time" &&
+        !endsOutline(token),
     );
   const resolvedLines = resolveSidebarRowLines(
     inFolderVariant
@@ -1942,12 +1922,20 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             bottom: withoutStraySpacers(
               (["top", "middle", "bottom"] as const)
                 .filter((line) => line !== titleLine)
-                .flatMap((line) => withoutFolderItems(props.layout[line])),
+                .flatMap((line) => withoutFolderItems(props.layout[line]))
+                .concat(
+                  (["pullRequest", "agents"] as const).flatMap((id) =>
+                    [...props.layout.top, ...props.layout.middle, ...props.layout.bottom].filter(
+                      (token) => endsOutline(token) && token.id === id,
+                    ),
+                  ),
+                ),
             ),
           },
           titleLine: "middle",
-          // The merged line keeps whenever any of the card's lines is kept.
-          keepLines: props.layout.keepLines.length > 0 ? ["bottom"] : [],
+          // The merged line keeps whenever any of the card's lines is kept. Outline rows always keep
+          // it, so the provider icon stays under the title.
+          keepLines: props.layout.keepLines.length > 0 || variant === "outline" ? ["bottom"] : [],
           hasContent: (token) => nodeFor(token) !== null,
         }
       : {
@@ -2162,7 +2150,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 className={cn(
                   "flex size-4 shrink-0 items-center transition-opacity",
                   (!props.isActive || variantAction === "unsettle") &&
-                    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                    DIMMED_PROJECT_ICON_CLASS_NAME,
                 )}
               >
                 {props.project ? (
@@ -2174,7 +2162,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 ) : null}
               </span>
             )}
-            {outline && shows("projectIcon") ? projectFavicon : null}
+            {outline ? projectFavicon : null}
             {draftIndicator}
             {continuationWarning}
             {statusTile}
@@ -2182,7 +2170,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             <ThreadActivityIndicators thread={thread} hiddenThreads={props.hiddenActivityThreads} />
             {sessionShortcut}
             {outline ? (
-              // The title keeps most of the line: a long machine or model name truncates first.
+              // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
                 {titleLineItems}
               </span>

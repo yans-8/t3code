@@ -1506,7 +1506,9 @@ function FilePreviewPanelContent({
   const markdownContents =
     renderMarkdown && !file.data?.truncated ? file.data?.contents : undefined;
   const markdownDocument =
-    markdownContents === undefined ? null : splitMarkdown(markdownContents, undefined, { math });
+    markdownContents === undefined
+      ? null
+      : splitMarkdown(markdownContents, undefined, { math, mathHtmlBlocks: true });
   const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
   const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
   const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;

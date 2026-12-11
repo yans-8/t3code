@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - the queue reads the wall clock for snoozes, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-date -- the queue reads the wall clock for snoozes, outside an Effect runtime.
 import type { OrchestrationV2ProjectedTurnItem, ScopedThreadRef } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
@@ -365,7 +365,7 @@ export function createNextNeedsYouSession(input: {
       }
       if (pendingAdvance !== null) return;
       const expectedKey = sessionKey;
-      // @effect-diagnostics-next-line globalTimers:off
+      // oxlint-disable-next-line effecttsgo/global-timers -- Runs outside an Effect runtime.
       pendingAdvance = setTimeout(() => {
         pendingAdvance = null;
         if (sessionKey !== expectedKey || openKey !== expectedKey) return;

@@ -7,6 +7,7 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, type DragEvent, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
@@ -165,7 +166,10 @@ function SidebarFolder(props: {
         >
           {props.icon}
           {/* A plain section heading: no box, no hover fill. */}
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-sidebar-foreground/80 group-hover/project-folder:text-sidebar-foreground">
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-semibold text-sidebar-foreground/80 group-hover/project-folder:text-sidebar-foreground"
+            dir={textDirection(props.label)}
+          >
             {props.label}
           </span>
           <ThreadActivityIndicators hiddenThreads={props.hiddenActivityThreads ?? hiddenThreads} />

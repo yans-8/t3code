@@ -97,6 +97,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsProjectOverview: msg("Projects"),
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
+  SettingsVoiceAdvanced: msg("Advanced"),
   SettingsFollowUp: msg({ context: "noun, settings page title" })`Chat`,
   SettingsPersonal: msg({ context: "noun, settings page for personal tools" })`Personal`,
   SettingsScheduledTasks: msg("Scheduled tasks"),
@@ -370,6 +371,15 @@ const SETTINGS_SCREENS = {
       ).SettingsVoiceRouteScreen;
     },
     linking: { path: "settings/voice", alias: ["settings/microphone"] },
+    options: settingsPage(),
+  }),
+  SettingsVoiceAdvanced: createNativeStackScreen({
+    get screen() {
+      return (
+        require("./features/settings/SettingsVoiceRouteScreen") as typeof import("./features/settings/SettingsVoiceRouteScreen")
+      ).SettingsVoiceAdvancedRouteScreen;
+    },
+    linking: "settings/voice/advanced",
     options: settingsPage(),
   }),
   SettingsVoiceModels: createNativeStackScreen({

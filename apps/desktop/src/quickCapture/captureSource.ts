@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Read the frontmost Mac application's document on a global capture gesture.
+// oxlint-disable effecttsgo/node-builtin-import -- Read the frontmost Mac application's document on a global capture gesture.
 import * as NodeChildProcess from "node:child_process";
 
 const readFrontmostDocument = `

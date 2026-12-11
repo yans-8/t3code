@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ContextMenuItem } from "@t3tools/contracts";
 import { parseMoveToFolderChoice } from "@t3tools/client-runtime/state/thread-folders";
 
 import {
   applyThreadMenuLayout,
   buildMoveToFolderMenuItem,
+  buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
@@ -12,7 +14,6 @@ import {
 const baseState: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
-  projectFilter: null,
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,
@@ -111,7 +112,6 @@ describe("buildThreadActionMenuItems", () => {
     const sidebar = buildThreadActionMenuItems({
       ...baseState,
       folderMenu: { folders: [], currentFolderId: null, anyInFolder: false },
-      projectFilter: { label: "Project", isActive: false },
     });
     const headerIds = header.map((item) => item.id);
     expect(sidebar.flatMap(({ id }) => (headerIds.includes(id) ? [id] : []))).toEqual(
@@ -121,7 +121,7 @@ describe("buildThreadActionMenuItems", () => {
     expect(sidebar[0]?.separatorBefore).toBeUndefined();
     expect(sidebar.filter((item) => item.separatorBefore).map((item) => item.id)).toEqual([
       "copy",
-      "filter-by-project",
+      "project-settings",
       "archive",
     ]);
   });
@@ -252,5 +252,37 @@ describe("applyThreadMenuLayout", () => {
     const laidOut = applyThreadMenuLayout(items, { order: ["rename"], hidden: [] });
     expect(laidOut[0]?.id).toBe("rename");
     expect(laidOut[0]?.separatorBefore).toBeUndefined();
+  });
+});
+
+describe("buildSidebarThreadMenuItems", () => {
+  it("keeps guest sharing, copying and triage open to read-only clients", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      canOperate: false,
+      canTriage: true,
+      grouped: false,
+      branch: "main",
+      canShareWithGuest: true,
+      canContinueElsewhere: true,
+      canMoveWorkspace: true,
+      confirmsDelete: true,
+    });
+    const disabled = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+      list.flatMap((item) => [
+        ...(item.disabled ? [item.id] : []),
+        ...disabled(item.children ?? []),
+      ]);
+    expect(disabled(items)).toEqual([
+      "pin",
+      "rename",
+      "regenerate-title",
+      "organize",
+      "group",
+      "move-workspace",
+      "continue-elsewhere",
+      "archive",
+      "delete",
+    ]);
   });
 });

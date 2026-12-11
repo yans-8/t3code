@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off - one client timer per watch, outside an Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- one client timer per watch, outside an Effect runtime.
 import { isListedThreadLineage, type RunId } from "@t3tools/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
