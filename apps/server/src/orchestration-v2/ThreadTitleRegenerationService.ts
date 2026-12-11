@@ -179,16 +179,12 @@ const make = Effect.gen(function* () {
     readonly requestId?: CommandId;
     readonly kind: Parameters<ThreadTitleRegenerationService["Service"]["execute"]>[0]["kind"];
   }) {
-    const confirmedPrompts =
-      input.kind.type === "regenerate" ? input.kind.confirmedPrompts : undefined;
     const projection = yield* threads.getThreadRecords(
       input.threadId,
-      confirmedPrompts === undefined ? ["messages"] : [],
+      ["messages"],
       input.kind.type === "initial"
         ? { messageIds: [input.kind.messageId] }
-        : confirmedPrompts === undefined
-          ? { messageRoles: ["user", "assistant"] }
-          : {},
+        : { messageRoles: ["user", "assistant"] },
     );
     if (
       input.requestId !== undefined &&
@@ -218,25 +214,18 @@ const make = Effect.gen(function* () {
               message: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
               attachments: message.attachments,
             };
-    } else if (confirmedPrompts !== undefined) {
-      context = formatThreadTitleContext(confirmedPrompts.map((text) => ({ role: "user", text })));
     } else {
       context = formatThreadTitleContext(
         projection.messages.filter((message) => !message.streaming),
       );
     }
     // A deleted source should not cost the fork its title.
-    const inherited =
-      confirmedPrompts === undefined
-        ? yield* forkSource(projection.thread).pipe(
-            Effect.catchTags({
-              OrchestratorProjectionError: (error) =>
-                isProjectionStoreThreadNotFoundError(error.cause)
-                  ? Effect.undefined
-                  : Effect.fail(error),
-            }),
-          )
-        : undefined;
+    const inherited = yield* forkSource(projection.thread).pipe(
+      Effect.catchTags({
+        OrchestratorProjectionError: (error) =>
+          isProjectionStoreThreadNotFoundError(error.cause) ? Effect.undefined : Effect.fail(error),
+      }),
+    );
     if (
       context.message.length === 0 &&
       context.attachments.length === 0 &&
@@ -295,6 +284,12 @@ const make = Effect.gen(function* () {
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
     "ThreadTitleRegenerationService.execute",
   )(function* (input) {
+    // Legacy outbox jobs with confirmed prompts came from automatic drift checks.
+    if (input.kind.type === "regenerate" && input.kind.confirmedPrompts !== undefined) {
+      yield* complete({ ...input, outcome: { status: "unchanged" } });
+      yield* suggestionRequests.offer(input.threadId);
+      return;
+    }
     const outcome: Outcome | { readonly status: "stale" } = yield* propose(input).pipe(
       Effect.retry({
         times: input.kind.type === "initial" ? 2 : 0,
@@ -316,14 +311,6 @@ const make = Effect.gen(function* () {
       return;
     }
     yield* complete({ ...input, outcome });
-    // An automatic retitle that kept the title leaves the drift hint up; write its preview now.
-    if (
-      input.kind.type === "regenerate" &&
-      input.kind.confirmedPrompts !== undefined &&
-      outcome.status === "unchanged"
-    ) {
-      yield* suggestionRequests.offer(input.threadId);
-    }
   });
 
   // One title call per thread state: the key is everything the call reads, so a flagged thread's

@@ -841,10 +841,7 @@ function pendingThreadTitleGenerationEffect(
   threadId: ThreadId,
   kind:
     | { readonly type: "initial"; readonly messageId: MessageId }
-    | {
-        readonly type: "regenerate";
-        readonly confirmedPrompts?: ReadonlyArray<string> | undefined;
-      },
+    | { readonly type: "regenerate" },
 ): PendingOrchestrationEffectV2 {
   return {
     id: `effect:${commandId}:thread-title.generate`,
@@ -19381,45 +19378,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           currentRuns.findLast((candidate) => candidate.status === "completed")?.id !== run.id
         )
           return;
-        // A failed or unchanged automatic attempt leaves the hint available for manual regeneration.
-        const alreadyAttempted =
-          current.titleDrift === true &&
-          current.lastTitleRegeneration?.requestId.startsWith("command:auto-title:");
-        const regenerate = drift && !alreadyAttempted;
-        // Still drifting after the automatic attempt: write the preview the hover will show.
-        if (drift && alreadyAttempted) return yield* titleSuggestionRequests.offer(threadId);
-        if (!regenerate && (current.titleDrift === true) === drift) return;
-
-        const commandId = CommandId.make(
-          `command:${regenerate ? "auto-title" : "title-drift"}:${run.id}`,
-        );
-        const now = yield* DateTime.now;
-        yield* eventSink.writeWithEffects({
-          commandId,
-          effects: regenerate
-            ? [
-                pendingThreadTitleGenerationEffect(commandId, threadId, {
-                  type: "regenerate",
-                  confirmedPrompts,
-                }),
-              ]
-            : [],
-          events: [
-            {
-              type: "thread.metadata-updated",
-              id: yield* idAllocator.allocate.event({ threadId, commandId }),
-              threadId,
-              occurredAt: now,
-              payload: {
-                ...current,
-                titleDrift: drift,
-                ...(regenerate
-                  ? { titleRegeneration: { requestId: commandId, startedAt: now } }
-                  : {}),
+        if ((current.titleDrift === true) !== drift) {
+          const commandId = CommandId.make(`command:title-drift:${run.id}`);
+          const now = yield* DateTime.now;
+          yield* eventSink.writeWithEffects({
+            commandId,
+            effects: [],
+            events: [
+              {
+                type: "thread.metadata-updated",
+                id: yield* idAllocator.allocate.event({ threadId, commandId }),
+                threadId,
+                occurredAt: now,
+                payload: { ...current, titleDrift: drift },
               },
-            },
-          ],
-        });
+            ],
+          });
+        }
+        if (drift) yield* titleSuggestionRequests.offer(threadId);
       }),
     );
   });
