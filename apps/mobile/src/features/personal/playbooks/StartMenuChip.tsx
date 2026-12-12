@@ -14,6 +14,7 @@ import { useHomeListOptions } from "../../home/home-list-options";
 import { environmentServerConfigsAtom } from "../../../state/server";
 import { useWorkspaceEnvironments } from "../../../state/workspace";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
+import { useAskT3 } from "../../threads/useAskT3";
 import { createThreadFolder } from "../folders/threadFolderActions";
 import { PERSONAL_SHELL } from "../personal-shell";
 import { launchModelPreset, launchPlaybook, modelPresetReadiness } from "./playbookLaunch";
@@ -63,6 +64,7 @@ export function useStartMenu(props: {
 }) {
   const gt = useGT();
   const selectDetail = useSelectWorkspaceDetail();
+  const askT3 = useAskT3();
   const { playbooks, presets, configs } = useStartChoices();
   const environmentCount = new Set(presets.map((entry) => entry.environmentId)).size;
   const actions = useMemo<MenuAction[]>(
@@ -70,6 +72,7 @@ export function useStartMenu(props: {
       { id: "new-thread", title: gt`New thread`, image: "square.and.pencil" },
       ...(PERSONAL_SHELL
         ? [
+            { id: "start-by-voice", title: gt`Ask T3 by voice`, image: "mic" },
             { id: "new-folder", title: gt`New folder…`, image: "folder.badge.plus" },
             {
               id: "tidy-threads",
@@ -125,6 +128,10 @@ export function useStartMenu(props: {
   const select = (id: string) => {
     if (id === "new-thread") {
       props.onNewThread();
+      return;
+    }
+    if (id === "start-by-voice") {
+      askT3();
       return;
     }
     if (id === "new-folder") {

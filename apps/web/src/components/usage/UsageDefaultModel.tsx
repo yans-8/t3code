@@ -15,7 +15,7 @@ import {
 } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { SONAM_CODEX_ACCOUNT, weeklyPlanCapacity } from "@t3tools/shared/usageLimits";
-import { apiGrantBar, type ApiGrantRow } from "@t3tools/shared/apiGrants";
+import { API_GRANT_PROVIDER_IDS, apiGrantBar, type ApiGrantRow } from "@t3tools/shared/apiGrants";
 import { T, useGT, useLocale, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -234,7 +234,7 @@ function DefaultModelControls({
       ? []
       : (apiGrants ?? [])
           .flatMap((credit) => {
-            const instanceId = credit.id === "yan" ? "opencode_opencode_yan" : "opencode_sonam";
+            const instanceId = API_GRANT_PROVIDER_IDS[credit.id];
             if (
               !pickable.some(
                 (entry) => entry.instanceId === instanceId && entry.driverKind === "opencode",

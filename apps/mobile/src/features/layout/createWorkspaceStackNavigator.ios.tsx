@@ -42,6 +42,7 @@ import { NAVIGATION_TAB_ORDER } from "./workspace/navigation-tab-order";
 import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
 import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { selectedIssueKeyOf } from "../issues/issueParams";
+import { PERSONAL_SHELL } from "../personal/personal-shell";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
 import { workspaceRoutesOf } from "./workspace-overlay-routes";
 import { setNativelyPoppingWorkspaceRoute } from "./workspace/workspace-detail-selection";
@@ -463,7 +464,11 @@ function WorkspaceColumns(
                 animatesPush={!shownPages.keys.has(route.key)}
                 onDismiss={handleNativeDismiss}
                 onAppearance={followAppearance}
-                onCompose={isPullRequestRoute(route) ? undefined : detailCompose}
+                onCompose={
+                  isPullRequestRoute(route) || (PERSONAL_SHELL && route.name === "Thread")
+                    ? undefined
+                    : detailCompose
+                }
                 composeMenu={compose?.menu}
                 navigation={props.navigation}
               />

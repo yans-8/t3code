@@ -6,6 +6,11 @@ export const API_GRANT_ACCOUNTS = [
   ["sonam", "Sonam"],
 ] as const satisfies ReadonlyArray<readonly [ApiGrantAccount, string]>;
 
+export const API_GRANT_PROVIDER_IDS = {
+  yan: "opencode_opencode_yan",
+  sonam: "opencode_sonam",
+} as const satisfies Record<ApiGrantAccount, string>;
+
 const REFRESH_AFTER = 30 * 60_000;
 
 /** A page entry reads only accounts whose last successful reading (or recent attempt) is stale. */

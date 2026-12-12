@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { API_GRANT_PROVIDER_IDS } from "./apiGrants.ts";
 
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
@@ -102,6 +103,14 @@ export function collectLimitNotices(
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       const limits = provider.usageLimits;
+      // These OpenCode instances use the separately displayed OpenAI API grants.
+      if (
+        limits?.needsUsageAccess &&
+        provider.driver === "opencode" &&
+        Object.values(API_GRANT_PROVIDER_IDS).some((id) => id === provider.instanceId)
+      ) {
+        continue;
+      }
       // A bare unsupported means the account has no limits; an external usage link shows its message.
       if (
         limits?.unavailable?.reason === "unsupported" &&

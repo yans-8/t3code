@@ -566,7 +566,24 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       }
     }
   }
-  return [...accounts.values()];
+  const nameCounts = new Map<string, number>();
+  for (const account of accounts.values()) {
+    if (!account.displayName || account.environments.length === 0) continue;
+    const name = `${account.driver}:${account.displayName.toLowerCase()}`;
+    nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+  return Array.from(accounts.values(), (account) => {
+    const name = account.displayName;
+    if (
+      !name ||
+      account.environments.length === 0 ||
+      (nameCounts.get(`${account.driver}:${name.toLowerCase()}`) ?? 0) < 2
+    ) {
+      return account;
+    }
+    const origin = account.environments.map(({ label }) => label).join(", ");
+    return { ...account, displayName: `${name} · ${origin}` };
+  });
 }
 
 /** Hub accounts whose read failed and that no other report shows as a row, with their names. */

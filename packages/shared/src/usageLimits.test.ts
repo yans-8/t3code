@@ -270,6 +270,35 @@ describe("pools", () => {
   };
   const laptop = { entry: { target: { label: "Laptop" } } };
 
+  it("names each source when different Claude logins share a display name", () => {
+    const host = (label: string, usedPercent: number) => ({
+      entry: { target: { label } },
+      serverConfig: {
+        providers: [
+          provider({
+            driver: claude,
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            displayName: "Claude",
+            auth: { status: "authenticated", email: `${label.toLowerCase()}@example.com` },
+            usageLimits: { checkedAt, windows: [{ ...window, usedPercent }] },
+          }),
+        ],
+      },
+    });
+    const accounts = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("a"), host("Laptop", 7)],
+        [EnvironmentId.make("b"), host("Desktop", 43)],
+      ]),
+    );
+    expect(
+      accounts.map(({ displayName, limits }) => [displayName, limits.windows[0]?.usedPercent]),
+    ).toEqual([
+      ["Claude · Laptop", 7],
+      ["Claude · Desktop", 43],
+    ]);
+  });
+
   it("merges one account reported natively on two environments and by a hub into one entry", () => {
     const native = provider({
       driver: claude,
@@ -1215,6 +1244,34 @@ describe("sameUsageLimitCommandCoverage", () => {
 });
 
 describe("external usage settings", () => {
+  it("leaves subscription access notices to OpenCode accounts without an API grant", () => {
+    const opencode = (id: string, displayName: string) =>
+      provider({
+        driver: ProviderDriverKind.make("opencode"),
+        instanceId: ProviderInstanceId.make(id),
+        displayName,
+        usageLimits: { checkedAt: "2026-12-12T10:00:00.000Z", windows: [], needsUsageAccess: true },
+      });
+    const presentations = new Map([
+      [
+        EnvironmentId.make("a"),
+        {
+          entry: { target: { label: "Host" } },
+          serverConfig: {
+            providers: [
+              opencode("opencode_opencode_yan", "Yan's API"),
+              opencode("opencode_sonam", "Sonam's API"),
+              opencode("opencode", "OpenCode Go"),
+            ],
+          },
+        },
+      ],
+    ]);
+    expect(collectLimitNotices(presentations)).toEqual([
+      "OpenCode Go: Allow usage access to show this agent's limits.",
+    ]);
+  });
+
   it("deduplicates destinations across accounts and environments without inventing quota pools", () => {
     const managed = provider({
       usageLimits: {

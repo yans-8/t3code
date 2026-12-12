@@ -31,6 +31,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
+import { createNativeHeaderMenuWithPrimary } from "../../components/ui/nativeHeaderMenu.ios";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Toolbar } from "../../components/ui/Toolbar";
@@ -85,7 +86,7 @@ export function ThreadHeader(props: {
   const m = useMessages();
   const goBack = useWorkspaceBackNavigation();
   const askT3 = useAskT3();
-  const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
+  const { startNewTask, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
@@ -251,16 +252,23 @@ export function ThreadHeader(props: {
         menus={menus}
         trailing={[
           nextButton,
-          PERSONAL_SHELL && !props.draft ? (
-            <Toolbar.Button
-              key="ask-t3"
-              identifier="ask-t3"
-              icon="mic"
-              accessibilityLabel={gt`Ask T3`}
-              onPress={askT3}
-              separateBackground
-            />
-          ) : null,
+          PERSONAL_SHELL && !props.draft
+            ? createNativeHeaderMenuWithPrimary(
+                {
+                  title: gt`New thread`,
+                  icon: "square.and.pencil",
+                  items: [
+                    {
+                      id: "start-by-voice",
+                      title: gt`Ask T3 by voice`,
+                      icon: "mic",
+                      onPress: askT3,
+                    },
+                  ],
+                },
+                { identifier: "thread-compose", onPress: startNewTask },
+              )
+            : null,
         ]}
         hideBottomBorder
       />
