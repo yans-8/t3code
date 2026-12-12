@@ -126,10 +126,9 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
 };
 
 const MODEL_SHEET_ROUTE = sheetRoute({
-  detent: "full",
+  detent: 0.9,
   header: "none",
   android: "card",
-  iosFit: true,
 });
 
 // Search sheets push on Android like the branch picker; a formSheet there leaves the list's

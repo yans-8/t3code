@@ -25,14 +25,13 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { type NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Haptics from "../../lib/appHaptics";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
-import { READABLE_WIDTH_STYLE } from "../../components/ui/listMetrics";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { cn } from "../../lib/cn";
 import {
@@ -284,7 +283,6 @@ export function ThreadSettingsPickerScreen(
   const m = useMessages();
   const locale = useLocale();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
   const now = useNowMinuteMs();
   const configs = useAtomValue(environmentServerConfigsAtom);
   const config = props.environmentId ? configs.get(props.environmentId) : undefined;
@@ -467,18 +465,15 @@ export function ThreadSettingsPickerScreen(
           cwd={workspaceScan.cwd}
         />
       ) : null}
-      <View className="bg-sheet" collapsable={false}>
+      <View className="flex-1 bg-sheet" collapsable={false}>
         <Text
           accessibilityRole="header"
-          className="px-4 pb-3 pt-5 text-center text-lg font-t3-semibold text-foreground"
+          className="shrink-0 px-4 pb-3 pt-5 text-center text-lg font-t3-semibold text-foreground"
         >
           {gt`Model`}
         </Text>
         <ScrollView
-          style={[
-            READABLE_WIDTH_STYLE,
-            { flexGrow: 0, maxHeight: Math.max(88, height - insets.top - insets.bottom - 140) },
-          ]}
+          className="flex-1"
           contentInsetAdjustmentBehavior="never"
           refreshControl={
             props.environmentId ? (
@@ -625,7 +620,7 @@ export function ThreadSettingsPickerScreen(
             </>
           ) : null}
         </ScrollView>
-        <View className="gap-2 px-4 pb-3 pt-3">
+        <View className="shrink-0 gap-2 px-4 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
           {props.modelChangeStatus ? (
             <Text
               accessibilityLiveRegion="polite"
