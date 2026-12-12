@@ -102,6 +102,17 @@ function recoverableComposerDraftInfo(thread: ScopedThreadRef, key: string) {
   };
 }
 
+export function useFailedComposerRecovery(thread: ScopedThreadRef, keys: ReadonlyArray<string>) {
+  const prefix = `${thread.environmentId}:${recoveryPrefix(thread)}failed:`;
+  const key = keys.findLast((key) => key.startsWith(prefix));
+  const preview = useComposerDraftStore((state) => {
+    const draft = key === undefined ? undefined : state.draftsByThreadKey[key];
+    return draft?.prompt.trim() || draft?.images[0]?.name || draft?.files[0]?.name;
+  });
+  if (key === undefined) return null;
+  return { key, ref: recoverableComposerDraftInfo(thread, key).ref, preview };
+}
+
 export function restoreRecoverableComposerDraft(
   thread: ScopedThreadRef,
   target: ComposerThreadTarget,

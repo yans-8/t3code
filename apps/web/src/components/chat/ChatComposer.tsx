@@ -263,6 +263,7 @@ import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerP
 import {
   ComposerRecoveryNotice,
   restoreRecoverableComposerDraft,
+  useFailedComposerRecovery,
   useRecoverableComposerDrafts,
 } from "./ComposerRecovery";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
@@ -843,6 +844,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
   const recoverableDraftKeys = useRecoverableComposerDrafts(routeThreadRef);
+  const failedComposerRecovery = useFailedComposerRecovery(routeThreadRef, recoverableDraftKeys);
   const {
     heldRequestIds,
     onDraftChange: onTypingGuardDraftChange,
@@ -3002,8 +3004,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
+  const recoveryDisabled =
+    isSendBusy ||
+    isEditingQueuedMessage ||
+    activePendingProgress !== null ||
+    messageHasPreparingImages ||
+    voiceInputActive;
+  const inlineRecovery =
+    !recoveryDisabled &&
+    !speechInput.freezesEditor &&
+    !isComposerApprovalState &&
+    !projectSelectionRequired &&
+    !showProviderUnavailable &&
+    prompt.length === 0 &&
+    !hasMessageToSend &&
+    composerContextRecords.size === 0 &&
+    !composerDraftHasUserContent(composerDraft)
+      ? failedComposerRecovery
+      : null;
+  const inlineRecoveryText = inlineRecovery
+    ? (inlineRecovery.preview ?? gt`Restore failed message`)
+    : null;
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
+    inlineRecovery === null &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -3018,6 +3042,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   // Quick replies and auto-continue offer only a plain follow-up to a completed run, never an answer.
   const quickRepliesReady =
+    inlineRecovery === null &&
     routeKind === "server" &&
     canOperateThread &&
     !hiddenThread &&
@@ -3186,7 +3211,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerEditorRef.current?.isCaretOnVisualEdge(edge) === true,
   );
 
+  const onRestoreComposerDraft = (saved: ScopedThreadRef) => {
+    if (pendingDraftWork.has(attachmentTargetKey)) return false;
+    const restored = restoreRecoverableComposerDraft(routeThreadRef, composerDraftTarget, saved);
+    if (!restored) return false;
+    promptRef.current = restored.prompt;
+    composerImagesRef.current = restored.images;
+    composerFilesRef.current = restored.files;
+    composerTerminalContextsRef.current = restored.terminalContexts;
+    composerRef.current?.resetCursorState({
+      prompt: restored.prompt,
+      cursor: collapseExpandedComposerCursor(restored.prompt, restored.prompt.length),
+      detectTrigger: true,
+    });
+    focusComposer();
+    return true;
+  };
+  const onRestoreComposerDraftStable = useStableCallback(onRestoreComposerDraft);
+
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) => {
+    if (
+      key === "Tab" &&
+      inlineRecovery &&
+      promptRef.current.length === 0 &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    ) {
+      return onRestoreComposerDraft(inlineRecovery.ref);
+    }
     if (
       key === "Backspace" &&
       promptRef.current.length === 0 &&
@@ -4205,22 +4261,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     void onInterrupt();
   };
   const handleInterruptPrimaryActionStable = useStableCallback(handleInterruptPrimaryAction);
-  const onRestoreComposerDraft = (saved: ScopedThreadRef) => {
-    if (pendingDraftWork.has(attachmentTargetKey)) return;
-    const restored = restoreRecoverableComposerDraft(routeThreadRef, composerDraftTarget, saved);
-    if (!restored) return;
-    promptRef.current = restored.prompt;
-    composerImagesRef.current = restored.images;
-    composerFilesRef.current = restored.files;
-    composerTerminalContextsRef.current = restored.terminalContexts;
-    composerRef.current?.resetCursorState({
-      prompt: restored.prompt,
-      cursor: collapseExpandedComposerCursor(restored.prompt, restored.prompt.length),
-      detectTrigger: true,
-    });
-    focusComposer();
-  };
-  const onRestoreComposerDraftStable = useStableCallback(onRestoreComposerDraft);
   const scheduleComposerCollapseCheck = () => {
     if (!isMobileViewport || mobileComposerExpandInFlightRef.current) {
       return;
@@ -4778,21 +4818,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {recoverableDraftKeys.map((key) => (
-        <ComposerRecoveryNotice
-          key={key}
-          thread={routeThreadRef}
-          recoveryKey={key}
-          disabled={
-            isSendBusy ||
-            isEditingQueuedMessage ||
-            activePendingProgress !== null ||
-            messageHasPreparingImages ||
-            voiceInputActive
-          }
-          onRestore={onRestoreComposerDraftStable}
-        />
-      ))}
+      {recoverableDraftKeys.map((key) =>
+        key === inlineRecovery?.key ? null : (
+          <ComposerRecoveryNotice
+            key={key}
+            thread={routeThreadRef}
+            recoveryKey={key}
+            disabled={recoveryDisabled}
+            onRestore={onRestoreComposerDraftStable}
+          />
+        ),
+      )}
       <div className="flex items-center justify-between">
         {visibleLiveApproval &&
         visibleLiveApprovals.length === 1 &&
@@ -4890,8 +4926,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     prompt.trim() ? "text-foreground" : "text-placeholder",
                   )}
                   onPointerDown={(event) => event.preventDefault()}
-                  onClick={expandMobileComposerStable}
-                  aria-label={gt`Expand composer`}
+                  onClick={() => {
+                    expandMobileComposerStable();
+                    if (inlineRecovery) onRestoreComposerDraftStable(inlineRecovery.ref);
+                  }}
+                  aria-label={inlineRecovery ? gt`Restore failed message` : gt`Expand composer`}
                 >
                   {prompt.trim() ? (
                     <CollapsedComposerPromptPreview
@@ -4902,9 +4941,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     />
                   ) : showProviderUnavailable ? (
                     gt`Enable a provider in Settings`
-                  ) : prompt.length === 0 && offeredPromptSuggestion !== null ? (
+                  ) : prompt.length === 0 &&
+                    (inlineRecoveryText !== null || offeredPromptSuggestion !== null) ? (
                     <span dir="auto" className="block truncate text-start">
-                      {offeredPromptSuggestion}
+                      {inlineRecoveryText ?? offeredPromptSuggestion}
                     </span>
                   ) : (
                     gt`Ask anything`
@@ -5113,7 +5153,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                   ? inlineQuickReplies[0]
                                   : quickRepliesOwnSuggestion
                                     ? m(DEFAULT_COMPOSER_PLACEHOLDER)
-                                    : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                                    : (inlineRecoveryText ??
+                                      offeredPromptSuggestion ??
+                                      m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       inlineQuickReplies.length > 0 ? (
@@ -5128,17 +5170,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           onSend={sendQuickReplyStable}
                           onEdit={editQuickReplyStable}
                         />
-                      ) : offeredPromptSuggestion !== null &&
-                        !quickRepliesOwnSuggestion &&
-                        replyAnswerMenuCount === 0 ? (
+                      ) : inlineRecovery ||
+                        (offeredPromptSuggestion !== null &&
+                          !quickRepliesOwnSuggestion &&
+                          replyAnswerMenuCount === 0) ? (
                         // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
                         <button
                           type="button"
                           tabIndex={-1}
-                          aria-label={gt`Use suggested prompt`}
+                          aria-label={
+                            inlineRecovery ? gt`Restore failed message` : gt`Use suggested prompt`
+                          }
                           className="pointer-events-auto relative ms-2 inline-flex cursor-pointer -my-1 rounded align-middle pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
                           onPointerDown={(event) => event.preventDefault()}
                           onClick={() => {
+                            if (inlineRecovery) {
+                              onRestoreComposerDraftStable(inlineRecovery.ref);
+                              return;
+                            }
                             const accepted = promptSuggestionToAccept(
                               offeredPromptSuggestion,
                               promptRef.current,

@@ -2,6 +2,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  MessageId,
   ProviderSessionId,
   ThreadId,
   WS_METHODS,
@@ -15,6 +16,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { snapshotComposerSend } from "~/components/ChatView.logic";
+import { retainFailedComposerSend } from "~/components/chat/ComposerRecovery";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -839,6 +842,63 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
   await expect.element(page.getByText(/Check the touch composer tests/)).toBeVisible();
   await page.getByRole("button", { name: "Use suggested prompt" }).click();
   await expect.element(editor).toHaveTextContent("Check the touch composer tests");
+});
+
+it("restores a failed message with Tab ahead of a suggested prompt without dispatching it", async () => {
+  const thread = threadWithHistory("thread-recover-ahead-of-suggestion", 1);
+  const runId = thread.runs[0]!.id;
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    settings: { promptSuggestionsEnabled: true },
+  });
+  using _suggestion = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion, () =>
+    Stream.make({ runId, text: "Predicted follow-up" }).pipe(Stream.concat(Stream.never)),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const prediction = page.getByRole("button", { name: "Use suggested prompt" });
+  await expect.element(prediction).toBeVisible();
+
+  const failedPrompt = "snooze this until Monday morning";
+  await act(() => {
+    retainFailedComposerSend(
+      scopeThreadRef(ENVIRONMENT_ID, thread.id),
+      MessageId.make("failed-snooze"),
+      snapshotComposerSend({
+        prompt: failedPrompt,
+        images: [],
+        files: [],
+        terminalContexts: [],
+        sendableTerminalContexts: [],
+        previewAnnotations: [],
+        reviewComments: [],
+        threadContexts: [],
+        environmentContexts: [],
+        replyTo: null,
+      }),
+    );
+  });
+  const recovery = page.getByRole("button", { name: "Restore failed message" });
+  await expect.element(recovery).toBeVisible();
+  expect(recovery.element().closest("[data-chat-composer-recovery]")).toBeNull();
+  expect(recovery.element().parentElement?.textContent).toContain(failedPrompt);
+  expect(prediction.query()).toBeNull();
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).not.toHaveTextContent(failedPrompt);
+  await editor.click();
+  await userEvent.keyboard("{Tab}");
+  await expect.element(editor).toHaveTextContent(failedPrompt);
+  expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
 });
 
 it("pastes oversized local files as path chips in full access and keeps the limit error otherwise", async () => {

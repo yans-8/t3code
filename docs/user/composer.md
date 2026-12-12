@@ -53,6 +53,8 @@ Slash commands (such as `/compact` or `/context`) wait for the current turn to f
 
 On web and desktop, sending while a tool approval is visible queues the message and leaves the approval pending. Use the approval controls to decide the request. **Stop run** stays available above the composer while you write a follow-up.
 
+In an empty web or desktop composer, a failed message appears as faded text in place of the suggested prompt. Press **Tab** or click the hint to restore the message and its attachments for editing. Send it when you’re ready.
+
 When a rejected send and a newer draft are both present, **Retry failed message** retries the saved message in place. **Restore failed message** brings it into the composer for review and saves your current draft separately. Review delivery against the conversation before resending when T3 could not confirm delivery.
 
 ## Queue messages offline on mobile
