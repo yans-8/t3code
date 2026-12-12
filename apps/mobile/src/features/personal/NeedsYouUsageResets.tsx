@@ -1,6 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { collectHttpQuotaSources, collectLimitAccounts } from "@t3tools/shared/usageLimits";
+import type { UsageResetDeadline } from "@t3tools/shared/usageResetDeadlines";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Pressable } from "react-native";
@@ -24,7 +25,7 @@ function useResetClock(times: string, active: boolean): number {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Schedules the next visible countdown change.
   useEffect(() => {
     if (!active) return;
-    const deadlines = times === "" ? [] : times.split(",").map((at) => ({ at: Number(at) }));
+    const deadlines = JSON.parse(times) as Pick<UsageResetDeadline, "at" | "kind">[];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = () => {
       const current = Date.now();
@@ -50,7 +51,10 @@ export function NeedsYouUsageResets({ visible }: { readonly visible: boolean }) 
     collectHttpQuotaSources(presentations),
     (driver) => providerClients.get(driver)?.label ?? driver,
   );
-  const now = useResetClock(deadlines.map(({ at }) => at).join(","), visible);
+  const now = useResetClock(
+    JSON.stringify(deadlines.map(({ at, kind }) => ({ at, kind }))),
+    visible,
+  );
   const alerting = alertingResetDeadlines(deadlines, now);
   if (alerting.length === 0) return null;
   return (

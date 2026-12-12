@@ -13859,6 +13859,7 @@
   "58ed033cca5d7eb0": "From",
   "2aaf4a851eac4a73": "All accounts",
   "31391221849533b5": "To",
+  "c4f46f5a12b03e3a": "Modelo de destino",
   "98b28d934fd1a647": "Folder",
   "3f94f1c75c12e859": "All folders",
   "dfcf5b0ee849f254": "Include archived threads",
@@ -14054,9 +14055,14 @@
   "ccdbbf2beee25bf1": "Upcoming reset",
   "061dcd1d6645ee29": "New-thread default",
   "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",
+  "9129f4a59cbe6349": "Use your fresh weekly quota",
   "63bae3b91c9721fe": ["Banked reset expires in ", ["minutes"], " min"],
   "ed94ee5dffa02ce8": ["Global reset in ", ["minutes"], " min"],
   "d8ad20926fefb289": ["Quota refills in ", ["minutes"], " min"],
+  "2ac75ddea7a65f8c": [
+    ["account"],
+    " · Prioritize useful work in the first day or two. If you’re nearly out and the next free refill is still days away, consider using a banked reset."
+  ],
   "808c9b0a602e6e89": "Últimas 24 horas",
   "dffc5fdf9ef947ab": "Últimos 7 dias",
   "64b1023f84cd0e93": "Últimos 30 dias",
@@ -14789,6 +14795,5 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "70a7c59ae69447fc": "Foco mostra o progresso e agrupa tarefas de rotina. Atividade completa mostra mais detalhes. Zen mostra apenas as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
-  "c4f46f5a12b03e3a": "Modelo de destino"
+  "70a7c59ae69447fc": "Foco mostra o progresso e agrupa tarefas de rotina. Atividade completa mostra mais detalhes. Zen mostra apenas as respostas finais. Aprovações, perguntas e erros sempre aparecem."
 }

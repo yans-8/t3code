@@ -4,12 +4,13 @@ import type { MessageResolver } from "../../i18n/messages";
 
 const eastern = "America/New_York";
 
-export function capacityDate(at: number, locale: string, dateOnly = false) {
+export function capacityDate(at: number, locale: string) {
   return new Intl.DateTimeFormat(locale, {
     timeZone: eastern,
     month: "short",
     day: "numeric",
-    ...(dateOnly ? {} : { hour: "numeric", minute: "2-digit" }),
+    hour: "numeric",
+    minute: "2-digit",
   }).format(at);
 }
 
@@ -26,8 +27,6 @@ export function capacityDeadlineLabel(
       return m(msg`Global reset ${{ date }}`);
     case "expiry":
       return m(msg`Reset expires ${{ date }}`);
-    case "target":
-      return m(msg`Redeem target ${{ date }}`);
   }
 }
 

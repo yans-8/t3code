@@ -601,3 +601,54 @@ it("shows each dated reset and the natural refill opportunity from Yan's Decembe
   await expect.element(screen.getByText(/Yan banked reset.*Dec 12/)).toBeVisible();
   await expect.element(screen.getByText(/Sonam banked reset.*Dec 12/)).toBeVisible();
 });
+
+it("offers early-cycle guidance after a confirmed refill and keeps the real expiry", async () => {
+  using _timers = fakeTimers();
+  const now = Date.parse("2026-12-19T22:51:00Z");
+  vi.setSystemTime(now);
+  const provider: ServerProvider = {
+    ...managedChatGpt("codex", "Yan"),
+    usageLimits: {
+      checkedAt: new Date(now).toISOString(),
+      windows: [
+        {
+          id: "weekly",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 0,
+          resetsAt: "2026-12-26T22:48:00Z",
+        },
+      ],
+      resetCredits: { availableCount: 1, expiresAt: ["2026-12-26T06:21:43Z"] },
+    },
+  };
+  const presentations = new Map([
+    [
+      EnvironmentId.make("desk"),
+      { entry: { target: { label: "Desk" } }, serverConfig: { providers: [provider] } },
+    ],
+  ]);
+  const registry = AtomRegistry.make({ initialValues: [[presentationsAtom, presentations]] });
+  await using screen = await render(
+    <ToastProvider>
+      <UsageLimitsPooled presentations={presentations} now={now} />
+    </ToastProvider>,
+  );
+  const stop = startUsageResetNotifications(registry, {
+    navigate: vi.fn(),
+  } as unknown as AnyRouter);
+  try {
+    await expect
+      .element(
+        screen
+          .getByRole("group", { name: "Upcoming usage resets" })
+          .getByText("Use your fresh weekly quota"),
+      )
+      .toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "View limits" })).toBeVisible();
+    await expect.element(screen.getByText(/Yan banked reset.*Dec 26/)).toBeVisible();
+  } finally {
+    stop();
+    registry.dispose();
+  }
+});

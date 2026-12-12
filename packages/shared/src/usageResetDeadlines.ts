@@ -1,16 +1,49 @@
 import type { ServerProvider, ServerProviderResetCredits } from "@t3tools/contracts";
 
-import type { collectHttpQuotaSources, LimitAccount, LimitPoolWindow } from "./usageLimits.ts";
+import {
+  usageCapacityPlan,
+  type collectHttpQuotaSources,
+  type LimitAccount,
+  type LimitPoolWindow,
+} from "./usageLimits.ts";
 
 export const RESET_MINUTE = 60_000;
 /** Usage shows a reset warning this long before it happens. */
-export const RESET_WARNING_WINDOW = 38 * RESET_MINUTE;
+const RESET_WARNING_WINDOW = 38 * RESET_MINUTE;
 
 export interface UsageResetDeadline {
   readonly key: string;
-  readonly kind: "expiry" | "global" | "refill";
+  readonly kind: "expiry" | "global" | "refill" | "opportunity";
   readonly at: number;
   readonly label: string;
+}
+
+export function usageResetOpportunity(account: LimitAccount): number | null {
+  if (account.driver !== "codex") return null;
+  return (
+    usageCapacityPlan(account.limits, Date.parse(account.limits.checkedAt))?.opportunityUntil ??
+    null
+  );
+}
+
+export function usageResetIsVisible(
+  deadline: Pick<UsageResetDeadline, "at" | "kind">,
+  now: number,
+  window = RESET_WARNING_WINDOW,
+) {
+  const remaining = deadline.at - now;
+  return remaining > 0 && (deadline.kind === "opportunity" || remaining <= window);
+}
+
+export function usageResetChangeDelay(
+  deadline: Pick<UsageResetDeadline, "at"> & Partial<Pick<UsageResetDeadline, "kind">>,
+  now: number,
+  window = RESET_WARNING_WINDOW,
+) {
+  const remaining = deadline.at - now;
+  if (remaining <= 0) return Infinity;
+  if (deadline.kind === "opportunity") return remaining;
+  return remaining > window ? remaining - window : remaining % RESET_MINUTE || RESET_MINUTE;
 }
 
 function bankedResetExpirations(credits: ServerProviderResetCredits | undefined) {
@@ -75,10 +108,10 @@ export function collectUsageResetDeadlines(
   const add = (
     id: string,
     kind: UsageResetDeadline["kind"],
-    timestamp: string | undefined,
+    timestamp: string | number | undefined,
     label: string,
   ) => {
-    const at = timestamp === undefined ? NaN : Date.parse(timestamp);
+    const at = typeof timestamp === "number" ? timestamp : Date.parse(timestamp ?? "");
     if (!Number.isFinite(at)) return;
     const key = JSON.stringify([id, kind, at]);
     deadlines.set(key, { key, kind, at, label });
@@ -96,6 +129,10 @@ export function collectUsageResetDeadlines(
     }
     if (account.limits.announcedWeeklyResetAt) {
       add(`${account.key}:global`, "global", account.limits.announcedWeeklyResetAt, label);
+    }
+    const opportunityUntil = usageResetOpportunity(account);
+    if (opportunityUntil !== null) {
+      add(`${account.key}:opportunity`, "opportunity", opportunityUntil, label);
     }
     for (const { at, option } of bankedResetExpirations(account.limits.resetCredits)) {
       add(

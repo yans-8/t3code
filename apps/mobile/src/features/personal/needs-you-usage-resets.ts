@@ -7,6 +7,8 @@ import type {
 import {
   collectUsageResetDeadlines,
   RESET_MINUTE,
+  usageResetChangeDelay,
+  usageResetIsVisible,
   type UsageResetDeadline,
 } from "@t3tools/shared/usageResetDeadlines";
 
@@ -19,7 +21,7 @@ export const NEEDS_YOU_RESET_WINDOW = 30 * RESET_MINUTE;
 const weeklyOnly = (_: LimitAccount, window: Pick<LimitPoolWindow, "kind">) =>
   window.kind === "weekly";
 
-/** Weekly refills (one per account and refill time) and banked-reset expiries. */
+/** Weekly refills (one per account and refill time), banked-reset expiries, and early guidance. */
 export function needsYouResetDeadlines(
   accounts: readonly LimitAccount[],
   quotaSources: ReturnType<typeof collectHttpQuotaSources>,
@@ -60,23 +62,18 @@ export function alertingResetDeadlines(
   deadlines: readonly UsageResetDeadline[],
   now: number,
 ): UsageResetDeadline[] {
-  return deadlines.filter(({ at }) => at > now && at - now <= NEEDS_YOU_RESET_WINDOW);
+  return deadlines.filter((deadline) => usageResetIsVisible(deadline, now, NEEDS_YOU_RESET_WINDOW));
 }
 
 /** When the shown list next changes: a deadline enters the window or a shown minute passes. */
 export function nextResetChange(
-  deadlines: readonly Pick<UsageResetDeadline, "at">[],
+  deadlines: readonly (Pick<UsageResetDeadline, "at"> &
+    Partial<Pick<UsageResetDeadline, "kind">>)[],
   now: number,
 ): number | null {
   let next = Infinity;
-  for (const { at } of deadlines) {
-    const remaining = at - now;
-    if (remaining <= 0) continue;
-    const delay =
-      remaining > NEEDS_YOU_RESET_WINDOW
-        ? remaining - NEEDS_YOU_RESET_WINDOW
-        : remaining % RESET_MINUTE || RESET_MINUTE;
-    next = Math.min(next, delay);
+  for (const deadline of deadlines) {
+    next = Math.min(next, usageResetChangeDelay(deadline, now, NEEDS_YOU_RESET_WINDOW));
   }
   return Number.isFinite(next) ? now + next : null;
 }

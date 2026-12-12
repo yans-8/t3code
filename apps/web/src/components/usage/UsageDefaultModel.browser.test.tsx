@@ -678,12 +678,12 @@ it("shows a simple action plan for the reset sequence and selects a model only w
   await expect.element(queue.getByText("10% above pace", { exact: true })).toBeVisible();
   await expect.element(queue.getByText("64% protected", { exact: true })).toBeVisible();
   await expect.element(queue.getByText(/about \$34 projected unused/)).toBeVisible();
-  const early = queue.getByText(/Aim for Dec 11 if near empty/).first();
-  await expect.element(early).toBeVisible();
+  await expect.element(queue.getByText(/Aim for Dec 11 if near empty/)).not.toBeInTheDocument();
   await expect
     .element(queue.getByText(/Wait for the scheduled resets before using banked resets/))
     .toBeVisible();
   await expect.element(queue.getByText(/Redeem before Dec 12.*5:49 PM/)).toBeVisible();
+  await expect.element(queue.getByText(/Redeem before Dec 12.*5:52 PM/)).toBeVisible();
   await expect.element(queue.getByText(/Dec 26.*1:23 AM/)).toBeVisible();
   await queue.getByRole("button", { name: /Yan · Terra.*10% above pace/ }).click();
   await expect.element(screen.getByRole("button", { name: "Save default" })).toBeEnabled();

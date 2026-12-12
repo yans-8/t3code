@@ -963,7 +963,8 @@ export function windowPace(window: ServerProviderUsageWindow, now: number): numb
 }
 
 const PLAN_HOUR = 3_600_000;
-const PLAN_WEEK = 168 * PLAN_HOUR;
+const PLAN_WEEK = WEEK_MINUTES * MINUTE;
+export const BANKED_RESET_OPPORTUNITY_WINDOW = 48 * PLAN_HOUR;
 
 function bankedResetTimes(limits: ServerProviderUsageLimits, now: number) {
   const credits = limits.resetCredits;
@@ -985,95 +986,34 @@ function bankedResetTimes(limits: ServerProviderUsageLimits, now: number) {
     .slice(0, credits.availableCount);
 }
 
-/** Preserve natural refills, then balance the usable work windows while retaining the maximum
- * projected number of natural refills through the last credit. Dates after redemption are estimates. */
+/** Rank against real deadlines. Each redemption changes the clock, so plan again after it. */
 export function usageCapacityPlan(limits: ServerProviderUsageLimits, now: number) {
   const window = limits.windows.find((w) => w.kind === "weekly" && !w.modelIds && !w.providerIds);
   const refill = Date.parse(window?.resetsAt ?? "");
-  const credits = limits.resetCredits;
-  if (
-    !window ||
-    !Number.isFinite(refill) ||
-    refill <= now ||
-    limits.unavailable ||
-    !credits?.availableCount
-  )
-    return null;
+  if (!window || !Number.isFinite(refill) || refill <= now || limits.unavailable) return null;
   const expiries = bankedResetTimes(limits, now);
-  if (!expiries.length) return null;
+  const expiresAt = expiries[0];
+  if (expiresAt === undefined) return null;
   const global = Date.parse(limits.announcedWeeklyResetAt ?? "");
-  const remaining = remainingPercent(window);
-  const simulate = (workTime: number) => {
-    let nextRefill = refill;
-    let pendingGlobal = global > now ? global : Infinity;
-    let start = now;
-    let lastRefill = -Infinity;
-    let allowance = remaining;
-    let total = allowance;
-    const steps = [];
-    for (const [index, expiry] of expiries.entries()) {
-      const naturalRefills: number[] = [];
-      while (Math.min(nextRefill, pendingGlobal) <= expiry) {
-        const at = Math.min(nextRefill, pendingGlobal);
-        if (at === pendingGlobal) pendingGlobal = Infinity;
-        naturalRefills.push(at);
-        lastRefill = at;
-        start = at;
-        allowance = 100;
-        total += 100;
-        nextRefill = at + PLAN_WEEK;
-      }
-      // The last credit can wait until expiry. Earlier credits must leave enough room for
-      // downstream natural refills and consumption; scale the first interval by remaining quota.
-      // A credit expiring at the exact refill leaves no separate allowance to use.
-      const coincidesWithRefill = lastRefill === expiry;
-      const earliest = coincidesWithRefill ? expiry : start + (workTime * allowance) / 100;
-      if (earliest > expiry) return null;
-      const redeemAt = index === expiries.length - 1 ? expiry : earliest;
-      steps.push({
-        key: `${expiry}:${index}`,
-        expiry,
-        redeemAt,
-        start,
-        naturalRefills,
-        allowance,
-        hours: (redeemAt - start) / PLAN_HOUR,
-      });
-      if (coincidesWithRefill) continue;
-      start = redeemAt;
-      allowance = 100;
-      total += 100;
-      nextRefill = redeemAt + PLAN_WEEK;
-    }
-    return { steps, total };
-  };
-  // Find the theoretical refill count, then maximize the minimum time available to use a full
-  // allowance without giving up any of that capacity. One-minute resolution avoids fake precision.
-  const ceiling = simulate(0);
-  if (!ceiling) return null;
-  let best = ceiling;
-  let low = 0;
-  let high = Math.ceil(PLAN_WEEK / MINUTE);
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2);
-    const candidate = simulate(middle * MINUTE);
-    if (candidate && candidate.total >= ceiling.total) {
-      best = candidate;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
-    }
-  }
-  const first = best.steps[0]!;
-  const deadline = Math.min(refill, global > now ? global : Infinity, first.redeemAt);
+  const checkedAt = Date.parse(limits.checkedAt);
+  if (!Number.isFinite(checkedAt) || (global <= now && checkedAt < global)) return null;
+  const nextRefill = Math.min(refill, global > now ? global : Infinity);
+  const cycleStart = refill - PLAN_WEEK;
+  const opportunityUntil = Math.min(cycleStart + BANKED_RESET_OPPORTUNITY_WINDOW, expiresAt);
+  // Save the credit through a free refill if possible. A credit due within a day of the
+  // cycle starting is covered by its expiry reminder.
+  const earlyOpportunity =
+    expiresAt < nextRefill &&
+    checkedAt >= cycleStart &&
+    now >= cycleStart &&
+    now < opportunityUntil &&
+    expiresAt - cycleStart >= 24 * PLAN_HOUR;
   return {
-    remaining,
-    refill,
-    deadline,
-    steps: best.steps,
-    total: best.total,
-    active: first.redeemAt === deadline,
-    expiresAt: first.expiry,
+    nextRefill,
+    deadline: Math.min(nextRefill, expiresAt),
+    expiries,
+    expiresAt,
+    opportunityUntil: earlyOpportunity ? opportunityUntil : null,
   };
 }
 
@@ -1113,7 +1053,7 @@ type CapacityStatus =
   | "unknown"
   | "stale"
   | "unavailable";
-type CapacityDeadline = { at: number; kind: "refill" | "global" | "expiry" | "target" };
+type CapacityDeadline = { at: number; kind: "refill" | "global" | "expiry" };
 
 export function modelAccountCapacity(provider: ServerProvider, model: string | null, now: number) {
   const limits = provider.usageLimits;
@@ -1156,9 +1096,7 @@ export function modelAccountCapacity(provider: ServerProvider, model: string | n
               ? "refill"
               : fullAllowance.deadline === announcement
                 ? "global"
-                : fullAllowance.deadline === fullAllowance.expiresAt
-                  ? "expiry"
-                  : "target",
+                : "expiry",
         }
       : paceDeadline;
     const pace = windowPace({ ...pacingWindow, windowDurationMins: WEEK_MINUTES }, now);

@@ -209,15 +209,6 @@ export function UsageCapacityQueue({
         <div className="space-y-1 pb-2 text-muted-foreground">
           <p>{gt`The green portion shows spare above weekly pace (or above Sonam’s reserve). Yan’s Codex is ranked by the full remaining allowance before its next planned deadline, not by how much to spend right now. Five-hour limits are not used in ranking.`}</p>
           <p>{gt`Sonam keeps her remaining weekly pace plus the larger of 30% of that pace or five points. Work that needs Yan’s account stays on Yan’s account.`}</p>
-          {accounts.flatMap(({ id, label, capacity, duplicate }) =>
-            capacity.plan && !duplicate
-              ? [
-                  <p
-                    key={id}
-                  >{gt`${{ label }}: up to ${{ percent: capacity.plan.total }}% of one weekly allowance through the final redemption, before routing and reserves.`}</p>,
-                ]
-              : [],
-          )}
         </div>
       </details>
     </section>

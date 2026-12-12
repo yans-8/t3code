@@ -1,6 +1,6 @@
 import {
   RESET_MINUTE,
-  RESET_WARNING_WINDOW,
+  usageResetIsVisible,
   type UsageResetDeadline,
 } from "@t3tools/shared/usageResetDeadlines";
 import { msg, useMessages } from "gt-react-native";
@@ -15,6 +15,7 @@ import { cn } from "../../lib/cn";
 
 function usageResetMessage(deadline: UsageResetDeadline, now: number, resolve: MessageResolver) {
   const minutes = Math.ceil((deadline.at - now) / RESET_MINUTE);
+  if (deadline.kind === "opportunity") return resolve(msg`Use your fresh weekly quota`);
   if (deadline.kind === "expiry") {
     return resolve(msg`Banked reset expires in ${{ minutes }} min`);
   }
@@ -82,7 +83,7 @@ export function UsageResetWarnings({
   readonly now: number;
 }) {
   const m = useMessages();
-  const upcoming = deadlines.filter(({ at }) => at > now && at - now <= RESET_WARNING_WINDOW);
+  const upcoming = deadlines.filter((deadline) => usageResetIsVisible(deadline, now));
   if (upcoming.length === 0) return null;
   return (
     <View className="gap-2">
@@ -90,14 +91,20 @@ export function UsageResetWarnings({
         <Callout
           key={deadline.key}
           tone={
-            deadline.kind === "refill"
+            deadline.kind === "refill" || deadline.kind === "opportunity"
               ? "info"
               : deadline.at - now <= 5 * RESET_MINUTE
                 ? "error"
                 : "warning"
           }
           title={usageResetMessage(deadline, now, m)}
-          description={deadline.label}
+          description={
+            deadline.kind === "opportunity"
+              ? m(
+                  msg`${{ account: deadline.label }} · Prioritize useful work in the first day or two. If you’re nearly out and the next free refill is still days away, consider using a banked reset.`,
+                )
+              : deadline.label
+          }
         />
       ))}
     </View>
